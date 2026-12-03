@@ -1,0 +1,3262 @@
+package com.vesper.home;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.BroadcastReceiver;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.animation.ValueAnimator;
+import android.graphics.Bitmap;
+import android.graphics.PorterDuff;
+import android.graphics.drawable.AnimatedImageDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.media.AudioManager;
+import android.media.MediaPlayer;
+import android.media.tv.TvContract;
+import android.media.tv.TvInputInfo;
+import android.media.tv.TvInputManager;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.text.TextUtils;
+import android.text.format.DateFormat;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+import android.widget.VideoView;
+
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Vesper Home, Veil-style: artwork (or a living XGIMI scene) fills the wall, a calm hero tells you
+ * what's next, and three pill rows hold Continue watching, Nuvio's streaming services and your apps.
+ */
+public class HomeActivity extends Activity implements SharedPreferences.OnSharedPreferenceChangeListener {
+    private static float EDGE = 64;
+    /** 1920 px on devices with >= 2 GB RAM (crisp on 4K TVs); 1280 px on low-RAM projectors. */
+    static int WALL_W = 1920;
+
+    static String tmdbWallSize() { return WALL_W >= 1920 ? "original" : "w1280"; }
+
+    private SharedPreferences prefs;
+    private FrameLayout root, ui;
+    private HeroWall wall;
+    private Shade shade;
+    private float shadeLevel = 1f;
+    private boolean showHdmi;
+    private Bitmap liveWallBitmap;
+
+    // top bar
+    private TextView clock, weatherText;
+    private WeatherGlyph weatherIcon;
+    private View weatherDivider;
+    private long weatherAt;
+
+    // hero
+    private LinearLayout hero;
+    private View heroScrim, shelvesScrim;
+    private TextView heroLabel, heroTitle, heroLine, heroRemaining;
+    private ImageView heroLogo;
+    private LinearLayout heroProgRow;
+    private View heroProgFill;
+    private Object heroKey, pendingHeroKey, displayedHeroKey;
+    private Nuvio.Item displayedTrendItem;
+    private int heroToken;
+    private GuideActivity.LiveNow liveNow;
+    private long liveNowAt;
+    // Live preview: the channel on now plays muted behind Live TV once it has had focus for a moment.
+    private VideoView liveVideo;
+    private boolean livePlaying;
+    private int liveToken;
+    private View liveFocusView;
+    private final Runnable liveStart = this::startLivePreview;
+    private List<String[]> liveChips;
+    private LinearLayout heroLineRow, heroChips;
+    // Evening cinema mode and the sleep timer's moon chip.
+    private boolean evening;
+    private ValueAnimator toneAnim;
+    private LinearLayout sleepChip;
+    private TextView sleepChipText;
+
+    // ambient screensaver clock overlay (burn-in safe)
+    private LinearLayout ambientOverlay;
+    private TextView ambientClock, ambientDate, ambientWeatherText, ambientCredit;
+    private WeatherGlyph ambientWeatherIcon;
+    private int ambientShiftStep;
+    private static final int REQ_VOICE = 7401;
+    private static final int REQ_MIC_PERM = 7402;
+    private DetailsSheet detailsSheet;
+    private SearchSheet searchSheet;
+    private GlassMenu glassMenu;
+    private View searchBtn, lastDetailsFocus, heroGap;
+    private final List<View> topBarBtns = new ArrayList<>();
+
+    // rows & Cinema Dock
+    private LinearLayout cwBlock, cwRow, wlBlock, wlRow, svcRow, appsRow;
+    private LinearLayout dockArea, dockRow, shelvesBox;
+    private TextView dockCaption;
+    private boolean cinemaDock, shelvesOpen;
+    private TextView cwCount, cwTonight;
+    private int defaultFocusId = View.NO_ID;
+    private boolean firstFocusDone;
+    /** No button pressed yet since Home started: late-loading rows may still move the focus to the spotlight. */
+    private boolean firstKeyDone;
+    private int inputVersion;
+
+    // data
+    private List<Apps.App> apps = new ArrayList<>();
+    private Nuvio.Result nuvio;
+    private long nuvioAt;
+    private final List<Nuvio.Item> cwItems = new ArrayList<>();
+
+    // state
+    private boolean ambient, started, swallowUp, receiversOn, hasStartedOnce;
+    private long lastInput = System.currentTimeMillis();
+    private long trendAt;
+    private int lastWeatherCode = -1;
+    private boolean lastWeatherDay = true;
+    private AtmosphereView atmosphere;
+    private View atmoGreetingDiv, dockPillView;
+    private android.graphics.drawable.Drawable dockSnow;
+    private TextView atmoGreeting;
+    private android.database.ContentObserver tvObserver;
+    private volatile String nuvioSig;
+    private boolean nuvioQuiet;
+    private View gifHost;
+    private ImageView gifTarget;
+    private AnimatedImageDrawable gifPlaying;
+
+    private final Runnable staggerNuvio = () -> { if (started) loadNuvio(); };
+    /** A home row changed in the TV provider while Home is showing: reload, and redraw only if it differs. */
+    private final Runnable observedNuvio = () -> { if (started) { nuvioQuiet = true; loadNuvio(); } };
+    private final Runnable staggerTrend = () -> {
+        if (started && (this.trend.isEmpty() || System.currentTimeMillis() - trendAt > 15 * 60_000L)) loadTrending();
+    };
+    private final Runnable staggerLiveWeather = () -> {
+        if (started) { loadLiveNow(false); loadWeather(); }
+    };
+
+    private final Runnable idleTick = new Runnable() {
+        @Override public void run() {
+            if (!started) return;
+            int mins = prefs.getInt(U.P_AMBIENT_MIN, 0);
+            if (!ambient && mins > 0 && System.currentTimeMillis() - lastInput > mins * 60000L) enterAmbient();
+            U.MAIN.postDelayed(this, 10000);
+        }
+    };
+
+    private final Runnable resumeWall = () -> {
+        if (started && !ambient) {
+            if (wall != null) wall.resume();
+            updateAtmospherePause();
+        }
+    };
+
+    private final BroadcastReceiver timeRx = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) { updateClock(); updateEvening(true); updateSleepChip(); }
+    };
+    private final BroadcastReceiver pkgRx = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) { U.clearNuvioCache(); loadApps(); }
+    };
+
+    // ================================================================== lifecycle
+
+    /** Extra for {@link #homeIntent}: open All apps on top of Home (holding the Home button). */
+    static final String EXTRA_ALL_APPS = "open_all_apps";
+
+    /** Opens Home the way the system does, so Android reuses the one home-screen task. */
+    static Intent homeIntent(Context c) {
+        return new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(c.getPackageName());
+    }
+
+    /** Started by class name (old install scripts, adb "am start -n")? Then this is a second, ordinary copy of
+     *  Home next to the real one: hand over to the home screen and close, so only one Home ever runs. */
+    private boolean strayCopy() {
+        Intent i = getIntent();
+        if (i == null || i.hasCategory(Intent.CATEGORY_HOME) || i.hasCategory(Intent.CATEGORY_LAUNCHER)) return false;
+        try {
+            Intent home = homeIntent(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (i.getExtras() != null) home.putExtras(i.getExtras());
+            startActivity(home);
+        } catch (Throwable ignored) {
+            return false; // never leave the screen empty
+        }
+        finish();
+        return true;
+    }
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        if (strayCopy()) return;
+        U.init(this);
+        V.init(this);
+        initWallWidth();
+        prefs = U.prefs(this);
+        if (!prefs.getBoolean("v4_ambient_off", false)) {
+            prefs.edit().putInt(U.P_AMBIENT_MIN, 0).putBoolean("v4_ambient_off", true).apply();
+        }
+        if (!prefs.getBoolean("v41_artframe", false)) {
+            prefs.edit().putBoolean(U.P_AMBIENT_ART, true).putBoolean("v41_artframe", true).apply();
+        }
+        applyIntentExtras(getIntent());
+        prefs.registerOnSharedPreferenceChangeListener(this);
+        root = new FrameLayout(this);
+        root.setBackgroundColor(V.BG);
+        setContentView(root);
+        getWindow().setBackgroundDrawable(null); // root paints the background; skip one full-screen fill per frame
+        V.unclipAll(root);
+        askPermissions();
+        build();
+        loadApps();
+        Img.trim(this);
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        started = true;
+        lastInput = System.currentTimeMillis();
+        U.MAIN.removeCallbacks(staggerNuvio);
+        U.MAIN.removeCallbacks(staggerTrend);
+        U.MAIN.removeCallbacks(staggerLiveWeather);
+        registerReceivers();
+        updateClock();
+        updateEvening(false);
+        updateSleepChip();
+        if (wall != null) { wall.resume(); Glass.setSource(wall); Glass.start(); }
+        updateAtmosphere();
+        if (!hasStartedOnce) {
+            hasStartedOnce = true;
+            loadWeather();
+            loadNuvio();
+            loadTrending();
+            loadLiveNow(false);
+        } else {
+            // Returning from a film or app: let the cached Home frame paint immediately, then stagger refreshes.
+            U.MAIN.postDelayed(staggerNuvio, 240);
+            U.MAIN.postDelayed(staggerTrend, 560);
+            U.MAIN.postDelayed(staggerLiveWeather, 880);
+        }
+        if (spotBtn != null && spotBtn.hasFocus()) { U.MAIN.removeCallbacks(trendTick); U.MAIN.postDelayed(trendTick, trendMs()); }
+        U.MAIN.removeCallbacks(idleTick);
+        U.MAIN.postDelayed(idleTick, 10000);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        lastInput = System.currentTimeMillis();
+        updateAtmospherePause();
+        if (hasStartedOnce && nuvioAt > 0 && System.currentTimeMillis() - nuvioAt > 45000) {
+            U.MAIN.removeCallbacks(staggerNuvio);
+            U.MAIN.postDelayed(staggerNuvio, 240);
+        }
+        if (hasStartedOnce && liveNowAt > 0 && (System.currentTimeMillis() - liveNowAt > 5 * 60_000L || (liveNow != null && !liveNow.isCurrent()))) {
+            U.MAIN.removeCallbacks(staggerLiveWeather);
+            U.MAIN.postDelayed(staggerLiveWeather, 600);
+        }
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        stopLivePreview();
+        stopDockMove(); // leaving Home ends moving an app
+        if (searchSheet != null) searchSheet.stopVoiceListening();
+    }
+
+    @Override protected void onStop() {
+        super.onStop();
+        started = false;
+        if (wall != null) wall.pause();
+        if (atmosphere != null) atmosphere.setPaused(true, false);
+        stopGif();
+        stopLivePreview();
+        U.MAIN.removeCallbacks(idleTick);
+        U.MAIN.removeCallbacks(resumeWall);
+        U.MAIN.removeCallbacks(trendTick);
+        U.MAIN.removeCallbacks(ambientShiftTick);
+        U.MAIN.removeCallbacks(staggerNuvio);
+        U.MAIN.removeCallbacks(staggerTrend);
+        U.MAIN.removeCallbacks(staggerLiveWeather);
+        Glass.stop();
+        unregisterReceivers();
+        if (ambient) exitAmbient(false);
+    }
+
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_UI_HIDDEN) {
+            // Home is out of sight (a film is playing): hand back cached pictures and animations.
+            Img.clear();
+            stopGif();
+        }
+    }
+
+    @Override protected void onDestroy() {
+        super.onDestroy();
+        if (searchSheet != null) searchSheet.destroyVoice();
+        if (prefs != null) prefs.unregisterOnSharedPreferenceChangeListener(this); // null for a stray copy
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        applyIntentExtras(intent);
+        if (glassMenu != null && glassMenu.isOpen()) glassMenu.dismiss(false);
+        if (searchSheet != null && searchSheet.isOpen()) searchSheet.dismiss();
+        if (detailsSheet != null && detailsSheet.isOpen()) detailsSheet.dismiss();
+        if (ambient) exitAmbient(true);
+        if (cinemaDock && shelvesOpen) setShelvesOpen(false, false);
+        focusDefault();
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == REQ_VOICE && res == RESULT_OK && data != null) {
+            java.util.ArrayList<String> matches = data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
+            if (matches != null && !matches.isEmpty() && searchSheet != null) {
+                searchSheet.setVoiceQuery(matches.get(0));
+            }
+        }
+    }
+
+    @Override public void onBackPressed() {
+        if (glassMenu != null && glassMenu.handleBack()) return;
+        // Details opens on top of Search (a result, a person), so it closes first and Search stays with its results.
+        if (detailsSheet != null && detailsSheet.handleBack()) return;
+        if (searchSheet != null && searchSheet.handleBack()) return;
+        if (ambient) { exitAmbient(true); return; }
+        if (cinemaDock && shelvesOpen) { setShelvesOpen(false, true); return; }
+        View f = getCurrentFocus();
+        if (f != null && f.getId() != defaultFocusId) focusDefault();
+        else if (prefs.getInt(U.P_AMBIENT_MIN, 0) > 0) enterAmbient();
+    }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        lastInput = System.currentTimeMillis();
+        if (e.getAction() == KeyEvent.ACTION_DOWN) { firstKeyDone = true; inputVersion++; }
+        if (ambient) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN) {
+                int k = e.getKeyCode();
+                if (k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN || k == KeyEvent.KEYCODE_VOLUME_MUTE) return super.dispatchKeyEvent(e);
+                exitAmbient(true);
+                swallowUp = true;
+            }
+            return true;
+        }
+        if (U.isNetflixButton(e)) return true; // see U.isNetflixButton
+        if (swallowUp && e.getAction() == KeyEvent.ACTION_UP) { swallowUp = false; return true; }
+        if (e.getAction() == KeyEvent.ACTION_DOWN) {
+            if (wall != null) wall.pause();
+            U.MAIN.removeCallbacks(resumeWall);
+            U.MAIN.postDelayed(resumeWall, 1500);
+        }
+        if (e.getAction() == KeyEvent.ACTION_DOWN) {
+            if ((glassMenu != null && glassMenu.isOpen())
+                    || (detailsSheet != null && detailsSheet.isOpen())
+                    || (searchSheet != null && searchSheet.isOpen())) {
+                return super.dispatchKeyEvent(e);
+            }
+            int code = e.getKeyCode();
+            View f = getCurrentFocus();
+            if (movingPkg != null && dockMoveKey(code, f)) return true;
+            // Deterministic Top-Bar <-> Spotlight / Shelves D-pad routing
+            if (code == KeyEvent.KEYCODE_DPAD_DOWN && f != null && topBarBtns.contains(f)) {
+                if (cinemaDock && shelvesOpen) {
+                    View target = firstShelfItem();
+                    if (target != null) { target.requestFocus(); return true; }
+                } else if (spotReady()) {
+                    spotRow.setVisibility(View.VISIBLE);
+                    spotBtn.requestFocus();
+                    return true;
+                }
+            }
+            if (code == KeyEvent.KEYCODE_DPAD_UP && f == spotBtn && searchBtn != null) {
+                searchBtn.requestFocus();
+                return true;
+            }
+            if (cinemaDock) {
+                if (!shelvesOpen) {
+                    if (code == KeyEvent.KEYCODE_DPAD_DOWN && f == spotBtn && dockRow != null && dockRow.getChildCount() > 0) {
+                        dockRow.getChildAt(0).requestFocus();
+                        return true;
+                    }
+                    if (f != null && f.getParent() == dockRow) {
+                        // The dock ends at its first and last tile: Left/Right there would leak up to More info or Search.
+                        if ((code == KeyEvent.KEYCODE_DPAD_LEFT && f == dockEnd(true))
+                                || (code == KeyEvent.KEYCODE_DPAD_RIGHT && f == dockEnd(false))) {
+                            return true;
+                        }
+                        if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                            setShelvesOpen(true, true);
+                            return true;
+                        }
+                        if (code == KeyEvent.KEYCODE_DPAD_UP && spotReady()) {
+                            spotRow.setVisibility(View.VISIBLE);
+                            spotBtn.requestFocus();
+                            return true;
+                        }
+                    }
+                } else {
+                    LinearLayout topShelf = cwBlock.getVisibility() == View.VISIBLE && cwRow.getChildCount() > 0 ? cwRow
+                            : (wlBlock != null && wlBlock.getVisibility() == View.VISIBLE && wlRow.getChildCount() > 0 ? wlRow : svcRow);
+                    if (code == KeyEvent.KEYCODE_DPAD_UP && f != null && f.getParent() == topShelf) {
+                        setShelvesOpen(false, true);
+                        return true;
+                    }
+                }
+            } else if (code == KeyEvent.KEYCODE_DPAD_UP && spotReady()) {
+                LinearLayout topRow = prefs.getBoolean(U.P_APPS_FIRST, true) ? appsRow : svcRow;
+                LinearLayout first = cwBlock.getVisibility() == View.VISIBLE && cwRow.getChildCount() > 0 ? cwRow
+                        : (wlBlock != null && wlBlock.getVisibility() == View.VISIBLE && wlRow.getChildCount() > 0 ? wlRow : topRow);
+                if (f != null && f.getParent() == first) {
+                    spotRow.setVisibility(View.VISIBLE);
+                    spotBtn.requestFocus();
+                    return true;
+                }
+            }
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
+    @Override public void onSharedPreferenceChanged(SharedPreferences p, String key) {
+        // pin_ flags only mirror the saved dock order (U.P_DOCK_ORDER redraws the dock once).
+        if (key == null || key.startsWith("last_") || key.startsWith("count_") || key.startsWith("pin_") || key.equals("svc")) return;
+        if ("edge".equals(key) || "theme".equals(key) || "art_colours".equals(key)
+                || U.P_APPS_FIRST.equals(key) || U.P_CINEMA_DOCK.equals(key)) {
+            V.loadTheme(this);
+            build(true);
+            if (started) startBackground();
+            fillRows();
+        } else if (U.P_BRIGHT_SVC.equals(key)) {
+            setShadeLevel(1f);
+        } else if ("weather".equals(key)) {
+            weatherAt = 0;
+            loadWeather();
+        } else if (U.P_ATMOSPHERE.equals(key)) {
+            updateAtmosphere();
+        } else if (U.P_POSTER_LABELS.equals(key)) {
+            fillWatchlist();
+            if (wlRow != null) V.unclip(wlRow);
+        } else if (U.P_HERO_SECS.equals(key)) {
+            if (spotBtn != null && spotBtn.hasFocus()) {
+                U.MAIN.removeCallbacks(trendTick);
+                U.MAIN.postDelayed(trendTick, trendMs());
+            }
+        } else if ("evening".equals(key)) {
+            updateEvening(true);
+        } else if (Sleep.P_AT.equals(key)) {
+            updateSleepChip();
+        } else if (U.P_CLOCK_24H.equals(key)) {
+            updateClock();
+            updateSleepChip();
+        } else if (U.P_SPOT_TYPE.equals(key) || U.P_SPOT_MIN_RATING.equals(key)) {
+            trendIdx = 0;
+            loadTrending();
+        } else if (U.P_HERO_FILL.equals(key) || "tmdb_key".equals(key) || U.P_NUVIO_PKG.equals(key)) {
+            if (U.P_NUVIO_PKG.equals(key)) U.clearNuvioCache();
+            loadNuvio();
+            loadTrending();
+            fillRows();
+        } else if (Watchlist.PREF_KEY.equals(key)) {
+            fillWatchlist();
+            if (wlRow != null) V.unclip(wlRow);
+        } else if (U.P_DOCK_ORDER.equals(key)) {
+            fillApps();
+        } else if (key.startsWith("cat_") || key.startsWith("hide_")) {
+            loadApps();
+        } else if (key.startsWith("svc_hide_") || key.startsWith("svc_pin_")) {
+            fillServices();
+            V.unclip(svcRow);
+        }
+    }
+
+    private void applyIntentExtras(Intent i) {
+        if (i == null) return;
+        // Secrets and setup values are handled only by the DUMP-protected ConfigReceiver.
+        String os = i.getStringExtra("open_service");
+        if (os != null) startActivity(new Intent(this, ServiceActivity.class).putExtra("service", os));
+        if (i.getBooleanExtra(EXTRA_ALL_APPS, false)) {
+            i.removeExtra(EXTRA_ALL_APPS); // once: not again when Home is recreated with this intent
+            startActivity(new Intent(this, AllAppsActivity.class));
+        }
+    }
+
+    private void askPermissions() {
+        List<String> need = new ArrayList<>();
+        for (String p : new String[] {Manifest.permission.READ_EXTERNAL_STORAGE,
+                "com.android.providers.tv.permission.READ_EPG_DATA", "android.permission.READ_TV_LISTINGS"}) {
+            if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) need.add(p);
+        }
+        if (!need.isEmpty()) try { requestPermissions(need.toArray(new String[0]), 7); } catch (Throwable ignored) {}
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(code, perms, results);
+        if (code == REQ_MIC_PERM) {
+            if (results != null && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+                startVoiceSearch();
+            } else {
+                Toast.makeText(this, "Allow microphone permission to use voice search", Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
+        loadNuvio();
+    }
+
+    // ================================================================== build
+
+    private void build() { build(false); }
+
+    /**
+     * Builds Home. restyle: a theme or layout setting changed. Then the backdrop (artwork, shade and weather
+     * layer) stays as it is and the hero keeps its title, so the change shows no empty frame and no greeting.
+     */
+    private void build(boolean restyle) {
+        EDGE = V.edge(this);
+        stopLivePreview();
+        final boolean keep = restyle && !ambient && wall != null && wall.hasImage()
+                && shade != null && heroScrim != null && atmosphere != null;
+        final HeroState replay = keep ? lastHero : null;
+        // Settings is opened from the gear: after a restyle, focus goes back to the same top-bar button
+        // (not to More info, which would start the spotlight turning behind the Settings panel).
+        final int barFocus = restyle ? topBarBtns.indexOf(getCurrentFocus()) : -1;
+        if (keep) {
+            for (int i = root.getChildCount() - 1; i >= 0; i--) {
+                View c = root.getChildAt(i);
+                if (c != wall && c != shade && c != heroScrim && c != atmosphere) root.removeViewAt(i);
+            }
+        } else {
+            root.removeAllViews();
+            root.setBackgroundColor(V.BG);
+            wall = null;
+            shadeLevel = 1f;
+        }
+        heroKey = null;
+        displayedHeroKey = null;
+        displayedTrendItem = null;
+        ambient = false;
+        ambientArtToken++;
+        ambientArtShown = false;
+        U.MAIN.removeCallbacks(ambientArtTick);
+        U.MAIN.removeCallbacks(ambientShiftTick);
+        V.artAccent = null;
+
+        if (!keep) {
+            wall = new HeroWall(this);
+            wall.setDriftMs(24000);
+            root.addView(wall, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+        }
+        Glass.setSource(wall);
+        liveVideo = null;
+        livePlaying = false;
+        evening = eveningNow();
+        wall.setTone(evening ? 1f : 0f);
+
+        if (!keep) {
+            shade = new Shade(this);
+            root.addView(shade, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+            shade.set(V.BG, null);
+
+            // Localized soft scrim behind hero text when brighter service backdrops are active
+            heroScrim = new View(this);
+            heroScrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.BL_TR,
+                    new int[] {0xB80A0C10, 0x550A0C10, 0x000A0C10}));
+            heroScrim.setAlpha(0f);
+            root.addView(heroScrim, U.flp(V.dp(660), V.dp(340), Gravity.BOTTOM | Gravity.START));
+
+            // 30fps Canvas ambient weather & seasonal Atmosphere layer (behind UI pills & text)
+            atmosphere = new AtmosphereView(this);
+            root.addView(atmosphere, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+        }
+
+        ui = new FrameLayout(this);
+        root.addView(ui, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+        // Let the frosted cards carry contrast; preserve Home's artwork lightness behind the shelves.
+        shelvesScrim = new View(this);
+        shelvesScrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {0x0006080C, 0x0006080C, 0x0806080C, 0x1A06080C}));
+        shelvesScrim.setAlpha(0f);
+        ui.addView(shelvesScrim, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+        Glass.clearHosts();
+        buildTopBar();
+
+        buildAmbientOverlay();
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setClipChildren(false);
+        col.setClipToPadding(false);
+        ui.addView(col, U.flp(U.MATCH, U.WRAP, Gravity.BOTTOM, 0, 0, 0, 0));
+        col.setPadding(0, 0, 0, V.dp(22 + (EDGE - 48) / 2));
+        cinemaDock = prefs.getBoolean(U.P_CINEMA_DOCK, true);
+        buildHero(col);
+        shelvesOpen = false;
+        dockArea = null; dockRow = null; shelvesBox = null; dockCaption = null; dockPillView = null; dockSnow = null; heroGap = null;
+        if (cinemaDock) {
+            heroGap = space(18);
+            col.addView(heroGap);
+            buildCinemaDock(col);
+        } else {
+            heroGap = space(18);
+            col.addView(heroGap);
+            buildContinue(col);
+            buildWatchlist(col);
+            if (prefs.getBoolean(U.P_APPS_FIRST, true)) {
+                buildApps(col);
+                col.addView(space(14));
+                buildServices(col);
+            } else {
+                buildServices(col);
+                col.addView(space(14));
+                buildApps(col);
+            }
+        }
+        V.unclip(root);
+        detailsSheet = new DetailsSheet(this, root, true, () -> {
+            // Opened from Search and closed with Back: return to the search results, not to Home.
+            boolean backToSearch = searchUnderDetails && searchSheet != null && detailsSheet != null && detailsSheet.closedByBack();
+            searchUnderDetails = false;
+            if (backToSearch) {
+                lastDetailsFocus = null;
+                lastDetailsRow = null;
+                searchSheet.reopen();
+                updateAtmospherePause();
+                return;
+            }
+            updateAtmospherePause();
+            View target = detailsReturnTarget();
+            lastDetailsFocus = null;
+            lastDetailsRow = null;
+            if (target != null) target.post(target::requestFocus);
+        });
+        searchSheet = new SearchSheet(this, root, new SearchSheet.Callbacks() {
+            @Override public List<Apps.App> installedApps() { return apps; }
+            @Override public void onVoiceRequest() { startVoiceSearch(); }
+            @Override public void onOpenTitle(Nuvio.Item item) { openDetails(item); searchUnderDetails = true; }
+            @Override public void onOpenPerson(long id, String name, String photoUrl, String role) {
+                View f = getCurrentFocus();
+                lastDetailsFocus = f != null && f.isAttachedToWindow() ? f : searchBtn != null ? searchBtn : spotBtn;
+                if (detailsSheet != null) detailsSheet.showPerson(id, name, photoUrl, role);
+                searchUnderDetails = true;
+                updateAtmospherePause();
+            }
+            @Override public void onDismiss() {
+                updateAtmospherePause();
+                View target = searchBtn != null ? searchBtn : spotBtn;
+                if (target != null) target.post(target::requestFocus);
+            }
+        });
+        glassMenu = new GlassMenu(this, root, this::updateAtmospherePause);
+        if (keep) {
+            // The kept shade moves to the new theme's colour; the glow and accent stay with the artwork.
+            setAccent(prefs.getBoolean("art_colours", true) ? lastArtRaw : null);
+        }
+        if (replay == null) showGreeting();
+        else if ("greet".equals(replay.key)) showGreeting(true);
+        else setHeroNow(replay.key, replay.label, replay.title, replay.logoUrl, replay.line,
+                replay.progress, replay.remaining, replay.art, true);
+        updateClock();
+        updateSleepChip();
+        updateAtmosphere();
+        loadWeather();
+        if (barFocus >= 0 && barFocus < topBarBtns.size()) topBarBtns.get(barFocus).requestFocus();
+    }
+
+    /** Where focus goes when Details closes: the tile it was opened from. If Continue watching or the Watchlist was
+     *  redrawn meanwhile (Nuvio refreshed), the same title in that row, else the tile in its place. */
+    private View detailsReturnTarget() {
+        View t = lastDetailsFocus;
+        if (t != null && t.isAttachedToWindow() && t.isShown()) return t;
+        ViewGroup row = lastDetailsRow;
+        if (row != null && row.isAttachedToWindow() && row.isShown() && row.getChildCount() > 0) {
+            View same = lastDetailsTag == null ? null : row.findViewWithTag(lastDetailsTag);
+            if (same != null && same.getParent() == row) return same;
+            if (lastDetailsIndex >= 0) return row.getChildAt(Math.min(lastDetailsIndex, row.getChildCount() - 1));
+        }
+        if (cinemaDock && shelvesOpen) { View s = firstShelfItem(); if (s != null) return s; }
+        return spotBtn;
+    }
+
+    /** The open details sheet was opened from Search (which waits, hidden, to come back on Back). */
+    private boolean searchUnderDetails;
+
+    /** The row a Details sheet was opened from, with the tile's tag and place, to find it again after a redraw. */
+    private ViewGroup lastDetailsRow;
+    private Object lastDetailsTag;
+    private int lastDetailsIndex;
+
+    private void openDetails(Nuvio.Item item) {
+        if (item == null || detailsSheet == null) return;
+        searchUnderDetails = false;
+        View f = getCurrentFocus();
+        lastDetailsFocus = (f != null && f.isAttachedToWindow()) ? f : spotBtn;
+        lastDetailsRow = f != null && f.getParent() instanceof ViewGroup ? (ViewGroup) f.getParent() : null;
+        lastDetailsTag = f == null ? null : f.getTag();
+        lastDetailsIndex = lastDetailsRow == null ? -1 : lastDetailsRow.indexOfChild(f);
+        detailsSheet.show(item);
+        updateAtmospherePause();
+    }
+
+    /** Updates live Atmosphere particles, top-bar holiday greeting, and Cinema Dock snow rim. */
+    private void updateAtmosphere() {
+        int mode = prefs.getInt(U.P_ATMOSPHERE, AtmosphereView.MODE_OFF);
+        int eff = AtmosphereView.resolveEffect(mode, lastWeatherCode, lastWeatherCode >= 0, lastWeatherDay);
+        if (atmosphere != null) atmosphere.setEffect(eff);
+        String greet = AtmosphereView.specialGreeting(mode);
+        boolean showGreet = !TextUtils.isEmpty(greet);
+        if (atmoGreetingDiv != null) atmoGreetingDiv.setVisibility(showGreet ? View.VISIBLE : View.GONE);
+        if (atmoGreeting != null) {
+            atmoGreeting.setText(showGreet ? greet : "");
+            atmoGreeting.setVisibility(showGreet ? View.VISIBLE : View.GONE);
+        }
+        if (dockSnow != null) {
+            dockSnow.setAlpha(AtmosphereView.hasSnowRim(eff) ? 255 : 0);
+            if (dockPillView != null) dockPillView.invalidate();
+        }
+        updateAtmospherePause();
+    }
+
+    private void updateAtmospherePause() {
+        if (atmosphere == null) return;
+        boolean pause = !started || ambient
+                || (detailsSheet != null && detailsSheet.isOpen())
+                || (searchSheet != null && searchSheet.isOpen());
+        atmosphere.setPaused(pause, started);
+    }
+
+    private View space(float dp) {
+        View v = new View(this);
+        v.setLayoutParams(new LinearLayout.LayoutParams(1, V.dp(dp)));
+        return v;
+    }
+
+    // ------------------------------------------------------------------ top bar
+
+    /** Dark hairline that keeps the top bar's clear glass visible over bright artwork. */
+    private static final int TOP_BAR_EDGE = 0x2E000000;
+
+    private void buildTopBar() {
+        final float barH = 28;
+        FrameLayout bar = new FrameLayout(this);
+        bar.setClipChildren(false);
+        ui.addView(bar, U.flp(U.MATCH, V.dp(barH), Gravity.TOP, 0, 0, 0, 0));
+        ((FrameLayout.LayoutParams) bar.getLayoutParams()).topMargin = V.dp(26 + (EDGE - 48) / 2);
+        bar.setPadding(V.dp(EDGE), 0, V.dp(EDGE), 0);
+
+        // Left: compact Apple-style liquid-glass capsule (clock + weather)
+        LinearLayout cap = U.row(this);
+        cap.setGravity(Gravity.CENTER_VERTICAL);
+        cap.setPadding(V.dp(13), 0, V.dp(14), 0);
+        Glass.Panel capGlass = new Glass.Panel(cap, V.dp(barH / 2f) / U.k, 0x06080C12, 14);
+        capGlass.setEdge(TOP_BAR_EDGE);
+        cap.setBackground(capGlass);
+        cap.setElevation(0f);
+        clock = V.text(this, "", 13.5f, 600, V.TEXT);
+        clock.setLetterSpacing(0.01f);
+        clock.setShadowLayer(V.dpf(3), 0, V.dpf(1), 0x80000000);
+        cap.addView(clock);
+        weatherDivider = new View(this);
+        weatherDivider.setBackgroundColor(0x3DFFFFFF);
+        weatherDivider.setVisibility(View.GONE);
+        cap.addView(weatherDivider, lp(V.dp(1), V.dp(12), 10, 0, 9, 0));
+        weatherIcon = new WeatherGlyph(this);
+        weatherIcon.setVisibility(View.GONE);
+        cap.addView(weatherIcon, lp(V.dp(16), V.dp(16), 0, 0, 5, 0));
+        weatherText = V.text(this, "", 13, 600, V.TEXT);
+        weatherText.setShadowLayer(V.dpf(3), 0, V.dpf(1), 0x80000000);
+        cap.addView(weatherText);
+        atmoGreetingDiv = new View(this);
+        atmoGreetingDiv.setBackgroundColor(0x3DFFFFFF);
+        atmoGreetingDiv.setVisibility(View.GONE);
+        cap.addView(atmoGreetingDiv, lp(V.dp(1), V.dp(12), 10, 0, 9, 0));
+        atmoGreeting = V.text(this, "", 10.5f, 600, 0xF2FFE6B8);
+        atmoGreeting.setSingleLine(true);
+        atmoGreeting.setShadowLayer(V.dpf(3), 0, V.dpf(1), 0x80000000);
+        atmoGreeting.setVisibility(View.GONE);
+        cap.addView(atmoGreeting);
+        LinearLayout left = U.row(this);
+        left.setGravity(Gravity.CENTER_VERTICAL);
+        left.setClipChildren(false);
+        left.addView(cap, new LinearLayout.LayoutParams(U.WRAP, V.dp(barH)));
+        // Sleep timer: interactive moon capsule with the target time (only while a timer is set).
+        sleepChip = U.row(this);
+        sleepChip.setId(View.generateViewId());
+        sleepChip.setFocusable(true);
+        sleepChip.setFocusableInTouchMode(true);
+        sleepChip.setContentDescription("Sleep timer");
+        sleepChip.setGravity(Gravity.CENTER_VERTICAL);
+        sleepChip.setPadding(V.dp(11), 0, V.dp(12), 0);
+        final Glass.Panel sleepGlass = new Glass.Panel(sleepChip, V.dp(barH / 2f) / U.k, 0x06080C12, 14);
+        sleepGlass.setEdge(TOP_BAR_EDGE);
+        sleepChip.setBackground(sleepGlass);
+        sleepChip.setOnFocusChangeListener((v, has) -> {
+            if (has) {
+                GradientDrawable focus = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[] {0x24FFFFFF, 0x620C1018});
+                focus.setCornerRadius(V.dpf(barH / 2f));
+                focus.setStroke(Math.max(1, V.dp(1.5f)), V.FOCUS);
+                sleepChip.setBackground(focus);
+            } else {
+                sleepChip.setBackground(sleepGlass);
+            }
+            sleepChip.animate().scaleX(has ? 1.05f : 1f).scaleY(has ? 1.05f : 1f).setDuration(V.FOCUS_MS).start();
+        });
+        sleepChip.setOnClickListener(v -> openSleepMenu());
+        Icon moonIcon = new Icon(this, Icon.MOON);
+        moonIcon.setColor(V.TEXT);
+        moonIcon.setShadow(V.dpf(3), V.dpf(1), 0x80000000);
+        sleepChip.addView(moonIcon, lp(V.dp(13), V.dp(13), 0, 0, 6, 0));
+        sleepChipText = V.text(this, "", 13.5f, 600, V.TEXT);
+        sleepChipText.setShadowLayer(V.dpf(3), 0, V.dpf(1), 0x80000000);
+        sleepChip.addView(sleepChipText);
+        sleepChip.setVisibility(View.GONE);
+        left.addView(sleepChip, lp(U.WRAP, V.dp(barH), 8, 0, 0, 0));
+        bar.addView(left, U.flp(U.WRAP, V.dp(barH), Gravity.START | Gravity.CENTER_VERTICAL));
+
+        // Right: ultra-clear Liquid Glass circular icon buttons aligned with the left capsule
+        LinearLayout right = U.row(this);
+        right.setGravity(Gravity.CENTER_VERTICAL);
+        right.setClipChildren(false);
+        topBarBtns.clear();
+        topBarBtns.add(sleepChip);
+        showHdmi = hasHdmiInput();
+        searchBtn = glassIconButton(new Icon(this, Icon.SEARCH), "Search", barH, v -> {
+            if (searchSheet != null) { searchSheet.show(); updateAtmospherePause(); }
+        });
+        topBarBtns.add(searchBtn);
+        searchBtn.setId(View.generateViewId());
+        searchBtn.setNextFocusLeftId(searchBtn.getId());
+        sleepChip.setNextFocusLeftId(sleepChip.getId());
+        sleepChip.setNextFocusRightId(searchBtn.getId());
+        right.addView(searchBtn, new LinearLayout.LayoutParams(V.dp(barH), V.dp(barH)));
+        if (showHdmi) {
+            View hdmiBtn = glassIconButton(new Icon(this, Icon.HDMI), "HDMI", barH, v -> openHdmi());
+            topBarBtns.add(hdmiBtn);
+            right.addView(hdmiBtn, lp(V.dp(barH), V.dp(barH), 8, 0, 0, 0));
+        }
+        View settingsBtn = glassIconButton(new Icon(this, Icon.GEAR), "Vesper settings", barH, v -> startActivity(new Intent(this, SettingsActivity.class)));
+        topBarBtns.add(settingsBtn);
+        settingsBtn.setId(View.generateViewId());
+        settingsBtn.setNextFocusRightId(settingsBtn.getId());
+        right.addView(settingsBtn, lp(V.dp(barH), V.dp(barH), 8, 0, 0, 0));
+        bar.addView(right, U.flp(U.WRAP, V.dp(barH), Gravity.END | Gravity.CENTER_VERTICAL));
+    }
+
+    private void startVoiceSearch() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            try {
+                requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQ_MIC_PERM);
+            } catch (Throwable t) {
+                Toast.makeText(this, "Allow microphone permission in App info for voice search", Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
+        if (searchSheet != null && android.speech.SpeechRecognizer.isRecognitionAvailable(this)) {
+            searchSheet.toggleVoiceListening();
+            return;
+        }
+        try {
+            Intent vi = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            vi.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            vi.putExtra(android.speech.RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+            vi.putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 5);
+            vi.putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Search movies, series, actors or apps");
+            startActivityForResult(vi, REQ_VOICE);
+        } catch (Throwable t) {
+            Toast.makeText(this, "Voice search isn't available — type in the search box", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void initWallWidth() {
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+            am.getMemoryInfo(mi);
+            WALL_W = mi.totalMem >= (2L << 30) ? 1920 : 1280;
+        } catch (Throwable ignored) {
+            WALL_W = 1280;
+        }
+    }
+
+    private boolean hasHdmiInput() {
+        if (U.isXgimi()) return true;
+        try {
+            TvInputManager tim = (TvInputManager) getSystemService(TV_INPUT_SERVICE);
+            if (tim != null) for (TvInputInfo info : tim.getTvInputList()) {
+                if (info.isPassthroughInput() && info.getType() == TvInputInfo.TYPE_HDMI) return true;
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    /** Original clear navigation glass with Cinema Glass's neutral focus edge. */
+    private View glassIconButton(final Icon icon, String label, final float sizeDp, View.OnClickListener onClick) {
+        final FrameLayout b = new FrameLayout(this);
+        b.setFocusable(true);
+        b.setFocusableInTouchMode(true);
+        b.setContentDescription(label);
+        final float r = sizeDp / 2f;
+        final Glass.Panel glassBg = new Glass.Panel(b, V.dp(r) / U.k, 0x06080C12, 14);
+        glassBg.setEdge(TOP_BAR_EDGE);
+        b.setBackground(glassBg);
+        b.setElevation(0f);
+        // Same 12dp glyph as before; the padding gives its shadow room so it is not cut off.
+        icon.setPadding(V.dp(3), V.dp(3), V.dp(3), V.dp(3));
+        b.addView(icon, U.flp(V.dp(18), V.dp(18), Gravity.CENTER));
+        icon.setColor(V.TEXT);
+        icon.setShadow(V.dpf(3), V.dpf(1), 0x80000000); // same shadow as the clock text
+        b.setOnFocusChangeListener((v, has) -> {
+            if (has) {
+                GradientDrawable focus = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[] {0x28FFFFFF, 0x760C1018});
+                focus.setCornerRadius(V.dpf(r));
+                focus.setStroke(Math.max(1, V.dp(1.5f)), V.FOCUS);
+                b.setBackground(focus);
+                icon.setColor(V.TEXT);
+            } else {
+                b.setBackground(glassBg);
+                icon.setColor(V.TEXT);
+            }
+            b.animate().scaleX(has ? 1.06f : 1f).scaleY(has ? 1.06f : 1f).setDuration(V.FOCUS_MS).start();
+        });
+        b.setOnClickListener(onClick);
+        return b;
+    }
+
+    private LinearLayout.LayoutParams lp(int w, int h, float l, float t, float r, float b) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, h);
+        p.setMargins(V.dp(l), V.dp(t), V.dp(r), V.dp(b));
+        return p;
+    }
+
+    // ------------------------------------------------------------------ hero
+
+    private void buildHero(LinearLayout col) {
+        hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.VERTICAL);
+        hero.setPadding(V.dp(EDGE), 0, V.dp(EDGE), 0);
+        heroLabel = V.caps(this, "", 10, V.cinemaAccent());
+        heroLabel.setShadowLayer(V.dpf(8), 0, V.dpf(1.5f), 0xB3000000);
+        hero.addView(heroLabel);
+        heroLogo = V.image(this, ImageView.ScaleType.FIT_START);
+        heroLogo.setAdjustViewBounds(true);
+        heroLogo.setMaxHeight(V.dp(92));
+        heroLogo.setMaxWidth(V.dp(440));
+        heroLogo.setVisibility(View.GONE);
+        hero.addView(heroLogo, lp(U.WRAP, U.WRAP, 0, 8, 0, 0));
+        heroTitle = V.text(this, "", 42, 800, V.TEXT);
+        heroTitle.setLetterSpacing(-0.03f);
+        heroTitle.setMaxLines(2);
+        heroTitle.setEllipsize(TextUtils.TruncateAt.END);
+        heroTitle.setLineSpacing(0, 0.94f);
+        heroTitle.setMaxWidth(V.dp(560));
+        heroTitle.setShadowLayer(V.dpf(12), 0, V.dpf(2.5f), 0xBF000000);
+        hero.addView(heroTitle, lp(U.WRAP, U.WRAP, 0, 6, 0, 0));
+        heroLine = V.text(this, "", 13.5f, 400, U.alpha(V.TEXT, 0.85f));
+        V.ellipsize(heroLine);
+        heroLine.setMaxWidth(V.dp(560));
+        heroLine.setShadowLayer(V.dpf(8), 0, V.dpf(1.5f), 0xB3000000);
+        heroLineRow = U.row(this);
+        heroLineRow.setGravity(Gravity.CENTER_VERTICAL);
+        heroLineRow.addView(heroLine);
+        heroChips = U.row(this);
+        heroChips.setGravity(Gravity.CENTER_VERTICAL);
+        heroChips.setVisibility(View.GONE);
+        heroLineRow.addView(heroChips, lp(U.WRAP, U.WRAP, 10, 0, 0, 0));
+        hero.addView(heroLineRow, lp(U.WRAP, U.WRAP, 0, 7, 0, 0));
+        heroProgRow = U.row(this);
+        FrameLayout track = new FrameLayout(this);
+        track.setBackground(V.shape(0x40FFFFFF, 2, 0));
+        heroProgFill = new View(this);
+        heroProgFill.setBackground(V.shape(V.cinemaAccent(), 2, 0));
+        heroProgFill.setPivotX(0);
+        track.addView(heroProgFill, new FrameLayout.LayoutParams(V.dp(120), U.MATCH));
+        heroProgRow.addView(track, new LinearLayout.LayoutParams(V.dp(120), V.dp(2.5f)));
+        heroRemaining = V.text(this, "", 11, 400, U.alpha(V.TEXT, 0.8f));
+        heroRemaining.setShadowLayer(V.dpf(8), 0, V.dpf(1.5f), 0xB3000000);
+        heroProgRow.addView(heroRemaining, lp(U.WRAP, U.WRAP, 9, 0, 0, 0));
+        hero.addView(heroProgRow, lp(U.WRAP, U.WRAP, 0, 9, 0, 0));
+        buildSpotlight();
+        col.addView(hero, new LinearLayout.LayoutParams(U.MATCH, V.dp(cinemaDock ? 180 : 154)));
+        hero.setGravity(Gravity.BOTTOM);
+    }
+
+    /** Hero text glides in: old fades out quickly, new fades in and rises 12 dp. */
+    private Runnable pendingHero;
+
+    private void setHero(final Object key, final String label, final String title, final String logoUrl, final String line,
+                         final float progress, final String remaining, final String art) {
+        if (key != null && key.equals(heroKey)) {
+            if (pendingHero != null) U.MAIN.removeCallbacks(pendingHero);
+            pendingHeroKey = null;
+            return;
+        }
+        if (pendingHero != null) U.MAIN.removeCallbacks(pendingHero);
+        pendingHeroKey = key;
+        pendingHero = () -> setHeroNow(key, label, title, logoUrl, line, progress, remaining, art, false);
+        U.MAIN.postDelayed(pendingHero, heroKey == null && "greet".equals(key) ? 0 : 140);
+    }
+
+    /** The hero as last shown, to put back as it was when a theme change rebuilds Home. */
+    private static final class HeroState {
+        final Object key;
+        final String label, title, logoUrl, line, remaining, art;
+        final float progress;
+
+        HeroState(Object key, String label, String title, String logoUrl, String line, float progress,
+                  String remaining, String art) {
+            this.key = key; this.label = label; this.title = title; this.logoUrl = logoUrl; this.line = line;
+            this.progress = progress; this.remaining = remaining; this.art = art;
+        }
+    }
+    private HeroState lastHero;
+    /** Colour taken from the artwork now shown (null = none, or artwork colours are off). */
+    private Integer lastArtRaw;
+
+    /** instant: show the text at once, without the fade out and glide in (a restyle putting back the same title). */
+    private void setHeroNow(Object key, String label, String title, String logoUrl, String line,
+                            float progress, String remaining, String art, boolean instant) {
+        if (key != null && key.equals(heroKey)) return;
+        heroKey = key;
+        lastHero = new HeroState(key, label, title, logoUrl, line, progress, remaining, art);
+        if (key != null && key.equals(pendingHeroKey)) pendingHeroKey = null;
+        final int token = ++heroToken;
+        final Nuvio.Item renderTrendItem = findTrendItem(key);
+        hero.animate().cancel();
+        final Runnable apply = () -> {
+            if (token != heroToken) return;
+            displayedHeroKey = key;
+            displayedTrendItem = renderTrendItem;
+            heroLabel.setText(label);
+            heroLabel.setTextColor(V.cinemaAccent());
+            int tLen = title == null ? 0 : title.length();
+            float tSp = shelvesOpen ? (tLen > 24 ? 22f : 28f) : (tLen > 30 ? 32f : (tLen > 22 ? 36f : 42f));
+            heroTitle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, V.dpf(tSp));
+            heroTitle.setMaxLines(shelvesOpen ? 1 : 2);
+            heroTitle.setText(title);
+            heroTitle.setVisibility(View.VISIBLE);
+            heroLogo.setVisibility(View.GONE);
+            heroLogo.setImageDrawable(null);
+            heroLine.setText(line == null ? "" : line);
+            U.gone(heroLine, TextUtils.isEmpty(line));
+            fillHeroChips("svc:live".equals(key) ? liveChips : null);
+            U.gone(heroLineRow, TextUtils.isEmpty(line) && heroChips.getVisibility() != View.VISIBLE);
+            heroProgRow.setVisibility(progress > 0 || !TextUtils.isEmpty(remaining) ? View.VISIBLE : View.GONE);
+            heroProgFill.setScaleX(Math.max(0.01f, progress));
+            heroProgFill.setVisibility(progress > 0 ? View.VISIBLE : View.INVISIBLE);
+            ((View) heroProgFill.getParent()).setVisibility(progress > 0 ? View.VISIBLE : View.GONE);
+            heroRemaining.setText(remaining == null ? "" : remaining);
+            boolean isTrend = key instanceof String && ((String) key).startsWith("trend:");
+            heroLogo.setMaxHeight(V.dp(shelvesOpen ? 50 : (isTrend ? 86 : 92)));
+            if (spotRow != null) {
+                spotRow.setVisibility(isTrend || (spotBtn != null && spotBtn.hasFocus()) ? View.VISIBLE : View.GONE);
+            }
+            if (instant) {
+                hero.setTranslationY(0);
+                hero.setAlpha(ambient ? 0f : 1f);
+            } else {
+                hero.setTranslationY(V.dpf(12));
+                hero.animate().alpha(ambient ? 0f : 1f).translationY(0).setStartDelay(60).setDuration(420)
+                        .setInterpolator(new DecelerateInterpolator(1.6f)).withLayer().start();
+            }
+            String effectiveLogo = logoUrl;
+            if (TextUtils.isEmpty(effectiveLogo) && isTrend) effectiveLogo = trendLogo(key);
+            if (!TextUtils.isEmpty(effectiveLogo)) {
+                Img.load(this, effectiveLogo, V.dp(440), bm -> {
+                    if (token != heroToken || bm == null) return;
+                    heroLogo.setImageBitmap(bm);
+                    heroLogo.setVisibility(View.VISIBLE);
+                    heroTitle.setVisibility(View.GONE);
+                });
+            }
+        };
+        if (instant) apply.run();
+        else hero.animate().alpha(0f).setDuration(140).withLayer().withEndAction(apply).start();
+        if (!TextUtils.isEmpty(art)) {
+            lastArt = art;
+            // Full-screen fades are the heaviest thing this GPU draws, so the backdrop only changes once
+            // focus has rested; flicking along a row moves just the text. The colour glow follows after
+            // the backdrop has finished fading, never at the same time.
+            final boolean first = wall == null || !wall.hasImage();
+            final boolean useArtColours = prefs.getBoolean("art_colours", true);
+            final boolean brightSvc = prefs.getBoolean(U.P_BRIGHT_SVC, false)
+                    && key instanceof String && ((String) key).startsWith("svc:");
+            final Context app = getApplicationContext();
+            U.MAIN.postDelayed(() -> {
+                if (token != heroToken) return;
+                U.IMG.execute(() -> {
+                    final Bitmap bm = Img.loadSync(app, art, WALL_W);
+                    if (bm == null) return;
+                    // Pre-extract accent and pre-bake the tiny 160x90 glow off-thread BEFORE showing
+                    // the backdrop so poster and colour glow cross-fade in exact 1:1 lockstep.
+                    final Integer rawColor = useArtColours ? ArtColor.extract(bm) : null;
+                    final Bitmap glowBm = rawColor == null ? null : Shade.bakeGlow(Shade.GLOW_W, Shade.GLOW_H, ArtColor.asGlow(rawColor));
+                    U.MAIN.post(() -> {
+                        if (token != heroToken) return;
+                        if (wall != null) {
+                            wall.show(bm);
+                            if (root.getBackground() != null) root.setBackground(null);
+                            setShadeLevel(brightSvc ? 0.55f : 1f);
+                        }
+                        if (useArtColours) setAccent(rawColor, glowBm);
+                        else lastArtRaw = null;
+                    });
+                });
+            }, first ? 0 : 420);
+        }
+    }
+
+    private void setShadeLevel(float level) {
+        if (level == shadeLevel) return;
+        shadeLevel = level;
+        if (ambient || shade == null) return;
+        shade.animate().cancel();
+        shade.animate().alpha(level).setDuration(700).start();
+        if (heroScrim != null) {
+            heroScrim.animate().cancel();
+            heroScrim.animate().alpha(level < 0.9f ? 1f : 0f).setDuration(700).start();
+        }
+    }
+
+    private void setAccent(Integer raw) { setAccent(raw, null); }
+
+    private void setAccent(Integer raw, Bitmap prebakedGlow) {
+        lastArtRaw = raw;
+        V.artAccent = raw == null ? null : ArtColor.asAccent(raw);
+        shade.set(V.BG, raw == null ? null : ArtColor.asGlow(raw), prebakedGlow, 700);
+        heroLabel.setTextColor(V.cinemaAccent());
+        heroProgFill.setBackground(V.shape(V.cinemaAccent(), 2, 0));
+        Ui.accent = V.cinemaAccent();
+        updateSpotDots();
+        if (spotBtn != null) styleSpotBtn(spotBtn.hasFocus());
+    }
+
+    private void showGreeting() { showGreeting(false); }
+
+    /** instant: put the greeting back at once (a restyle while it was showing), with the time of day brought up to date. */
+    private void showGreeting(boolean instant) {
+        Calendar cal = Calendar.getInstance();
+        String name = prefs.getString(U.P_NAME, "");
+        String hi = U.greeting(cal.get(Calendar.HOUR_OF_DAY)) + (TextUtils.isEmpty(name) ? "" : ", " + name);
+        String label;
+        label = "Vesper";
+        String date = DateFormat.format("EEEE, d MMMM", new Date()).toString();
+        heroKey = null;
+        if (instant) setHeroNow("greet", label, hi, null, date, 0, null, null, true);
+        else setHero("greet", label, hi, null, date, 0, null, null);
+    }
+
+    // ------------------------------------------------------------------ rows
+
+    private TextView header(LinearLayout block, String title) {
+        LinearLayout h = U.row(this);
+        h.setGravity(Gravity.BOTTOM);
+        h.setPadding(V.dp(EDGE), 0, V.dp(EDGE), 0);
+        h.addView(V.caps(this, title, 9.5f, U.alpha(V.TEXT, 0.85f)));
+        TextView extra = V.text(this, "", 9, 500, U.alpha(V.TEXT, 0.45f));
+        h.addView(extra, lp(U.WRAP, U.WRAP, 9, 0, 0, 0));
+        block.addView(h);
+        return extra;
+    }
+
+    private LinearLayout row(LinearLayout block, float spacing) {
+        HorizontalScrollView hs = new AnchoredRow(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.setHorizontalFadingEdgeEnabled(true);
+        hs.setFadingEdgeLength(V.dp(44));
+        hs.setFocusable(false);
+        hs.setClipToPadding(false);
+        LinearLayout r = U.row(this);
+        r.setPadding(V.dp(EDGE), V.dp(6), V.dp(EDGE), V.dp(8));
+        r.setClipChildren(false);
+        r.setTag(spacing);
+        hs.addView(r, new FrameLayout.LayoutParams(U.WRAP, U.WRAP));
+        block.addView(hs, new LinearLayout.LayoutParams(U.MATCH, U.WRAP));
+        return r;
+    }
+
+    private void buildContinue(LinearLayout col) {
+        cwBlock = U.col(this);
+        LinearLayout h = U.row(this);
+        h.setGravity(Gravity.BOTTOM);
+        h.setPadding(V.dp(EDGE), 0, V.dp(EDGE), 0);
+        h.addView(V.caps(this, "Continue watching", 9.5f, U.alpha(V.TEXT, 0.85f)));
+        cwCount = V.text(this, "", 9, 500, U.alpha(V.TEXT, 0.45f));
+        h.addView(cwCount, lp(U.WRAP, U.WRAP, 9, 0, 0, 0));
+        cwTonight = V.text(this, "", 9, 500, U.alpha(V.TEXT, 0.45f));
+        h.addView(cwTonight, lp(U.WRAP, U.WRAP, 7, 0, 0, 0));
+        // Cinema shelves keep their label above the hero title instead of repeating a row heading.
+        if (!cinemaDock) cwBlock.addView(h);
+        cwRow = row(cwBlock, 11);
+        cwBlock.addView(space(8));
+        col.addView(cwBlock, new LinearLayout.LayoutParams(U.MATCH, U.WRAP));
+        cwBlock.setVisibility(View.GONE);
+    }
+
+    private void buildWatchlist(LinearLayout col) {
+        wlBlock = U.col(this);
+        header(wlBlock, "Watchlist").setText("saved");
+        wlRow = row(wlBlock, 8);
+        wlBlock.addView(space(6));
+        col.addView(wlBlock, new LinearLayout.LayoutParams(U.MATCH, U.WRAP));
+        wlBlock.setVisibility(View.GONE);
+    }
+
+    private void buildServices(LinearLayout col) {
+        LinearLayout block = U.col(this);
+        header(block, "Streaming services").setText("on Nuvio");
+        svcRow = row(block, 8);
+        col.addView(block, new LinearLayout.LayoutParams(U.MATCH, U.WRAP));
+    }
+
+    private void buildApps(LinearLayout col) {
+        LinearLayout block = U.col(this);
+        appsRow = row(block, 10);
+        col.addView(block, new LinearLayout.LayoutParams(U.MATCH, U.WRAP));
+    }
+
+    /** Cinema Dock: centered Apple Liquid Glass dock at rest; press Down to slide up Continue Watching & Streaming Services. */
+    private void buildCinemaDock(LinearLayout col) {
+        FrameLayout area = new FrameLayout(this);
+        area.setClipChildren(false);
+        area.setClipToPadding(false);
+
+        dockArea = U.col(this);
+        dockArea.setGravity(Gravity.CENTER_HORIZONTAL);
+        dockArea.setClipChildren(false);
+        dockArea.setClipToPadding(false);
+
+        FrameLayout dockWrap = new FrameLayout(this);
+        dockWrap.setClipChildren(false);
+        dockWrap.setClipToPadding(false);
+
+        LinearLayout dockPill = U.row(this);
+        dockPill.setGravity(Gravity.CENTER_VERTICAL);
+        dockPill.setPadding(V.dp(11), V.dp(7), V.dp(11), V.dp(7));
+        dockPill.setBackground(new Glass.Panel(dockPill, V.dp(20) / U.k, 0x0A0C121A, 34));
+        dockPill.setElevation(0f);
+        dockPill.setClipChildren(false);
+        dockPill.setClipToPadding(false);
+
+        dockRow = U.row(this);
+        dockRow.setGravity(Gravity.CENTER_VERTICAL);
+        dockRow.setClipChildren(false);
+        dockRow.setClipToPadding(false);
+        dockPill.addView(dockRow, new LinearLayout.LayoutParams(U.WRAP, U.WRAP));
+        dockWrap.addView(dockPill, new FrameLayout.LayoutParams(U.WRAP, U.WRAP));
+
+        // Soft frosted ice-white top glow drawn over the dock's full rounded geometry (inset inside the hairline rim)
+        // so the top-left and top-right curves match Glass.Panel's exact 20dp radius pixel-for-pixel.
+        final float dockR = V.dp(20);
+        final float frostH = V.dpf(18);
+        final float rimInset = Math.max(1f, U.f(0.95f));
+        final android.graphics.drawable.Drawable snow = new android.graphics.drawable.Drawable() {
+            private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            private final android.graphics.RectF rf = new android.graphics.RectF();
+            private int alpha = 0;
+            private int lastH = -1;
+            @Override public void draw(android.graphics.Canvas c) {
+                if (alpha <= 0) return;
+                android.graphics.Rect b = getBounds();
+                if (b.width() <= 0 || b.height() <= 0) return;
+                if (lastH != b.height()) {
+                    lastH = b.height();
+                    p.setShader(new android.graphics.LinearGradient(0, b.top, 0, b.top + frostH,
+                            new int[] {0x40EEF6FF, 0x1ADCEEFF, 0x05DCEEFF, 0x00DCEEFF},
+                            new float[] {0f, 0.36f, 0.72f, 1f}, android.graphics.Shader.TileMode.CLAMP));
+                }
+                p.setAlpha(alpha);
+                rf.set(b.left + rimInset, b.top + rimInset, b.right - rimInset, b.bottom - rimInset);
+                float r = Math.max(0f, dockR - rimInset);
+                c.drawRoundRect(rf, r, r, p);
+            }
+            @Override public void setAlpha(int a) { alpha = a; invalidateSelf(); }
+            @Override public void setColorFilter(android.graphics.ColorFilter cf) { p.setColorFilter(cf); }
+            @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+        };
+        dockPill.getOverlay().add(snow);
+        dockPill.addOnLayoutChangeListener((v, left, top, right, bottom, ol, ot, or, ob) ->
+                snow.setBounds(0, 0, Math.max(0, right - left), Math.max(0, bottom - top)));
+        dockSnow = snow;
+        dockPillView = dockPill;
+
+        dockArea.addView(dockWrap, new LinearLayout.LayoutParams(U.WRAP, U.WRAP));
+
+        dockCaption = V.text(this, "\u2193  Continue watching \u00b7 Streaming services", 9.5f, 500, U.alpha(V.TEXT, 0.78f));
+        dockCaption.setGravity(Gravity.CENTER);
+        dockCaption.setShadowLayer(V.dpf(8), 0, V.dpf(1.5f), 0xB3000000);
+        dockArea.addView(dockCaption, lp(U.WRAP, U.WRAP, 0, 8, 0, 0));
+
+        area.addView(dockArea, U.flp(U.MATCH, U.WRAP, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+
+        shelvesBox = U.col(this);
+        shelvesBox.setClipChildren(false);
+        shelvesBox.setClipToPadding(false);
+        buildContinue(shelvesBox);
+        buildWatchlist(shelvesBox);
+        buildServices(shelvesBox);
+        shelvesBox.setVisibility(View.GONE);
+        shelvesBox.setAlpha(0f);
+        area.addView(shelvesBox, U.flp(U.MATCH, U.WRAP, Gravity.BOTTOM));
+
+        col.addView(area, new LinearLayout.LayoutParams(U.MATCH, U.WRAP));
+    }
+
+    private View firstShelfItem() {
+        if (cwBlock != null && cwBlock.getVisibility() == View.VISIBLE && cwRow != null && cwRow.getChildCount() > 0) return cwRow.getChildAt(0);
+        if (wlBlock != null && wlBlock.getVisibility() == View.VISIBLE && wlRow != null && wlRow.getChildCount() > 0) return wlRow.getChildAt(0);
+        if (svcRow != null && svcRow.getChildCount() > 0) return svcRow.getChildAt(0);
+        return null;
+    }
+
+    /** Restores Spotlight hero & backdrop whenever returning from Live TV or Shelves to the Cinema Dock. */
+    private void restoreSpotlightIfNeeded() {
+        if (trend.isEmpty()) return;
+        boolean onTrend = heroKey instanceof String && ((String) heroKey).startsWith("trend:");
+        if (!onTrend) {
+            showTrend(trendIdx);
+            if (spotRow != null) spotRow.setVisibility(View.VISIBLE);
+            if (spotBtn == null || !spotBtn.hasFocus()) U.MAIN.removeCallbacks(trendTick);
+        }
+    }
+
+    private void updateHeroCompact(boolean compact) {
+        if (hero != null && hero.getLayoutParams() != null) {
+            hero.getLayoutParams().height = V.dp(compact ? 112 : 180);
+            hero.requestLayout();
+        }
+        if (heroGap != null && heroGap.getLayoutParams() != null) {
+            heroGap.getLayoutParams().height = V.dp(compact ? 6 : 18);
+            heroGap.requestLayout();
+        }
+        if (heroLogo != null) heroLogo.setMaxHeight(V.dp(compact ? 50 : 86));
+    }
+
+    private void setShelvesOpen(boolean open, boolean animate) {
+        if (!cinemaDock || shelvesBox == null || dockArea == null || shelvesOpen == open) return;
+        shelvesOpen = open;
+        updateHeroCompact(open);
+        if (shelvesScrim != null) {
+            shelvesScrim.animate().cancel();
+            shelvesScrim.animate().alpha(open ? 1f : 0f).setDuration(open ? 260 : 180).start();
+        }
+        if (open) {
+            stopGif();
+            dockArea.animate().cancel();
+            shelvesBox.animate().cancel();
+            if (animate) {
+                dockArea.animate().alpha(0f).translationY(V.dpf(22)).setDuration(180).withEndAction(() -> {
+                    if (shelvesOpen) dockArea.setVisibility(View.GONE);
+                }).start();
+                shelvesBox.setVisibility(View.VISIBLE);
+                shelvesBox.setAlpha(0f);
+                shelvesBox.setTranslationY(V.dpf(24));
+                shelvesBox.animate().alpha(1f).translationY(0f).setDuration(260)
+                        .setInterpolator(new DecelerateInterpolator(1.5f)).start();
+            } else {
+                dockArea.setAlpha(0f);
+                dockArea.setVisibility(View.GONE);
+                shelvesBox.setVisibility(View.VISIBLE);
+                shelvesBox.setAlpha(1f);
+                shelvesBox.setTranslationY(0f);
+            }
+            final View target = firstShelfItem();
+            if (target != null) target.post(target::requestFocus);
+        } else {
+            stopGif();
+            dockArea.animate().cancel();
+            shelvesBox.animate().cancel();
+            if (animate) {
+                shelvesBox.animate().alpha(0f).translationY(V.dpf(22)).setDuration(180).withEndAction(() -> {
+                    if (!shelvesOpen) shelvesBox.setVisibility(View.GONE);
+                }).start();
+                dockArea.setVisibility(View.VISIBLE);
+                dockArea.setAlpha(0f);
+                dockArea.setTranslationY(V.dpf(18));
+                dockArea.animate().alpha(1f).translationY(0f).setDuration(240)
+                        .setInterpolator(new DecelerateInterpolator(1.5f)).start();
+            } else {
+                shelvesBox.setAlpha(0f);
+                shelvesBox.setVisibility(View.GONE);
+                dockArea.setVisibility(View.VISIBLE);
+                dockArea.setAlpha(1f);
+                dockArea.setTranslationY(0f);
+            }
+            restoreSpotlightIfNeeded();
+            final View target = dockRow != null && dockRow.getChildCount() > 0 ? dockRow.getChildAt(0) : spotBtn;
+            if (target != null) target.post(target::requestFocus);
+        }
+    }
+
+    private void updateDockCaption(String focusedName) {
+        if (dockCaption == null) return;
+        if (movingPkg != null && !TextUtils.isEmpty(focusedName)) {
+            dockCaption.setTextColor(V.accent());
+            dockCaption.setText("\u25c0  \u25b6  Move " + focusedName + "  \u00b7  OK when done");
+            return;
+        }
+        if (livePlaying && LIVE_LABEL.equals(focusedName)) focusedName = "OK to watch";
+        boolean has = !TextUtils.isEmpty(focusedName);
+        boolean hasCw = cwBlock != null && cwBlock.getVisibility() == View.VISIBLE;
+        boolean hasWl = wlBlock != null && wlBlock.getVisibility() == View.VISIBLE;
+        String destination = hasCw ? "Continue watching" : hasWl ? "Watchlist" : "Streaming services";
+        dockCaption.setTextColor(U.alpha(V.TEXT, has ? 0.90f : 0.78f));
+        dockCaption.setText(has
+                ? focusedName + "  \u00b7  \u2193 " + destination
+                : "\u2193  " + destination + (hasCw && hasWl ? " \u00b7 Watchlist" : "")
+                        + (hasCw || hasWl ? " \u00b7 Services" : ""));
+    }
+
+    private void refreshDockCaption() {
+        View focus = getCurrentFocus();
+        CharSequence label = focus != null && focus.getParent() == dockRow ? focus.getContentDescription() : null;
+        updateDockCaption(label == null ? null : label.toString());
+    }
+
+    private void addToRow(LinearLayout r, View v) {
+        float sp = (Float) r.getTag();
+        if (v.getId() == View.NO_ID) v.setId(View.generateViewId());
+        LinearLayout.LayoutParams p = v.getLayoutParams() instanceof LinearLayout.LayoutParams
+                ? (LinearLayout.LayoutParams) v.getLayoutParams()
+                : new LinearLayout.LayoutParams(U.WRAP, U.WRAP);
+        p.rightMargin = V.dp(sp);
+        r.addView(v, p);
+    }
+
+    private void fillRows() {
+        if (cwRow == null) return;
+        boolean hadFocus = getCurrentFocus() != null && ui.hasFocus();
+        fillContinue();
+        fillWatchlist();
+        fillServices();
+        fillApps();
+        V.unclip(root);
+        if (cinemaDock) {
+            defaultFocusId = spotReady() ? spotBtn.getId()
+                    : (dockRow != null && dockRow.getChildCount() > 0 ? dockRow.getChildAt(0).getId() : View.NO_ID);
+        } else {
+            defaultFocusId = spotReady() ? spotBtn.getId() : cwRow.getChildCount() > 0 ? cwRow.getChildAt(0).getId()
+                    : svcRow.getChildCount() > 0 ? svcRow.getChildAt(0).getId()
+                    : appsRow.getChildCount() > 0 ? appsRow.getChildAt(0).getId() : View.NO_ID;
+        }
+        if (!hadFocus || (!firstFocusDone && !apps.isEmpty())) {
+            focusDefault();
+            if (!apps.isEmpty()) firstFocusDone = true;
+        }
+    }
+
+    private void focusDefault() {
+        if (defaultFocusId == View.NO_ID) return;
+        if (spotReady() && defaultFocusId == spotBtn.getId()) spotRow.setVisibility(View.VISIBLE);
+        final View v = findViewById(defaultFocusId);
+        if (v != null) v.post(() -> {
+            v.requestFocus();
+            ViewGroup p = (ViewGroup) v.getParent();
+            if (p != null && p.getParent() instanceof HorizontalScrollView) ((HorizontalScrollView) p.getParent()).smoothScrollTo(0, 0);
+        });
+    }
+
+    // --- continue watching (from Nuvio's own Continue Watching list)
+
+    private void fillContinue() {
+        cwRow.removeAllViews();
+        cwItems.clear();
+        if (nuvio != null) for (Nuvio.Item it : nuvio.continueWatching) { if (cwItems.size() < 12) cwItems.add(it); }
+        cwBlock.setVisibility(cwItems.isEmpty() ? View.GONE : View.VISIBLE);
+        int queued = 0;
+        boolean grownSeen = false, kidsLabel = false;
+        for (int i = 0; i < cwItems.size(); i++) {
+            final Nuvio.Item it = cwItems.get(i);
+            final int idx = i;
+            if (it.kids && grownSeen && !kidsLabel) {
+                TextView kl = V.caps(this, "Kids", 9, U.alpha(V.TEXT, 0.55f));
+                kl.setGravity(Gravity.CENTER_VERTICAL);
+                kl.setPadding(V.dp(6), 0, V.dp(2), 0);
+                kl.setLayoutParams(new LinearLayout.LayoutParams(U.WRAP, V.dp(54)));
+                addToRow(cwRow, kl);
+                kidsLabel = true;
+            }
+            if (!it.kids) grownSeen = true;
+            long left = it.durationMs > 0 ? Math.max(0, it.durationMs - it.positionMs) : 0;
+            queued += left / 60000;
+            LinearLayout p = V.pill(this, 54, 6, 17);
+            p.setPadding(V.dp(6), 0, V.dp(12), 0);
+            int cardWidth = V.dp(Math.max(196f, (960f - 2 * EDGE - 33f) / 4f));
+            p.setLayoutParams(new LinearLayout.LayoutParams(cardWidth, V.dp(54)));
+            p.setTag(it.key());
+            styleCw(p, false);
+            FrameLayout thumb = new FrameLayout(this);
+            thumb.setBackground(V.shape(0x1AFFFFFF, 10, 0));
+            V.round(thumb, 10);
+            ImageView iv = V.image(this, ImageView.ScaleType.CENTER_CROP);
+            thumb.addView(iv, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+            Img.load(this, Img.sized(it.cardArt(), "w500"), V.dp(80), b -> { if (b != null) iv.setImageBitmap(b); });
+            if (it.progress() > 0) {
+                View shadeV = Ui.gradient(this, GradientDrawable.Orientation.TOP_BOTTOM, 0x00000000, 0x8C000000);
+                thumb.addView(shadeV, U.flp(U.MATCH, V.dp(14), Gravity.BOTTOM));
+                FrameLayout bar = new FrameLayout(this);
+                bar.setBackground(V.shape(0x40FFFFFF, 0, 0));
+                View fill = new View(this);
+                fill.setBackground(V.shape(V.cinemaAccent(), 0, 0));
+                fill.setPivotX(0);
+                fill.setScaleX(it.progress());
+                bar.addView(fill, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+                thumb.addView(bar, U.flp(U.MATCH, V.dp(2.5f), Gravity.BOTTOM));
+            }
+            p.addView(thumb, new LinearLayout.LayoutParams(V.dp(66), V.dp(42)));
+            LinearLayout tx = U.col(this);
+            TextView t = V.text(this, it.title, 12, 700, V.TEXT);
+            V.ellipsize(t);
+            String sub = !TextUtils.isEmpty(it.episode) ? it.episode : remainingLine(it);
+            TextView s = V.dim(V.text(this, sub == null ? "Movie" : sub, 9.5f, 500, V.TEXT), 0.72f);
+            V.ellipsize(s);
+            // Equal-width cards keep the shelf calm while long titles still ellipsize safely.
+            int tw = cardWidth - V.dp(94);
+            tx.addView(t, new LinearLayout.LayoutParams(tw, U.WRAP));
+            tx.addView(s, lp(tw, U.WRAP, 0, 3, 0, 0));
+            p.addView(tx, lp(U.WRAP, U.WRAP, 10, 0, 0, 0));
+            p.setOnFocusChangeListener((v, has) -> {
+                styleCw(p, has);
+                if (has) {
+                    cwCount.setText(cwItems.size() > 1 ? (idx + 1) + " of " + cwItems.size() : "");
+                    showItem(it, "Continue watching");
+                }
+            });
+            p.setOnClickListener(v -> Nuvio.open(this, it));
+            p.setOnLongClickListener(v -> {
+                showTitleMenu(it, it.positionMs > 0, () -> Nuvio.open(this, it));
+                return true;
+            });
+            addToRow(cwRow, p);
+        }
+        int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+        cwTonight.setText((hour >= 17 || hour < 3) && queued >= 10 ? "·  Tonight · about " + Nuvio.duration(queued * 60000L) + " to catch up" : "");
+        refreshDockCaption();
+    }
+
+    /** Original frosted fill with Cinema Glass's equal widths and neutral focus edge. */
+    private void styleCw(LinearLayout p, boolean focused) {
+        GradientDrawable surface = V.shape(focused ? 0x2EFFFFFF : V.GLASS, 14, 0);
+        surface.setStroke(Math.max(1, V.dp(focused ? 1.5f : 1f)), focused ? V.FOCUS : V.LINE);
+        p.setBackground(surface);
+        p.animate().scaleX(focused ? 1.03f : 1f).scaleY(focused ? 1.03f : 1f)
+                .setDuration(V.FOCUS_MS).setInterpolator(new DecelerateInterpolator()).start();
+    }
+
+    private void fillWatchlist() {
+        if (wlRow == null || wlBlock == null) return;
+        wlRow.removeAllViews();
+        List<Nuvio.Item> saved = Watchlist.load(this);
+        wlBlock.setVisibility(saved.isEmpty() ? View.GONE : View.VISIBLE);
+        int th = V.dp(63), tw = V.dp(112), pad = V.dp(3);
+        for (final Nuvio.Item it : saved) {
+            final FrameLayout wrap = new FrameLayout(this);
+            wrap.setFocusable(true);
+            wrap.setFocusableInTouchMode(true);
+            wrap.setClipChildren(false);
+            wrap.setClipToPadding(false);
+            wrap.setLayoutParams(new LinearLayout.LayoutParams(tw + pad * 2, th + pad * 2));
+
+            final FrameLayout t = new FrameLayout(this);
+            V.round(t, 11);
+            t.setBackground(V.shape(0xFF151822, 11, 0));
+            final ImageView iv = V.image(this, ImageView.ScaleType.CENTER_CROP);
+            t.addView(iv, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+            final int lblMode = prefs.getInt(U.P_POSTER_LABELS, 1);
+            final Nuvio.Item cwInit = findInContinue(it);
+            final float cwProg = cwInit != null ? cwInit.progress() : 0f;
+            final View scrim = new View(this);
+            scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[] {0xCC06080E, 0x0006080E}));
+            t.addView(scrim, U.flp(U.MATCH, V.dp(30), Gravity.BOTTOM));
+            String wlCap = !TextUtils.isEmpty(it.year) ? it.title + " \u00b7 " + it.year : it.title;
+            final TextView name = V.text(this, wlCap, 9.5f, 700, V.TEXT);
+            name.setSingleLine(true);
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            name.setShadowLayer(V.dpf(4), 0, V.dpf(1), 0xB3000000);
+            t.addView(name, U.flp(U.MATCH, U.WRAP, Gravity.BOTTOM, 7, 0, 7, cwProg > 0 ? 8 : 5));
+            if (lblMode == 0) {
+                scrim.setVisibility(View.GONE);
+                name.setVisibility(View.GONE);
+            } else if (lblMode == 1) {
+                scrim.setAlpha(0f);
+                name.setAlpha(0f);
+            }
+            if (cwProg > 0) {
+                FrameLayout bar = new FrameLayout(this);
+                bar.setBackground(V.shape(0x59FFFFFF, 1.5f, 0));
+                View fill = new View(this);
+                fill.setBackground(V.shape(V.accent(), 1.5f, 0));
+                fill.setPivotX(0);
+                fill.setScaleX(cwProg);
+                bar.addView(fill, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+                t.addView(bar, U.flp(U.MATCH, V.dp(2.5f), Gravity.BOTTOM, 7, 0, 7, 3));
+            }
+            String art = !TextUtils.isEmpty(it.thumb) ? it.thumb : (!TextUtils.isEmpty(it.poster) ? Img.sized(it.poster, "w300") : it.posterTall);
+            if (!TextUtils.isEmpty(art)) Img.load(this, art, tw, bm -> { if (bm != null) iv.setImageBitmap(bm); });
+            wrap.addView(t, new FrameLayout.LayoutParams(tw, th, Gravity.CENTER));
+
+            final View ring = new View(this);
+            GradientDrawable rg = V.shape(0, 14, 0);
+            rg.setStroke(V.dp(1.5f), V.FOCUS);
+            ring.setBackground(rg);
+            ring.setAlpha(0f);
+            wrap.addView(ring, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+
+            wrap.setContentDescription(it.title);
+            wrap.setOnFocusChangeListener((v, has) -> {
+                wrap.animate().scaleX(has ? 1.07f : 1f).scaleY(has ? 1.07f : 1f)
+                        .setDuration(160).setInterpolator(new DecelerateInterpolator()).start();
+                ring.animate().alpha(has ? 1f : 0f).setDuration(140).start();
+                if (lblMode == 1) {
+                    scrim.animate().alpha(has ? 1f : 0f).setDuration(140).start();
+                    name.animate().alpha(has ? 1f : 0f).setDuration(140).start();
+                }
+                if (has) {
+                    stopGif();
+                    showItem(it, "Watchlist");
+                }
+            });
+            wrap.setOnClickListener(v -> openDetails(it));
+            wrap.setOnLongClickListener(v -> {
+                final Nuvio.Item cwMatch = findInContinue(it);
+                String[] opts = {"Details", cwMatch != null ? "Continue watching" : "Open in Nuvio", "Remove from Watchlist"};
+                glassMenu.show(it.title, opts, which -> {
+                    if (which == 0) {
+                        openDetails(cwMatch != null ? cwMatch : it);
+                    } else if (which == 1) {
+                        if (cwMatch != null) Nuvio.open(this, cwMatch);
+                        else Streaming.open(this, it);
+                    } else if (which == 2) {
+                        Watchlist.remove(this, it);
+                    }
+                });
+                return true;
+            });
+            addToRow(wlRow, wrap);
+        }
+        refreshDockCaption();
+    }
+
+    /** Clean 2-option Liquid Glass long-press menu: Details vs Continue watching / Open in Nuvio. */
+    private void showTitleMenu(final Nuvio.Item it, boolean isWatching, final Runnable onLaunch) {
+        if (it == null || glassMenu == null) return;
+        String[] opts = {"Details", isWatching ? "Continue watching" : "Open in Nuvio"};
+        glassMenu.show(it.title, opts, which -> {
+            if (which == 0) openDetails(it);
+            else if (which == 1) onLaunch.run();
+        });
+    }
+
+    private Nuvio.Item findInContinue(Nuvio.Item it) {
+        if (it == null) return null;
+        for (Nuvio.Item c : cwItems) {
+            if (sameContinueTitle(it, c)) return c;
+        }
+        return null;
+    }
+
+    static boolean sameContinueTitle(Nuvio.Item title, Nuvio.Item candidate) {
+        if (!mediaType(title).equals(mediaType(candidate))) return false;
+        if (title.tmdbId > 0 && (candidate.tmdbId == title.tmdbId || candidate.matchId == title.tmdbId)) return true;
+        return title.title != null && !title.title.trim().isEmpty() && candidate.title != null
+                && title.title.trim().equalsIgnoreCase(candidate.title.trim());
+    }
+
+    private String remainingLine(Nuvio.Item it) {
+        if (it.durationMs <= 0) return it.meta();
+        long left = Math.max(0, it.durationMs - it.positionMs);
+        return Nuvio.duration(left) + " left";
+    }
+
+    private void showItem(Nuvio.Item it, String label) {
+        String line = !TextUtils.isEmpty(it.episode) ? it.episode : it.meta();
+        String remaining = null;
+        if (it.durationMs > 0) {
+            long left = Math.max(0, it.durationMs - it.positionMs);
+            Calendar c = Calendar.getInstance();
+            c.add(Calendar.MILLISECOND, (int) left);
+            String doneAt = prefs.getBoolean(U.P_CLOCK_24H, true)
+                    ? DateFormat.format("HH:mm", c.getTime()).toString()
+                    : DateFormat.getTimeFormat(this).format(c.getTime());
+            remaining = Nuvio.duration(left) + " left · done by " + doneAt;
+        }
+        String logo = it.logo;
+        final String k = it.key();
+        setHero(k, label, it.title, logo, line, it.progress(), remaining, Img.sized(it.art(), tmdbWallSize()));
+        if (TextUtils.isEmpty(logo) && it.tmdbId > 0) {
+            U.IO.execute(() -> {
+                String l = Streaming.tmdbLogo(getApplicationContext(), it);
+                if (l != null) U.MAIN.post(() -> {
+                    it.logo = l;
+                    if (k.equals(heroKey)) Img.load(this, l, V.dp(420), bm -> {
+                        if (bm != null && k.equals(heroKey)) { heroLogo.setImageBitmap(bm); heroLogo.setVisibility(View.VISIBLE); heroTitle.setVisibility(View.GONE); }
+                    });
+                });
+            });
+        }
+    }
+
+    // --- streaming services (Nuvio Personalized folders)
+
+    private void fillServices() {
+        svcRow.removeAllViews();
+        int th = V.dp(63), tw = V.dp(112);
+        // With the Cinema Dock, Live TV already has its own dock icon on the first page.
+        if (!cinemaDock) addLiveTile(tw, th);
+        List<Streaming.Service> ordered = new ArrayList<>();
+        for (Streaming.Service sv : Streaming.ALL) {
+            if (!prefs.getBoolean("svc_hide_" + sv.key, false) && prefs.getBoolean("svc_pin_" + sv.key, false)) ordered.add(sv);
+        }
+        for (Streaming.Service sv : Streaming.ALL) {
+            if (!prefs.getBoolean("svc_hide_" + sv.key, false) && !prefs.getBoolean("svc_pin_" + sv.key, false)) ordered.add(sv);
+        }
+        for (final Streaming.Service sv : ordered) {
+            final int pad = V.dp(3);
+            final FrameLayout wrap = new FrameLayout(this);
+            wrap.setFocusable(true);
+            wrap.setFocusableInTouchMode(true);
+            wrap.setClipChildren(false);
+            wrap.setClipToPadding(false);
+            wrap.setLayoutParams(new LinearLayout.LayoutParams(tw + pad * 2, th + pad * 2));
+
+            final FrameLayout t = new FrameLayout(this);
+            V.round(t, 11);
+            final GradientDrawable tileBg = V.shape(0x12FFFFFF, 11, 0x1AFFFFFF);
+            t.setBackground(tileBg);
+            final TextView name = V.text(this, sv.name, 12, 800, V.TEXT);
+            name.setGravity(Gravity.CENTER);
+            name.setMaxLines(2);
+            t.addView(name, U.flp(U.MATCH, U.WRAP, Gravity.CENTER, 4, 0, 4, 0));
+            // Clear glass and the original brand colour, with a neutral focus rim.
+            final boolean hasLogo = !TextUtils.isEmpty(sv.logo);
+            final ImageView cover = V.image(this, hasLogo ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
+            if (hasLogo) cover.setPadding(V.dp(18), V.dp(13), V.dp(18), V.dp(13));
+            t.addView(cover, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+            Img.load(this, hasLogo ? sv.logo : sv.cover, tw, b -> { if (b != null) { cover.setImageBitmap(b); name.setVisibility(View.GONE); } });
+            final ImageView gif = V.image(this, ImageView.ScaleType.CENTER_CROP);
+            gif.setAlpha(0f);
+            t.addView(gif, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+            FrameLayout.LayoutParams innerLp = new FrameLayout.LayoutParams(tw, th, Gravity.CENTER);
+            wrap.addView(t, innerLp);
+
+            final View ring = new View(this);
+            GradientDrawable rg = V.shape(0, 14, 0);
+            rg.setStroke(V.dp(1.5f), V.FOCUS);
+            ring.setBackground(rg);
+            ring.setAlpha(0f);
+            wrap.addView(ring, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+
+            wrap.setContentDescription(sv.name);
+            wrap.setOnFocusChangeListener((v, has) -> {
+                wrap.animate().scaleX(has ? 1.04f : 1f).scaleY(has ? 1.04f : 1f)
+                        .setDuration(V.FOCUS_MS).setInterpolator(new DecelerateInterpolator()).start();
+                ring.animate().alpha(has ? 1f : 0f).setDuration(150).start();
+                tileBg.setColor(has ? 0x24FFFFFF : 0x12FFFFFF);
+                if (has) {
+                    playGif(wrap, gif, Streaming.gif(sv.key), tw, th);
+                    setHero("svc:" + sv.key, "Streaming on Nuvio", sv.name, sv.logo,
+                            "Top 10 movies · Popular series · New releases", 0, null, sv.hero);
+                } else if (gifHost == wrap) {
+                    stopGif();
+                }
+            });
+            wrap.setOnClickListener(v -> openService(sv.key));
+            wrap.setOnLongClickListener(v -> { serviceMenu(sv); return true; });
+            addToRow(svcRow, wrap);
+        }
+    }
+
+    private void serviceMenu(final Streaming.Service sv) {
+        final boolean pinned = prefs.getBoolean("svc_pin_" + sv.key, false);
+        int hiddenCount = 0;
+        for (Streaming.Service s : Streaming.ALL) if (prefs.getBoolean("svc_hide_" + s.key, false)) hiddenCount++;
+        final String[] items = hiddenCount > 0
+                ? new String[] {pinned ? "Unpin service" : "Pin to front", "Hide from Home", "Show all hidden services (" + hiddenCount + ")"}
+                : new String[] {pinned ? "Unpin service" : "Pin to front", "Hide from Home"};
+        glassMenu.show(sv.name, items, which -> {
+            if (which == 0) prefs.edit().putBoolean("svc_pin_" + sv.key, !pinned).apply();
+            else if (which == 1) prefs.edit().putBoolean("svc_hide_" + sv.key, true).apply();
+            else {
+                SharedPreferences.Editor e = prefs.edit();
+                for (Streaming.Service s : Streaming.ALL) e.remove("svc_hide_" + s.key);
+                e.apply();
+            }
+        });
+    }
+
+    private void addLiveTile(int tw, int th) {
+        final int pad = V.dp(3);
+        final FrameLayout wrap = new FrameLayout(this);
+        wrap.setFocusable(true);
+        wrap.setFocusableInTouchMode(true);
+        wrap.setClipChildren(false);
+        wrap.setClipToPadding(false);
+        wrap.setLayoutParams(new LinearLayout.LayoutParams(tw + pad * 2, th + pad * 2));
+
+        final FrameLayout t = new FrameLayout(this);
+        V.round(t, 11);
+        t.setBackground(V.shape(0x1FFF5A5A, 11, 0x1AFFFFFF));
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        col.setPadding(V.dp(14), 0, V.dp(10), 0);
+        TextView dot = V.caps(this, "● Live", 8.5f, 0xFFFF6B6B);
+        dot.setSingleLine(true);
+        col.addView(dot, new LinearLayout.LayoutParams(-2, -2));
+        TextView name = V.text(this, "TV Guide", 13, 800, V.TEXT);
+        name.setSingleLine(true);
+        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(-2, -2);
+        np.topMargin = V.dp(2);
+        col.addView(name, np);
+        t.addView(col, new FrameLayout.LayoutParams(tw, th, Gravity.CENTER));
+        wrap.addView(t, new FrameLayout.LayoutParams(tw, th, Gravity.CENTER));
+
+        final View ring = new View(this);
+        GradientDrawable rg = V.shape(0, 14, 0);
+        rg.setStroke(V.dp(1.5f), V.FOCUS);
+        ring.setBackground(rg);
+        ring.setAlpha(0f);
+        wrap.addView(ring, new FrameLayout.LayoutParams(-1, -1));
+
+        wrap.setContentDescription("Live TV guide");
+        wrap.setOnFocusChangeListener((v, has) -> {
+            wrap.animate().scaleX(has ? 1.04f : 1f).scaleY(has ? 1.04f : 1f)
+                    .setDuration(V.FOCUS_MS).setInterpolator(new DecelerateInterpolator()).start();
+            ring.animate().alpha(has ? 1f : 0f).setDuration(150).start();
+            if (has) {
+                stopGif();
+                showLiveHero();
+                showLiveBackdrop();
+                liveFocusView = wrap;
+                queueLivePreview();
+            } else {
+                stopLivePreview();
+            }
+        });
+        wrap.setOnClickListener(v -> openLiveGuide());
+        addToRow(svcRow, wrap);
+    }
+
+    /** Shows currently airing Live TV program in the hero when the Live TV tile is focused. */
+    private void showLiveHero() {
+        GuideActivity.LiveNow ln = liveNow;
+        if (ln != null && ln.isCurrent()) {
+            liveChips = ln.others.isEmpty() ? null : ln.others;
+            setHero("svc:live", "\u25cf Live TV  \u00b7  On now", ln.titleLine(), null,
+                    ln.subtitleShort(), ln.progress(), ln.remainingLine(), null);
+        } else {
+            setHero("svc:live", "Live TV", "TV Guide", null,
+                    "Channels with a full TV guide \u00b7 watch here or in Nuvio", 0, null, null);
+        }
+        if (ln == null || !ln.isCurrent() || System.currentTimeMillis() - liveNowAt > 5 * 60_000L) {
+            loadLiveNow(false);
+        }
+    }
+
+    private void loadLiveNow(boolean force) {
+        if (!force && liveNow != null && liveNow.isCurrent() && System.currentTimeMillis() - liveNowAt < 5 * 60_000L) return;
+        liveNowAt = System.currentTimeMillis();
+        final Context app = getApplicationContext();
+        U.IO.execute(() -> {
+            final GuideActivity.LiveNow ln = GuideActivity.loadOnNow(app);
+            if (ln == null) return;
+            U.MAIN.post(() -> {
+                liveNow = ln;
+                if ("svc:live".equals(heroKey) || "svc:live".equals(pendingHeroKey)) {
+                    heroKey = null;
+                    showLiveHero();
+                }
+            });
+        });
+    }
+
+    /** Dedicated dark atmospheric crimson/indigo broadcast backdrop when the TV Guide tile is focused. */
+    private void showLiveBackdrop() {
+        final int token = heroToken;
+        if (liveWallBitmap != null && !liveWallBitmap.isRecycled()) {
+            if (wall != null) {
+                wall.show(liveWallBitmap);
+                if (root.getBackground() != null) root.setBackground(null);
+            }
+            if (prefs.getBoolean("art_colours", true)) setAccent(0xFFFF5A5A);
+            return;
+        }
+        U.IO.execute(() -> {
+            final Bitmap bm = bakeLiveBackdrop(1280, 720); // sharper than the old 960x540 when stretched to 4K
+            U.MAIN.post(() -> {
+                liveWallBitmap = bm;
+                if (token != heroToken && !"svc:live".equals(heroKey)) return;
+                if (wall != null) {
+                    wall.show(bm);
+                    if (root.getBackground() != null) root.setBackground(null);
+                }
+                if (prefs.getBoolean("art_colours", true)) setAccent(0xFFFF5A5A);
+            });
+        });
+    }
+
+    // ------------------------------------------------------------------ live preview behind Live TV
+
+    private static final String LIVE_LABEL = "Live TV Guide";
+
+    /** After Live TV has had focus for a moment, the channel on now starts playing muted behind it. */
+    private void queueLivePreview() {
+        U.MAIN.removeCallbacks(liveStart);
+        U.MAIN.postDelayed(liveStart, 1500);
+    }
+
+    private void startLivePreview() {
+        final GuideActivity.LiveNow ln = liveNow;
+        if (!started || ambient || ln == null || !ln.isCurrent() || ln.streams == null || ln.streams.length() == 0) return;
+        if (liveFocusView == null || !liveFocusView.hasFocus()) return;
+        JSONObject st = ln.streams.optJSONObject(0);
+        if (st == null) return;
+        final String url = st.optString("u");
+        if (TextUtils.isEmpty(url)) return;
+        final java.util.Map<String, String> h = new java.util.HashMap<>();
+        if (st.has("a")) h.put("User-Agent", st.optString("a"));
+        if (st.has("r")) h.put("Referer", st.optString("r"));
+        final int token = ++liveToken;
+        U.IO.execute(() -> {
+            // A 720p variant is plenty behind the Home text and keeps the Shield light.
+            final String[] best = GuideActivity.bestVariant(url, h, 720);
+            U.MAIN.post(() -> {
+                if (token != liveToken || !started || liveFocusView == null || !liveFocusView.hasFocus()) return;
+                ensureLiveVideo();
+                try {
+                    liveVideo.setVisibility(View.VISIBLE);
+                    liveVideo.setVideoURI(Uri.parse(best[0]), h);
+                    liveVideo.start();
+                } catch (Throwable t) {
+                    stopLivePreview();
+                }
+            });
+        });
+    }
+
+    private void ensureLiveVideo() {
+        if (liveVideo != null) return;
+        liveVideo = new VideoView(this);
+        // Never take focus or sound from Home: the remote stays on Live TV and other audio keeps playing.
+        liveVideo.setFocusable(false);
+        liveVideo.setFocusableInTouchMode(false);
+        liveVideo.setAudioFocusRequest(AudioManager.AUDIOFOCUS_NONE);
+        liveVideo.setOnPreparedListener(mp -> { mp.setVolume(0f, 0f); mp.setLooping(false); });
+        liveVideo.setOnInfoListener((mp, what, extra) -> {
+            if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) revealLive();
+            return false;
+        });
+        liveVideo.setOnErrorListener((mp, what, extra) -> { stopLivePreview(); return true; });
+        liveVideo.setOnCompletionListener(mp -> stopLivePreview());
+        liveVideo.setVisibility(View.GONE);
+        // Behind the backdrop: the backdrop fading out is what reveals the picture.
+        int at = wall == null ? 0 : Math.max(0, root.indexOfChild(wall));
+        root.addView(liveVideo, at, new FrameLayout.LayoutParams(U.MATCH, U.MATCH, Gravity.CENTER));
+    }
+
+    private void revealLive() {
+        if (livePlaying || liveVideo == null || liveVideo.getVisibility() != View.VISIBLE) return;
+        livePlaying = true;
+        if (wall != null) wall.animate().alpha(0f).setDuration(900).setInterpolator(new DecelerateInterpolator()).start();
+        refreshDockCaption();
+    }
+
+    private void stopLivePreview() {
+        U.MAIN.removeCallbacks(liveStart);
+        liveToken++;
+        boolean was = livePlaying;
+        livePlaying = false;
+        if (liveVideo != null) {
+            try { liveVideo.stopPlayback(); } catch (Throwable ignored) {}
+            liveVideo.setVisibility(View.GONE);
+        }
+        if (wall != null && wall.getAlpha() < 1f) wall.animate().alpha(1f).setDuration(was ? 350 : 0).start();
+        if (was) refreshDockCaption();
+    }
+
+    /** OK on Live TV: full screen on the channel already playing, otherwise the TV guide. */
+    private void openLiveGuide() {
+        Intent i = new Intent(this, GuideActivity.class);
+        GuideActivity.LiveNow ln = liveNow;
+        if (livePlaying && ln != null && ln.chKey != null && ln.chKey.indexOf(':') > 0) {
+            String[] k = ln.chKey.split(":", 2);
+            i.setData(Uri.parse("vesper://guide?cc=" + Uri.encode(k[0]) + "&ch=" + Uri.encode(k[1]) + "&play=1"));
+        }
+        stopLivePreview();
+        startActivity(i);
+    }
+
+    /** "Also live" channels as small glass chips; logos on a clear background become white silhouettes. */
+    private void fillHeroChips(List<String[]> chans) {
+        if (heroChips == null) return;
+        heroChips.removeAllViews();
+        if (chans == null || chans.isEmpty()) { heroChips.setVisibility(View.GONE); return; }
+        for (int k = 0; k < chans.size() && k < 3; k++) {
+            final String[] ch = chans.get(k);
+            final FrameLayout chip = new FrameLayout(this);
+            chip.setBackground(V.shape(0x1CFFFFFF, 11, 0x3DFFFFFF));
+            chip.setPadding(V.dp(9), 0, V.dp(9), 0);
+            chip.setContentDescription(ch[0]);
+            TextView name = V.text(this, ch[0], 10.5f, 600, U.alpha(V.TEXT, 0.92f));
+            name.setSingleLine(true);
+            chip.addView(name, new FrameLayout.LayoutParams(U.WRAP, U.WRAP, Gravity.CENTER));
+            heroChips.addView(chip, lp(U.WRAP, V.dp(22), k == 0 ? 0 : 6, 0, 0, 0));
+            if (!TextUtils.isEmpty(ch[1])) {
+                Img.load(this, ch[1], V.dp(96), bm -> {
+                    if (bm == null || !clearLogo(bm) || chip.getParent() != heroChips) return;
+                    ImageView iv = new ImageView(this);
+                    iv.setAdjustViewBounds(true);
+                    iv.setMaxWidth(V.dp(58));
+                    iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    iv.setImageBitmap(bm);
+                    iv.setColorFilter(0xEBFFFFFF, PorterDuff.Mode.SRC_IN);
+                    chip.removeAllViews();
+                    chip.addView(iv, new FrameLayout.LayoutParams(U.WRAP, V.dp(12), Gravity.CENTER));
+                });
+            }
+        }
+        heroChips.setVisibility(View.VISIBLE);
+    }
+
+    private static boolean clearLogo(Bitmap b) {
+        if (!b.hasAlpha() || b.getWidth() < 4 || b.getHeight() < 4) return false;
+        int w = b.getWidth() - 1, h = b.getHeight() - 1;
+        int[] corners = {b.getPixel(0, 0), b.getPixel(w, 0), b.getPixel(0, h), b.getPixel(w, h)};
+        for (int p : corners) if ((p >>> 24) > 24) return false;
+        // A wordmark is mostly see-through; a badge (solid block with rounded corners) is not,
+        // and would turn into a plain white tile once tinted, so it keeps its name instead.
+        int clear = 0, n = 0;
+        for (int y = 0; y < 12; y++)
+            for (int x = 0; x < 24; x++, n++)
+                if ((b.getPixel(x * w / 23, y * h / 11) >>> 24) <= 24) clear++;
+        return clear >= n * 0.3f;
+    }
+
+    // ------------------------------------------------------------------ evening, sleep chip
+
+    /** From half an hour after sunset until sunrise (local times from the weather service). */
+    private boolean eveningNow() { return V.eveningNow(this); }
+
+    private void updateEvening(boolean animate) {
+        boolean e = eveningNow();
+        if (wall == null) { evening = e; return; }
+        float target = e ? 1f : 0f;
+        if (e == evening && Math.abs(wall.tone() - target) < 0.01f) return;
+        evening = e;
+        if (toneAnim != null) toneAnim.cancel();
+        if (!animate) { wall.setTone(target); return; }
+        toneAnim = ValueAnimator.ofFloat(wall.tone(), target);
+        toneAnim.setDuration(4000);
+        toneAnim.addUpdateListener(a -> { if (wall != null) wall.setTone((Float) a.getAnimatedValue()); });
+        toneAnim.start();
+    }
+
+    private static int minuteOfDay(org.json.JSONArray a) {
+        if (a == null) return -1;
+        String t = a.optString(0, "");
+        int i = t.indexOf('T');
+        if (i < 0 || t.length() < i + 6) return -1;
+        try {
+            return Integer.parseInt(t.substring(i + 1, i + 3)) * 60 + Integer.parseInt(t.substring(i + 4, i + 6));
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    private void updateSleepChip() {
+        if (sleepChip == null) return;
+        long at = Sleep.at(this);
+        boolean on = at > System.currentTimeMillis();
+        if (on) sleepChipText.setText(Sleep.clock(this, at));
+        boolean wasFocused = sleepChip.hasFocus();
+        U.gone(sleepChip, !on);
+        if (searchBtn != null) {
+            searchBtn.setNextFocusLeftId(on ? sleepChip.getId() : searchBtn.getId());
+        }
+        if (!on && wasFocused) {
+            View next = searchBtn != null ? searchBtn : spotBtn;
+            if (next != null) next.post(next::requestFocus);
+        }
+    }
+
+    private void openSleepMenu() {
+        if (glassMenu == null || !Sleep.active(this)) return;
+        String label = Sleep.label(this);
+        String heading = TextUtils.isEmpty(label) ? "Sleep timer" : "Sleep timer  \u00b7  " + label;
+        glassMenu.show(heading, new String[] {"+15 minutes", "+30 minutes", "Cancel timer"}, which -> {
+            if (which == 0 || which == 1) {
+                int add = which == 0 ? 15 : 30;
+                long nextAt = Math.max(System.currentTimeMillis(), Sleep.at(this)) + add * 60_000L;
+                int mode = Sleep.mode(this);
+                Sleep.set(this, mode != 0 ? mode : add, nextAt, "Until " + Sleep.clock(this, nextAt));
+            } else if (which == 2) {
+                Sleep.cancel(this);
+            }
+            updateSleepChip();
+        });
+    }
+
+    private static Bitmap bakeLiveBackdrop(int w, int h) {
+        int[] px = new int[w * h];
+        java.util.Random rnd = new java.util.Random(77);
+        // Aurora ribbons: three soft bands of crimson, magenta and violet light sweeping from the lower
+        // left to the upper right on a slow wave, each with a long faint "curtain" above it. They fade
+        // out towards the left so the title stays on calm, dark ground. Distances are in screen-width
+        // units so the shapes keep their form; the wall's slow pan makes them drift a little.
+        final float inv = 1f / w, ar = h * inv;
+        final float[][] col = {{235, 45, 70}, {200, 50, 150}, {110, 60, 220}};
+        final float[] amp = {0.62f, 0.42f, 0.36f};
+        for (int y = 0; y < h; y++) {
+            float v = y / (float) h, vy = v * ar;
+            for (int x = 0; x < w; x++) {
+                float u = x / (float) w;
+                float r = 7f + 3f * v, g = 8f + 2f * v, b = 14f + 4f * v;
+                float fade = liveSmooth(0.08f, 0.55f, u) * (0.55f + 0.45f * liveSmooth(0.2f, 0.9f, u));
+                for (int k = 0; k < 3; k++) {
+                    float cy = (0.62f - 0.50f * u + 0.07f * k) * ar
+                            + 0.040f * (float) Math.sin(6.2f * u + 1.7f * k)
+                            + 0.018f * (float) Math.sin(13.0f * u + 0.6f + k);
+                    float th = 0.030f + 0.020f * (float) Math.sin(4.0f * u + k * 2.1f + 1f);
+                    float d = (vy - cy) / th;
+                    float band = (float) Math.exp(-d * d);
+                    float curtain = d < 0 ? (float) Math.exp(d * 0.22f) * 0.42f : (float) Math.exp(-d * 1.4f) * 0.42f;
+                    float e = (band * 0.65f + curtain * 0.35f) * amp[k] * fade;
+                    r += col[k][0] * e;
+                    g += col[k][1] * e;
+                    b += col[k][2] * e;
+                }
+                float n = (rnd.nextFloat() - 0.5f) * 2.2f;             // grain keeps gradients free of banding
+                px[y * w + x] = livePack(r + n, g + n, b + n);
+            }
+        }
+        Bitmap bm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        bm.setPixels(px, 0, w, 0, 0, w, h);
+        return bm;
+    }
+
+    private static float liveSmooth(float e0, float e1, float x) {
+        float t = Math.max(0f, Math.min(1f, (x - e0) / (e1 - e0)));
+        return t * t * (3f - 2f * t);
+    }
+
+    private static int livePack(float r, float g, float b) {
+        int R = Math.max(0, Math.min(255, Math.round(r)));
+        int G = Math.max(0, Math.min(255, Math.round(g)));
+        int B = Math.max(0, Math.min(255, Math.round(b)));
+        return 0xFF000000 | (R << 16) | (G << 8) | B;
+    }
+
+    private void playGif(final View host, final ImageView target, String url, int w, int h) {
+        stopGif();
+        gifHost = host;
+        gifTarget = target;
+        if (url == null) return;
+        Anim.load(this, url, w, h, d -> {
+            if (gifHost != host || !host.hasFocus() || d == null) return;
+            target.setImageDrawable(d);
+            if (d instanceof AnimatedImageDrawable) { gifPlaying = (AnimatedImageDrawable) d; gifPlaying.start(); }
+            target.animate().alpha(1f).setDuration(220).start();
+        });
+    }
+
+    private void stopGif() {
+        if (gifPlaying != null) { try { gifPlaying.stop(); } catch (Throwable ignored) {} gifPlaying = null; }
+        final ImageView gi = gifTarget;
+        if (gi != null) {
+            gi.animate().alpha(0f).setDuration(150).start();
+            gi.postDelayed(() -> { if (gifTarget != gi) gi.setImageDrawable(null); }, 200);
+        }
+        gifHost = null;
+        gifTarget = null;
+    }
+
+    private void openService(String key) {
+        Streaming.Service s = Streaming.find(key);
+        if (!Streaming.canBrowse(this, s)) { Apps.launchPackage(this, U.nuvioPkg(this)); return; }
+        startActivity(new Intent(this, ServiceActivity.class).putExtra("service", key));
+    }
+
+    // --- apps (pinned) + All apps (or Cinema Dock icons)
+
+    private void fillApps() {
+        if (cinemaDock) { fillDock(); return; }
+        if (appsRow == null) return;
+        appsRow.removeAllViews();
+        for (final Apps.App a : pinned()) {
+            LinearLayout p = V.pill(this, 42, 6, 16);
+            ImageView ic = V.image(this, ImageView.ScaleType.CENTER_CROP);
+            ic.setImageDrawable(a.icon);
+            ic.setBackground(V.shape(V.GLASS_STRONG, 15, 0));
+            V.circle(ic);
+            p.addView(ic, new LinearLayout.LayoutParams(V.dp(30), V.dp(30)));
+            p.addView(V.text(this, a.label, 11.5f, 600, V.TEXT), lp(U.WRAP, U.WRAP, 10, 0, 0, 0));
+            p.setContentDescription(a.label);
+            p.setOnClickListener(v -> Apps.launch(this, a));
+            p.setOnLongClickListener(v -> { appMenu(a); return true; });
+            addToRow(appsRow, p);
+        }
+        LinearLayout all = V.pill(this, 42, 6, 18);
+        FrameLayout dot = new FrameLayout(this);
+        dot.setBackground(V.shape(0x24FFFFFF, 15, 0));
+        Icon g = new Icon(this, Icon.GRID4);
+        dot.addView(g, U.flp(V.dp(13), V.dp(13), Gravity.CENTER));
+        all.addView(dot, new LinearLayout.LayoutParams(V.dp(30), V.dp(30)));
+        all.addView(V.text(this, "All apps", 11.5f, 600, V.TEXT), lp(U.WRAP, U.WRAP, 10, 0, 0, 0));
+        V.tint(all, V.TEXT);
+        all.setOnClickListener(v -> startActivity(new Intent(this, AllAppsActivity.class)));
+        addToRow(appsRow, all);
+    }
+
+    private static final String DOCK_TAG = "dock:";
+    private static final String RING_TAG = "dock-ring";
+
+    private void fillDock() {
+        if (dockRow == null) return;
+        // A redraw (an app reordered, installed or updated) must not throw focus out of the dock.
+        View had = getCurrentFocus();
+        boolean keepFocus = had != null && had.getParent() == dockRow;
+        Object keepTag = keepFocus ? had.getTag() : null;
+        int keepIndex = keepFocus ? dockRow.indexOfChild(had) : -1;
+        dockRow.removeAllViews();
+        int count = 0;
+        boolean movingFound = false;
+        for (final Apps.App a : pinned()) {
+            if (count >= Apps.DOCK_MAX) break;
+            count++;
+            ImageView ic = V.image(this, ImageView.ScaleType.CENTER_CROP);
+            ic.setImageDrawable(a.icon);
+            ic.setBackground(V.shape(0x22FFFFFF, 10, 0));
+            FrameLayout item = dockIconWrap(ic, a.label, this::restoreSpotlightIfNeeded);
+            item.setTag(DOCK_TAG + a.pkg);
+            if (a.pkg.equals(movingPkg)) { markMoving(item); movingFound = true; }
+            item.setOnClickListener(v -> Apps.launch(this, a));
+            item.setOnLongClickListener(v -> { appMenu(a); return true; });
+            dockRow.addView(item, lp(item.getLayoutParams().width, item.getLayoutParams().height, count == 1 ? 0 : 4, 0, 0, 0));
+        }
+        if (!movingFound) movingPkg = null;
+
+        // Live TV dock icon (translucent crimson glass inside the 40x40 rounded square)
+        LinearLayout liveInner = U.col(this);
+        liveInner.setGravity(Gravity.CENTER);
+        liveInner.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] {0xA67A1420, 0x661A0A0E}));
+        TextView dot = V.caps(this, "\u25cf Live", 6.5f, 0xFFFF7A7A);
+        dot.setLetterSpacing(0.06f);
+        dot.setGravity(Gravity.CENTER);
+        dot.setSingleLine(true);
+        liveInner.addView(dot, new LinearLayout.LayoutParams(U.WRAP, U.WRAP));
+        TextView tvTxt = V.text(this, "TV", 13, 800, V.TEXT);
+        tvTxt.setLetterSpacing(-0.02f);
+        tvTxt.setGravity(Gravity.CENTER);
+        tvTxt.setSingleLine(true);
+        liveInner.addView(tvTxt, lp(U.WRAP, U.WRAP, 0, 1.5f, 0, 0));
+        final FrameLayout[] liveRef = new FrameLayout[1];
+        final FrameLayout liveItem = dockIconWrap(liveInner, LIVE_LABEL, () -> {
+            liveFocusView = liveRef[0];
+            showLiveHero();
+            showLiveBackdrop();
+            queueLivePreview();
+        }, this::stopLivePreview);
+        liveRef[0] = liveItem;
+        liveFocusView = liveItem;
+        liveItem.setOnClickListener(v -> openLiveGuide());
+        dockRow.addView(liveItem, lp(liveItem.getLayoutParams().width, liveItem.getLayoutParams().height, 10, 0, 4, 0));
+
+        // All Apps dock icon
+        FrameLayout allInner = new FrameLayout(this);
+        allInner.setBackground(V.shape(0x1DFFFFFF, 10, 0));
+        Icon gridIcon = new Icon(this, Icon.GRID4);
+        gridIcon.setColor(V.TEXT);
+        allInner.addView(gridIcon, U.flp(V.dp(16), V.dp(16), Gravity.CENTER));
+        FrameLayout allItem = dockIconWrap(allInner, "All apps", this::restoreSpotlightIfNeeded);
+        allItem.setOnClickListener(v -> startActivity(new Intent(this, AllAppsActivity.class)));
+        dockRow.addView(allItem);
+        liveItem.setTag(DOCK_TAG + "live");
+        allItem.setTag(DOCK_TAG + "all");
+
+        if (keepFocus && dockRow.getChildCount() > 0) {
+            View t = keepTag == null ? null : dockRow.findViewWithTag(keepTag);
+            if (t == null) t = dockRow.getChildAt(Math.max(0, Math.min(keepIndex, dockRow.getChildCount() - 1)));
+            t.requestFocus();
+        }
+    }
+
+    /**
+     * After an app leaves the dock, focus whatever now fills its place (the next app, or Live TV after the
+     * last one). The menu that removed it has already closed, and Android would otherwise hand focus to the
+     * first button on screen, up in the top bar.
+     */
+    private void focusDockSlot(final int slot) {
+        if (!cinemaDock || dockRow == null || slot < 0) return;
+        dockRow.post(() -> {
+            if (dockRow.getChildCount() == 0) return;
+            dockRow.getChildAt(Math.min(slot, dockRow.getChildCount() - 1)).requestFocus();
+            refreshDockCaption();
+        });
+    }
+
+    /** The app being moved: an accent ring, lifted, so it reads as "picked up". */
+    private void markMoving(FrameLayout item) {
+        View ring = item.findViewWithTag(RING_TAG);
+        if (ring == null) return;
+        GradientDrawable rg = V.shape(0, 13, 0);
+        rg.setStroke(V.dp(2), V.accent());
+        ring.setBackground(rg);
+        ring.setAlpha(1f);
+    }
+
+    /** Concentric outer-ring translucent Liquid Glass icon for the Cinema Dock (40dp art inside 46dp focus frame). */
+    private FrameLayout dockIconWrap(final View inner, final String label, final Runnable extraOnFocus) {
+        return dockIconWrap(inner, label, extraOnFocus, null);
+    }
+
+    private FrameLayout dockIconWrap(final View inner, final String label, final Runnable extraOnFocus, final Runnable onBlur) {
+        final int sz = V.dp(38), pad = V.dp(3);
+        final FrameLayout wrap = new FrameLayout(this);
+        wrap.setId(View.generateViewId());
+        wrap.setFocusable(true);
+        wrap.setFocusableInTouchMode(true);
+        wrap.setClipChildren(false);
+        wrap.setClipToPadding(false);
+        wrap.setContentDescription(label);
+        wrap.setLayoutParams(new LinearLayout.LayoutParams(sz + pad * 2, sz + pad * 2));
+
+        V.round(inner, 10);
+        inner.setAlpha(0.82f);
+        wrap.addView(inner, new FrameLayout.LayoutParams(sz, sz, Gravity.CENTER));
+
+        // Subtle glass sheen + hairline rim on each tile so unfocused icons look like translucent glass
+        final View glassCap = new View(this);
+        GradientDrawable gd = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {0x26FFFFFF, 0x05FFFFFF, 0x00FFFFFF, 0x10FFFFFF});
+        gd.setCornerRadius(V.dpf(10));
+        gd.setStroke(Math.max(1, V.dp(0.75f)), 0x38FFFFFF);
+        glassCap.setBackground(gd);
+        wrap.addView(glassCap, new FrameLayout.LayoutParams(sz, sz, Gravity.CENTER));
+
+        final View ring = new View(this);
+        ring.setTag(RING_TAG);
+        GradientDrawable rg = V.shape(0, 13, 0);
+        rg.setStroke(V.dp(1.5f), V.FOCUS);
+        ring.setBackground(rg);
+        ring.setAlpha(0f);
+        wrap.addView(ring, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+
+        wrap.setOnFocusChangeListener((v, has) -> {
+            wrap.animate().scaleX(has ? 1.07f : 1f).scaleY(has ? 1.07f : 1f)
+                    .translationY(has ? -V.dpf(2) : 0f)
+                    .setDuration(V.FOCUS_MS).setInterpolator(new DecelerateInterpolator()).start();
+            inner.animate().alpha(has ? 1f : 0.82f).setDuration(V.FOCUS_MS).start();
+            glassCap.animate().alpha(has ? 0.40f : 1f).setDuration(160).start();
+            ring.animate().alpha(has ? 1f : 0f).setDuration(150).start();
+            if (has) {
+                updateDockCaption(label);
+                if (extraOnFocus != null) extraOnFocus.run();
+            } else {
+                if (onBlur != null) onBlur.run();
+                // Focus left this tile: if it went somewhere other than the dock, drop the app name from the caption.
+                wrap.post(this::refreshDockCaption);
+            }
+        });
+        return wrap;
+    }
+
+    /** The first (start=true) or last focusable tile in the Cinema dock. */
+    private View dockEnd(boolean start) {
+        if (dockRow == null) return null;
+        int n = dockRow.getChildCount();
+        for (int k = 0; k < n; k++) {
+            View c = dockRow.getChildAt(start ? k : n - 1 - k);
+            if (c.isFocusable() && c.getVisibility() == View.VISIBLE) return c;
+        }
+        return null;
+    }
+
+    /** Pinned apps: your custom Cinema Dock order first, then other pins, then most-used apps. */
+    private List<Apps.App> pinned() {
+        return Apps.dock(this, apps);
+    }
+
+    /** Long-press menu of an app on Home. In the Cinema Dock it also offers to move the app left or right. */
+    private void appMenu(final Apps.App a) {
+        final List<String> dock = Apps.dockPkgs(this, apps);
+        final boolean inDock = dock.contains(a.pkg);
+        final boolean canMove = cinemaDock && inDock && dock.size() > 1;
+        final List<String> items = new ArrayList<>();
+        if (canMove) items.add("Move left or right");
+        items.add(inDock ? (cinemaDock ? "Remove from dock" : "Unpin from Home") : (cinemaDock ? "Add to dock" : "Pin to Home"));
+        items.add("Hide app");
+        items.add("App info");
+        glassMenu.show(a.label, items.toArray(new String[0]), which -> {
+            String pick = items.get(which);
+            if (pick.startsWith("Move")) {
+                startDockMove(a.pkg);
+            } else if (pick.startsWith("Remove") || pick.startsWith("Unpin")) {
+                int at = dock.indexOf(a.pkg);
+                dock.remove(a.pkg);
+                Apps.saveDock(this, dock);
+                focusDockSlot(at);
+            } else if (pick.startsWith("Add") || pick.startsWith("Pin")) {
+                if (dock.size() >= Apps.DOCK_MAX) {
+                    android.widget.Toast.makeText(this, "The dock is full: remove an app first", android.widget.Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                dock.add(a.pkg);
+                Apps.saveDock(this, dock);
+            } else if (pick.startsWith("Hide")) {
+                // Hidden apps leave the dock too, and nothing takes their place.
+                int at = dock.indexOf(a.pkg);
+                if (dock.remove(a.pkg)) Apps.saveDock(this, dock);
+                prefs.edit().putBoolean("hide_" + a.pkg, true).apply();
+                if (at >= 0) focusDockSlot(at);
+            } else {
+                Apps.start(this, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + a.pkg)));
+            }
+        });
+    }
+
+    // --- moving a dock app with Left/Right (long-press an app → "Move left or right")
+
+    /** Package of the dock app being moved, or null. */
+    private String movingPkg;
+
+    private void startDockMove(String pkg) {
+        movingPkg = pkg;
+        fillDock();
+        View t = dockRow == null ? null : dockRow.findViewWithTag(DOCK_TAG + pkg);
+        if (t != null) t.post(t::requestFocus);
+        refreshDockCaption();
+    }
+
+    private void stopDockMove() {
+        if (movingPkg == null) return;
+        movingPkg = null;
+        fillDock();
+        refreshDockCaption();
+    }
+
+    /** Handles a key while an app is being moved. Returns true when the key was used. */
+    private boolean dockMoveKey(int code, View f) {
+        if (movingPkg == null) return false;
+        if (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN
+                || code == KeyEvent.KEYCODE_VOLUME_MUTE) return false;
+        if (f == null || f.getParent() != dockRow || !(DOCK_TAG + movingPkg).equals(f.getTag())) {
+            movingPkg = null; // focus went elsewhere (a menu, an app): moving ends
+            return false;
+        }
+        if (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            List<String> dock = Apps.dockPkgs(this, apps);
+            int i = dock.indexOf(movingPkg), j = code == KeyEvent.KEYCODE_DPAD_LEFT ? i - 1 : i + 1;
+            if (i >= 0 && j >= 0 && j < dock.size()) {
+                dock.set(i, dock.get(j));
+                dock.set(j, movingPkg);
+                Apps.saveDock(this, dock); // the change listener redraws the dock; fillDock keeps focus on this app
+            }
+            return true;
+        }
+        if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) return true;
+        if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER
+                || code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE) {
+            stopDockMove();
+            swallowUp = true; // the key's release must not also open the app or leave Home
+            return true;
+        }
+        return true;
+    }
+
+    // ================================================================== data
+
+    private void loadApps() {
+        U.IO.execute(() -> {
+            final List<Apps.App> list = Apps.load(getApplicationContext());
+            U.MAIN.post(() -> { apps = list; fillRows(); });
+        });
+    }
+
+    private void loadNuvio() {
+        nuvioAt = System.currentTimeMillis();
+        final boolean quiet = nuvioQuiet;
+        nuvioQuiet = false;
+        final boolean fill = prefs.getBoolean(U.P_HERO_FILL, true);
+        U.IO.execute(() -> {
+            final Nuvio.Result r = Nuvio.load(getApplicationContext(), fill);
+            Streaming.classify(getApplicationContext(), r.continueWatching);
+            tidyContinue(r.continueWatching);
+            final StringBuilder sb = new StringBuilder();
+            for (Nuvio.Item it : r.continueWatching) sb.append(it.key()).append('@').append(it.positionMs).append(';');
+            final String sig = sb.append(r.picks.size()).toString();
+            // Apps rewrite their rows on a timer even when nothing changed; don't rebuild (and move focus) for that.
+            final boolean same = sig.equals(nuvioSig);
+            if (quiet) android.util.Log.i("VesperNuvio", "TV rows changed while Home is showing: " + (same ? "same list, nothing to redraw" : "new list, redrawing"));
+            if (quiet && same) return;
+            final Nuvio.Item pick = Streaming.becauseYouWatched(getApplicationContext(), r.continueWatching);
+            U.MAIN.post(() -> applyNuvioResult(r, pick, sig));
+        });
+    }
+
+    private void applyNuvioResult(Nuvio.Result r, Nuvio.Item pick, String sig) {
+        nuvioSig = sig;
+        nuvio = r;
+        becausePick = pick;
+        mergePick();
+        View f = getCurrentFocus();
+        boolean onCw = f != null && f.getParent() == cwRow;
+        String focusedKey = onCw && f.getTag() instanceof String ? (String) f.getTag() : null;
+        int focusedIndex = 0;
+        for (int i = 0; i < cwItems.size(); i++) {
+            if (cwItems.get(i).key().equals(focusedKey)) { focusedIndex = i; break; }
+        }
+        AnchoredRow cwScroll = (AnchoredRow) cwRow.getParent();
+        int scrollX = cwScroll.getScrollX();
+        int restoreInput = inputVersion;
+        fillContinue();
+        if (wlBlock != null && wlBlock.getVisibility() == View.VISIBLE && (f == null || f.getParent() != wlRow)) {
+            fillWatchlist();
+            if (wlRow != null) V.unclip(wlRow);
+        }
+        if (cinemaDock) {
+            defaultFocusId = spotReady() ? spotBtn.getId()
+                    : (dockRow != null && dockRow.getChildCount() > 0 ? dockRow.getChildAt(0).getId() : defaultFocusId);
+        } else {
+            defaultFocusId = spotReady() ? spotBtn.getId() : cwRow.getChildCount() > 0 ? cwRow.getChildAt(0).getId()
+                    : svcRow.getChildCount() > 0 ? svcRow.getChildAt(0).getId() : defaultFocusId;
+        }
+        if (onCw && (!cinemaDock || shelvesOpen)) {
+            View target = continueFocusTarget(focusedKey, focusedIndex);
+            if (target != null) {
+                cwScroll.restoreFocusAfterRefresh(target, scrollX,
+                        () -> inputVersion == restoreInput && started && (!cinemaDock || shelvesOpen));
+            } else {
+                View nextShelf = firstShelfItem();
+                if (nextShelf != null) nextShelf.post(() -> {
+                    if (inputVersion == restoreInput && started) nextShelf.requestFocus();
+                });
+                else focusDefault();
+            }
+        } else if (getCurrentFocus() == null || !firstKeyDone) focusDefault();
+        syncTrendHero();
+        if (!firstKeyDone && becausePick != null && spotBtn != null && spotBtn.hasFocus()) showTrend(0);
+    }
+
+    /** Restore by program, with the nearest remaining card when that program disappeared. */
+    private View continueFocusTarget(String key, int previousIndex) {
+        List<View> cards = new ArrayList<>();
+        List<String> keys = new ArrayList<>();
+        for (int i = 0; i < cwRow.getChildCount(); i++) {
+            View card = cwRow.getChildAt(i);
+            if (card.isFocusable() && card.getTag() instanceof String) {
+                cards.add(card);
+                keys.add((String) card.getTag());
+            }
+        }
+        int index = preservedIndex(keys, key, previousIndex);
+        return index < 0 ? null : cards.get(index);
+    }
+
+    static int preservedIndex(List<String> keys, String selectedKey, int previousIndex) {
+        if (keys.isEmpty()) return -1;
+        int match = selectedKey == null ? -1 : keys.indexOf(selectedKey);
+        return match >= 0 ? match : Math.max(0, Math.min(keys.size() - 1, previousIndex));
+    }
+
+    private void loadWeather() {
+        if (!prefs.getBoolean("weather", true)) {
+            weatherAt = 0;
+            weatherIcon.setVisibility(View.GONE); weatherDivider.setVisibility(View.GONE); weatherText.setText("");
+            if (ambientWeatherIcon != null) { ambientWeatherIcon.setVisibility(View.GONE); ambientWeatherText.setText(""); }
+            return;
+        }
+        // A redraw of the top bar (theme, layout or other look settings) creates an empty weather capsule: show the
+        // last known weather at once, so the icon never goes missing while the next fetch is not due yet.
+        if (prefs.contains("wx_temp")) showWeather(prefs.getInt("wx_code", 0), prefs.getBoolean("wx_day", true), prefs.getInt("wx_temp", 0));
+        long now = System.currentTimeMillis();
+        if (weatherAt > 0 && now - weatherAt < 20 * 60_000L) return;
+        weatherAt = now;
+        U.IO.execute(() -> {
+            try {
+                double lat = Double.longBitsToDouble(prefs.getLong("wx_lat", Double.doubleToLongBits(Double.NaN)));
+                double lon = Double.longBitsToDouble(prefs.getLong("wx_lon", Double.doubleToLongBits(Double.NaN)));
+                if (Double.isNaN(lat)) {
+                    JSONObject loc = new JSONObject(Http.get("https://ipapi.co/json/"));
+                    lat = loc.getDouble("latitude");
+                    lon = loc.getDouble("longitude");
+                    prefs.edit().putLong("wx_lat", Double.doubleToLongBits(lat)).putLong("wx_lon", Double.doubleToLongBits(lon))
+                            .putString("wx_city", loc.optString("city")).apply();
+                }
+                JSONObject all = new JSONObject(Http.get("https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon
+                        + "&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset&timezone=auto&forecast_days=1"));
+                JSONObject w = all.getJSONObject("current");
+                final int temp = (int) Math.round(w.getDouble("temperature_2m"));
+                final int code = w.optInt("weather_code");
+                final boolean day = w.optInt("is_day", 1) == 1;
+                JSONObject dl = all.optJSONObject("daily");
+                SharedPreferences.Editor wx = prefs.edit().putInt("wx_code", code).putBoolean("wx_day", day).putInt("wx_temp", temp);
+                int rise = dl == null ? -1 : minuteOfDay(dl.optJSONArray("sunrise")), set = dl == null ? -1 : minuteOfDay(dl.optJSONArray("sunset"));
+                if (rise >= 0 && set > rise) wx.putInt("sun_rise_min", rise).putInt("sun_set_min", set);
+                wx.apply();
+                U.MAIN.post(() -> {
+                    if (!prefs.getBoolean("weather", true)) return; // switched off while fetching
+                    showWeather(code, day, temp);
+                    updateAtmosphere();
+                });
+            } catch (Throwable ignored) {}
+        });
+    }
+
+    private void showWeather(int code, boolean day, int temp) {
+        lastWeatherCode = code;
+        lastWeatherDay = day;
+        if (weatherIcon != null) {
+            weatherIcon.set(code, day);
+            weatherIcon.setVisibility(View.VISIBLE);
+        }
+        if (weatherDivider != null) weatherDivider.setVisibility(View.VISIBLE);
+        if (weatherText != null) weatherText.setText(temp + "°");
+        if (ambientWeatherIcon != null) {
+            ambientWeatherIcon.set(code, day);
+            ambientWeatherIcon.setVisibility(View.VISIBLE);
+            ambientWeatherText.setText(temp + "°  ·  " + WeatherGlyph.describe(code));
+        }
+    }
+
+    // ================================================================== background
+
+    private void startBackground() {
+        if (wall != null) wall.resume();
+        loadNuvio();
+    }
+
+    // ================================================================== trending spotlight
+    // The hero opens on TMDB's trending films and series this week (not on Continue watching):
+    // a new title every 10 s while the "Open in Nuvio" button has focus, left/right to flip, OK opens it.
+
+    private long trendMs() {
+        int secs = Math.max(5, prefs.getInt(U.P_HERO_SECS, 12));
+        return (evening ? Math.max(20, secs) : secs) * 1000L; // calmer after sunset
+    }
+    private List<Nuvio.Item> trend = new ArrayList<>();
+    /** Title wordmarks by spotlight key, kept across list refreshes (a refresh brings new items without logos).
+     *  A key present with a null value means a lookup is under way. */
+    private final java.util.Map<String, String> trendLogos = new java.util.HashMap<>();
+    private int trendIdx;
+    private LinearLayout spotRow, spotDots;
+    private View spotBtn;
+
+    private final Runnable trendTick = new Runnable() {
+        @Override public void run() {
+            if (!started || spotBtn == null || !spotBtn.hasFocus()) return;
+            if (ambient || trend.isEmpty() || (detailsSheet != null && detailsSheet.isOpen())
+                    || (searchSheet != null && searchSheet.isOpen())
+                    || (glassMenu != null && glassMenu.isOpen())) {
+                U.MAIN.postDelayed(this, trendMs());
+                return;
+            }
+            showTrend(trendIdx + 1);
+        }
+    };
+
+    private boolean spotReady() { return spotBtn != null && !trend.isEmpty(); }
+
+    private Nuvio.Item becausePick;
+
+    private static boolean isPick(Nuvio.Item it) { return it.channel != null && it.channel.startsWith("Because you watched"); }
+
+    /** TMDB film and series IDs occupy separate namespaces; row position is never an identity. */
+    static String trendKey(Nuvio.Item it) {
+        return "trend:" + mediaType(it) + ":" + (it.tmdbId > 0 ? Long.toString(it.tmdbId) : it.title + "|" + it.year);
+    }
+
+    static String mediaType(Nuvio.Item it) {
+        String type = it.type != null ? it.type : it.matchType;
+        if ("series".equals(type) || "tv".equals(type)) return "series";
+        if ("movie".equals(type)) return "movie";
+        return it.episode != null && !it.episode.isEmpty() ? "series" : "movie";
+    }
+
+    private static boolean isTrendKey(Object key) {
+        return key instanceof String && ((String) key).startsWith("trend:");
+    }
+
+    private Nuvio.Item selectedTrendItem() {
+        return trendIdx >= 0 && trendIdx < trend.size() ? trend.get(trendIdx) : null;
+    }
+
+    private Nuvio.Item findTrendItem(Object key) {
+        if (!isTrendKey(key)) return null;
+        for (Nuvio.Item item : trend) if (trendKey(item).equals(key)) return item;
+        return displayedTrendItem != null && trendKey(displayedTrendItem).equals(key) ? displayedTrendItem : null;
+    }
+
+    static List<Nuvio.Item> mergedTrendItems(List<Nuvio.Item> source, Nuvio.Item pick) {
+        List<Nuvio.Item> list = new ArrayList<>();
+        if (pick != null) list.add(pick);
+        for (Nuvio.Item item : source) {
+            if (isPick(item) || (pick != null && trendKey(item).equals(trendKey(pick)))) continue;
+            list.add(item);
+        }
+        return list;
+    }
+
+    /** Puts the "Because you watched" title in front of the trending ones (once), keeping the shown title in place. */
+    private void mergePick() {
+        mergePick(selectedTrendItem(), trendIdx);
+    }
+
+    private void mergePick(Nuvio.Item selected, int previousIndex) {
+        if (trend.isEmpty()) return;
+        boolean wasPick = isPick(trend.get(0));
+        trend = mergedTrendItems(trend, becausePick);
+        restoreTrendLogos();
+        if (becausePick != null && !wasPick && !firstKeyDone) selected = becausePick;
+        List<String> keys = new ArrayList<>();
+        for (Nuvio.Item item : trend) keys.add(trendKey(item));
+        trendIdx = Math.max(0, preservedIndex(keys, selected == null ? null : trendKey(selected), previousIndex));
+    }
+
+    /** Gives refreshed spotlight items the wordmarks already found for them, and remembers new ones. */
+    private void restoreTrendLogos() {
+        for (Nuvio.Item item : trend) {
+            String key = trendKey(item);
+            if (item.logo != null) trendLogos.put(key, item.logo);
+            else if (trendLogos.get(key) != null) item.logo = trendLogos.get(key);
+        }
+    }
+
+    /** Stores a looked-up wordmark; a miss is forgotten so the title is tried again next time it shows. */
+    private void storeTrendLogo(Nuvio.Item it, String key, String logo) {
+        if (logo == null) { trendLogos.remove(key); return; }
+        it.logo = logo;
+        trendLogos.put(key, logo);
+        rememberTrendLogo(key, logo);
+    }
+
+    /** A data refresh must not replace a pending service/shelf hero, or leave a stale spotlight. */
+    private void syncTrendHero() {
+        Object requested = pendingHeroKey != null ? pendingHeroKey : heroKey;
+        if (!trend.isEmpty() && isTrendKey(requested)) showTrend(trendIdx);
+    }
+
+    /** Continue watching without clutter: most recent first, each title once (both Nuvio apps report them), films started
+     *  for under 3 minutes and anything untouched for 90 days left out, kids' titles last. */
+    static void tidyContinue(List<Nuvio.Item> list) {
+        long now = System.currentTimeMillis();
+        List<Nuvio.Item> sorted = new ArrayList<>(list);
+        java.util.Collections.sort(sorted, (a, b) -> Long.compare(b.engaged, a.engaged));
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        List<Nuvio.Item> grown = new ArrayList<>(), kids = new ArrayList<>();
+        for (Nuvio.Item it : sorted) {
+            boolean film = TextUtils.isEmpty(it.episode);
+            if (film && it.positionMs > 0 && it.positionMs < 180000) continue;
+            if (it.engaged > 0 && now - it.engaged > 90L * 86400000L) continue;
+            if (!seen.add(it.title.trim().toLowerCase(java.util.Locale.ROOT))) continue;
+            (it.kids ? kids : grown).add(it);
+        }
+        list.clear();
+        list.addAll(grown);
+        list.addAll(kids);
+    }
+
+    private void buildSpotlight() {
+        spotRow = U.row(this);
+        spotRow.setGravity(Gravity.CENTER_VERTICAL);
+        spotRow.setClipChildren(false);
+        final LinearLayout btn = U.row(this);
+        btn.setId(View.generateViewId());
+        btn.setGravity(Gravity.CENTER_VERTICAL);
+        btn.setPadding(V.dp(11), 0, V.dp(13), 0);
+        btn.setFocusable(true);
+        btn.setFocusableInTouchMode(true);
+        btn.setElevation(0f);
+        btn.addView(new Icon(this, Icon.INFO), new LinearLayout.LayoutParams(V.dp(11), V.dp(11)));
+        TextView btnTxt = V.text(this, "More info", 10.5f, 600, V.TEXT);
+        btnTxt.setShadowLayer(V.dpf(4), 0, V.dpf(1), 0xB3000000);
+        btn.addView(btnTxt, lp(U.WRAP, U.WRAP, 6, 0, 0, 0));
+        btn.setContentDescription("More info (long-press for Details or Open in Nuvio)");
+        btn.setOnClickListener(v -> {
+            // The selection can advance before its fade completes. Act on the title still visible.
+            if (!isTrendKey(displayedHeroKey) || displayedTrendItem == null) return;
+            Nuvio.Item cur = displayedTrendItem;
+            Nuvio.Item cwMatch = findInContinue(cur);
+            openDetails(cwMatch != null ? cwMatch : cur);
+        });
+        btn.setOnLongClickListener(v -> {
+            if (!isTrendKey(displayedHeroKey) || displayedTrendItem == null) return false;
+            final Nuvio.Item cur = displayedTrendItem;
+            final Nuvio.Item cwMatch = findInContinue(cur);
+            showTitleMenu(cwMatch != null ? cwMatch : cur, cwMatch != null && cwMatch.positionMs > 0, () -> {
+                if (cwMatch != null) Nuvio.open(this, cwMatch);
+                else Streaming.open(this, cur);
+            });
+            return true;
+        });
+        btn.setOnKeyListener((v, code, ev) -> {
+            if (ev.getAction() != KeyEvent.ACTION_DOWN || trend.isEmpty()) return false;
+            if (code == KeyEvent.KEYCODE_DPAD_RIGHT) { showTrend(trendIdx + 1); return true; }
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT) { showTrend(trendIdx - 1); return true; }
+            return false;
+        });
+        btn.setOnFocusChangeListener((v, has) -> {
+            styleSpotBtn(has);
+            btn.animate().scaleX(has ? 1.03f : 1f).scaleY(has ? 1.03f : 1f)
+                    .setDuration(150).setInterpolator(new DecelerateInterpolator()).start();
+            U.MAIN.removeCallbacks(trendTick);
+            if (has) { stopGif(); updateDockCaption(null); showTrend(trendIdx); }
+        });
+        spotBtn = btn;
+        styleSpotBtn(false);
+        spotRow.addView(btn, new LinearLayout.LayoutParams(U.WRAP, V.dp(26)));
+
+        spotDots = U.row(this);
+        spotDots.setGravity(Gravity.CENTER_VERTICAL);
+        spotRow.addView(spotDots, lp(U.WRAP, U.WRAP, 14, 0, 0, 0));
+
+        spotRow.setVisibility(View.GONE);
+        hero.addView(spotRow, lp(U.WRAP, U.WRAP, 0, 12, 0, 0));
+    }
+
+    /** Original hero-action fill with Cinema Glass's neutral focus edge. */
+    private void styleSpotBtn(boolean focused) {
+        if (spotBtn == null) return;
+        GradientDrawable surface;
+        if (focused) {
+            surface = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[] {0x22FFFFFF, 0x700C1018});
+            surface.setCornerRadius(V.dpf(13));
+            surface.setStroke(Math.max(1, V.dp(1.5f)), V.FOCUS);
+        } else {
+            surface = V.shape(0x280A0E16, 13, 0);
+            surface.setStroke(Math.max(1, V.dp(0.85f)), 0x2EFFFFFF);
+        }
+        spotBtn.setBackground(surface);
+        V.tint(spotBtn, focused ? V.TEXT : U.alpha(V.TEXT, 0.70f));
+    }
+
+    private void updateSpotDots() {
+        if (spotDots == null || trend.isEmpty()) return;
+        spotDots.removeAllViews();
+        int n = trend.size();
+        int count = Math.min(7, n);
+        int active = n <= count ? trendIdx : Math.round(trendIdx * (count - 1f) / Math.max(1, n - 1));
+        for (int i = 0; i < count; i++) {
+            boolean on = i == active;
+            View d = new View(this);
+            d.setBackground(V.shape(on ? V.cinemaAccent() : 0x4DFFFFFF, 2, 0));
+            LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(V.dp(on ? 12 : 3.5f), V.dp(3.5f));
+            if (i > 0) dp.leftMargin = V.dp(5);
+            spotDots.addView(d, dp);
+        }
+    }
+
+    private void loadTrending() {
+        if (spotBtn == null) return;
+        trendAt = System.currentTimeMillis();
+        final Context app = getApplicationContext();
+        U.IO.execute(() -> {
+            final List<Nuvio.Item> list = Streaming.trending(app);
+            U.MAIN.post(() -> applyTrending(list));
+        });
+    }
+
+    private void applyTrending(List<Nuvio.Item> list) {
+        if (list.isEmpty() || spotBtn == null) return;
+        boolean had = !trend.isEmpty();
+        Nuvio.Item selected = selectedTrendItem();
+        int previousIndex = trendIdx;
+        trend = list;
+        mergePick(selected, previousIndex);
+        if (!had) trendIdx = 0;
+        updateSpotDots();
+        prefetchTrendLogo(trendIdx);
+        if (trend.size() > 1) prefetchTrendLogo((trendIdx + 1) % trend.size());
+        int oldDefault = defaultFocusId;
+        defaultFocusId = spotBtn.getId();
+        View f = getCurrentFocus();
+        if (!had && (!firstKeyDone || f == null || f.getId() == oldDefault)) focusDefault();
+        syncTrendHero();
+    }
+
+    private void showTrend(int i) {
+        if (trend.isEmpty()) return;
+        int n = trend.size();
+        trendIdx = ((i % n) + n) % n;
+        final int idx = trendIdx;
+        final Nuvio.Item it = trend.get(idx);
+        final String key = trendKey(it);
+        U.MAIN.removeCallbacks(trendTick);
+        if (spotBtn != null && spotBtn.hasFocus()) U.MAIN.postDelayed(trendTick, trendMs());
+        updateSpotDots();
+        // Update hero immediately instead of waiting on a TMDB logo HTTP round-trip
+        showTrendNow(idx);
+        if (n > 1) prefetchTrendLogo((idx + 1) % n);
+        if (it.logo != null || trendLogos.containsKey(key)) return;
+        trendLogos.put(key, null);
+        final Context app = getApplicationContext();
+        U.IO.execute(() -> {
+            final String logo = Streaming.tmdbLogo(app, it);
+            U.MAIN.post(() -> storeTrendLogo(it, key, logo));
+        });
+    }
+
+    /** Prefetches TMDB wordmark logo & warms bitmap cache for the upcoming spotlight item. */
+    private void prefetchTrendLogo(int idx) {
+        if (idx < 0 || idx >= trend.size()) return;
+        final Nuvio.Item it = trend.get(idx);
+        if (it.logo != null) {
+            Img.load(this, it.logo, V.dp(440), bm -> {});
+            return;
+        }
+        final String key = trendKey(it);
+        if (it.tmdbId == 0 || trendLogos.containsKey(key)) return;
+        trendLogos.put(key, null);
+        final Context app = getApplicationContext();
+        U.IO.execute(() -> {
+            final String logo = Streaming.tmdbLogo(app, it);
+            U.MAIN.post(() -> storeTrendLogo(it, key, logo));
+        });
+    }
+
+    private void showTrendNow(int idx) {
+        if (idx >= trend.size()) return;
+        Nuvio.Item it = trend.get(idx);
+        List<String> parts = new ArrayList<>();
+        parts.add("series".equals(it.type) ? "Series" : "Film");
+        if (!TextUtils.isEmpty(it.year)) parts.add(it.year);
+        if (!TextUtils.isEmpty(it.rating)) parts.add(it.rating);
+        if (!TextUtils.isEmpty(it.genre)) parts.add(it.genre);
+        setHero(trendKey(it), isPick(it) ? it.channel : !TextUtils.isEmpty(it.spot) ? it.spot : Streaming.SPOT_TRENDING,
+                it.title, it.logo, TextUtils.join("  ·  ", parts), 0, null, Img.sized(it.poster, tmdbWallSize()));
+    }
+
+    private String trendLogo(Object key) {
+        Nuvio.Item item = findTrendItem(key);
+        return item == null ? null : item.logo;
+    }
+
+    private void rememberTrendLogo(String key, String logo) {
+        if (logo == null) return;
+        for (Nuvio.Item item : trend) if (trendKey(item).equals(key)) item.logo = logo;
+        if (displayedTrendItem != null && trendKey(displayedTrendItem).equals(key)) displayedTrendItem.logo = logo;
+        if (!key.equals(displayedHeroKey) || !key.equals(heroKey)) return;
+        final int token = heroToken;
+        Img.load(this, logo, V.dp(440), bm -> {
+            if (bm != null && token == heroToken && key.equals(displayedHeroKey) && key.equals(heroKey)) {
+                heroLogo.setImageBitmap(bm);
+                heroLogo.setVisibility(View.VISIBLE);
+                heroTitle.setVisibility(View.GONE);
+            }
+        });
+    }
+
+    // ================================================================== ambient
+
+    private void buildAmbientOverlay() {
+        ambientOverlay = U.col(this);
+        ambientOverlay.setGravity(Gravity.END);
+        ambientClock = V.text(this, "", 38, 300, V.TEXT);
+        ambientClock.setLetterSpacing(0.01f);
+        ambientClock.setShadowLayer(V.dpf(14), 0, V.dpf(2), 0xB3000000);
+        ambientOverlay.addView(ambientClock);
+
+        LinearLayout aw = U.row(this);
+        aw.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        ambientWeatherIcon = new WeatherGlyph(this);
+        ambientWeatherIcon.setVisibility(View.GONE);
+        aw.addView(ambientWeatherIcon, lp(V.dp(18), V.dp(18), 0, 0, 6, 0));
+        ambientWeatherText = V.text(this, "", 13, 500, U.alpha(V.TEXT, 0.85f));
+        ambientWeatherText.setShadowLayer(V.dpf(10), 0, V.dpf(1.5f), 0xB3000000);
+        aw.addView(ambientWeatherText);
+        ambientOverlay.addView(aw, lp(U.WRAP, U.WRAP, 0, 4, 0, 0));
+
+        ambientDate = V.text(this, "", 11, 500, U.alpha(V.TEXT, 0.65f));
+        ambientDate.setShadowLayer(V.dpf(10), 0, V.dpf(1.5f), 0xB3000000);
+        ambientOverlay.addView(ambientDate, lp(U.WRAP, U.WRAP, 0, 4, 0, 0));
+
+        FrameLayout.LayoutParams alp = U.flp(U.WRAP, U.WRAP, Gravity.BOTTOM | Gravity.END);
+        alp.rightMargin = V.dp(EDGE);
+        alp.bottomMargin = V.dp(38);
+        ambientOverlay.setAlpha(0f);
+        ambientOverlay.setVisibility(View.GONE);
+        root.addView(ambientOverlay, alp);
+
+        // Subtle Art-Frame film credit bottom-left during Ambient Mode
+        ambientCredit = V.caps(this, "", 9.5f, U.alpha(V.TEXT, 0.72f));
+        ambientCredit.setShadowLayer(V.dpf(10), 0, V.dpf(1.5f), 0xB3000000);
+        FrameLayout.LayoutParams clp = U.flp(U.WRAP, U.WRAP, Gravity.BOTTOM | Gravity.START);
+        clp.leftMargin = V.dp(EDGE);
+        clp.bottomMargin = V.dp(40);
+        ambientCredit.setAlpha(0f);
+        ambientCredit.setVisibility(View.GONE);
+        root.addView(ambientCredit, clp);
+    }
+
+    private final Runnable ambientShiftTick = new Runnable() {
+        @Override public void run() {
+            if (!ambient || ambientOverlay == null) return;
+            ambientShiftStep = (ambientShiftStep + 1) % 6;
+            float dx = (ambientShiftStep % 3 - 1) * V.dpf(14);
+            float dy = (ambientShiftStep / 3 == 0 ? 0 : -1) * V.dpf(12);
+            ambientOverlay.animate().translationX(dx).translationY(dy).setDuration(1800).start();
+            updateClock();
+            U.MAIN.postDelayed(this, 60000);
+        }
+    };
+
+    private void enterAmbient() {
+        if (ambient) return;
+        stopLivePreview();
+        ambient = true;
+        stopGif();
+        Glass.stop();
+        updateAtmospherePause();
+        ui.animate().cancel();
+        ui.animate().alpha(0f).setDuration(900).withLayer().start();
+        shade.animate().alpha(0.32f).setDuration(900).start();
+        if (heroScrim != null) { heroScrim.animate().cancel(); heroScrim.animate().alpha(0f).setDuration(900).start(); }
+        if (ambientOverlay != null && prefs.getBoolean(U.P_AMBIENT_CLOCK, true)) {
+            updateClock();
+            ambientOverlay.setVisibility(View.VISIBLE);
+            ambientOverlay.animate().cancel();
+            ambientOverlay.animate().alpha(0.80f).setDuration(900).start();
+            U.MAIN.removeCallbacks(ambientShiftTick);
+            U.MAIN.postDelayed(ambientShiftTick, 60000);
+        }
+        if (ambientCredit != null) {
+            String curTitle = !trend.isEmpty() && trendIdx < trend.size() ? formatCredit(trend.get(trendIdx)) : "";
+            ambientCredit.setText(curTitle);
+            ambientCredit.setVisibility(TextUtils.isEmpty(curTitle) ? View.GONE : View.VISIBLE);
+            ambientCredit.animate().cancel();
+            ambientCredit.animate().alpha(TextUtils.isEmpty(curTitle) ? 0f : 0.72f).setDuration(900).start();
+        }
+        if (wall != null && prefs.getBoolean(U.P_AMBIENT_ART, true)) {
+            ambientArtToken++;
+            U.MAIN.removeCallbacks(ambientArtTick);
+            U.MAIN.postDelayed(ambientArtTick, AMBIENT_ART_MS);
+        }
+    }
+
+    private static String formatCredit(Nuvio.Item it) {
+        if (it == null || TextUtils.isEmpty(it.title)) return "";
+        return TextUtils.isEmpty(it.year) ? it.title : it.title + "  \u00b7  " + it.year;
+    }
+
+    // Art-Frame Ambient Mode: rotates high-res cinema backdrops smoothly every 60 seconds
+    // (never blank streaming service banners). Restores the focused item's backdrop on wake.
+    private static final long AMBIENT_ART_MS = 60000;
+    private static final int AMBIENT_FADE_MS = 2500;
+    private String lastArt;
+    private boolean ambientArtShown;
+    private int ambientArtToken;
+    private final List<Nuvio.Item> ambientArt = new ArrayList<>();
+
+    private final Runnable ambientArtTick = new Runnable() {
+        @Override public void run() {
+            if (!ambient || wall == null) return;
+            if (ambientArt.isEmpty()) {
+                for (Nuvio.Item it : trend) if (!TextUtils.isEmpty(it.poster)) ambientArt.add(it);
+                java.util.Collections.shuffle(ambientArt);
+            }
+            if (ambientArt.isEmpty()) return;
+            final Nuvio.Item next = ambientArt.remove(0);
+            final String url = Img.sized(next.poster, tmdbWallSize());
+            final int token = ambientArtToken;
+            Img.load(HomeActivity.this, url, WALL_W, bm -> {
+                if (!ambient || token != ambientArtToken || bm == null || wall == null) return;
+                wall.show(bm, AMBIENT_FADE_MS);
+                ambientArtShown = true;
+                if (ambientCredit != null) {
+                    String cr = formatCredit(next);
+                    ambientCredit.setText(cr);
+                    ambientCredit.setVisibility(TextUtils.isEmpty(cr) ? View.GONE : View.VISIBLE);
+                    ambientCredit.animate().alpha(TextUtils.isEmpty(cr) ? 0f : 0.72f).setDuration(600).start();
+                }
+            });
+            U.MAIN.postDelayed(this, AMBIENT_ART_MS);
+        }
+    };
+
+    private void stopAmbientArt() {
+        ambientArtToken++;
+        U.MAIN.removeCallbacks(ambientArtTick);
+        if (!ambientArtShown) return;
+        ambientArtShown = false;
+        if (lastArt == null || wall == null) return;
+        final int token = heroToken;
+        Img.load(this, lastArt, WALL_W, bm -> { if (!ambient && token == heroToken && bm != null && wall != null) wall.show(bm); });
+    }
+
+    private void exitAmbient(boolean animate) {
+        ambient = false;
+        stopAmbientArt();
+        updateAtmospherePause();
+        U.MAIN.removeCallbacks(ambientShiftTick);
+        if (ambientOverlay != null) {
+            ambientOverlay.animate().cancel();
+            if (animate) ambientOverlay.animate().alpha(0f).setDuration(300).withEndAction(() -> {
+                if (!ambient) ambientOverlay.setVisibility(View.GONE);
+            }).start();
+            else { ambientOverlay.setAlpha(0f); ambientOverlay.setVisibility(View.GONE); }
+        }
+        if (ambientCredit != null) {
+            ambientCredit.animate().cancel();
+            if (animate) ambientCredit.animate().alpha(0f).setDuration(300).withEndAction(() -> {
+                if (!ambient) ambientCredit.setVisibility(View.GONE);
+            }).start();
+            else { ambientCredit.setAlpha(0f); ambientCredit.setVisibility(View.GONE); }
+        }
+        if (started && wall != null) Glass.start();
+        int d = animate ? 420 : 0;
+        ui.animate().cancel();
+        ui.animate().alpha(1f).setDuration(d).withLayer().start();
+        hero.setAlpha(1f);
+        shade.animate().alpha(shadeLevel).setDuration(d).start();
+        if (heroScrim != null) heroScrim.animate().alpha(shadeLevel < 0.9f ? 1f : 0f).setDuration(d).start();
+        if (getCurrentFocus() == null) focusDefault();
+    }
+
+    // ================================================================== top bar data
+
+    private void updateClock() {
+        if (clock == null) return;
+        Date now = new Date();
+        String tm = prefs.getBoolean(U.P_CLOCK_24H, true)
+                ? DateFormat.format("HH:mm", now).toString()
+                : DateFormat.getTimeFormat(this).format(now);
+        clock.setText(tm);
+        if (ambientClock != null) {
+            ambientClock.setText(tm);
+            ambientDate.setText(DateFormat.format("EEEE, d MMMM", now));
+        }
+    }
+
+    private void registerReceivers() {
+        if (receiversOn) return;
+        receiversOn = true;
+        IntentFilter tf = new IntentFilter();
+        tf.addAction(Intent.ACTION_TIME_TICK);
+        tf.addAction(Intent.ACTION_TIME_CHANGED);
+        tf.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+        registerReceiver(timeRx, tf);
+        IntentFilter pf = new IntentFilter();
+        pf.addAction(Intent.ACTION_PACKAGE_ADDED);
+        pf.addAction(Intent.ACTION_PACKAGE_REMOVED);
+        pf.addAction(Intent.ACTION_PACKAGE_CHANGED);
+        pf.addDataScheme("package");
+        registerReceiver(pkgRx, pf);
+        // Nuvio writes its rows a few seconds after you press Home; without this they'd only show on the next visit.
+        try {
+            tvObserver = new android.database.ContentObserver(U.MAIN) {
+                @Override public void onChange(boolean selfChange) {
+                    U.MAIN.removeCallbacks(observedNuvio);
+                    U.MAIN.postDelayed(observedNuvio, 1500);
+                }
+            };
+            getContentResolver().registerContentObserver(TvContract.WatchNextPrograms.CONTENT_URI, true, tvObserver);
+            getContentResolver().registerContentObserver(TvContract.PreviewPrograms.CONTENT_URI, true, tvObserver);
+        } catch (Throwable t) {
+            tvObserver = null;
+        }
+    }
+
+    private void unregisterReceivers() {
+        if (!receiversOn) return;
+        receiversOn = false;
+        try { unregisterReceiver(timeRx); } catch (Throwable ignored) {}
+        try { unregisterReceiver(pkgRx); } catch (Throwable ignored) {}
+        U.MAIN.removeCallbacks(observedNuvio);
+        try { if (tvObserver != null) getContentResolver().unregisterContentObserver(tvObserver); } catch (Throwable ignored) {}
+        tvObserver = null;
+    }
+
+    // ================================================================== actions
+
+    private void openSetting(String action) {
+        if (!Apps.start(this, new Intent(action))) Apps.start(this, new Intent(Settings.ACTION_SETTINGS));
+    }
+
+    private void openProjectorSettings() {
+        Intent i = new Intent(Intent.ACTION_MAIN);
+        i.setComponent(new ComponentName("com.android.tv.settings", "com.android.tv.settings.MainSettings"));
+        if (!Apps.start(this, i)) openSetting(Settings.ACTION_SETTINGS);
+    }
+
+    private void openHdmi() {
+        Intent i = new Intent(Intent.ACTION_MAIN);
+        i.setComponent(new ComponentName("com.xgimi.xhplayer", "com.xgimi.xhplayer.InputActivity"));
+        if (Apps.start(this, i)) return;
+        try {
+            TvInputManager tim = (TvInputManager) getSystemService(TV_INPUT_SERVICE);
+            if (tim != null) for (TvInputInfo info : tim.getTvInputList()) {
+                if (info.isPassthroughInput() && info.getType() == TvInputInfo.TYPE_HDMI) {
+                    if (Apps.start(this, new Intent(Intent.ACTION_VIEW, TvContract.buildChannelUriForPassthroughInput(info.getId())))) return;
+                }
+            }
+        } catch (Throwable ignored) {}
+        Toast.makeText(this, "Couldn't open the HDMI input", Toast.LENGTH_SHORT).show();
+    }
+
+    /**
+     * Rows scroll so the focused card always sits at the left margin (like Google TV / Apple TV),
+     * so nothing is ever pushed against the screen edge where the focus ring and scale get clipped.
+     */
+    static final class AnchoredRow extends HorizontalScrollView {
+        private View restoreTarget;
+        private int restoreScrollX;
+        private java.util.function.BooleanSupplier restoreAllowed;
+        private boolean restoringFocus;
+        AnchoredRow(Context c) { super(c); setSmoothScrollingEnabled(true); }
+
+        void restoreFocusAfterRefresh(View target, int scrollX, java.util.function.BooleanSupplier allowed) {
+            restoreTarget = target;
+            restoreScrollX = scrollX;
+            restoreAllowed = allowed;
+            requestLayout();
+        }
+
+        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            View target = restoreTarget;
+            boolean restore = target != null && restoreAllowed != null && restoreAllowed.getAsBoolean();
+            restoreTarget = null;
+            restoreAllowed = null;
+            restoringFocus = restore;
+            try {
+                super.onLayout(changed, l, t, r, b);
+                if (restore && target.isAttachedToWindow()) {
+                    int max = getChildCount() == 0 ? 0 : Math.max(0, getChildAt(0).getWidth() - getWidth());
+                    scrollTo(Math.max(0, Math.min(max, restoreScrollX)), 0);
+                    boolean smooth = isSmoothScrollingEnabled();
+                    setSmoothScrollingEnabled(false);
+                    target.requestFocus();
+                    target.requestRectangleOnScreen(new android.graphics.Rect(0, 0, target.getWidth(), target.getHeight()), true);
+                    smoothScrollBy(0, 0); // Stop a pre-refresh scroll animation at the restored position.
+                    setSmoothScrollingEnabled(smooth);
+                }
+            } finally {
+                restoringFocus = false;
+            }
+        }
+
+        @Override protected int computeScrollDeltaToGetChildRectOnScreen(android.graphics.Rect r) {
+            if (restoringFocus) return super.computeScrollDeltaToGetChildRectOnScreen(r);
+            if (getChildCount() == 0) return 0;
+            int max = Math.max(0, getChildAt(0).getWidth() - getWidth());
+            int target = Math.max(0, Math.min(max, r.left - V.dp(EDGE)));
+            return target - getScrollX();
+        }
+    }
+}

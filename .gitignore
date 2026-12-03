@@ -1,0 +1,17 @@
+# private: your keys and device backups never go in git
+windows/config.bat
+windows/backup/
+windows/platform-tools/
+windows/found-projector.txt
+*.env
+# signing keys: your own local key and any release key material
+launcher/local.keystore
+*.jks
+lineage.bin
+signing.env
+*.apk
+.DS_Store
+launcher/build/
+
+# design mockups with TMDB artwork (local only)
+preview/

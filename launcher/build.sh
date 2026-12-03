@@ -1,0 +1,42 @@
+#!/bin/bash
+# Builds VesperHome.apk without Gradle.
+# Needs: JDK 17+, Python 3, and the Android SDK (build-tools 30+ and platform android-30).
+#   ANDROID_HOME   path to the Android SDK            (default: ~/Android/Sdk)
+#   BUILD_TOOLS    build-tools version to use         (default: newest installed)
+#   VERSION_NAME   e.g. 1.2.3 (default: versionName in AndroidManifest.xml); the build number follows (10203)
+#   Signing: see sign.sh (your release key, or your own local key)
+set -e
+cd "$(dirname "$0")"
+if [ -z "$JAVA_HOME" ] && [ -d /opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home ]; then
+  export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
+  export PATH="$JAVA_HOME/bin:$PATH"
+fi
+if [ -z "$ANDROID_HOME" ] && [ -z "$ANDROID_SDK_ROOT" ]; then
+  if [ -d "$HOME/Library/Android/sdk" ]; then SDK="$HOME/Library/Android/sdk"
+  else SDK="$HOME/Android/Sdk"; fi
+else
+  SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+fi
+BTV="${BUILD_TOOLS:-$(ls "$SDK/build-tools" | sort -V | tail -1)}"
+BT="$SDK/build-tools/$BTV"
+JAR="$SDK/platforms/android-30/android.jar"
+[ -f "$JAR" ] || JAR="$(ls -d "$SDK"/platforms/android-3*/android.jar | sort -V | tail -1)"
+VN="${VERSION_NAME:-$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' AndroidManifest.xml)}"
+# Build number from the version: 1.2.3 -> 10203, so every machine and CI build of a version gets the same number.
+IFS=. read -r V_MA V_MI V_PA <<<"$VN"; V_PA="${V_PA%%[!0-9]*}"
+VC="${VERSION_CODE:-$(( ${V_MA:-0} * 10000 + ${V_MI:-0} * 100 + ${V_PA:-0} ))}"
+echo "SDK: $SDK  build-tools: $BTV  platform: $JAR"
+rm -rf build && mkdir -p build/res build/classes build/dex
+"$BT/aapt2" compile --dir res -o build/res/res.zip
+"$BT/aapt2" link -I "$JAR" -A assets --manifest AndroidManifest.xml -o build/base.apk build/res/res.zip \
+    --java build/gen --min-sdk-version 26 --target-sdk-version 35 --version-code "$VC" --version-name "$VN" --replace-version --auto-add-overlay
+LAMBDA="$BT/core-lambda-stubs.jar"
+javac -nowarn -Xlint:-options -source 8 -target 8 -encoding UTF-8 -bootclasspath "$JAR" -classpath "$JAR:$LAMBDA" \
+    -d build/classes $(find src build/gen -name '*.java')
+python3 strip_mp.py build/classes
+java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 26 --lib "$JAR" --output build/dex $(find build/classes -name '*.class')
+cp build/base.apk build/unsigned.apk
+(cd build/dex && zip -q -j ../unsigned.apk classes.dex)
+"$BT/zipalign" -f -p 4 build/unsigned.apk build/aligned.apk
+"$(pwd)/sign.sh" build/aligned.apk build/VesperHome.apk
+ls -la build/VesperHome.apk

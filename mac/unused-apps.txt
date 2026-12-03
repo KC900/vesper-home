@@ -1,0 +1,15 @@
+# Apps that apps-off.command switches off: package name, then the name you see.
+# Add or remove lines to change the list. apps-on.command switches these back on.
+com.nvidia.tegrazone3 NVIDIA Games
+com.amazon.amazonvideo.livingroom Prime Video
+com.amazon.amazonvideo.livingroom.nvidia Prime Video (NVIDIA add-on)
+com.google.android.youtube.tvmusic YouTube Music
+com.google.android.play.games Google Play Games
+com.google.android.videos Google TV (films)
+com.android.gallery3d Gallery
+com.google.android.tv Live Channels
+com.spotify.tv.android Spotify
+com.plexapp.mediaserver.smb Plex Media Server
+com.rma.speedtesttv Speedtest
+tv.trakt.trakt Trakt
+org.videolan.vlc VLC

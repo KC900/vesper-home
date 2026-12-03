@@ -1,0 +1,204 @@
+package com.vesper.home;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * Host-JVM regression checks against the actual compiled launcher classes. No device is needed.
+ * After building, run from the repository root with JDK 17+ on PATH (adjust the SDK path):
+ * <pre>
+ * SDK_JAR="$HOME/Library/Android/sdk/platforms/android-30/android.jar"
+ * javac -cp "launcher/build/classes:$SDK_JAR" -d launcher/build/test-classes launcher/tests/RefreshRegression.java
+ * java -cp "launcher/build/test-classes:launcher/build/classes:$SDK_JAR" com.vesper.home.RefreshRegression
+ * </pre>
+ * Activity allocation bypasses the Android stub constructor only to exercise
+ * list-state methods; native focus, rendering and animation still require device/emulator QA.
+ */
+public final class RefreshRegression {
+    private static int checks;
+
+    public static void main(String[] args) throws Exception {
+        equal(2, HomeActivity.preservedIndex(Arrays.asList("b", "c", "a"), "a", 0), "reordered CW keeps program");
+        equal(1, HomeActivity.preservedIndex(Arrays.asList("a", "c", "d"), "b", 1), "removed middle uses next neighbor");
+        equal(1, HomeActivity.preservedIndex(Arrays.asList("a", "b"), "c", 2), "removed last uses previous neighbor");
+        equal(-1, HomeActivity.preservedIndex(new ArrayList<>(), "a", 0), "empty row has no focus target");
+        equal(0, HomeActivity.preservedIndex(Arrays.asList("a", "b"), null, -1), "missing initial selection starts first");
+
+        Nuvio.Item film = item("movie", 42, "Film");
+        Nuvio.Item series = item("series", 42, "Series");
+        truth(!HomeActivity.trendKey(film).equals(HomeActivity.trendKey(series)), "movie and TV IDs are distinct");
+        Nuvio.Item tvAlias = item("tv", 42, "Series");
+        equal(HomeActivity.trendKey(series), HomeActivity.trendKey(tvAlias), "TV type aliases normalize");
+        Nuvio.Item matchedSeries = item(null, 0, "Series");
+        matchedSeries.matchId = 42;
+        matchedSeries.matchType = "tv";
+        truth(HomeActivity.sameContinueTitle(series, matchedSeries), "CW resolved TV match uses correct namespace");
+        truth(!HomeActivity.sameContinueTitle(film, matchedSeries), "CW cannot substitute TV for same-numbered film");
+        Nuvio.Item sameNameSeries = item("series", 42, "Film");
+        truth(!HomeActivity.sameContinueTitle(film, sameNameSeries), "same title cannot override incompatible types");
+        Nuvio.Item episodeOnly = item(null, 0, " Series ");
+        episodeOnly.episode = "S1 E2";
+        truth(HomeActivity.sameContinueTitle(series, episodeOnly), "CW series fallback recognizes episode identity");
+
+        Nuvio.Item a = item("movie", 1, "A");
+        Nuvio.Item b = item("movie", 2, "B");
+        Nuvio.Item c = item("movie", 3, "C");
+        Nuvio.Item pickB = pick("movie", 2, "B");
+        Nuvio.Item pickD = pick("movie", 4, "D");
+        List<Nuvio.Item> merged = HomeActivity.mergedTrendItems(Arrays.asList(a, b, c), pickB);
+        equal(3, merged.size(), "personal pick deduplicates matching movie");
+        equal(pickB, merged.get(0), "personal pick leads merged list");
+        equal(a, merged.get(1), "other title remains after insertion");
+
+        Nuvio.Item filmPick = pick("movie", 42, "Film");
+        merged = HomeActivity.mergedTrendItems(Arrays.asList(film, series, a), filmPick);
+        equal(3, merged.size(), "film pick keeps same-numbered TV title");
+        equal(series, merged.get(1), "TV collision title remains browsable");
+
+        HomeActivity home = state(Arrays.asList(a, b, c), 0, pickB, true);
+        invoke(home, "mergePick");
+        selected(home, a, "mergePick preserves first selected title through insertion/deduplication");
+        home = state(Arrays.asList(a, b, c), 1, pickB, true);
+        invoke(home, "mergePick");
+        selected(home, pickB, "selected title follows replacement by same-identity personal pick");
+        home = state(Arrays.asList(pickB, a, c), 1, null, true);
+        invoke(home, "mergePick");
+        selected(home, a, "selected title survives personal pick removal");
+        home = state(Arrays.asList(c, a, b), 1, pickD, true);
+        Method refreshMerge = HomeActivity.class.getDeclaredMethod("mergePick", Nuvio.Item.class, int.class);
+        refreshMerge.setAccessible(true);
+        refreshMerge.invoke(home, b, 1);
+        selected(home, b, "refresh reorder and pick insertion preserve prior selected identity");
+        equal(3, get(home, "trendIdx"), "preserved title follows its new index");
+        home = state(Arrays.asList(a, b), 0, null, true);
+        refreshMerge.invoke(home, c, 2);
+        selected(home, b, "removed trending title selects nearest remaining title");
+        home = state(Arrays.asList(a, b, c), 2, pickD, false);
+        invoke(home, "mergePick");
+        selected(home, pickD, "untouched initial screen may start on fresh personal pick");
+
+        home = state(Arrays.asList(c, a, b), 0, null, true);
+        Method find = HomeActivity.class.getDeclaredMethod("findTrendItem", Object.class);
+        find.setAccessible(true);
+        equal(b, find.invoke(home, HomeActivity.trendKey(b)), "hero lookup survives list reorder");
+        set(home, "displayedTrendItem", film);
+        equal(film, find.invoke(home, HomeActivity.trendKey(film)), "displayed title remains resolvable after list removal");
+        equal(null, find.invoke(home, HomeActivity.trendKey(series)), "removed displayed film cannot match TV collision");
+
+        // Spotlight wordmarks survive a list refresh (new item objects arrive without logos).
+        Nuvio.Item withLogo = item("series", 7, "Logo Show");
+        withLogo.logo = "https://image.tmdb.org/t/p/w500/logo.png";
+        home = state(Arrays.asList(withLogo, b), 0, null, true);
+        invoke(home, "mergePick");
+        Nuvio.Item refreshed = item("series", 7, "Logo Show");
+        set(home, "trend", new ArrayList<>(Arrays.asList(b, refreshed)));
+        refreshMerge.invoke(home, withLogo, 0);
+        equal(withLogo.logo, refreshed.logo, "refreshed spotlight item gets its remembered logo back");
+        selected(home, refreshed, "refresh keeps the shown title selected");
+        Nuvio.Item filmSameId = item("movie", 7, "Logo Show");
+        set(home, "trend", new ArrayList<>(Arrays.asList(filmSameId)));
+        refreshMerge.invoke(home, null, 0);
+        equal(null, filmSameId.logo, "a film never takes the logo of a same-numbered series");
+        java.util.Map<?, ?> logos = (java.util.Map<?, ?>) get(home, "trendLogos");
+        String missKey = HomeActivity.trendKey(item("movie", 99, "No Logo"));
+        @SuppressWarnings("unchecked") java.util.Map<String, String> rw = (java.util.Map<String, String>) logos;
+        rw.put(missKey, null);
+        Method store = HomeActivity.class.getDeclaredMethod("storeTrendLogo", Nuvio.Item.class, String.class, String.class);
+        store.setAccessible(true);
+        store.invoke(home, item("movie", 99, "No Logo"), missKey, null);
+        truth(!logos.containsKey(missKey), "a logo miss is forgotten so the title is retried later");
+
+        dockChecks();
+        System.out.println("PASS: " + checks + " refresh regression checks");
+    }
+
+    private static Nuvio.Item item(String type, long id, String title) {
+        Nuvio.Item item = new Nuvio.Item();
+        item.type = type;
+        item.tmdbId = id;
+        item.title = title;
+        return item;
+    }
+
+    private static Nuvio.Item pick(String type, long id, String title) {
+        Nuvio.Item item = item(type, id, title);
+        item.channel = "Because you watched Test";
+        return item;
+    }
+
+    private static HomeActivity state(List<Nuvio.Item> items, int index, Nuvio.Item pick, boolean used) throws Exception {
+        Class<?> unsafeClass = Class.forName("sun.misc.Unsafe");
+        Field singleton = unsafeClass.getDeclaredField("theUnsafe");
+        singleton.setAccessible(true);
+        Object unsafe = singleton.get(null);
+        HomeActivity home = (HomeActivity) unsafeClass.getMethod("allocateInstance", Class.class).invoke(unsafe, HomeActivity.class);
+        set(home, "trend", new ArrayList<>(items));
+        set(home, "trendIdx", index);
+        set(home, "becausePick", pick);
+        set(home, "firstKeyDone", used);
+        set(home, "trendLogos", new java.util.HashMap<String, String>()); // field initialisers don't run here
+        return home;
+    }
+
+    /** Cinema Dock membership: your apps only, in your order; removing or hiding one never pulls another app in. */
+    private static void dockChecks() {
+        List<String> installed = Arrays.asList("nuvio", "smarttube", "tidal", "nordvpn", "netflix", "youtube", "kodi", "plex");
+        List<String> seed = Arrays.asList("youtube", "netflix", "nuvio", "plex", "kodi", "tidal", "smarttube");
+        equal(Arrays.asList("nuvio", "smarttube", "tidal", "nordvpn"),
+                Apps.dockPkgs("nuvio,smarttube,tidal,nordvpn", null, installed, seed), "dock keeps your order");
+        equal(Arrays.asList("nuvio", "tidal", "nordvpn"),
+                Apps.dockPkgs("nuvio,tidal,nordvpn", null, installed, seed), "removing an app leaves a gap-free dock, no stand-in");
+        equal(Arrays.asList("nuvio", "tidal"),
+                Apps.dockPkgs("nuvio,smarttube,tidal", null, Arrays.asList("nuvio", "tidal", "netflix"), seed),
+                "hidden or uninstalled app is not replaced by another app");
+        equal(new ArrayList<String>(), Apps.dockPkgs("", null, installed, seed), "an emptied dock stays empty");
+        equal(Arrays.asList("youtube", "netflix", "nuvio", "plex", "kodi", "tidal"),
+                Apps.dockPkgs(null, null, installed, seed), "a never-changed dock is seeded with most-used apps, at most 6");
+        equal(Arrays.asList("tidal"), Apps.dockPkgs(null, Arrays.asList("tidal"), installed, seed),
+                "older pins alone are not topped up");
+        equal(Arrays.asList("smarttube", "nuvio", "tidal"),
+                Apps.dockPkgs("smarttube,nuvio,smarttube", Arrays.asList("tidal", "nuvio"), installed, seed),
+                "duplicates dropped, pins after the order");
+        equal(6, Apps.dockPkgs("nuvio,smarttube,tidal,nordvpn,netflix,youtube,kodi", null, installed, seed).size(),
+                "dock never holds more than 6 apps");
+    }
+
+    private static void selected(HomeActivity home, Nuvio.Item expected, String message) throws Exception {
+        List<?> items = (List<?>) get(home, "trend");
+        Nuvio.Item actual = (Nuvio.Item) items.get((Integer) get(home, "trendIdx"));
+        equal(HomeActivity.trendKey(expected), HomeActivity.trendKey(actual), message);
+    }
+
+    private static Object get(HomeActivity home, String name) throws Exception {
+        Field field = HomeActivity.class.getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(home);
+    }
+
+    private static void set(HomeActivity home, String name, Object value) throws Exception {
+        Field field = HomeActivity.class.getDeclaredField(name);
+        field.setAccessible(true);
+        field.set(home, value);
+    }
+
+    private static void invoke(HomeActivity home, String name) throws Exception {
+        Method method = HomeActivity.class.getDeclaredMethod(name);
+        method.setAccessible(true);
+        method.invoke(home);
+    }
+
+    private static void truth(boolean condition, String message) {
+        checks++;
+        if (!condition) throw new AssertionError(message);
+    }
+
+    private static void equal(Object expected, Object actual, String message) {
+        checks++;
+        if (expected == null ? actual != null : !expected.equals(actual)) {
+            throw new AssertionError(message + ": expected " + expected + ", got " + actual);
+        }
+    }
+}

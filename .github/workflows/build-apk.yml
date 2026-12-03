@@ -1,0 +1,58 @@
+name: Build Vesper Home APK
+on:
+  push:
+    paths: ["launcher/**", ".github/workflows/build-apk.yml"]
+  pull_request:
+    paths: ["launcher/**", ".github/workflows/build-apk.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - name: Android SDK pieces
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;34.0.0" "platforms;android-30" >/dev/null
+      # The maintainer's release key comes from repository secrets (see README → Maintainers). Forks and pull
+      # requests don't have them: their builds are signed with a throwaway key and are never published as a release.
+      - name: Release signing key
+        env:
+          KS: ${{ secrets.VESPER_RELEASE_KEYSTORE }}
+          LINEAGE: ${{ secrets.VESPER_SIGNING_LINEAGE }}
+          PASS: ${{ secrets.VESPER_RELEASE_PASS }}
+        run: |
+          if [ -n "$KS" ] && [ -n "$LINEAGE" ] && [ -n "$PASS" ]; then
+            umask 077
+            d="$HOME/.config/vesper-kit/signing"; mkdir -p "$d"
+            printf '%s' "$KS" | base64 -d > "$d/release.jks"
+            printf '%s' "$LINEAGE" | base64 -d > "$d/lineage.bin"
+            printf 'RELEASE_PASS=%s\n' "$PASS" > "$d/signing.env"
+            echo "RELEASE_SIGNED=1" >> "$GITHUB_ENV"
+          else
+            echo "No release key in this repository: building with a throwaway key, no release."
+          fi
+      - name: Build
+        run: BUILD_TOOLS=34.0.0 launcher/build.sh
+      - name: Run regression checks
+        run: |
+          SDK_JAR="$ANDROID_HOME/platforms/android-30/android.jar"
+          mkdir -p launcher/build/test-classes
+          javac -cp "launcher/build/classes:$SDK_JAR" -d launcher/build/test-classes launcher/tests/RefreshRegression.java
+          java -cp "launcher/build/test-classes:launcher/build/classes:$SDK_JAR" com.vesper.home.RefreshRegression
+      - uses: actions/upload-artifact@v4
+        with: { name: VesperHome, path: launcher/build/VesperHome.apk }
+      - name: Publish as the "latest" release
+        if: env.RELEASE_SIGNED == '1' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          VN=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' launcher/AndroidManifest.xml)
+          gh release delete latest -y --cleanup-tag 2>/dev/null || true
+          gh release create latest launcher/build/VesperHome.apk -t "Vesper Home $VN (latest build)" \
+            -n "Vesper Home $VN, built automatically from commit ${GITHUB_SHA::7}. Install via mac/build-and-install.command or windows/install-vesper.bat."
+      - name: Remove the release key
+        if: always()
+        run: rm -rf "$HOME/.config/vesper-kit/signing"

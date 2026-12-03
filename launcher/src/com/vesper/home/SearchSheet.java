@@ -1,0 +1,891 @@
+package com.vesper.home;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.text.Editable;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.util.Log;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Universal Liquid Glass Quick Search Overlay:
+ * Voice Search (Shield remote mic) + keyboard typing across installed apps, TMDB movies & series,
+ * and actors/directors — opening straight into the navigable Details Sheet or launching apps.
+ */
+final class SearchSheet {
+    interface Callbacks {
+        List<Apps.App> installedApps();
+        void onVoiceRequest();
+        void onOpenTitle(Nuvio.Item item);
+        void onOpenPerson(long id, String name, String photoUrl, String role);
+        void onDismiss();
+    }
+
+    private static final String PREF_RECENT = "recent_searches_v1";
+
+    private final Activity act;
+    private final FrameLayout host;
+    private final Callbacks cb;
+    private final FrameLayout overlay, card;
+    private final ImageView cardArt;
+    private final EditText input;
+    private final LinearLayout voiceBtn;
+    private TextView voiceLabel;
+    private final TextView clearBtn;
+    private final TextView emptyHint;
+    private final LinearLayout recentSec, recentRow, appsSec, appsRow, titlesSec, titlesRow, peopleSec, peopleRow;
+    private final List<ViewGroup> blockedSiblings = new ArrayList<>();
+    private final List<Integer> savedFocusability = new ArrayList<>();
+    private boolean open;
+    private boolean listening;
+    private SpeechRecognizer speech;
+    private int searchToken;
+    /** The result last opened from here; Search comes back focused on it after Back. */
+    private View lastPicked;
+    private final Runnable runSearch = this::performSearch;
+
+    SearchSheet(Activity a, FrameLayout host, Callbacks cb) {
+        this.act = a;
+        this.host = host;
+        this.cb = cb;
+
+        overlay = new FrameLayout(a);
+        overlay.setBackgroundColor(0xC205070C);
+        overlay.setClickable(true);
+        overlay.setFocusable(false);
+        overlay.setAlpha(0f);
+
+        card = new FrameLayout(a);
+        card.setClipChildren(true);
+        card.setClipToOutline(true);
+        V.round(card, 22);
+        GradientDrawable cardBg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[] {0xE6141926, 0xE60B0E16});
+        cardBg.setCornerRadius(V.dpf(22));
+        card.setBackground(cardBg);
+
+        cardArt = new ImageView(a);
+        cardArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        cardArt.setAlpha(0.20f);
+        card.addView(cardArt, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+
+        View veil = new View(a);
+        veil.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {0x780A0D14, 0xC20A0D14, 0xE6080A10}));
+        card.addView(veil, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+
+        View rim = new View(a);
+        GradientDrawable rimBg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {0x1AFFFFFF, 0x00FFFFFF, 0x08FFFFFF});
+        rimBg.setCornerRadius(V.dpf(22));
+        rimBg.setStroke(Math.max(1, V.dp(1)), 0x45FFFFFF);
+        rim.setBackground(rimBg);
+        card.addView(rim, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+
+        LinearLayout content = U.col(a);
+        content.setPadding(V.dp(26), V.dp(22), V.dp(26), V.dp(18));
+        content.setClipChildren(false);
+        content.setClipToPadding(false);
+
+        // Top Search Bar: Voice pill + Glass Input + Close pill
+        LinearLayout bar = U.row(a);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setClipChildren(false);
+
+        voiceBtn = pill(Icon.MIC, "Voice", v -> cb.onVoiceRequest());
+        voiceLabel = (TextView) voiceBtn.getChildAt(1);
+        bar.addView(voiceBtn, new LinearLayout.LayoutParams(U.WRAP, V.dp(36)));
+
+        LinearLayout inputBox = U.row(a);
+        inputBox.setGravity(Gravity.CENTER_VERTICAL);
+        inputBox.setPadding(V.dp(14), 0, V.dp(14), 0);
+        final GradientDrawable boxIdle = V.shape(0x18FFFFFF, 18, 0);
+        boxIdle.setStroke(Math.max(1, V.dp(0.9f)), 0x3DFFFFFF);
+        inputBox.setBackground(boxIdle);
+
+        Icon si = new Icon(a, Icon.SEARCH);
+        si.setColor(U.alpha(V.TEXT, 0.72f));
+        inputBox.addView(si, new LinearLayout.LayoutParams(V.dp(14), V.dp(14)));
+
+        clearBtn = V.text(a, "\u00d7", 15, 700, U.alpha(V.TEXT, 0.72f));
+        clearBtn.setGravity(Gravity.CENTER);
+        clearBtn.setFocusable(true);
+        clearBtn.setFocusableInTouchMode(true);
+        clearBtn.setVisibility(View.GONE);
+        clearBtn.setContentDescription("Clear search");
+        clearBtn.setOnFocusChangeListener((v, has) -> {
+            if (has) {
+                GradientDrawable cf = V.shape(0x26FFFFFF, 12, 0);
+                cf.setStroke(Math.max(1, V.dp(1.5f)), V.FOCUS);
+                clearBtn.setBackground(cf);
+                clearBtn.setTextColor(V.TEXT);
+            } else {
+                clearBtn.setBackground(null);
+                clearBtn.setTextColor(U.alpha(V.TEXT, 0.72f));
+            }
+        });
+
+        input = new EditText(a);
+        clearBtn.setOnClickListener(v -> {
+            input.setText("");
+            U.MAIN.removeCallbacks(runSearch);
+            performSearch();
+            voiceBtn.post(voiceBtn::requestFocus);
+        });
+        input.setHint("Search movies, series, actors or apps\u2026");
+        input.setHintTextColor(0x78FFFFFF);
+        input.setTextColor(V.TEXT);
+        input.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, V.dpf(13));
+        input.setTypeface(U.MED);
+        input.setSingleLine(true);
+        input.setBackground(null);
+        input.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        input.setOnFocusChangeListener((v, has) -> {
+            if (has) {
+                GradientDrawable foc = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[] {0x24FFFFFF, 0x620C1018});
+                foc.setCornerRadius(V.dpf(18));
+                foc.setStroke(Math.max(1, V.dp(1.5f)), V.FOCUS);
+                inputBox.setBackground(foc);
+            } else {
+                inputBox.setBackground(boxIdle);
+            }
+        });
+        input.setOnEditorActionListener((v, actionId, ev) -> {
+            if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE) {
+                hideKeyboard();
+                U.MAIN.removeCallbacks(runSearch);
+                performSearch();
+                return true;
+            }
+            return false;
+        });
+        input.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int st, int c, int a1) {}
+            @Override public void onTextChanged(CharSequence s, int st, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) {
+                clearBtn.setVisibility(s != null && s.length() > 0 ? View.VISIBLE : View.GONE);
+                U.MAIN.removeCallbacks(runSearch);
+                U.MAIN.postDelayed(runSearch, 420);
+            }
+        });
+        inputBox.addView(input, lp(0, U.MATCH, 10, 0, 0, 0));
+        ((LinearLayout.LayoutParams) input.getLayoutParams()).weight = 1f;
+        inputBox.addView(clearBtn, lp(V.dp(24), V.dp(24), 6, 0, 0, 0));
+
+        bar.addView(inputBox, lp(0, V.dp(36), 10, 0, 10, 0));
+        ((LinearLayout.LayoutParams) inputBox.getLayoutParams()).weight = 1f;
+
+        LinearLayout closeBtn = pill(-1, "Close", v -> dismiss());
+        bar.addView(closeBtn, new LinearLayout.LayoutParams(U.WRAP, V.dp(36)));
+        // Down from the bar always lands on the first result. Left to Android, it picks whichever card sits
+        // under the middle of the wide search field (often the 2nd) and scrolls the 1st half out of view.
+        final View.OnKeyListener downToResults = (v, code, ev) -> {
+            if (code != KeyEvent.KEYCODE_DPAD_DOWN || ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+            View first = firstResult();
+            if (first == null) return false;
+            first.requestFocus();
+            return true;
+        };
+        voiceBtn.setOnKeyListener(downToResults);
+        input.setOnKeyListener(downToResults);
+        clearBtn.setOnKeyListener(downToResults);
+        closeBtn.setOnKeyListener(downToResults);
+        content.addView(bar, new LinearLayout.LayoutParams(U.MATCH, U.WRAP));
+
+        View div = new View(a);
+        div.setBackgroundColor(0x22FFFFFF);
+        content.addView(div, lp(U.MATCH, Math.max(1, V.dp(1)), 0, 14, 0, 10));
+
+        // Scrollable Results Area
+        ScrollView sv = new ScrollView(a);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setClipChildren(false);
+        sv.setClipToPadding(false);
+
+        LinearLayout results = U.col(a);
+        results.setClipChildren(false);
+        results.setClipToPadding(false);
+        results.setPadding(0, V.dp(2), 0, V.dp(8));
+
+        emptyHint = V.text(a, "Press Voice on your Shield remote or type to search movies, series, actors, directors, and apps.",
+                12, 400, U.alpha(V.TEXT, 0.62f));
+        emptyHint.setPadding(0, V.dp(16), 0, V.dp(10));
+        results.addView(emptyHint);
+
+        // Recent searches section (shown when input is empty)
+        recentSec = U.col(a);
+        recentSec.setClipChildren(false);
+        recentSec.addView(V.caps(a, "Recent searches", 8.5f, V.accent()));
+        recentRow = hRow(a, recentSec);
+        recentSec.setVisibility(View.GONE);
+        results.addView(recentSec, lp(U.MATCH, U.WRAP, 0, 4, 0, 10));
+
+        // Apps section
+        appsSec = U.col(a);
+        appsSec.setClipChildren(false);
+        appsSec.addView(V.caps(a, "Apps", 8.5f, V.accent()));
+        appsRow = hRow(a, appsSec);
+        appsSec.setVisibility(View.GONE);
+        results.addView(appsSec, lp(U.MATCH, U.WRAP, 0, 0, 0, 10));
+
+        // Movies & Series section
+        titlesSec = U.col(a);
+        titlesSec.setClipChildren(false);
+        titlesSec.addView(V.caps(a, "Movies & Series", 8.5f, V.accent()));
+        titlesRow = hRow(a, titlesSec);
+        titlesSec.setVisibility(View.GONE);
+        results.addView(titlesSec, lp(U.MATCH, U.WRAP, 0, 0, 0, 10));
+
+        // People section
+        peopleSec = U.col(a);
+        peopleSec.setClipChildren(false);
+        peopleSec.addView(V.caps(a, "Actors & Directors", 8.5f, V.accent()));
+        peopleRow = hRow(a, peopleSec);
+        peopleSec.setVisibility(View.GONE);
+        results.addView(peopleSec, lp(U.MATCH, U.WRAP, 0, 0, 0, 4));
+
+        sv.addView(results, new FrameLayout.LayoutParams(U.MATCH, U.WRAP));
+        content.addView(sv, new LinearLayout.LayoutParams(U.MATCH, 0, 1f));
+        card.addView(content, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(Math.round(U.W * 0.82f), V.dp(426), Gravity.CENTER);
+        overlay.addView(card, cp);
+        V.unclip(content);
+    }
+
+    private LinearLayout hRow(Activity a, LinearLayout parent) {
+        HorizontalScrollView hs = new HorizontalScrollView(a) {
+            @Override protected int computeScrollDeltaToGetChildRectOnScreen(android.graphics.Rect r) {
+                if (getChildCount() == 0) return 0;
+                int max = Math.max(0, getChildAt(0).getWidth() - getWidth());
+                int target = Math.max(0, Math.min(max, r.left - V.dp(12)));
+                return target - getScrollX();
+            }
+        };
+        hs.setSmoothScrollingEnabled(true);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.setHorizontalFadingEdgeEnabled(true);
+        hs.setFadingEdgeLength(V.dp(20));
+        hs.setClipChildren(false);
+        hs.setClipToPadding(false);
+        LinearLayout row = U.row(a);
+        row.setPadding(V.dp(4), V.dp(8), V.dp(24), V.dp(6));
+        row.setClipChildren(false);
+        hs.addView(row);
+        parent.addView(hs, lp(U.MATCH, U.WRAP, -4, 2, 0, 0));
+        return row;
+    }
+
+    boolean isOpen() { return open; }
+
+    void show() {
+        showOverlay();
+        if (input.getText().toString().trim().length() < 2) renderRecent();
+        voiceBtn.post(voiceBtn::requestFocus);
+    }
+
+    /** Brings Search back as it was (query and results), focused on the result that was opened, after the user
+     *  comes back from that title or person with Back. */
+    void reopen() {
+        if (open) return;
+        showOverlay();
+        final View f = lastPicked;
+        if (f != null && f.getParent() != null) f.post(f::requestFocus);
+        else voiceBtn.post(voiceBtn::requestFocus);
+    }
+
+    private void showOverlay() {
+        Bitmap bl = Glass.latestBlurred();
+        if (bl != null) cardArt.setImageBitmap(bl);
+        if (!open) {
+            open = true;
+            blockedSiblings.clear();
+            savedFocusability.clear();
+            for (int i = 0; i < host.getChildCount(); i++) {
+                View ch = host.getChildAt(i);
+                if (ch != overlay && ch instanceof ViewGroup) {
+                    ViewGroup vg = (ViewGroup) ch;
+                    blockedSiblings.add(vg);
+                    savedFocusability.add(vg.getDescendantFocusability());
+                    vg.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+                }
+            }
+            if (overlay.getParent() == null) host.addView(overlay, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+            overlay.bringToFront();
+            overlay.setVisibility(View.VISIBLE);
+            overlay.animate().cancel();
+            card.animate().cancel();
+            overlay.setAlpha(0f);
+            card.setScaleX(0.95f);
+            card.setScaleY(0.95f);
+            overlay.animate().alpha(1f).setDuration(200).start();
+            card.animate().scaleX(1f).scaleY(1f).setDuration(240).setInterpolator(new DecelerateInterpolator(1.6f)).start();
+        }
+    }
+
+    /** First card of the first visible results row (recent searches, apps, titles, people). */
+    private View firstResult() {
+        LinearLayout[][] rows = {{recentSec, recentRow}, {appsSec, appsRow}, {titlesSec, titlesRow}, {peopleSec, peopleRow}};
+        for (LinearLayout[] r : rows) {
+            if (r[0].getVisibility() != View.VISIBLE || r[1].getChildCount() == 0) continue;
+            View f = firstFocusable(r[1].getChildAt(0));
+            if (f != null) {
+                ((View) r[1].getParent()).scrollTo(0, 0);
+                return f;
+            }
+        }
+        return null;
+    }
+
+    private static View firstFocusable(View v) {
+        if (v.isFocusable() && v.getVisibility() == View.VISIBLE) return v;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View f = firstFocusable(g.getChildAt(i));
+                if (f != null) return f;
+            }
+        }
+        return null;
+    }
+
+    void setVoiceQuery(String q) {
+        if (TextUtils.isEmpty(q)) return;
+        if (!open) show();
+        input.setText(q);
+        input.setSelection(q.length());
+        U.MAIN.removeCallbacks(runSearch);
+        performSearch();
+    }
+
+    /** Starts or stops in-sheet speech recognition directly via SpeechRecognizer (avoids Katniss Android 11 same-process bug). */
+    void toggleVoiceListening() {
+        if (listening) {
+            stopVoiceListening();
+            return;
+        }
+        if (!open) show();
+        hideKeyboard();
+        try {
+            if (speech == null) {
+                speech = SpeechRecognizer.createSpeechRecognizer(act);
+                speech.setRecognitionListener(new RecognitionListener() {
+                    @Override public void onReadyForSpeech(Bundle params) {
+                        Log.i("VesperVoice", "readyForSpeech");
+                        if (emptyHint != null && titlesSec.getVisibility() != View.VISIBLE && appsSec.getVisibility() != View.VISIBLE) {
+                            emptyHint.setText("Listening\u2026 speak a movie, series, actor or app.");
+                            emptyHint.setVisibility(View.VISIBLE);
+                        }
+                    }
+                    @Override public void onBeginningOfSpeech() {
+                        if (voiceLabel != null && listening) voiceLabel.setText("Hearing\u2026");
+                    }
+                    @Override public void onRmsChanged(float rmsdB) {}
+                    @Override public void onBufferReceived(byte[] buffer) {}
+                    @Override public void onEndOfSpeech() {
+                        if (voiceLabel != null && listening) voiceLabel.setText("Searching\u2026");
+                    }
+                    @Override public void onError(int error) {
+                        Log.w("VesperVoice", "speech error=" + error);
+                        listening = false;
+                        updateVoicePill();
+                        if (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
+                            destroyVoice();
+                        }
+                        String msg;
+                        if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                            msg = "Didn't catch that \u2014 press Voice to try again.";
+                        } else if (error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) {
+                            msg = "Network unavailable for voice search.";
+                        } else if (error == SpeechRecognizer.ERROR_AUDIO || error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                            msg = "Microphone unavailable \u2014 check remote mic or permission.";
+                        } else {
+                            msg = "Voice search couldn't start \u2014 try again or type.";
+                        }
+                        if (emptyHint != null && titlesSec.getVisibility() != View.VISIBLE && appsSec.getVisibility() != View.VISIBLE) {
+                            emptyHint.setText(msg);
+                            emptyHint.setVisibility(View.VISIBLE);
+                        }
+                    }
+                    @Override public void onResults(Bundle results) {
+                        listening = false;
+                        updateVoicePill();
+                        ArrayList<String> matches = results == null ? null : results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                        if (matches != null && !matches.isEmpty() && !TextUtils.isEmpty(matches.get(0))) {
+                            Log.i("VesperVoice", "result=" + matches.get(0));
+                            setVoiceQuery(matches.get(0));
+                        } else if (emptyHint != null && titlesSec.getVisibility() != View.VISIBLE) {
+                            emptyHint.setText("Didn't catch that \u2014 press Voice to try again.");
+                            emptyHint.setVisibility(View.VISIBLE);
+                        }
+                    }
+                    @Override public void onPartialResults(Bundle partial) {
+                        if (!listening) return;
+                        ArrayList<String> matches = partial == null ? null : partial.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                        if (matches != null && !matches.isEmpty() && !TextUtils.isEmpty(matches.get(0))) {
+                            String p = matches.get(0);
+                            input.setText(p);
+                            input.setSelection(p.length());
+                        }
+                    }
+                    @Override public void onEvent(int eventType, Bundle params) {}
+                });
+            }
+            Intent vi = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            vi.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            vi.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, act.getPackageName());
+            vi.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+            vi.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
+            listening = true;
+            updateVoicePill();
+            speech.startListening(vi);
+        } catch (Throwable t) {
+            Log.w("VesperVoice", "startListening failed", t);
+            listening = false;
+            updateVoicePill();
+            destroyVoice();
+        }
+    }
+
+    void stopVoiceListening() {
+        if (!listening) return;
+        listening = false;
+        updateVoicePill();
+        try { if (speech != null) speech.cancel(); } catch (Throwable ignored) {}
+    }
+
+    void destroyVoice() {
+        listening = false;
+        updateVoicePill();
+        if (speech != null) {
+            try { speech.destroy(); } catch (Throwable ignored) {}
+            speech = null;
+        }
+    }
+
+    private void updateVoicePill() {
+        if (voiceBtn == null || voiceLabel == null) return;
+        voiceLabel.setText(listening ? "Listening\u2026" : "Voice");
+        if (listening) {
+            GradientDrawable bg = V.shape(U.alpha(V.accent(), 0.28f), 18, 0);
+            bg.setStroke(Math.max(1, V.dp(1.5f)), V.accent());
+            voiceBtn.setBackground(bg);
+            V.tint(voiceBtn, V.TEXT);
+        } else {
+            boolean has = voiceBtn.hasFocus();
+            if (has) {
+                GradientDrawable foc = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[] {0x26FFFFFF, 0x6E0C1018});
+                foc.setCornerRadius(V.dpf(18));
+                foc.setStroke(Math.max(1, V.dp(1.5f)), V.FOCUS);
+                voiceBtn.setBackground(foc);
+                V.tint(voiceBtn, V.TEXT);
+            } else {
+                GradientDrawable idle = V.shape(0x18FFFFFF, 18, 0);
+                idle.setStroke(Math.max(1, V.dp(0.9f)), 0x3CFFFFFF);
+                voiceBtn.setBackground(idle);
+                V.tint(voiceBtn, U.alpha(V.TEXT, 0.84f));
+            }
+        }
+    }
+
+    boolean handleBack() {
+        if (!open) return false;
+        if (listening) {
+            stopVoiceListening();
+            return true;
+        }
+        dismiss();
+        return true;
+    }
+
+    void dismiss() {
+        dismiss(true);
+    }
+
+    /** Dismisses SearchSheet. When handing off to DetailsSheet/app (notifyDismiss=false), removes synchronously so focus never races. */
+    void dismiss(boolean notifyDismiss) {
+        if (!open) return;
+        stopVoiceListening();
+        open = false;
+        if (notifyDismiss) searchToken++; // a hand-off keeps the results (and their posters) for reopen()
+        else lastPicked = act.getCurrentFocus();
+        U.MAIN.removeCallbacks(runSearch);
+        hideKeyboard();
+        for (int i = 0; i < blockedSiblings.size(); i++) {
+            blockedSiblings.get(i).setDescendantFocusability(savedFocusability.get(i));
+        }
+        blockedSiblings.clear();
+        savedFocusability.clear();
+        overlay.animate().cancel();
+        card.animate().cancel();
+        if (!notifyDismiss) {
+            if (overlay.getParent() == host) host.removeView(overlay);
+            return;
+        }
+        overlay.animate().alpha(0f).setDuration(170).withEndAction(() -> {
+            if (!open) {
+                if (overlay.getParent() == host) host.removeView(overlay);
+                cb.onDismiss();
+            }
+        }).start();
+        card.animate().scaleX(0.96f).scaleY(0.96f).setDuration(170).start();
+    }
+
+    private void hideKeyboard() {
+        try {
+            InputMethodManager imm = (InputMethodManager) act.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(input.getWindowToken(), 0);
+        } catch (Throwable ignored) {}
+    }
+
+    private void performSearch() {
+        final String q = input.getText().toString().trim();
+        final int token = ++searchToken;
+        appsRow.removeAllViews();
+        titlesRow.removeAllViews();
+        peopleRow.removeAllViews();
+        appsSec.setVisibility(View.GONE);
+        titlesSec.setVisibility(View.GONE);
+        peopleSec.setVisibility(View.GONE);
+
+        if (q.length() < 2) {
+            emptyHint.setText("Press Voice on your Shield remote or type to search movies, series, actors, directors, and apps.");
+            emptyHint.setVisibility(View.VISIBLE);
+            renderRecent();
+            return;
+        }
+        recentSec.setVisibility(View.GONE);
+
+        // 1. Instant local app matches
+        String ql = q.toLowerCase(Locale.ROOT);
+        List<Apps.App> matchedApps = new ArrayList<>();
+        for (Apps.App a : cb.installedApps()) {
+            if (a.label != null && a.label.toLowerCase(Locale.ROOT).contains(ql)) matchedApps.add(a);
+        }
+        if (!matchedApps.isEmpty()) {
+            appsSec.setVisibility(View.VISIBLE);
+            for (int i = 0; i < Math.min(8, matchedApps.size()); i++) {
+                final Apps.App a = matchedApps.get(i);
+                LinearLayout chip = U.row(act);
+                chip.setGravity(Gravity.CENTER_VERTICAL);
+                chip.setFocusable(true);
+                chip.setFocusableInTouchMode(true);
+                chip.setPadding(V.dp(8), V.dp(6), V.dp(12), V.dp(6));
+                final GradientDrawable idle = V.shape(0x18FFFFFF, 12, 0);
+                idle.setStroke(Math.max(1, V.dp(0.8f)), 0x33FFFFFF);
+                chip.setBackground(idle);
+                ImageView ic = V.image(act, ImageView.ScaleType.CENTER_CROP);
+                ic.setImageDrawable(a.icon);
+                V.round(ic, 6);
+                chip.addView(ic, new LinearLayout.LayoutParams(V.dp(24), V.dp(24)));
+                final TextView nm = V.text(act, a.label, 11, 600, V.TEXT);
+                chip.addView(nm, lp(U.WRAP, U.WRAP, 8, 0, 0, 0));
+                chip.setOnFocusChangeListener((v, has) -> {
+                    if (has) {
+                        GradientDrawable foc = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                                new int[] {0x26FFFFFF, 0x6E0C1018});
+                        foc.setCornerRadius(V.dpf(12));
+                        foc.setStroke(Math.max(1, V.dp(1.5f)), V.FOCUS);
+                        chip.setBackground(foc);
+                        nm.setTextColor(V.TEXT);
+                    } else {
+                        chip.setBackground(idle);
+                        nm.setTextColor(U.alpha(V.TEXT, 0.85f));
+                    }
+                    chip.animate().scaleX(has ? 1.04f : 1f).scaleY(has ? 1.04f : 1f).setDuration(V.FOCUS_MS).start();
+                });
+                chip.setOnClickListener(v -> {
+                    saveRecent(q);
+                    dismiss(false);
+                    Apps.launch(act, a);
+                });
+                appsRow.addView(chip, lp(U.WRAP, U.WRAP, i == 0 ? 0 : 8, 0, 0, 0));
+            }
+        }
+
+        emptyHint.setText("Searching TMDB for \"" + q + "\"\u2026");
+        emptyHint.setVisibility(matchedApps.isEmpty() ? View.VISIBLE : View.GONE);
+
+        // 2. TMDB multi-search (Movies, Series, Actors & Directors)
+        final Context app = act.getApplicationContext();
+        U.IO.execute(() -> {
+            final Streaming.SearchResults res = Streaming.searchMulti(app, q);
+            U.MAIN.post(() -> {
+                if (token != searchToken || !open) return;
+                renderTmdbResults(q, res, !matchedApps.isEmpty(), token);
+            });
+        });
+    }
+
+    private void renderTmdbResults(String q, Streaming.SearchResults res, boolean hadApps, final int token) {
+        boolean any = hadApps || !res.titles.isEmpty() || !res.people.isEmpty();
+        if (!any) {
+            emptyHint.setText("No matches found for \"" + q + "\".");
+            emptyHint.setVisibility(View.VISIBLE);
+            return;
+        }
+        emptyHint.setVisibility(View.GONE);
+
+        View firstFocus = null;
+
+        // Movies & Series
+        if (!res.titles.isEmpty()) {
+            titlesSec.setVisibility(View.VISIBLE);
+            int pw = V.dp(68), ph = V.dp(100), pad = V.dp(3);
+            for (int i = 0; i < res.titles.size(); i++) {
+                final Nuvio.Item it = res.titles.get(i);
+                final FrameLayout wrap = new FrameLayout(act);
+                wrap.setFocusable(true);
+                wrap.setFocusableInTouchMode(true);
+                wrap.setClipChildren(false);
+                wrap.setContentDescription(it.title);
+
+                FrameLayout inner = new FrameLayout(act);
+                inner.setBackground(V.shape(0x1EFFFFFF, 9, 0));
+                V.round(inner, 9);
+                final ImageView iv = V.image(act, ImageView.ScaleType.CENTER_CROP);
+                inner.addView(iv, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+                final TextView fb = V.text(act, it.title, 8.5f, 600, U.alpha(V.TEXT, 0.85f));
+                fb.setGravity(Gravity.CENTER);
+                fb.setMaxLines(3);
+                fb.setPadding(V.dp(4), 0, V.dp(4), 0);
+                inner.addView(fb, new FrameLayout.LayoutParams(U.MATCH, U.WRAP, Gravity.CENTER));
+                String artUrl = !TextUtils.isEmpty(it.posterTall) ? it.posterTall : it.cardArt();
+                if (!TextUtils.isEmpty(artUrl)) {
+                    Img.load(act, artUrl, pw, bm -> {
+                        if (token == searchToken && bm != null) { iv.setImageBitmap(bm); fb.setVisibility(View.GONE); }
+                    });
+                }
+                wrap.addView(inner, new FrameLayout.LayoutParams(pw, ph, Gravity.CENTER));
+
+                final View ring = new View(act);
+                GradientDrawable rg = V.shape(0, 12, 0);
+                rg.setStroke(V.dp(1.5f), V.FOCUS);
+                ring.setBackground(rg);
+                ring.setAlpha(0f);
+                wrap.addView(ring, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+
+                wrap.setOnFocusChangeListener((v, has) -> {
+                    wrap.animate().scaleX(has ? 1.07f : 1f).scaleY(has ? 1.07f : 1f).setDuration(140).start();
+                    ring.animate().alpha(has ? 1f : 0f).setDuration(130).start();
+                });
+                wrap.setOnClickListener(v -> {
+                    saveRecent(q);
+                    dismiss(false);
+                    cb.onOpenTitle(it);
+                });
+
+                LinearLayout col = U.col(act);
+                col.setClipChildren(false);
+                col.setGravity(Gravity.CENTER_HORIZONTAL);
+                col.addView(wrap, new LinearLayout.LayoutParams(pw + pad * 2, ph + pad * 2));
+                TextView t = V.text(act, it.title, 9.5f, 600, V.TEXT);
+                t.setSingleLine(true);
+                t.setEllipsize(TextUtils.TruncateAt.END);
+                t.setGravity(Gravity.CENTER);
+                col.addView(t, lp(pw + pad * 2, U.WRAP, 0, 4, 0, 0));
+                String sub = !TextUtils.isEmpty(it.year) ? it.year + (!TextUtils.isEmpty(it.rating) ? " \u00b7 " + it.rating : "") : (it.rating == null ? "" : it.rating);
+                if (!TextUtils.isEmpty(sub)) {
+                    TextView s = V.text(act, sub, 8, 400, U.alpha(V.TEXT, 0.58f));
+                    s.setSingleLine(true);
+                    s.setEllipsize(TextUtils.TruncateAt.END);
+                    s.setGravity(Gravity.CENTER);
+                    col.addView(s, lp(pw + pad * 2, U.WRAP, 0, 1, 0, 0));
+                }
+                titlesRow.addView(col, lp(U.WRAP, U.WRAP, i == 0 ? 0 : 8, 0, 0, 0));
+                if (firstFocus == null) firstFocus = wrap;
+            }
+        }
+
+        // Actors & Directors
+        if (!res.people.isEmpty()) {
+            peopleSec.setVisibility(View.VISIBLE);
+            for (int i = 0; i < res.people.size(); i++) {
+                final Streaming.CastMember pm = res.people.get(i);
+                final LinearLayout c = U.col(act);
+                c.setGravity(Gravity.CENTER_HORIZONTAL);
+                c.setFocusable(true);
+                c.setFocusableInTouchMode(true);
+                c.setPadding(V.dp(3), V.dp(3), V.dp(3), V.dp(3));
+                c.setClipChildren(false);
+
+                FrameLayout avWrap = new FrameLayout(act);
+                avWrap.setClipChildren(false);
+                FrameLayout av = new FrameLayout(act);
+                av.setBackground(V.shape(0x1EFFFFFF, 24, 0));
+                V.circle(av);
+                TextView init = V.text(act, initials(pm.name), 12, 700, U.alpha(V.TEXT, 0.85f));
+                init.setGravity(Gravity.CENTER);
+                av.addView(init, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+                if (!TextUtils.isEmpty(pm.photoUrl)) {
+                    final ImageView ph = V.image(act, ImageView.ScaleType.CENTER_CROP);
+                    av.addView(ph, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+                    Img.load(act, pm.photoUrl, V.dp(50), bm -> {
+                        if (token == searchToken && bm != null) { ph.setImageBitmap(bm); init.setVisibility(View.GONE); }
+                    });
+                }
+                avWrap.addView(av, new FrameLayout.LayoutParams(V.dp(46), V.dp(46), Gravity.CENTER));
+
+                final View ring = new View(act);
+                GradientDrawable rg = V.shape(0, 26, 0);
+                rg.setStroke(V.dp(1.5f), V.FOCUS);
+                ring.setBackground(rg);
+                ring.setAlpha(0f);
+                avWrap.addView(ring, new FrameLayout.LayoutParams(V.dp(52), V.dp(52), Gravity.CENTER));
+                c.addView(avWrap, new LinearLayout.LayoutParams(V.dp(52), V.dp(52)));
+
+                final TextView nm = V.text(act, pm.name, 9.5f, 600, V.TEXT);
+                nm.setGravity(Gravity.CENTER);
+                nm.setSingleLine(true);
+                nm.setEllipsize(TextUtils.TruncateAt.END);
+                c.addView(nm, lp(V.dp(72), U.WRAP, 0, 4, 0, 0));
+                if (!TextUtils.isEmpty(pm.role)) {
+                    TextView rl = V.text(act, pm.role, 8, 400, U.alpha(V.TEXT, 0.56f));
+                    rl.setGravity(Gravity.CENTER);
+                    rl.setSingleLine(true);
+                    rl.setEllipsize(TextUtils.TruncateAt.END);
+                    c.addView(rl, lp(V.dp(72), U.WRAP, 0, 1, 0, 0));
+                }
+                c.setOnFocusChangeListener((v, has) -> {
+                    c.animate().scaleX(has ? 1.08f : 1f).scaleY(has ? 1.08f : 1f).setDuration(140).start();
+                    ring.animate().alpha(has ? 1f : 0f).setDuration(130).start();
+                    nm.setTextColor(has ? V.accent() : V.TEXT);
+                });
+                c.setOnClickListener(v -> {
+                    saveRecent(q);
+                    dismiss(false);
+                    cb.onOpenPerson(pm.id, pm.name, pm.photoUrl, pm.role);
+                });
+                peopleRow.addView(c, lp(U.WRAP, U.WRAP, i == 0 ? 0 : 8, 0, 0, 0));
+                if (firstFocus == null) firstFocus = c;
+            }
+        }
+
+        if (firstFocus != null && !input.hasFocus()) {
+            final View ff = firstFocus;
+            ff.post(ff::requestFocus);
+        }
+    }
+
+    private void renderRecent() {
+        recentRow.removeAllViews();
+        List<String> list = loadRecent();
+        if (list.isEmpty()) {
+            recentSec.setVisibility(View.GONE);
+            return;
+        }
+        recentSec.setVisibility(View.VISIBLE);
+        for (int i = 0; i < list.size(); i++) {
+            final String term = list.get(i);
+            LinearLayout chip = pill(Icon.SEARCH, term, v -> {
+                input.setText(term);
+                input.setSelection(term.length());
+                U.MAIN.removeCallbacks(runSearch);
+                performSearch();
+            });
+            recentRow.addView(chip, lp(U.WRAP, V.dp(30), i == 0 ? 0 : 8, 0, 0, 0));
+        }
+        LinearLayout clr = pill(-1, "Clear", v -> {
+            U.prefs(act).edit().remove(PREF_RECENT).apply();
+            renderRecent();
+            voiceBtn.post(voiceBtn::requestFocus);
+        });
+        recentRow.addView(clr, lp(U.WRAP, V.dp(30), 10, 0, 0, 0));
+    }
+
+    private List<String> loadRecent() {
+        List<String> out = new ArrayList<>();
+        String raw = U.prefs(act).getString(PREF_RECENT, "");
+        if (TextUtils.isEmpty(raw)) return out;
+        for (String s : raw.split("\n")) {
+            String t = s.trim();
+            if (!t.isEmpty() && !out.contains(t)) out.add(t);
+        }
+        return out;
+    }
+
+    private void saveRecent(String q) {
+        if (TextUtils.isEmpty(q)) return;
+        String clean = q.trim().replace('\n', ' ');
+        if (clean.length() < 2) return;
+        List<String> list = loadRecent();
+        for (int i = list.size() - 1; i >= 0; i--) {
+            if (list.get(i).equalsIgnoreCase(clean)) list.remove(i);
+        }
+        list.add(0, clean);
+        while (list.size() > 5) list.remove(list.size() - 1);
+        U.prefs(act).edit().putString(PREF_RECENT, TextUtils.join("\n", list)).apply();
+    }
+
+    private LinearLayout pill(int iconType, String label, View.OnClickListener onClick) {
+        final LinearLayout p = U.row(act);
+        p.setGravity(Gravity.CENTER_VERTICAL);
+        p.setPadding(V.dp(13), 0, V.dp(14), 0);
+        p.setFocusable(true);
+        p.setFocusableInTouchMode(true);
+        final GradientDrawable idle = V.shape(0x18FFFFFF, 18, 0);
+        idle.setStroke(Math.max(1, V.dp(0.9f)), 0x3CFFFFFF);
+        p.setBackground(idle);
+        if (iconType >= 0) p.addView(new Icon(act, iconType), new LinearLayout.LayoutParams(V.dp(13), V.dp(13)));
+        p.addView(V.text(act, label, 11, 700, V.TEXT), lp(U.WRAP, U.WRAP, iconType >= 0 ? 6 : 0, 0, 0, 0));
+        V.tint(p, U.alpha(V.TEXT, 0.84f));
+        p.setOnFocusChangeListener((v, has) -> {
+            if (p == voiceBtn && listening) {
+                updateVoicePill();
+            } else if (has) {
+                GradientDrawable foc = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[] {0x26FFFFFF, 0x6E0C1018});
+                foc.setCornerRadius(V.dpf(18));
+                foc.setStroke(Math.max(1, V.dp(1.5f)), V.FOCUS);
+                p.setBackground(foc);
+                V.tint(p, V.TEXT);
+            } else {
+                p.setBackground(idle);
+                V.tint(p, U.alpha(V.TEXT, 0.84f));
+            }
+            p.animate().scaleX(has ? 1.04f : 1f).scaleY(has ? 1.04f : 1f).setDuration(V.FOCUS_MS).start();
+        });
+        p.setOnClickListener(onClick);
+        return p;
+    }
+
+    private static String initials(String name) {
+        if (TextUtils.isEmpty(name)) return "?";
+        String[] parts = name.trim().split("\\s+");
+        if (parts.length == 1) return parts[0].substring(0, Math.min(2, parts[0].length())).toUpperCase();
+        return ("" + parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
+    }
+
+    private static LinearLayout.LayoutParams lp(int w, int h, float l, float t, float r, float b) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, h);
+        p.setMargins(V.dp(l), V.dp(t), V.dp(r), V.dp(b));
+        return p;
+    }
+}

@@ -1,0 +1,947 @@
+package com.vesper.home;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AppOpsManager;
+import android.app.usage.StorageStats;
+import android.app.usage.StorageStatsManager;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.graphics.Rect;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.os.Environment;
+import android.os.StatFs;
+import android.provider.Settings;
+import android.text.SpannableStringBuilder;
+import android.text.TextUtils;
+import android.text.format.Formatter;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Home settings: artwork, layout, Live TV, and device tweaks. */
+public class SettingsActivity extends Activity {
+    private SharedPreferences prefs;
+
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        if (U.isNetflixButton(e)) return true;
+        return super.dispatchKeyEvent(e);
+    }
+    private LinearLayout list;
+    private GlassMenu glassMenu;
+    private final List<Runnable> refreshers = new ArrayList<>();
+    private final List<TextView> sectionHeaders = new ArrayList<>();
+    private int accent = 0xFFFFB36B;
+    private String page = "main", returnTitle;
+    private ScrollView scroll;
+    private TextView drawerTitle, helpText, connectionLabel, statusValue;
+    private View backButton, closeButton, statusRow;
+    private Glass.Panel drawerGlass;
+    private final Map<View, String> rowHelp = new HashMap<>();
+    private boolean connectionReady, connectionLoading;
+    private String connectionDetail = "Checking the Nuvio home rows…";
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        U.init(this);
+        V.init(this);
+        prefs = U.prefs(this);
+        accent = V.cinemaAccent();
+        registerValueGlyphs();
+
+        FrameLayout root = new FrameLayout(this);
+        View dim = Ui.gradient(this, GradientDrawable.Orientation.RIGHT_LEFT, 0x3304060B, 0x1604060B, 0x0004060B);
+        root.addView(dim, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+
+        FrameLayout panel = new FrameLayout(this);
+        // More opaque without getting darker: the blurred artwork layer covers the Home text and dock behind
+        // the drawer (235 instead of 175), while the dark tint stays at the original 66%.
+        drawerGlass = new Glass.Panel(panel, 22f, U.alpha(U.mix(0xFF0B0F18, accent, 0.08f), 0.66f), 235);
+        panel.setBackground(drawerGlass);
+        panel.setElevation(U.f(16));
+        root.addView(panel, U.flp(V.dp(442), U.MATCH, Gravity.END, 0, 24, 24, 24));
+
+        LinearLayout heading = U.row(this);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        backButton = drawerButton(Icon.PREV, "Back", this::onBackPressed);
+        heading.addView(backButton, new LinearLayout.LayoutParams(V.dp(24), V.dp(24)));
+        drawerTitle = V.caps(this, "SETTINGS", 10, 0xB8F4F5F7);
+        heading.addView(drawerTitle, new LinearLayout.LayoutParams(0, U.WRAP, 1));
+        closeButton = drawerButton(Icon.CLOSE, "Close settings", this::finish);
+        heading.addView(closeButton, new LinearLayout.LayoutParams(V.dp(24), V.dp(24)));
+        panel.addView(heading, U.flp(U.MATCH, V.dp(28), Gravity.TOP, 32, 24, 26, 0));
+
+        ScrollView sv = new ScrollView(this);
+        sv.setFocusable(false);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setVerticalFadingEdgeEnabled(true);
+        sv.setFadingEdgeLength(U.s(40));
+        sv.setClipToPadding(false);
+        list = U.col(this);
+        list.setPadding(V.dp(4), 0, V.dp(4), V.dp(8));
+        list.setClipChildren(false);
+        list.setClipToPadding(false);
+        sv.addView(list, new FrameLayout.LayoutParams(U.MATCH, U.WRAP));
+        scroll = sv;
+        // The panel lets children draw past their edges so focus rings are never cut; for the list that
+        // would let scrolled rows slide up over the title, so it is clipped top and bottom (not sideways).
+        sv.addOnLayoutChangeListener((v, left, top, right, bottom, ol, ot, or, ob) ->
+                v.setClipBounds(new Rect(-V.dp(24), 0, (right - left) + V.dp(24), bottom - top)));
+        panel.addView(sv, U.flp(U.MATCH, U.MATCH, Gravity.TOP, 24, 76, 24, 130));
+        helpText = V.text(this, "", 9, 400, U.alpha(V.TEXT, .70f));
+        helpText.setMaxLines(4);
+        helpText.setEllipsize(TextUtils.TruncateAt.END);
+        panel.addView(helpText, U.flp(U.MATCH, V.dp(54), Gravity.BOTTOM, 34, 0, 34, 46));
+        connectionLabel = V.text(this, "Checking Nuvio…", 8, 400, U.alpha(V.TEXT, .56f));
+        connectionLabel.setSingleLine(true);
+        connectionLabel.setEllipsize(TextUtils.TruncateAt.END);
+        panel.addView(connectionLabel, U.flp(U.MATCH, V.dp(14), Gravity.BOTTOM, 34, 0, 34, 24));
+        glassMenu = new GlassMenu(this, root);
+        setContentView(root);
+        build();
+        V.unclip(panel);
+    }
+
+    private View drawerButton(int type, String label, Runnable action) {
+        FrameLayout button = new FrameLayout(this);
+        button.setFocusable(true);
+        button.setFocusableInTouchMode(true);
+        button.setContentDescription(label);
+        Icon icon = new Icon(this, type);
+        button.addView(icon, U.flp(V.dp(12), V.dp(12), Gravity.CENTER));
+        button.setOnFocusChangeListener((view, focused) -> button.setBackground(focused ? V.cinemaSurface(true, 9) : null));
+        button.setOnClickListener(view -> action.run());
+        return button;
+    }
+
+    @Override public void onBackPressed() {
+        if (glassMenu != null && glassMenu.handleBack()) return;
+        if (!"main".equals(page)) {
+            page = "main";
+            build();
+            list.post(() -> focusRow(returnTitle));
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (remeasureOnResume) {
+            remeasureOnResume = false;
+            if ("storage".equals(page)) remeasure();
+        }
+        for (Runnable r : refreshers) r.run();
+        updateConnectionStatus();
+    }
+
+    private void build() { build(true); }
+
+    private void build(boolean resetFocus) {
+        list.removeAllViews();
+        refreshers.clear();
+        sectionHeaders.clear();
+        rowHelp.clear();
+        helpText.setText("");
+        statusValue = null;
+        statusRow = null;
+        drawerTitle.setText("main".equals(page) ? "SETTINGS" : "appearance".equals(page) ? "APPEARANCE"
+                : "sources".equals(page) ? "APPS & SOURCES" : "storage".equals(page) ? "STORAGE" : "DEVICE & LIVE TV");
+        backButton.setVisibility("main".equals(page) ? View.GONE : View.VISIBLE);
+        if ("main".equals(page)) {
+            section("LOOK");
+            action("Theme", () -> Glyphs.with(Glyphs.swatch(accent, U.mix(accent, 0xFF6A3CDC, 0.55f), U.s(12)), themeName()), this::nextTheme);
+            atmosphereChoice();
+            choice("Poster labels", "Show title and year when a poster has focus", U.P_POSTER_LABELS, 1,
+                    new int[] {0, 1, 2}, new String[] {"Off", "Focused", "Always"});
+            action("More appearance options", () -> "\u203a", () -> openPage("appearance", "More appearance options"));
+            section("HOME & DISCOVERY");
+            choice("Spotlight shows", "Choose films, series or both for Home", U.P_SPOT_TYPE, 0,
+                    new int[] {0, 1, 2}, new String[] {"Films & series", "Films", "Series"});
+            choice("Minimum rating", "Keep lower-rated titles out of the spotlight", U.P_SPOT_MIN_RATING, 65,
+                    new int[] {0, 60, 65, 70, 75}, new String[] {"Any", "6.0+ \u2605", "6.5+ \u2605", "7.0+ \u2605", "7.5+ \u2605"});
+            choice("Change title every", U.P_HERO_SECS, 12,
+                    new int[] {8, 12, 20, 30, 60}, new String[] {"8 s", "12 s", "20 s", "30 s", "1 min"});
+            action("Apps & sources", () -> Glyphs.with(Glyphs.appIcon(this, U.nuvioPkg(this), U.s(15)),
+                    U.NUVIO_ARC.equals(U.nuvioPkg(this)) ? "Nuvio Arc" : "Nuvio"), () -> openPage("sources", "Apps & sources"));
+            action("Device & Live TV", () -> "\u203a", () -> openPage("device", "Device & Live TV"));
+            action("Storage", "Free up space: clear app caches and see which apps take the most room",
+                    () -> Formatter.formatShortFileSize(this, freeBytes()) + " free", () -> {
+                        bigApps = null; // measure afresh each time the page opens
+                        cacheBytes = -1;
+                        openPage("storage", "Storage");
+                    });
+            action("Sleep timer", this::sleepValue, this::nextSleep);
+        } else if ("appearance".equals(page)) {
+            buildAppearance();
+        } else if ("sources".equals(page)) {
+            section("NUVIO");
+            action("Nuvio app", this::nuvioChoiceLabel, this::nextNuvioChoice);
+            toggle("Fill in from other apps", "Add available titles from YouTube, Prime Video and other apps", U.P_HERO_FILL, true);
+            buildNuvioStatus();
+            section("APPS & SERVICES");
+            action("Show hidden apps again", () -> hiddenCount() + " hidden", this::unhideAll);
+            action("Show hidden services again", () -> hiddenServicesCount() + " hidden", this::unhideAllServices);
+        } else if ("storage".equals(page)) {
+            buildStorage();
+        } else {
+            buildDevice();
+        }
+        for (Runnable r : refreshers) r.run();
+        V.unclip(list);
+        if (resetFocus) {
+            scroll.scrollTo(0, 0);
+            list.post(() -> focusRow(null));
+        }
+    }
+
+    private void atmosphereChoice() {
+        final LinearLayout row = choice("Atmosphere", "Optional weather and seasonal effects behind your artwork",
+                U.P_ATMOSPHERE, AtmosphereView.MODE_OFF,
+                new int[] {AtmosphereView.MODE_OFF, AtmosphereView.MODE_LIVE_WEATHER, AtmosphereView.MODE_SPECIAL_DAYS,
+                        AtmosphereView.MODE_CHRISTMAS, AtmosphereView.MODE_STORM, AtmosphereView.MODE_COSY,
+                        AtmosphereView.MODE_CINEMA, AtmosphereView.MODE_AUTUMN},
+                new String[] {"Off", "Live Weather", "Special Days", "Christmas", "Storm", "Cosy", "Cinema Night", "Autumn"});
+        refreshers.add(() -> {
+            String text = prefs.getInt(U.P_ATMOSPHERE, AtmosphereView.MODE_OFF) == AtmosphereView.MODE_LIVE_WEATHER
+                    && !prefs.getBoolean("weather", true) ? "Turn on Weather in appearance options to follow your local forecast"
+                    : "Optional weather and seasonal effects behind your artwork";
+            rowHelp.put(row, text);
+            if (row.hasFocus()) helpText.setText(text);
+        });
+    }
+
+    private void buildAppearance() {
+        section("LAYOUT");
+        choice("Screen edge margin", "edge", 64, new int[] {48, 64, 80, 96},
+                new String[] {"Small", "Medium", "Large", "Extra large"});
+        toggle("Cinema Dock layout", "Floating glass dock; press Down for Continue watching and services", U.P_CINEMA_DOCK, true);
+        final View appsFirst = toggle("Apps row first", "In Classic layout, put apps above streaming services", U.P_APPS_FIRST, true);
+        toggle("24-hour clock", "Show 13:00 instead of 1:00 PM", U.P_CLOCK_24H, true);
+        section("ARTWORK");
+        toggle("Colours from artwork", "Subtle artwork colour across the glass and section labels", "art_colours", true);
+        toggle("Brighter service backdrops", "Show service poster walls with a lighter shade", U.P_BRIGHT_SVC, false);
+        toggle("Weather", "Temperature next to the clock", "weather", true);
+        toggle("Evening mode", "After sunset the artwork dims and warms and the spotlight slows down", "evening", true);
+        final View ambientArt = toggle("Art-Frame backdrop rotation", "In Ambient mode, crossfade cinema stills every 60 seconds", U.P_AMBIENT_ART, true);
+        final View ambientClock = toggle("Clock in ambient mode", "A dimmed, gently shifting clock and weather while idle", U.P_AMBIENT_CLOCK, true);
+        refreshers.add(() -> {
+            appsFirst.setVisibility(prefs.getBoolean(U.P_CINEMA_DOCK, true) ? View.GONE : View.VISIBLE);
+            boolean ambient = prefs.getInt(U.P_AMBIENT_MIN, 0) > 0;
+            ambientArt.setVisibility(ambient ? View.VISIBLE : View.GONE);
+            ambientClock.setVisibility(ambient ? View.VISIBLE : View.GONE);
+        });
+    }
+
+    private void buildDevice() {
+        section(U.isXgimi() ? "PROJECTOR CHANGES" : "DEVICE CHANGES");
+        action("Ad & tracker blocking", () -> dnsOn() ? "On \u00b7 NextDNS" : "Off", () -> {
+            final boolean on = dnsOn();
+            final String prof = NextDnsStats.profile(this);
+            if (!on && !U.isValidNextDnsId(prof)) {
+                Toast.makeText(this, "Set a valid NextDNS profile ID first", Toast.LENGTH_LONG).show();
+                return;
+            }
+            confirmRun(on ? "Turn off ad & tracker blocking?" : "Turn ad & tracker blocking back on?",
+                    on ? "This device goes back to its normal DNS. Ads and trackers will load again."
+                       : "Lookups are encrypted and filtered by your NextDNS profile again.",
+                    on ? "settings delete global private_dns_mode; settings delete global private_dns_specifier"
+                       : "settings put global private_dns_specifier " + prof + ".dns.nextdns.io; settings put global private_dns_mode hostname");
+        });
+        if (U.isXgimi()) {
+            action("Power button", () -> fullOff() ? "Full shutdown \u00b7 logo on every start" : "Quick standby", () -> {
+                final boolean full = fullOff();
+                confirmRun(full ? "Switch Power Off to quick standby?" : "Make Power Off a full shutdown?",
+                        full ? "Turning on takes about 2 seconds. The XGIMI logo only plays after a full start (XGIMI does one on every 15th power-off)."
+                             : "Every Power Off uses XGIMI's own shutdown (cover closes). The XGIMI logo plays each time, but starting takes about 30\u201340 seconds.",
+                        full ? "settings delete system power_key_definition" : "settings put system power_key_definition 1");
+            });
+        }
+        if (U.isShield()) {
+            switchRow("Disable Netflix button", "The remote's Netflix button keeps you where you are instead of opening Netflix",
+                    this::netflixButtonOff, this::toggleNetflixButton);
+        }
+        action("Animation speed", () -> fastAnim() ? "Fast (0.5\u00d7)" : "Normal", () -> {
+            final boolean fast = fastAnim();
+            confirmRun(fast ? "Back to normal animation speed?" : "Use fast animations?",
+                    "Changes how quickly menus and screens animate in every app.",
+                    fast ? "settings put global window_animation_scale 1.0; settings put global transition_animation_scale 1.0; settings delete global animator_duration_scale"
+                         : "settings put global window_animation_scale 0.5; settings put global transition_animation_scale 0.5; settings put global animator_duration_scale 0.5");
+        });
+        action("Google TV recommendations", () -> enabled(TVREC) ? "On" : "Off", () -> {
+            final boolean on = enabled(TVREC);
+            confirmRun(on ? "Turn off Google TV recommendations?" : "Turn Google TV recommendations back on?",
+                    "A background service only Google's home screen uses. Off saves memory.",
+                    (on ? "pm disable-user --user 0 " : "pm enable ") + TVREC);
+        });
+        action("Home screen", () -> vesperIsHome() ? "Vesper" : "Google TV", () -> {
+            if (vesperIsHome()) {
+                confirmRun("Go back to the Google TV home screen?",
+                        "Turns Google's home and its recommendations back on and makes it the home screen. "
+                                + "Vesper stays installed: open it from your apps any time to switch back.",
+                        "pm enable " + TVLAUNCHER + "; pm enable " + TVREC
+                                + "; cmd package set-home-activity " + TVLAUNCHER + "/.MainActivity"
+                                + "; settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0"
+                                + "; am start -a android.intent.action.MAIN -c android.intent.category.HOME");
+            } else {
+                confirmRun("Make Vesper your home screen?",
+                        "Switches Google's home off (it stays installed) and makes the Home button open Vesper.",
+                        "cmd package set-home-activity " + getPackageName() + "/.HomeActivity"
+                                + "; settings put secure enabled_accessibility_services " + getPackageName() + "/" + getPackageName() + ".HomeButtonService"
+                                + "; settings put secure accessibility_enabled 1"
+                                + "; pm disable-user --user 0 " + TVREC + "; pm disable-user --user 0 " + TVLAUNCHER
+                                + "; am start -a android.intent.action.MAIN -c android.intent.category.HOME -p " + getPackageName());
+            }
+        });
+
+        section("LIVE TV");
+        action("Open TV guide", "Channels and listings from your Live TV addon", () -> "\u203a", () -> startActivity(new Intent(this, GuideActivity.class)));
+        action("Install Live TV in Nuvio", "Adds the addon with the TV GUIDE link to the Nuvio profile in use", () -> "\u203a", this::installLiveTv);
+
+        section("GENERAL");
+        choice("Ambient mode after", "Set to Never to let your Shield launch Aerial Views directly", U.P_AMBIENT_MIN, 0,
+                new int[] {0, 5, 10, 20, 30}, new String[] {"Never", "5 min", "10 min", "20 min", "30 min"});
+        action("Network", "Wi-Fi and Ethernet settings", () -> "\u203a", () -> {
+            if (!Apps.start(this, new Intent(Settings.ACTION_WIFI_SETTINGS))) Apps.start(this, new Intent(Settings.ACTION_SETTINGS));
+        });
+        action(U.isXgimi() ? "Projector settings" : U.isShield() ? "Shield settings" : "System settings",
+                U.isXgimi() ? "Picture, keystone, 3D, sound" : "Display, sound, network and apps",
+                () -> "\u203a",
+                () -> Apps.start(this, new Intent(Settings.ACTION_SETTINGS)));
+        // TMDB's API terms ask every app that uses it to show this notice.
+        action("About", "Ad-free home for " + U.deviceLabel() + ". Open source (MIT). Film and series data and images come from"
+                + " TMDB: this product uses the TMDB API but is not endorsed or certified by TMDB.", () -> "v" + version(), null);
+    }
+
+    private void openPage(String next, String fromTitle) {
+        page = next;
+        returnTitle = fromTitle;
+        build();
+    }
+
+    private void focusRow(String title) {
+        View first = null;
+        for (int i = 0; i < list.getChildCount(); i++) {
+            View row = list.getChildAt(i);
+            if (!row.isFocusable() || !row.isShown()) continue;
+            if (first == null) first = row;
+            if (title != null && title.equals(row.getTag())) { row.requestFocus(); return; }
+        }
+        if (first != null) first.requestFocus();
+    }
+
+    private void installLiveTv() {
+        if (GuideActivity.src(this).isEmpty()) {
+            android.widget.Toast.makeText(this, "Set your Live TV addon link first (see the setup guide)", android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        String m = GuideActivity.src(this) + "/manifest.json";
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(m.replaceFirst("^https", "stremio")));
+            i.setPackage(U.nuvioPkg(this));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Exception e) {
+            android.widget.Toast.makeText(this, "Nuvio isn't installed", android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private String nuvioChoiceLabel() {
+        String p = prefs.getString(U.P_NUVIO_PKG, "");
+        if (U.NUVIO_ARC.equals(p)) return "Nuvio Arc";
+        if (U.NUVIO_STD.equals(p)) return "Nuvio";
+        return "Auto (" + (U.NUVIO_ARC.equals(U.nuvioPkg(this)) ? "Nuvio Arc" : "Nuvio") + ")";
+    }
+
+    private void nextNuvioChoice() {
+        String p = prefs.getString(U.P_NUVIO_PKG, "");
+        String next = p.isEmpty() ? U.NUVIO_ARC : U.NUVIO_ARC.equals(p) ? U.NUVIO_STD : "";
+        prefs.edit().putString(U.P_NUVIO_PKG, next).apply();
+        U.clearNuvioCache();
+        updateConnectionStatus();
+    }
+
+    // ------------------------------------------------------------------ pieces
+
+    private void section(String title) {
+        TextView t = V.caps(this, title, 8.5f, accent);
+        t.setLetterSpacing(0.14f);
+        sectionHeaders.add(t);
+        list.addView(t, U.llp(U.WRAP, U.WRAP, 10, list.getChildCount() == 0 ? 0 : 14, 0, 8));
+    }
+
+    private LinearLayout rowBase(String title, String subtitle) {
+        final LinearLayout row = U.row(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(V.dp(8), 0, V.dp(8), 0);
+        row.setFocusable(true);
+        row.setFocusableInTouchMode(true);
+        row.setTag(title);
+        row.setBackground(V.shape(0, 10, 0));
+        LinearLayout texts = U.col(this);
+        TextView tt = V.text(this, title, 11.5f, 500, V.TEXT);
+        V.ellipsize(tt);
+        texts.addView(tt);
+        String help = subtitle;
+        if (TextUtils.isEmpty(help)) {
+            if ("Theme".equals(title)) help = "Colours your accents and the subtle tint of the glass";
+            else if ("Change title every".equals(title)) help = "Spotlight advances while More info has focus";
+            else if ("Apps & sources".equals(title)) help = "Choose your Nuvio app and restore hidden apps or services";
+            else if ("Device & Live TV".equals(title)) help = "TV guide, network, screensaver and advanced device settings";
+            else if ("More appearance options".equals(title)) help = "Layout, clock, screen margins and artwork";
+            else if ("Sleep timer".equals(title)) help = "The Shield and TV go to sleep: OK for 30, 60 or 90 minutes or after your film";
+        }
+        rowHelp.put(row, help == null ? "" : help);
+        row.addView(texts, new LinearLayout.LayoutParams(0, U.WRAP, 1f));
+        list.addView(row, new LinearLayout.LayoutParams(U.MATCH, V.dp(32)));
+        return row;
+    }
+
+    private void focusStyle(final View row, final TextView value) {
+        row.setOnFocusChangeListener((v, has) -> {
+            v.setBackground(has ? V.cinemaSurface(true, 10) : V.shape(0, 10, 0));
+            if (value != null) value.setTextColor(has ? 0xFFFFFFFF : 0xB3FFFFFF);
+            if (has) helpText.setText(rowHelp.get(row));
+        });
+    }
+
+    private LinearLayout choice(String title, final String key, final int def, final int[] values, final String[] labels) {
+        return choice(title, null, key, def, values, labels);
+    }
+
+    private LinearLayout choice(String title, String subtitle, final String key, final int def, final int[] values, final String[] labels) {
+        final LinearLayout row = rowBase(title, subtitle);
+        final TextView val = settingsText(this, "", 13.5f, 0xCCFFFFFF, U.MED);
+        val.setSingleLine(true);
+        val.setEllipsize(TextUtils.TruncateAt.END);
+        val.setGravity(Gravity.CENTER);
+        val.setPadding(U.s(6), 0, 0, 0);
+        val.setMaxWidth(U.s(220));
+        row.addView(val, U.llp(U.WRAP, U.WRAP, 14, 0, 0, 0));
+        final Runnable refresh = () -> {
+            int v = prefs.getInt(key, def);
+            int idx = indexOf(values, v);
+            boolean focused = row.hasFocus();
+            Label fn = labelFns.get(key);
+            SpannableStringBuilder sb = new SpannableStringBuilder();
+            if (focused) sb.append("\u2039  ");
+            sb.append(fn != null ? fn.of(v, labels[idx]) : labels[idx]);
+            if (focused) sb.append("  \u203a");
+            val.setText(sb);
+            val.setBackground(null);
+            val.setTextColor(focused ? 0xFFFFFFFF : 0xCCFFFFFF);
+        };
+        refreshers.add(refresh);
+        focusStyle(row, val);
+        View.OnFocusChangeListener base = row.getOnFocusChangeListener();
+        row.setOnFocusChangeListener((v, has) -> { base.onFocusChange(v, has); refresh.run(); });
+        row.setOnKeyListener((v, code, e) -> {
+            if (e.getAction() != KeyEvent.ACTION_DOWN) return false;
+            int dir = 0;
+            if (code == KeyEvent.KEYCODE_DPAD_RIGHT) dir = 1;
+            else if (code == KeyEvent.KEYCODE_DPAD_LEFT) dir = -1;
+            else if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) dir = 1;
+            if (dir == 0) return false;
+            int idx = indexOf(values, prefs.getInt(key, def));
+            int n = (idx + dir + values.length) % values.length;
+            prefs.edit().putInt(key, values[n]).apply();
+            for (Runnable r : refreshers) r.run();
+            return true;
+        });
+        refresh.run();
+        return row;
+    }
+
+    private View toggle(String title, String subtitle, final String key, final boolean def) {
+        return switchRow(title, subtitle, () -> prefs.getBoolean(key, def), () -> {
+            prefs.edit().putBoolean(key, !prefs.getBoolean(key, def)).apply();
+            for (Runnable r : refreshers) r.run();
+        });
+    }
+
+    interface On { boolean get(); }
+
+    /** A row with an on/off switch. The switch shows isOn; pressing OK runs onClick, which changes it. */
+    private View switchRow(String title, String subtitle, final On isOn, final Runnable onClick) {
+        final LinearLayout row = rowBase(title, subtitle);
+        final View sw = new View(this);
+        final View knob = new View(this);
+        FrameLayout track = new FrameLayout(this);
+        track.addView(sw, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+        track.addView(knob, U.flp(U.s(18), U.s(18), Gravity.CENTER_VERTICAL | Gravity.START, 3, 0, 3, 0));
+        row.addView(track, U.llp(U.s(44), U.s(24), 16, 0, 0, 0));
+        final Runnable refresh = () -> {
+            boolean on = isOn.get();
+            sw.setBackground(U.round(on ? accent : 0x38FFFFFF, 12));
+            knob.setBackground(U.round(0xFFFFFFFF, 9));
+            knob.animate().translationX(on ? U.f(20) : 0).setDuration(150).start();
+        };
+        refreshers.add(refresh);
+        focusStyle(row, null);
+        row.setOnClickListener(v -> onClick.run());
+        refresh.run();
+        return row;
+    }
+
+    interface Text { CharSequence get(); }
+
+    /** Optional per-setting value text, e.g. stars for the rating or the weather glyph for Live Weather. */
+    interface Label { CharSequence of(int value, String label); }
+    private final Map<String, Label> labelFns = new HashMap<>();
+
+    /** The film in Continue watching, for "sleep after this film". */
+    private volatile String afterTitle;
+    private volatile long afterRemaining;
+
+    private static final String TVLAUNCHER = "com.google.android.tvlauncher", TVREC = "com.google.android.tvrecommendations";
+
+    private boolean dnsOn() {
+        return "hostname".equals(Settings.Global.getString(getContentResolver(), "private_dns_mode"));
+    }
+
+    private boolean fullOff() {
+        return Settings.System.getInt(getContentResolver(), "power_key_definition", 0) == 1;
+    }
+
+    private boolean fastAnim() {
+        return Settings.Global.getFloat(getContentResolver(), "window_animation_scale", 1f) < 0.9f;
+    }
+
+    private boolean enabled(String pkg) {
+        try {
+            int st = getPackageManager().getApplicationEnabledSetting(pkg);
+            return st == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT || st == PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
+        } catch (Throwable notInstalled) {
+            return false;
+        }
+    }
+
+    private boolean vesperIsHome() {
+        Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+        android.content.pm.ResolveInfo r = getPackageManager().resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY);
+        return r != null && r.activityInfo != null && getPackageName().equals(r.activityInfo.packageName);
+    }
+
+    /** Asks first via Liquid Glass modal, then runs the shell command through local ADB. */
+    private void confirmRun(String title, String message, final String cmd) {
+        confirmRun(title, message, cmd, null);
+    }
+
+    /** As above; onDone runs on the main thread once the command has gone through, instead of the "Done" note. */
+    private void confirmRun(String title, String message, final String cmd, final Runnable onDone) {
+        glassMenu.confirm(title, message, "Yes, apply", () -> {
+            Toast.makeText(this, "Working\u2026", Toast.LENGTH_SHORT).show();
+            U.ADB.execute(() -> {
+                final String out = AdbLocal.exec(getApplicationContext(), cmd);
+                U.MAIN.post(() -> {
+                    android.content.Context ctx = getApplicationContext();
+                    if (out == null) {
+                        Toast.makeText(ctx, "waiting".equals(AdbLocal.state)
+                                ? "Allow the network debugging prompt on screen, then try again"
+                                : "Couldn't reach this device's debugging port. Turn on network debugging in Developer options.",
+                                Toast.LENGTH_LONG).show();
+                    } else {
+                        if (onDone != null) onDone.run(); // gives its own feedback
+                        else Toast.makeText(ctx, "Done", Toast.LENGTH_SHORT).show();
+                    }
+                    if (!isFinishing() && !isDestroyed()) {
+                        for (Runnable r : refreshers) r.run();
+                    }
+                });
+            });
+        });
+    }
+
+    private void action(String title, final Text value, final Runnable onClick) {
+        action(title, null, value, onClick);
+    }
+
+    private void action(String title, String subtitle, final Text value, final Runnable onClick) {
+        final LinearLayout row = rowBase(title, subtitle);
+        final TextView val = settingsText(this, "", 13, 0xB3FFFFFF, U.REG);
+        val.setSingleLine(true);
+        val.setEllipsize(TextUtils.TruncateAt.END);
+        val.setMaxWidth(U.s(220));
+        val.setGravity(Gravity.END);
+        row.addView(val, U.llp(U.WRAP, U.WRAP, 12, 0, 0, 0));
+        final Runnable refresh = () -> val.setText(value == null ? "" : value.get());
+        refreshers.add(refresh);
+        focusStyle(row, val);
+        if (onClick != null) row.setOnClickListener(v -> { onClick.run(); refresh.run(); });
+        refresh.run();
+    }
+
+    private void buildNuvioStatus() {
+        final LinearLayout row = rowBase("Nuvio connection", connectionDetail);
+        final TextView value = V.text(this, connectionReady ? "Connected" : "Check setup", 10, 400, 0xB3FFFFFF);
+        row.addView(value, U.llp(U.WRAP, U.WRAP, 12, 0, 0, 0));
+        statusRow = row;
+        statusValue = value;
+        focusStyle(row, value);
+        row.setOnClickListener(view -> {
+            if (checkSelfPermission("com.android.providers.tv.permission.READ_EPG_DATA") != PackageManager.PERMISSION_GRANTED
+                    || checkSelfPermission("android.permission.READ_TV_LISTINGS") != PackageManager.PERMISSION_GRANTED) {
+                try {
+                    requestPermissions(new String[] {"com.android.providers.tv.permission.READ_EPG_DATA",
+                            "android.permission.READ_TV_LISTINGS", Manifest.permission.READ_EXTERNAL_STORAGE}, 3);
+                } catch (Throwable ignored) {}
+            } else {
+                Apps.launchPackage(this, U.nuvioPkg(this));
+            }
+        });
+    }
+
+    private void updateConnectionStatus() {
+        if (connectionLoading) return;
+        connectionLoading = true;
+        final String pkg = U.nuvioPkg(this);
+        U.IO.execute(() -> {
+            final Nuvio.Result result = Nuvio.load(getApplicationContext(), false);
+            for (Nuvio.Item it : result.continueWatching) {
+                if (it.durationMs > 60_000L && it.positionMs > 0 && it.durationMs > it.positionMs) {
+                    afterRemaining = it.durationMs - it.positionMs;
+                    afterTitle = it.title;
+                    break;
+                }
+            }
+            U.MAIN.post(() -> {
+                connectionLoading = false;
+                if (isFinishing() || isDestroyed()) return;
+                if (!pkg.equals(U.nuvioPkg(this))) { updateConnectionStatus(); return; }
+                String app = U.NUVIO_ARC.equals(pkg) ? "Nuvio Arc" : "Nuvio";
+                int count = Math.max(result.nuvioPicks, result.nuvioContinue);
+                connectionReady = result.error == null && count > 0;
+                connectionDetail = "permission".equals(result.error) ? "Select to allow reading the TV home rows"
+                        : count == 0 ? "Open " + app + " and enable its Home rows and Continue Watching"
+                        : count + " titles and " + result.nuvioContinue + " in Continue watching from " + app;
+                connectionLabel.setText(connectionReady ? "●  " + app + " connected  ·  " + count + " titles"
+                        : app + "  ·  " + ("permission".equals(result.error) ? "Permission needed" : "No shared titles"));
+                if (statusRow != null) {
+                    rowHelp.put(statusRow, connectionDetail);
+                    statusValue.setText(connectionReady ? "Connected" : "Check setup");
+                    if (statusRow.hasFocus()) helpText.setText(connectionDetail);
+                }
+            });
+        });
+    }
+
+    private TextView settingsText(android.content.Context context, String text, float units, int colour, Typeface face) {
+        int weight = face == U.BOLD ? 700 : face == U.MED ? 500 : 400;
+        return V.text(context, text, units * .75f, weight, colour);
+    }
+
+    @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) {
+        super.onRequestPermissionsResult(c, p, r);
+        for (Runnable x : refreshers) x.run();
+        updateConnectionStatus();
+    }
+
+    private void registerValueGlyphs() {
+        final int g = U.s(13);
+        labelFns.put(U.P_ATMOSPHERE, (v, lab) -> {
+            if (v != AtmosphereView.MODE_LIVE_WEATHER || !prefs.contains("wx_temp")) return lab;
+            return Glyphs.with(Glyphs.weather(this, prefs.getInt("wx_code", 0), prefs.getBoolean("wx_day", true), U.s(15)),
+                    "Live  \u00b7  " + prefs.getInt("wx_temp", 0) + "\u00b0");
+        });
+        labelFns.put(U.P_POSTER_LABELS, (v, lab) -> Glyphs.with(Glyphs.poster(g, 0xCCFFFFFF), lab));
+        labelFns.put(U.P_SPOT_MIN_RATING, (v, lab) -> v <= 0 ? "Any"
+                : Glyphs.with(Glyphs.stars(v / 20f, U.s(10), 0xFFF2C06A, 0x38FFFFFF), String.format(java.util.Locale.ROOT, "%.1f", v / 10f)));
+        labelFns.put(U.P_HERO_SECS, (v, lab) -> Glyphs.with(Glyphs.ring(v / 60f, g, 0x38FFFFFF, accent), lab));
+    }
+
+    private CharSequence sleepValue() {
+        if (!Sleep.active(this)) return "Off";
+        return Glyphs.with(Glyphs.moon(U.s(12), 0xE6FFFFFF), Sleep.label(this));
+    }
+
+    /** OK steps Off, 30, 60, 90 minutes, after the film in Continue watching, then Off again. */
+    private void nextSleep() {
+        int[] order = {0, 30, 60, 90, -1};
+        int mode = Sleep.mode(this), idx = 0;
+        for (int i = 0; i < order.length; i++) if (order[i] == mode) idx = i;
+        int next = order[(idx + 1) % order.length];
+        if (next == -1 && afterTitle == null) next = 0;
+        long now = System.currentTimeMillis();
+        if (next == 0) {
+            Sleep.cancel(this);
+        } else if (next > 0) {
+            long at = now + next * 60_000L;
+            Sleep.set(this, next, at, next + " min  \u00b7  " + Sleep.clock(this, at));
+        } else {
+            long at = now + afterRemaining + 3 * 60_000L; // a few minutes for the credits
+            String t = afterTitle.length() > 22 ? afterTitle.substring(0, 21).trim() + "\u2026" : afterTitle;
+            Sleep.set(this, -1, at, "After " + t + "  \u00b7  " + Sleep.clock(this, at));
+        }
+    }
+
+    private String themeName() {
+        String id = prefs.getString("theme", "ember");
+        for (String[] t : V.THEMES) if (t[0].equals(id)) return t[1];
+        return "Ember";
+    }
+
+    private void nextTheme() {
+        String id = prefs.getString("theme", "ember");
+        int i = 0;
+        for (int k = 0; k < V.THEMES.length; k++) if (V.THEMES[k][0].equals(id)) i = k;
+        prefs.edit().putString("theme", V.THEMES[(i + 1) % V.THEMES.length][0]).apply();
+        V.loadTheme(this);
+        V.artAccent = null;
+        accent = V.cinemaAccent();
+        drawerGlass.setGlassTint(U.alpha(U.mix(0xFF0B0F18, accent, .08f), .66f));
+        for (TextView sh : sectionHeaders) sh.setTextColor(accent);
+        for (Runnable r : refreshers) r.run();
+        View f = getCurrentFocus();
+        if (f != null) f.setBackground(V.cinemaSurface(true, 10));
+    }
+
+    // ------------------------------------------------------------------ Storage
+    // The 16 GB Shield fills up: apps grow their caches until Android warns that space is low. This page shows
+    // what's left, clears every app's cache in one go ("pm trim-caches", through local ADB like the other
+    // device changes) and lists the biggest apps, each opening its App info.
+
+    private static final class AppSize { String pkg, label; long app, data, total; }
+    private List<AppSize> bigApps;  // biggest apps first; null = not measured yet
+    private long cacheBytes = -1;   // all apps' caches together; -1 = not measured yet
+    private int measureTicket;      // newest scan; older in-flight results are dropped
+    private boolean remeasureOnResume;
+
+    private void buildStorage() {
+        section("SPACE");
+        action("Free space", "Room left for apps, their data and updates",
+                () -> Formatter.formatShortFileSize(this, freeBytes()) + " of " + Formatter.formatShortFileSize(this, totalBytes()), null);
+        action("Clear app caches", "Deletes the temporary files apps keep. Sign-ins, downloads and settings stay",
+                () -> cacheBytes > 0 ? Formatter.formatShortFileSize(this, cacheBytes) : "Clear", this::clearCaches);
+        section("BIGGEST APPS");
+        if (!usageAccess()) {
+            action("Show app sizes", "Lets Vesper read how much space each app takes (Usage access)", () -> "Allow",
+                    () -> confirmRun("Let Vesper see app sizes?",
+                            "Turns on Usage access for Vesper, so it can list the apps that take the most space.",
+                            "appops set " + getPackageName() + " GET_USAGE_STATS allow", this::remeasure));
+            return;
+        }
+        if (bigApps == null) {
+            action("Measuring…", null, () -> "", null);
+            measureStorage();
+            return;
+        }
+        for (final AppSize a : bigApps) {
+            String sub = a.app > 0
+                    ? "App " + Formatter.formatShortFileSize(this, a.app) + "  ·  data "
+                            + Formatter.formatShortFileSize(this, a.data) + "  ·  OK for App info"
+                    : "Data " + Formatter.formatShortFileSize(this, a.data) + "  ·  OK for App info";
+            action(a.label, sub, () -> Formatter.formatShortFileSize(this, a.total), () -> {
+                remeasureOnResume = true;
+                Apps.start(this, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.parse("package:" + a.pkg)));
+            });
+        }
+    }
+
+    private static long freeBytes() {
+        try { return new StatFs(Environment.getDataDirectory().getPath()).getAvailableBytes(); } catch (Throwable t) { return 0; }
+    }
+
+    private static long totalBytes() {
+        try { return new StatFs(Environment.getDataDirectory().getPath()).getTotalBytes(); } catch (Throwable t) { return 0; }
+    }
+
+    private boolean usageAccess() {
+        try {
+            AppOpsManager ops = (AppOpsManager) getSystemService(APP_OPS_SERVICE);
+            int mode = ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), getPackageName());
+            return mode == AppOpsManager.MODE_ALLOWED || (mode == AppOpsManager.MODE_DEFAULT
+                    && checkSelfPermission(Manifest.permission.PACKAGE_USAGE_STATS) == PackageManager.PERMISSION_GRANTED);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** Sizes every installed app in the background, then redraws the page if it's still open. */
+    private void measureStorage() {
+        final int ticket = ++measureTicket;
+        final android.content.Context app = getApplicationContext();
+        U.IO.execute(() -> {
+            List<AppSize> all = new ArrayList<>();
+            long cache = 0;
+            try {
+                StorageStatsManager ssm = (StorageStatsManager) app.getSystemService(STORAGE_STATS_SERVICE);
+                PackageManager pm = app.getPackageManager();
+                for (ApplicationInfo ai : pm.getInstalledApplications(0)) {
+                    try {
+                        StorageStats st = ssm.queryStatsForPackage(ai.storageUuid, ai.packageName, android.os.Process.myUserHandle());
+                        // Unmodified preinstalled apps live on read-only /system, so only their /data usage counts against free space.
+                        boolean romOnly = (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0
+                                && (ai.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0;
+                        AppSize a = new AppSize();
+                        a.pkg = ai.packageName;
+                        a.label = String.valueOf(pm.getApplicationLabel(ai));
+                        a.app = romOnly ? 0 : st.getAppBytes();
+                        a.data = st.getDataBytes(); // includes the cache
+                        a.total = a.app + a.data;
+                        cache += st.getCacheBytes();
+                        if (a.total > 0) all.add(a);
+                    } catch (Throwable skip) {
+                        // an app being installed or removed right now
+                    }
+                }
+            } catch (Throwable ignored) {}
+            Collections.sort(all, (x, y) -> Long.compare(y.total, x.total));
+            final List<AppSize> top = new ArrayList<>(all.subList(0, Math.min(8, all.size())));
+            final long caches = cache;
+            U.MAIN.post(() -> {
+                if (ticket != measureTicket) return;
+                bigApps = top;
+                cacheBytes = caches;
+                redrawStorage();
+            });
+        });
+    }
+
+    private void remeasure() {
+        bigApps = null;
+        cacheBytes = -1;
+        measureTicket++;
+        redrawStorage();
+    }
+
+    /** Rebuilds the Storage page without jumping scroll or stealing header focus; waits while a dialog is open. */
+    private void redrawStorage() {
+        if (isFinishing() || isDestroyed() || !"storage".equals(page)) return;
+        if (glassMenu != null && glassMenu.isOpen()) { U.MAIN.postDelayed(this::redrawStorage, 400); return; }
+        final View f = getCurrentFocus();
+        final boolean onHeader = f == backButton || f == closeButton;
+        final Object tag = f == null ? null : f.getTag();
+        final int sy = scroll.getScrollY();
+        build(false);
+        scroll.post(() -> {
+            scroll.scrollTo(0, sy);
+            if (!onHeader) focusRow(tag instanceof String ? (String) tag : null);
+        });
+    }
+
+    private void clearCaches() {
+        final long before = freeBytes();
+        confirmRun("Clear all app caches?",
+                "Deletes the temporary files apps keep to start faster. Your sign-ins, downloads and settings stay. "
+                        + "Apps may take a moment longer the first time you open them again.",
+                "pm trim-caches 1000G", () -> {
+                    long freed = freeBytes() - before;
+                    Toast.makeText(this, freed > 1_000_000 ? "Freed " + Formatter.formatShortFileSize(this, freed)
+                            : "Done: there was nothing left to clear", Toast.LENGTH_LONG).show();
+                    remeasure();
+                });
+    }
+
+    private void done() {
+        Toast.makeText(this, "Done", Toast.LENGTH_SHORT).show();
+    }
+
+    // ------------------------------------------------------------------ Netflix button (SHIELD remote)
+    // NVIDIA's system starts Netflix straight from the button, before any app sees the key, so the only way
+    // to stop it is to switch the Netflix app off (its data and sign-in are kept). The button then opens
+    // Netflix's Play Store page instead, and HomeButtonService sends you straight back from there.
+
+    private static final String NETFLIX = "com.netflix.ninja";
+
+    /** 1 = Netflix is installed and on, 0 = installed but switched off, -1 = not installed. */
+    private int netflixState() {
+        try {
+            int s = getPackageManager().getApplicationEnabledSetting(NETFLIX);
+            return s == PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                    || s == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER
+                    || s == PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED ? 0 : 1;
+        } catch (IllegalArgumentException notInstalled) {
+            return -1;
+        }
+    }
+
+    /** The button is "disabled" when it can't start Netflix and Vesper sends you back from the Play Store. */
+    private boolean netflixButtonOff() {
+        return netflixState() != 1 && prefs.getBoolean(U.P_QUIET_NETFLIX, true);
+    }
+
+    private void setQuietNetflix(boolean quiet) {
+        prefs.edit().putBoolean(U.P_QUIET_NETFLIX, quiet).apply();
+        for (Runnable r : refreshers) r.run();
+    }
+
+    private void toggleNetflixButton() {
+        final int state = netflixState();
+        if (netflixButtonOff()) { // give the button back to Netflix
+            if (state == 0) {
+                confirmRun("Turn the Netflix button back on?",
+                        "Netflix is switched back on and the button opens it again.",
+                        "pm enable " + NETFLIX, () -> { setQuietNetflix(false); done(); });
+            } else {
+                setQuietNetflix(false); // no Netflix: the button opens its Play Store page again
+            }
+        } else {
+            if (state == 1) {
+                confirmRun("Disable the Netflix button?",
+                        "This switches off the Netflix app (your sign-in and data are kept), so the button can't start it. "
+                                + "Netflix leaves All apps until you turn this off again.",
+                        "pm disable-user --user 0 " + NETFLIX, () -> { setQuietNetflix(true); done(); });
+            } else {
+                setQuietNetflix(true);
+            }
+        }
+    }
+
+    private int hiddenCount() {
+        int n = 0;
+        for (Map.Entry<String, ?> e : prefs.getAll().entrySet()) if (e.getKey().startsWith("hide_")) n++;
+        return n;
+    }
+
+    private void unhideAll() {
+        SharedPreferences.Editor e = prefs.edit();
+        for (String k : new ArrayList<>(prefs.getAll().keySet())) if (k.startsWith("hide_")) e.remove(k);
+        e.apply();
+        Toast.makeText(this, "All apps are back on Home", Toast.LENGTH_SHORT).show();
+    }
+
+    private int hiddenServicesCount() {
+        int n = 0;
+        for (Map.Entry<String, ?> e : prefs.getAll().entrySet()) {
+            if (e.getKey().startsWith("svc_hide_") && Boolean.TRUE.equals(e.getValue())) n++;
+        }
+        return n;
+    }
+
+    private void unhideAllServices() {
+        SharedPreferences.Editor e = prefs.edit();
+        for (String k : new ArrayList<>(prefs.getAll().keySet())) if (k.startsWith("svc_hide_")) e.remove(k);
+        e.apply();
+        Toast.makeText(this, "All streaming services are back on Home", Toast.LENGTH_SHORT).show();
+    }
+
+    private String version() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Throwable t) {
+            return "1.0";
+        }
+    }
+
+    private static int indexOf(int[] a, int v) {
+        for (int i = 0; i < a.length; i++) if (a[i] == v) return i;
+        return 0;
+    }
+}

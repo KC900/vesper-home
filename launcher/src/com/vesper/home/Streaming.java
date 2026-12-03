@@ -1,0 +1,977 @@
+package com.vesper.home;
+
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.text.TextUtils;
+import android.util.Log;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * The 22 streaming-service folders from the user's Nuvio Personalized setup (same order, same tile
+ * art, title logos and backdrops). Titles come from TMDB (same lists and provider filters Nuvio uses)
+ * when a TMDB key is set, otherwise from the public Streaming Catalogs addon.
+ */
+final class Streaming {
+    private static final String TAG = "VesperStreaming";
+    static final String CATALOG = "https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club";
+    private static final String K = "https://imkaptain.github.io/nuvio-assets/assets/images/";
+    private static final String P = "https://raw.githubusercontent.com/bramst0ne/prism-wallpapers/main/collections/";
+    private static final String A = "https://raw.githubusercontent.com/ImKaptain/nuvio-art/main/art/streaming-services/";
+    private static final String Q = "https://raw.githubusercontent.com/ImKaptain/nuvio-assets/main/collections/";
+    private static final String BD = "/backdrops/t2_flat_1080p.jpg";
+
+    static final class Service {
+        final String key, name, catalog, cover, logo, hero, providers, region;
+        final long tmdbList;
+        final int color;
+        Service(String key, String name, String catalog, int color, String cover, String logo, String hero,
+                String providers, String region, long tmdbList) {
+            this.key = key; this.name = name; this.catalog = catalog; this.color = color;
+            this.cover = cover; this.logo = logo; this.hero = hero;
+            this.providers = providers; this.region = region; this.tmdbList = tmdbList;
+        }
+        boolean hasCatalog() { return catalog != null; }
+    }
+
+    static final class Row {
+        final String title;
+        final List<Nuvio.Item> items;
+        Row(String title, List<Nuvio.Item> items) { this.title = title; this.items = items; }
+    }
+
+    static final Service[] ALL = {
+            new Service("netflix", "Netflix", "nfx", 0xFFE50914, K + "49571953.webp", P + "networks/213-netflix/logos/color/213_color_1.png", P + "networks/213-netflix" + BD, "8|1796", "US", 8679739),
+            new Service("appletv", "Apple TV+", "atp", 0xFF9A9AA2, K + "4d8f0a8f.webp", P + "networks/2552-apple-tv/logos/color/2552_color_1.png", P + "networks/2552-apple-tv" + BD, "350", "US", 8679741),
+            new Service("hulu", "Hulu", "hlu", 0xFF1CE783, K + "3a4d1b46.webp", P + "networks/453-hulu/logos/color/453_color_1.png", P + "providers/15-hulu" + BD, "15", "US", 8679743),
+            new Service("prime", "Prime Video", "amp", 0xFF1A98FF, K + "5c86c888.webp", K + "f9b1d40a.webp", P + "providers/9-amazon-prime-video" + BD, "9|119|2100", "US", 8679742),
+            new Service("amc", "AMC+", null, 0xFF16B3A6, A + "amcplus/amcplus-cover.png", Q + "providers/526-amc/logos/color/4661_amc_1.png", Q + "providers/526-amc" + BD, "526", "US", 8679755),
+            new Service("crave", "Crave", null, 0xFF1E8CFF, A + "crave/crave-cover.png", null, A + "crave/crave-backdrop.jpg", "230", "CA", 0),
+            new Service("criterion", "Criterion Channel", "crc", 0xFF8A8A8A, A + "criterion-channel/criterion-channel-cover.png", P + "providers/258-criterion-channel/logos/white/258_white_1.png", P + "providers/258-criterion-channel" + BD, "258", "US", 0),
+            new Service("crunchyroll", "Crunchyroll", "cru", 0xFFF47521, K + "129a4038.webp", "https://upload.wikimedia.org/wikipedia/commons/thumb/d/de/Crunchyroll_logo_2024.png/960px-Crunchyroll_logo_2024.png", P + "providers/283-crunchyroll" + BD, "283", "US", 8679744),
+            new Service("curiosity", "Curiosity Stream", "cts", 0xFFF2B33D, A + "curiosity-stream/curiosity-stream-cover.png", "https://upload.wikimedia.org/wikipedia/commons/thumb/3/37/CuriosityStream.svg/960px-CuriosityStream.svg.png", K + "dce3256c.webp", "190", "US", 0),
+            new Service("discovery", "Discovery+", "dpe", 0xFF2175D9, K + "dbed63f2.webp", K + "4676e4ff.webp", K + "8815e841.webp", "520", "US", 8679745),
+            new Service("disney", "Disney+", "dnp", 0xFF1A3DBE, K + "b8c0d25b.webp", P + "networks/2739-disney/logos/color/2739_color_4.png", P + "providers/337-disney-plus" + BD, "337", "US", 8679746),
+            new Service("hayu", "Hayu", "hay", 0xFFFF2D6F, A + "hayu/hayu-cover.png", null, A + "hayu/hayu-backdrop.jpg", "223", "CA", 0),
+            new Service("max", "HBO Max", "hbm", 0xFF2B3DF5, K + "b59babf1.webp", K + "6e4c10d3.webp", P + "providers/1899-hbo-max" + BD, "1899|1825", "US", 8679740),
+            new Service("magellan", "MagellanTV", "mgl", 0xFF35C2E8, A + "magellan/magellan-cover.png", null, A + "magellan/magellan-backdrop.jpg", "551", "US", 0),
+            new Service("mgm", "MGM+", null, 0xFFC8A55A, K + "d490e713.webp", P + "networks/6219-mgm/logos/color/6219_color_1.png", P + "providers/34-mgm-plus" + BD, "34", "US", 8679747),
+            new Service("mubi", "MUBI", "mbi", 0xFF1032D8, K + "7c4bd708.webp", P + "companies/204957-mubi/logos/white/204957_white_2.png", P + "companies/204957-mubi" + BD, "11", "US", 8679748),
+            new Service("paramount", "Paramount+", "pmp", 0xFF0064FF, A + "paramount-plus/paramount-plus-cover.png", P + "networks/4330-paramount/logos/color/4330_color_2.png", P + "providers/2303-paramount-plus-premium" + BD, "2303", "US", 8679749),
+            new Service("peacock", "Peacock", "pcp", 0xFFE8E8E8, K + "970b675f.webp", P + "networks/3353-peacock/logos/color/3353_color_1.png", P + "providers/386-peacock-premium" + BD, "387", "US", 8679750),
+            new Service("pluto", "Pluto TV", null, 0xFFFF3EA5, A + "pluto-tv/pluto-tv-cover.png", "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c3/Pluto_TV_logo_2024.svg/500px-Pluto_TV_logo_2024.svg.png", Q + "providers/300-pluto-tv" + BD, "300", "US", 8679754),
+            new Service("shudder", "Shudder", "shd", 0xFFE01C1C, K + "99e24ce1.webp", P + "companies/142877-shudder/logos/color/142877_color_1.png", P + "providers/99-shudder" + BD, "99", "US", 8679751),
+            new Service("starz", "Starz", "stz", 0xFF8BE04F, K + "9e92f9b6.webp", K + "262762fd.webp", P + "providers/43-starz" + BD, "43|318", "US", 8679752),
+            new Service("tubi", "Tubi", null, 0xFF7A00F5, A + "tubi/tubi-cover.png", Q + "companies/153734-tubi/logos/color/153734_color_1.png", Q + "companies/153734-tubi" + BD, "73", "US", 8679753),
+    };
+
+    /** Focus animations from the Nuvio Personalized folders. */
+    private static final String[][] GIFS = {
+            {"netflix", "https://64.media.tumblr.com/9f93a9fc2e02fb466eb02a7d2247cb6e/a5b604d3737fc559-49/s500x750/403804744183922f6091d48139021fc3da22f786.gifv"},
+            {"appletv", "https://64.media.tumblr.com/d717319220a7d26bdaa88e72f6f76889/d9a7a808f588d8f4-63/s500x750/959b0ca57f53153b2ca9adaf414859e45e3734e6.gifv"},
+            {"prime", "https://64.media.tumblr.com/5c5ed8bf948c5b3ca63a11544b94c720/55dbe5d6db4b66a5-bf/s500x750/d6686beaab57aa152f1b92a4562f757a1c522a2f.gifv"},
+            {"amc", "https://raw.githubusercontent.com/ImKaptain/nuvio-art/main/art/streaming-services/amcplus/amcplus-hover.gif"},
+            {"crave", "https://raw.githubusercontent.com/ImKaptain/nuvio-art/main/art/streaming-services/crave/crave-hover.gif"},
+            {"criterion", "https://raw.githubusercontent.com/ImKaptain/nuvio-art/main/art/streaming-services/criterion-channel/criterion-channel-hover.gif"},
+            {"crunchyroll", "https://cdn.dribbble.com/userupload/42119533/file/original-3c24d9649543096949cc4262451501b7.gif"},
+            {"curiosity", "https://raw.githubusercontent.com/ImKaptain/nuvio-art/main/art/streaming-services/curiosity-stream/curiosity-stream-hover.gif"},
+            {"discovery", "https://max-streams.gleeze.com/images/Discovery.gif"},
+            {"disney", "https://64.media.tumblr.com/ca6dc6d4e8a260c0c5f40c47c7334e57/eb71329b4dc482d5-50/s500x750/e9e82c5bca839be289f3d87863141ebf6d7fca28.gifv"},
+            {"hayu", "https://raw.githubusercontent.com/ImKaptain/nuvio-art/main/art/streaming-services/hayu/hayu-hover.gif"},
+            {"max", "https://64.media.tumblr.com/cca7a86d443a0bc88536a2ad6ce72aec/b495f88d5c1df470-a2/s640x960/4cb9b614191d17d02c946b4ca59548cd333c06fd.gifv"},
+            {"magellan", "https://raw.githubusercontent.com/ImKaptain/nuvio-art/main/art/streaming-services/magellan/magellan-hover.gif"},
+            {"mgm", "https://64.media.tumblr.com/9f43b185411e18d71444c9a5a5a79632/5d68ae94e9917470-70/s500x750/0871e87c17045759735ef64c26703c71b585bfb0.gifv"},
+            {"mubi", "https://raw.githubusercontent.com/ImKaptain/nuvio-art/main/art/streaming-services/mubi/mubi-hover.gif"},
+            {"paramount", "https://raw.githubusercontent.com/ImKaptain/nuvio-art/main/art/streaming-services/paramount-plus/paramount-plus-hover.gif"},
+            {"peacock", "https://64.media.tumblr.com/a378bf124ed7d00c8d7430cb8a9ae0cc/9e0da9dbc32641f6-b2/s1280x1920/e8c0ba2f6aadae5b6f532a177926528e94b04d68.gifv"},
+            {"pluto", "https://raw.githubusercontent.com/ImKaptain/nuvio-art/main/art/streaming-services/pluto-tv/pluto-tv-hover.gif"},
+            {"shudder", "https://raw.githubusercontent.com/luckynumb3rs/stremio-perfect-setup/refs/heads/main/collections/streaming/focused/shudder.gif"},
+            {"starz", "https://64.media.tumblr.com/81fe52878aad139bc7b4ff5db7efc766/1e7a62d9e4b13b7a-a2/s500x750/740d23b1e14a96d02282d62190ee61e2a30aed4d.gifv"},
+            {"tubi", "https://raw.githubusercontent.com/ImKaptain/nuvio-art/main/art/streaming-services/tubi/tubi-hover.gif"}
+    };
+
+    static String gif(String key) {
+        for (String[] g : GIFS) if (g[0].equals(key)) return g[1];
+        return null;
+    }
+
+    private static final Map<String, List<Row>> mem = new HashMap<>();
+    private static final Map<String, Long> memAt = new HashMap<>();
+
+    private Streaming() {}
+
+    static Service find(String key) {
+        for (Service s : ALL) if (s.key.equals(key)) return s;
+        return ALL[0];
+    }
+
+    static String tmdbKey(Context c) { return U.prefs(c).getString("tmdb_key", ""); }
+
+    /** Services we can show titles for right now. */
+    static boolean canBrowse(Context c, Service s) {
+        return s.hasCatalog() || !TextUtils.isEmpty(tmdbKey(c));
+    }
+
+    interface Cb { void done(List<Row> rows); }
+
+    /** Top picks for the home row: the first row's titles. */
+    static List<Nuvio.Item> cached(String key) {
+        List<Row> r = mem.get(key);
+        if (r == null) return null;
+        List<Nuvio.Item> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (Row row : r) for (Nuvio.Item it : row.items) {
+            if (out.size() >= 16) return out;
+            if (seen.add(it.type + it.imdbId)) out.add(it);
+            if (out.size() >= 8 && row == r.get(0)) break;
+        }
+        return out;
+    }
+
+    static void load(Context c, final String key, final Cb cb) {
+        List<Row> hit = mem.get(key);
+        Long at = memAt.get(key);
+        if (hit != null && at != null && System.currentTimeMillis() - at < 6 * 3600_000L) { cb.done(hit); return; }
+        final Context app = c.getApplicationContext();
+        U.IO.execute(() -> {
+            List<Row> rows = loadSync(app, key);
+            U.MAIN.post(() -> cb.done(rows));
+        });
+    }
+
+    static synchronized List<Row> loadSync(Context c, String key) {
+        Service s = find(key);
+        String tk = tmdbKey(c);
+        List<Row> rows = new ArrayList<>();
+        if (!TextUtils.isEmpty(tk)) rows = tmdbRows(c, s, tk);
+        if (rows.isEmpty() && s.hasCatalog()) rows = catalogRows(c, s);
+        if (!rows.isEmpty()) {
+            mem.put(key, rows);
+            memAt.put(key, System.currentTimeMillis());
+        }
+        return rows;
+    }
+
+    // ---------------------------------------------------------------- TMDB (same sources as Nuvio)
+
+    private static List<Row> tmdbRows(Context c, Service s, String k) {
+        List<Row> rows = new ArrayList<>();
+        String base = "https://api.themoviedb.org/3";
+        String prov = "&with_watch_providers=" + Uri.encode(s.providers) + "&watch_region=" + s.region;
+        if (s.tmdbList > 0) add(rows, "Top 10 Movies", parseTmdb(cachedGet(c, base + "/list/" + s.tmdbList + "?api_key=" + k, "items"), "movie", s));
+        add(rows, "Popular Series", parseTmdb(cachedGet(c, base + "/discover/tv?api_key=" + k + prov + "&sort_by=popularity.desc&vote_count.gte=25", "results"), "series", s));
+        add(rows, "Popular Movies", parseTmdb(cachedGet(c, base + "/discover/movie?api_key=" + k + prov + "&sort_by=popularity.desc&vote_count.gte=25", "results"), "movie", s));
+        add(rows, "New Series", parseTmdb(cachedGet(c, base + "/discover/tv?api_key=" + k + prov + "&sort_by=first_air_date.desc&vote_count.gte=5", "results"), "series", s));
+        add(rows, "New Movies", parseTmdb(cachedGet(c, base + "/discover/movie?api_key=" + k + prov + "&sort_by=primary_release_date.desc&vote_count.gte=5&without_genres=99", "results"), "movie", s));
+        add(rows, "Top Rated", parseTmdb(cachedGet(c, base + "/discover/movie?api_key=" + k + prov + "&sort_by=vote_average.desc&vote_count.gte=300", "results"), "movie", s));
+        return rows;
+    }
+
+    private static void add(List<Row> rows, String title, List<Nuvio.Item> items) {
+        if (!items.isEmpty()) rows.add(new Row(title, items));
+    }
+
+    private static List<Nuvio.Item> parseTmdb(JSONArray arr, String fallbackType, Service s) {
+        List<Nuvio.Item> out = new ArrayList<>();
+        if (arr == null) return out;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            String mt = o.optString("media_type", "");
+            if ("person".equals(mt)) continue;
+            String type = "tv".equals(mt) ? "series" : "movie".equals(mt) ? "movie" : fallbackType;
+            Nuvio.Item it = new Nuvio.Item();
+            it.pkg = U.NUVIO;
+            it.type = type;
+            it.tmdbId = o.optLong("id");
+            it.imdbId = "tmdb:" + it.tmdbId;
+            it.title = o.optString("movie".equals(type) ? "title" : "name", o.optString("title", o.optString("name")));
+            if (TextUtils.isEmpty(it.title) || it.tmdbId == 0) continue;
+            it.desc = o.optString("overview", null);
+            String bd = o.optString("backdrop_path", null), ps = o.optString("poster_path", null);
+            if (bd != null && !"null".equals(bd)) { it.poster = "https://image.tmdb.org/t/p/original" + bd; it.thumb = "https://image.tmdb.org/t/p/w780" + bd; }
+            if (ps != null && !"null".equals(ps)) it.posterTall = "https://image.tmdb.org/t/p/w342" + ps;
+            String date = o.optString("movie".equals(type) ? "release_date" : "first_air_date", "");
+            if (date.length() >= 4) it.year = date.substring(0, 4);
+            double v = o.optDouble("vote_average", 0);
+            if (v > 0 && o.optInt("vote_count", 0) >= 25) {
+                it.vote = (float) v;
+                it.rating = "★ " + String.format(java.util.Locale.ROOT, "%.1f", v);
+            }
+            JSONArray gi = o.optJSONArray("genre_ids");
+            if (gi != null) {
+                List<String> gs = new ArrayList<>();
+                for (int g = 0; g < gi.length() && gs.size() < 2; g++) { String gn = genreName(gi.optInt(g)); if (gn != null) gs.add(gn); }
+                if (!gs.isEmpty()) it.genre = TextUtils.join(", ", gs);
+            }
+            it.channel = s == null ? null : s.name;
+            out.add(it);
+        }
+        return out;
+    }
+
+    /** Title logo (the film's own wordmark) from TMDB, preferring crisp landscape English PNGs. */
+    static String tmdbLogo(Context c, Nuvio.Item it) {
+        String k = tmdbKey(c);
+        if (TextUtils.isEmpty(k) || it.tmdbId == 0) return null;
+        JSONArray logos = cachedGet(c, "https://api.themoviedb.org/3/" + ("series".equals(it.type) ? "tv" : "movie") + "/" + it.tmdbId
+                + "/images?api_key=" + k + "&include_image_language=en,null", "logos");
+        if (logos == null || logos.length() == 0) return null;
+        String bestRaster = null, bestSvg = null;
+        double bestRasterScore = -1e9, bestSvgScore = -1e9;
+        for (int i = 0; i < logos.length(); i++) {
+            JSONObject o = logos.optJSONObject(i);
+            if (o == null) continue;
+            String path = o.optString("file_path", "");
+            if (TextUtils.isEmpty(path)) continue;
+            String lower = path.toLowerCase(java.util.Locale.ROOT);
+            boolean isSvg = lower.endsWith(".svg");
+            String lang = o.optString("iso_639_1", "");
+            double ar = o.optDouble("aspect_ratio", 2.0);
+            int w = o.optInt("width", 0);
+            double vote = o.optDouble("vote_average", 0.0);
+            double score = ("en".equals(lang) ? 100.0 : 0.0)
+                    + (ar >= 1.25 && ar <= 6.5 ? 30.0 : 0.0)
+                    + (w >= 300 ? 15.0 : 0.0)
+                    + vote * 2.0
+                    - i * 0.25;
+            if (isSvg) {
+                if (score > bestSvgScore) { bestSvgScore = score; bestSvg = path; }
+            } else {
+                if (score > bestRasterScore) { bestRasterScore = score; bestRaster = path; }
+            }
+        }
+        String chosen = bestRaster != null ? bestRaster
+                : (bestSvg != null ? bestSvg.substring(0, bestSvg.length() - 4) + ".png" : null);
+        return chosen == null ? null : "https://image.tmdb.org/t/p/w500" + chosen;
+    }
+
+    // ---------------------------------------------------------------- Continue watching helpers
+
+    /** Finds each Continue-watching title on TMDB (cached) and marks kids' titles: Kids or Animation, or Family first, never with Drama, Crime, Horror or Thriller. */
+    static void classify(Context c, List<Nuvio.Item> list) {
+        String k = tmdbKey(c);
+        if (TextUtils.isEmpty(k)) return;
+        String base = "https://api.themoviedb.org/3/search/";
+        for (Nuvio.Item it : list) {
+            try {
+                boolean series = !TextUtils.isEmpty(it.episode) && it.episode.matches("^S\\d+ E\\d+.*");
+                JSONArray r = cachedGet(c, base + (series ? "tv" : "movie") + "?api_key=" + k + "&query=" + Uri.encode(it.title)
+                        + (!series && !TextUtils.isEmpty(it.year) ? "&year=" + it.year : ""), "results");
+                if ((r == null || r.length() == 0) && !series) {
+                    r = cachedGet(c, base + "tv?api_key=" + k + "&query=" + Uri.encode(it.title), "results");
+                    series = r != null && r.length() > 0;
+                }
+                JSONObject o = r == null ? null : r.optJSONObject(0);
+                if (o == null) continue;
+                it.matchId = o.optLong("id");
+                it.matchType = series ? "tv" : "movie";
+                JSONArray g = o.optJSONArray("genre_ids");
+                Set<Integer> gs = new HashSet<>();
+                if (g != null) for (int i = 0; i < g.length(); i++) gs.add(g.optInt(i));
+                boolean grown = gs.contains(18) || gs.contains(80) || gs.contains(27) || gs.contains(53) || gs.contains(10768);
+                boolean familyFirst = g != null && g.length() > 0 && g.optInt(0) == 10751;
+                it.kids = !grown && (gs.contains(10762) || gs.contains(16) || familyFirst);
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    /** A recommendation from TMDB based on the most recent grown-up title you're watching (a different one each day). */
+    static Nuvio.Item becauseYouWatched(Context c, List<Nuvio.Item> cw) {
+        String k = tmdbKey(c);
+        if (TextUtils.isEmpty(k)) return null;
+        Set<String> watching = new HashSet<>();
+        for (Nuvio.Item it : cw) watching.add(it.title.toLowerCase(java.util.Locale.ROOT));
+        for (Nuvio.Item src : cw) {
+            if (src.kids || src.matchId == 0) continue;
+            List<Nuvio.Item> recs = new ArrayList<>();
+            for (Nuvio.Item it : parseTmdb(cachedGet(c, "https://api.themoviedb.org/3/" + src.matchType + "/" + src.matchId
+                    + "/recommendations?api_key=" + k, "results"), "tv".equals(src.matchType) ? "series" : "movie", null)) {
+                if (!TextUtils.isEmpty(it.poster) && !watching.contains(it.title.toLowerCase(java.util.Locale.ROOT))) recs.add(it);
+            }
+            if (recs.isEmpty()) return null;
+            Nuvio.Item pick = recs.get((int) ((System.currentTimeMillis() / 86400000L) % Math.min(5, recs.size())));
+            pick.channel = "Because you watched " + src.title;
+            return pick;
+        }
+        return null;
+    }
+
+    // ---------------------------------------------------------------- trending (home spotlight)
+
+    static final String SPOT_TRENDING = "Trending this week", SPOT_NEW = "New", SPOT_POPULAR = "Popular";
+
+    /**
+     * The Home spotlight: TMDB's trending films and series this week, with titles released in the last
+     * two months and the most popular ones mixed in (trending, new, trending, popular, ...). Each title
+     * keeps the label of the list it came from. TMDB answers are cached for 6 hours.
+     */
+    static List<Nuvio.Item> trending(Context c) {
+        String k = tmdbKey(c);
+        List<Nuvio.Item> out = new ArrayList<>();
+        if (TextUtils.isEmpty(k)) return out;
+        android.content.SharedPreferences p = U.prefs(c);
+        int typeMode = p.getInt(U.P_SPOT_TYPE, 0); // 0=all, 1=movies, 2=series
+        int minTenths = p.getInt(U.P_SPOT_MIN_RATING, 65); // 0=off, 65=6.5+, 70=7.0+, 75=7.5+
+        boolean films = typeMode != 2, series = typeMode != 1;
+        String seg = typeMode == 1 ? "movie" : (typeMode == 2 ? "tv" : "all");
+        String fallback = typeMode == 2 ? "series" : "movie";
+        String api = "https://api.themoviedb.org/3/";
+        // Talk shows, soaps, news and reality fill TMDB's TV charts but make poor spotlight titles.
+        String tvSkip = "&without_genres=10763,10764,10766,10767";
+
+        java.text.SimpleDateFormat day = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT);
+        long now = System.currentTimeMillis();
+        String to = day.format(new java.util.Date(now)), from = day.format(new java.util.Date(now - 60L * 86_400_000L));
+        String aired = day.format(new java.util.Date(now - 365L * 86_400_000L));
+
+        String[] urls = new String[] {
+                api + "trending/" + seg + "/week?api_key=" + k,
+                films ? api + "discover/movie?api_key=" + k + "&primary_release_date.gte=" + from
+                        + "&primary_release_date.lte=" + to + "&sort_by=popularity.desc&vote_count.gte=25&without_genres=99" : null,
+                series ? api + "discover/tv?api_key=" + k + "&first_air_date.gte=" + from
+                        + "&first_air_date.lte=" + to + "&sort_by=popularity.desc&vote_count.gte=25" + tvSkip : null,
+                films ? api + "movie/popular?api_key=" + k : null,
+                series ? api + "discover/tv?api_key=" + k + "&air_date.gte=" + aired
+                        + "&sort_by=popularity.desc&vote_count.gte=200" + tvSkip : null
+        };
+        JSONArray[] res = cachedGetAll(c, urls, "results");
+
+        List<Nuvio.Item> none = new ArrayList<>();
+        List<Nuvio.Item> trend = spotList(parseTmdb(res[0], fallback, null), SPOT_TRENDING, minTenths);
+        // Films and series take turns: TMDB's TV popularity runs higher and would crowd films out.
+        List<Nuvio.Item> fresh = alternate(
+                films ? spotList(parseTmdb(res[1], "movie", null), SPOT_NEW, minTenths) : none,
+                series ? spotList(parseTmdb(res[2], "series", null), SPOT_NEW, minTenths) : none);
+        // Popular series must have aired in the last year, so long-finished shows don't fill the slot.
+        List<Nuvio.Item> popular = alternate(
+                films ? spotList(parseTmdb(res[3], "movie", null), SPOT_POPULAR, minTenths) : none,
+                series ? spotList(parseTmdb(res[4], "series", null), SPOT_POPULAR, minTenths) : none);
+
+        // Mostly trending, with a new and a popular title taking turns in between; no title twice.
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        int t = 0, n = 0, q = 0;
+        for (int slot = 0; out.size() < 24 && (t < trend.size() || n < fresh.size() || q < popular.size()); slot++) {
+            int want = slot % 2 == 0 ? 0 : (slot % 4 == 1 ? 1 : 2);
+            Nuvio.Item pick = null;
+            for (int tries = 0; tries < 3 && pick == null; tries++, want = (want + 1) % 3) {
+                List<Nuvio.Item> src = want == 0 ? trend : want == 1 ? fresh : popular;
+                while (pick == null && (want == 0 ? t : want == 1 ? n : q) < src.size()) {
+                    Nuvio.Item it = src.get(want == 0 ? t++ : want == 1 ? n++ : q++);
+                    if (seen.add(it.type + ":" + it.tmdbId)) pick = it;
+                }
+            }
+            if (pick != null) out.add(pick);
+        }
+        return out;
+    }
+
+    /** Titles with artwork from one list, labelled; the rating floor applies unless it would leave fewer than 3. */
+    private static List<Nuvio.Item> spotList(List<Nuvio.Item> items, String label, int minTenths) {
+        List<Nuvio.Item> all = new ArrayList<>();
+        for (Nuvio.Item it : items) if (!TextUtils.isEmpty(it.poster)) { it.spot = label; all.add(it); }
+        if (minTenths <= 0) return all;
+        float minVote = minTenths / 10f;
+        List<Nuvio.Item> filtered = new ArrayList<>();
+        for (Nuvio.Item it : all) if (it.vote >= minVote) filtered.add(it);
+        return filtered.size() >= 3 ? filtered : all;
+    }
+
+    private static List<Nuvio.Item> alternate(List<Nuvio.Item> a, List<Nuvio.Item> b) {
+        List<Nuvio.Item> out = new ArrayList<>(a.size() + b.size());
+        for (int i = 0; i < Math.max(a.size(), b.size()); i++) {
+            if (i < a.size()) out.add(a.get(i));
+            if (i < b.size()) out.add(b.get(i));
+        }
+        return out;
+    }
+
+    private static final int[] GENRE_IDS = {28, 12, 16, 35, 80, 99, 18, 10751, 14, 36, 27, 10402, 9648, 10749, 878, 53, 10752, 37,
+            10759, 10762, 10763, 10764, 10765, 10766, 10767, 10768};
+    private static final String[] GENRE_NAMES = {"Action", "Adventure", "Animation", "Comedy", "Crime", "Documentary", "Drama",
+            "Family", "Fantasy", "History", "Horror", "Music", "Mystery", "Romance", "Sci-Fi", "Thriller", "War", "Western",
+            "Action & Adventure", "Kids", "News", "Reality", "Sci-Fi & Fantasy", "Soap", "Talk", "War & Politics"};
+
+    static String genreName(int id) {
+        for (int i = 0; i < GENRE_IDS.length; i++) if (GENRE_IDS[i] == id) return GENRE_NAMES[i];
+        return null;
+    }
+
+    // ---------------------------------------------------------------- public catalog fallback
+
+    private static List<Row> catalogRows(Context c, Service s) {
+        List<Row> rows = new ArrayList<>();
+        add(rows, "Top Movies", parseCatalog(cachedGet(c, CATALOG + "/catalog/movie/" + s.catalog + ".json", "metas"), "movie", s));
+        add(rows, "Top Series", parseCatalog(cachedGet(c, CATALOG + "/catalog/series/" + s.catalog + ".json", "metas"), "series", s));
+        return rows;
+    }
+
+    private static List<Nuvio.Item> parseCatalog(JSONArray metas, String type, Service s) {
+        List<Nuvio.Item> out = new ArrayList<>();
+        if (metas == null) return out;
+        for (int k = 0; k < metas.length(); k++) {
+            JSONObject o = metas.optJSONObject(k);
+            if (o == null) continue;
+            Nuvio.Item it = new Nuvio.Item();
+            it.pkg = U.NUVIO;
+            it.type = type;
+            it.imdbId = o.optString("imdb_id", o.optString("id"));
+            it.title = o.optString("name");
+            if (TextUtils.isEmpty(it.title) || TextUtils.isEmpty(it.imdbId)) continue;
+            it.desc = o.optString("description", null);
+            it.posterTall = o.optString("poster", null);
+            it.poster = o.optString("background", null);
+            it.thumb = it.poster;
+            it.logo = o.optString("logo", null);
+            it.year = o.optString("releaseInfo", null);
+            if (it.year != null && it.year.length() > 9) it.year = it.year.substring(0, 9);
+            String r = o.optString("imdbRating", null);
+            if (!TextUtils.isEmpty(r)) it.rating = "IMDb " + r;
+            JSONArray g = o.optJSONArray("genres");
+            if (g != null && g.length() > 0) {
+                StringBuilder sb = new StringBuilder();
+                for (int x = 0; x < Math.min(2, g.length()); x++) { if (x > 0) sb.append(", "); sb.append(g.optString(x)); }
+                it.genre = sb.toString();
+            }
+            it.channel = s.name;
+            out.add(it);
+        }
+        return out;
+    }
+
+    // ---------------------------------------------------------------- details + trailer
+
+    static final class CastMember {
+        final long id;
+        final String name, role, photoUrl;
+        CastMember(long id, String name, String role, String photoUrl) {
+            this.id = id; this.name = name; this.role = role; this.photoUrl = photoUrl;
+        }
+    }
+
+    static final class Details {
+        String overview, tagline, runtimeText, credit, voteText, genres, year, trailerKey;
+        long creditId;
+        int voteCount;
+        final List<CastMember> cast = new ArrayList<>();
+        final List<Nuvio.Item> similar = new ArrayList<>();
+    }
+
+    static final class PersonDetails {
+        long id;
+        String name, department, bornLine, biography, photoUrl;
+        final List<Nuvio.Item> credits = new ArrayList<>();
+    }
+
+    /** Full TMDB details (synopsis, runtime/seasons, credits, YouTube trailer, recommendations) in one cached call. */
+    static Details tmdbDetails(Context c, Nuvio.Item it) {
+        String k = tmdbKey(c);
+        if (TextUtils.isEmpty(k) || it == null || it.tmdbId <= 0) return null;
+        boolean series = "series".equals(it.type);
+        String url = "https://api.themoviedb.org/3/" + (series ? "tv" : "movie") + "/" + it.tmdbId
+                + "?api_key=" + k + "&append_to_response=credits,videos,recommendations";
+        JSONObject o = cachedObj(c, url);
+        if (o == null) return null;
+        Details d = new Details();
+        d.overview = o.optString("overview", it.desc);
+        d.tagline = o.optString("tagline", "");
+        String date = o.optString(series ? "first_air_date" : "release_date", "");
+        d.year = date.length() >= 4 ? date.substring(0, 4) : it.year;
+        double v = o.optDouble("vote_average", it.vote);
+        d.voteCount = o.optInt("vote_count", 0);
+        if (v > 0) d.voteText = "\u2605 " + String.format(java.util.Locale.ROOT, "%.1f", v);
+        if (series) {
+            int seasons = o.optInt("number_of_seasons", 0);
+            int eps = o.optInt("number_of_episodes", 0);
+            if (seasons > 0) {
+                d.runtimeText = seasons + (seasons == 1 ? " Season" : " Seasons")
+                        + (eps > 0 ? " \u00b7 " + eps + " Ep" : "");
+            }
+            JSONArray cb = o.optJSONArray("created_by");
+            if (cb != null && cb.length() > 0) {
+                JSONObject c0 = cb.optJSONObject(0);
+                if (c0 != null) {
+                    d.credit = c0.optString("name", "");
+                    d.creditId = c0.optLong("id", 0);
+                }
+            }
+        } else {
+            int mins = o.optInt("runtime", 0);
+            if (mins > 0) d.runtimeText = mins >= 60 ? (mins / 60) + "h " + (mins % 60) + "m" : mins + "m";
+        }
+        JSONArray ga = o.optJSONArray("genres");
+        if (ga != null && ga.length() > 0) {
+            List<String> gs = new ArrayList<>();
+            for (int i = 0; i < Math.min(3, ga.length()); i++) {
+                JSONObject g = ga.optJSONObject(i);
+                String gn = g == null ? "" : g.optString("name", "");
+                if (!TextUtils.isEmpty(gn)) gs.add(gn);
+            }
+            if (!gs.isEmpty()) d.genres = TextUtils.join(", ", gs);
+        }
+        JSONObject credits = o.optJSONObject("credits");
+        if (credits != null) {
+            if (TextUtils.isEmpty(d.credit)) {
+                JSONArray crew = credits.optJSONArray("crew");
+                if (crew != null) {
+                    for (int i = 0; i < crew.length(); i++) {
+                        JSONObject m = crew.optJSONObject(i);
+                        if (m != null && "Director".equals(m.optString("job"))) {
+                            d.credit = m.optString("name", "");
+                            d.creditId = m.optLong("id", 0);
+                            break;
+                        }
+                    }
+                }
+            }
+            JSONArray cast = credits.optJSONArray("cast");
+            if (cast != null) {
+                for (int i = 0; i < Math.min(5, cast.length()); i++) {
+                    JSONObject m = cast.optJSONObject(i);
+                    if (m == null) continue;
+                    String nm = m.optString("name", "");
+                    if (TextUtils.isEmpty(nm)) continue;
+                    long pid = m.optLong("id", 0);
+                    String ch = m.optString("character", "");
+                    String pp = m.optString("profile_path", "");
+                    String photo = !TextUtils.isEmpty(pp) && !"null".equals(pp) ? "https://image.tmdb.org/t/p/w185" + pp : null;
+                    d.cast.add(new CastMember(pid, nm, ch, photo));
+                }
+            }
+        }
+        JSONObject vids = o.optJSONObject("videos");
+        if (vids != null) {
+            JSONArray vr = vids.optJSONArray("results");
+            int bestRank = -1;
+            if (vr != null) {
+                for (int i = 0; i < vr.length(); i++) {
+                    JSONObject vo = vr.optJSONObject(i);
+                    if (vo == null || !"YouTube".equalsIgnoreCase(vo.optString("site"))) continue;
+                    String key = vo.optString("key", "");
+                    if (TextUtils.isEmpty(key)) continue;
+                    String type = vo.optString("type", "");
+                    boolean official = vo.optBoolean("official", false);
+                    int rank = ("Trailer".equalsIgnoreCase(type) ? 4 : "Teaser".equalsIgnoreCase(type) ? 2 : 1) + (official ? 2 : 0);
+                    if (rank > bestRank) { bestRank = rank; d.trailerKey = key; }
+                }
+            }
+        }
+        JSONObject recs = o.optJSONObject("recommendations");
+        if (recs != null) {
+            List<Nuvio.Item> parsed = parseTmdb(recs.optJSONArray("results"), series ? "series" : "movie", null);
+            for (Nuvio.Item r : parsed) {
+                if (d.similar.size() >= 5) break;
+                if (!TextUtils.isEmpty(r.posterTall) || !TextUtils.isEmpty(r.poster)) d.similar.add(r);
+            }
+        }
+        return d;
+    }
+
+    /** Actor or Director biography + sorted Known-For filmography in one cached TMDB call. */
+    static PersonDetails tmdbPerson(Context c, long personId) {
+        String k = tmdbKey(c);
+        if (TextUtils.isEmpty(k) || personId <= 0) return null;
+        String url = "https://api.themoviedb.org/3/person/" + personId
+                + "?api_key=" + k + "&append_to_response=combined_credits";
+        JSONObject o = cachedObj(c, url);
+        if (o == null) return null;
+        PersonDetails p = new PersonDetails();
+        p.id = personId;
+        p.name = o.optString("name", "");
+        p.department = o.optString("known_for_department", "");
+        p.biography = o.optString("biography", "");
+        String pp = o.optString("profile_path", "");
+        if (!TextUtils.isEmpty(pp) && !"null".equals(pp)) p.photoUrl = "https://image.tmdb.org/t/p/w185" + pp;
+
+        List<String> born = new ArrayList<>();
+        String bd = o.optString("birthday", "");
+        if (bd.length() >= 4) born.add("Born " + bd.substring(0, 4));
+        String pob = o.optString("place_of_birth", "");
+        if (!TextUtils.isEmpty(pob) && !"null".equals(pob)) born.add(pob);
+        p.bornLine = TextUtils.join(" \u00b7 ", born);
+
+        JSONObject cc = o.optJSONObject("combined_credits");
+        if (cc != null) {
+            // Collect cast + Director/Creator/Writer crew entries, rank by popularity & votes, deduplicate
+            List<JSONObject> pool = new ArrayList<>();
+            Set<String> directedKeys = new HashSet<>();
+            boolean preferCrew = "Directing".equalsIgnoreCase(p.department) || "Writing".equalsIgnoreCase(p.department)
+                    || "Creator".equalsIgnoreCase(p.department);
+            JSONArray cast = cc.optJSONArray("cast");
+            JSONArray crew = cc.optJSONArray("crew");
+            if (crew != null) {
+                for (int i = 0; i < crew.length(); i++) {
+                    JSONObject co = crew.optJSONObject(i);
+                    if (co == null) continue;
+                    String job = co.optString("job", "");
+                    String mt = co.optString("media_type", "");
+                    long tid = co.optLong("id", 0);
+                    if (("Director".equals(job) || "Creator".equals(job)) && tid > 0) {
+                        directedKeys.add(mt + ":" + tid);
+                    }
+                    if (preferCrew) {
+                        if ("Director".equals(job) || "Creator".equals(job) || "Executive Producer".equals(job)
+                                || "Screenplay".equals(job) || "Writer".equals(job)) pool.add(co);
+                    } else if ("Director".equals(job) || "Creator".equals(job)) {
+                        pool.add(co);
+                    }
+                }
+            }
+            if (cast != null) {
+                for (int i = 0; i < cast.length(); i++) {
+                    JSONObject co = cast.optJSONObject(i);
+                    if (co != null) pool.add(co);
+                }
+            }
+            java.util.Collections.sort(pool, (a, b) -> {
+                double sa = a.optDouble("popularity", 0) + Math.min(200, a.optInt("vote_count", 0)) * 0.15;
+                double sb = b.optDouble("popularity", 0) + Math.min(200, b.optInt("vote_count", 0)) * 0.15;
+                return Double.compare(sb, sa);
+            });
+            Set<String> seen = new HashSet<>();
+            for (JSONObject co : pool) {
+                if (p.credits.size() >= 30) break;
+                String mt = co.optString("media_type", "");
+                if (!"movie".equals(mt) && !"tv".equals(mt)) continue;
+                // Skip talk shows & news appearances (genre 10767 = Talk, 10763 = News)
+                JSONArray gi = co.optJSONArray("genre_ids");
+                boolean skip = false;
+                if (gi != null) for (int g = 0; g < gi.length(); g++) {
+                    int gid = gi.optInt(g);
+                    if (gid == 10767 || gid == 10763) { skip = true; break; }
+                }
+                if (skip) continue;
+                long tid = co.optLong("id", 0);
+                String key = mt + ":" + tid;
+                if (tid <= 0 || !seen.add(key)) continue;
+                String ps = co.optString("poster_path", "");
+                String bdp = co.optString("backdrop_path", "");
+                if ((TextUtils.isEmpty(ps) || "null".equals(ps)) && (TextUtils.isEmpty(bdp) || "null".equals(bdp))) continue;
+
+                Nuvio.Item it = new Nuvio.Item();
+                it.pkg = U.NUVIO;
+                it.type = "tv".equals(mt) ? "series" : "movie";
+                it.tmdbId = tid;
+                it.imdbId = "tmdb:" + tid;
+                it.directed = directedKeys.contains(key);
+                it.title = co.optString("movie".equals(mt) ? "title" : "name", "");
+                if (TextUtils.isEmpty(it.title)) continue;
+                it.desc = co.optString("overview", null);
+                if (!TextUtils.isEmpty(bdp) && !"null".equals(bdp)) {
+                    it.poster = "https://image.tmdb.org/t/p/original" + bdp;
+                    it.thumb = "https://image.tmdb.org/t/p/w780" + bdp;
+                }
+                if (!TextUtils.isEmpty(ps) && !"null".equals(ps)) it.posterTall = "https://image.tmdb.org/t/p/w342" + ps;
+                String dt = co.optString("movie".equals(mt) ? "release_date" : "first_air_date", "");
+                if (dt.length() >= 4) it.year = dt.substring(0, 4);
+                double vv = co.optDouble("vote_average", 0);
+                if (vv > 0 && co.optInt("vote_count", 0) >= 20) {
+                    it.vote = (float) vv;
+                    it.rating = "\u2605 " + String.format(java.util.Locale.ROOT, "%.1f", vv);
+                }
+                String ch = co.optString("character", "");
+                if (TextUtils.isEmpty(ch)) ch = co.optString("job", "");
+                it.channel = ch;
+                p.credits.add(it);
+            }
+        }
+        return p;
+    }
+
+    static final class SearchResults {
+        final List<Nuvio.Item> titles = new ArrayList<>();
+        final List<CastMember> people = new ArrayList<>();
+    }
+
+    private static final android.util.LruCache<String, SearchResults> searchMem = new android.util.LruCache<>(24);
+
+    /** TMDB multi-search across movies, series, and people (in-memory cached so partial prefixes don't litter disk). */
+    static SearchResults searchMulti(Context c, String query) {
+        SearchResults out = new SearchResults();
+        String k = tmdbKey(c);
+        if (TextUtils.isEmpty(k) || TextUtils.isEmpty(query) || query.trim().length() < 2) return out;
+        String qKey = query.trim().toLowerCase(java.util.Locale.ROOT);
+        SearchResults hit = searchMem.get(qKey);
+        if (hit != null) return hit;
+        String url = "https://api.themoviedb.org/3/search/multi?api_key=" + k
+                + "&include_adult=false&query=" + Uri.encode(query.trim());
+        JSONArray res = null;
+        try {
+            String body = get(url);
+            if (body != null) res = new JSONObject(body).optJSONArray("results");
+        } catch (Throwable ignored) {}
+        if (res == null) return out;
+        final List<double[]> peopleRank = new ArrayList<>(); // {popularity, index in out.people, 1 = searched by full name}
+        for (int i = 0; i < res.length(); i++) {
+            JSONObject o = res.optJSONObject(i);
+            if (o == null) continue;
+            String mt = o.optString("media_type", "");
+            if ("person".equals(mt)) {
+                long pid = o.optLong("id", 0);
+                String nm = o.optString("name", "");
+                if (pid <= 0 || TextUtils.isEmpty(nm)) continue;
+                String dept = o.optString("known_for_department", "");
+                String pp = o.optString("profile_path", "");
+                String photo = !TextUtils.isEmpty(pp) && !"null".equals(pp) ? "https://image.tmdb.org/t/p/w185" + pp : null;
+                if (!worthShowingPerson(o, nm, dept, photo, qKey)) continue;
+                boolean exact = fullNameSearch(nm, qKey);
+                peopleRank.add(new double[] {o.optDouble("popularity", 0), out.people.size(), exact ? 1 : 0});
+                out.people.add(new CastMember(pid, nm, dept, photo));
+            } else if ("movie".equals(mt) || "tv".equals(mt)) {
+                if (out.titles.size() >= 12) continue;
+                long tid = o.optLong("id", 0);
+                String title = o.optString("movie".equals(mt) ? "title" : "name", "");
+                if (tid <= 0 || TextUtils.isEmpty(title)) continue;
+                String ps = o.optString("poster_path", "");
+                String bd = o.optString("backdrop_path", "");
+                if ((TextUtils.isEmpty(ps) || "null".equals(ps)) && (TextUtils.isEmpty(bd) || "null".equals(bd))) continue;
+                Nuvio.Item it = new Nuvio.Item();
+                it.pkg = U.NUVIO;
+                it.type = "tv".equals(mt) ? "series" : "movie";
+                it.tmdbId = tid;
+                it.imdbId = "tmdb:" + tid;
+                it.title = title;
+                it.desc = o.optString("overview", null);
+                if (!TextUtils.isEmpty(bd) && !"null".equals(bd)) {
+                    it.poster = "https://image.tmdb.org/t/p/original" + bd;
+                    it.thumb = "https://image.tmdb.org/t/p/w780" + bd;
+                }
+                if (!TextUtils.isEmpty(ps) && !"null".equals(ps)) it.posterTall = "https://image.tmdb.org/t/p/w342" + ps;
+                String dt = o.optString("movie".equals(mt) ? "release_date" : "first_air_date", "");
+                if (dt.length() >= 4) it.year = dt.substring(0, 4);
+                double vv = o.optDouble("vote_average", 0);
+                if (vv > 0 && o.optInt("vote_count", 0) >= 15) {
+                    it.vote = (float) vv;
+                    it.rating = "\u2605 " + String.format(java.util.Locale.ROOT, "%.1f", vv);
+                }
+                JSONArray gi = o.optJSONArray("genre_ids");
+                if (gi != null) {
+                    List<String> gs = new ArrayList<>();
+                    for (int g = 0; g < gi.length() && gs.size() < 2; g++) {
+                        String gn = genreName(gi.optInt(g));
+                        if (gn != null) gs.add(gn);
+                    }
+                    if (!gs.isEmpty()) it.genre = TextUtils.join(", ", gs);
+                }
+                out.titles.add(it);
+            }
+        }
+        // Best-known first, at most 8, and namesakes far less known than the best match left out
+        // ("villeneuve" shows Denis Villeneuve, not fifteen other Villeneuves).
+        java.util.Collections.sort(peopleRank, (a, b) -> Double.compare(b[0], a[0]));
+        double top = peopleRank.isEmpty() ? 0 : peopleRank.get(0)[0];
+        List<CastMember> ranked = new ArrayList<>();
+        for (int i = 0; i < peopleRank.size() && ranked.size() < 8; i++) {
+            double[] r = peopleRank.get(i);
+            if (r[2] == 0 && r[0] < top * 0.15) continue;
+            ranked.add(out.people.get((int) r[1]));
+        }
+        out.people.clear();
+        out.people.addAll(ranked);
+        searchMem.put(qKey, out);
+        return out;
+    }
+
+    /** The search is this person's full name (two words or more; a single word is just as likely a title). */
+    static boolean fullNameSearch(String name, String query) {
+        return query.indexOf(' ') > 0 && name.trim().toLowerCase(java.util.Locale.ROOT).equals(query);
+    }
+
+    /** Actors and directors people would look for: someone searched by full name always shows; otherwise only
+     *  on-screen or behind-the-camera people with a photo, known for something, and not entirely obscure. */
+    static boolean worthShowingPerson(JSONObject o, String name, String dept, String photo, String query) {
+        if (fullNameSearch(name, query)) return true;
+        if (photo == null) return false;
+        if (!("Acting".equals(dept) || "Directing".equals(dept) || "Writing".equals(dept) || "Creator".equals(dept))) return false;
+        JSONArray known = o.optJSONArray("known_for");
+        if (known == null || known.length() == 0) return false;
+        return o.optDouble("popularity", 0) >= 0.3; // TMDB: stars score 5-15, known local actors ~0.5, namesakes ~0.1
+    }
+
+    /** Ensures a Continue Watching item has a resolved TMDB ID & type before opening DetailsSheet. */
+    static void resolveTmdb(Context c, Nuvio.Item it) {
+        if (it == null || it.tmdbId > 0) return;
+        if (it.matchId > 0) {
+            it.tmdbId = it.matchId;
+            if (TextUtils.isEmpty(it.type)) it.type = "tv".equals(it.matchType) ? "series" : "movie";
+            return;
+        }
+        String k = tmdbKey(c);
+        if (TextUtils.isEmpty(k) || TextUtils.isEmpty(it.title)) return;
+        boolean series = !TextUtils.isEmpty(it.episode) && it.episode.matches("^S\\d+ E\\d+.*");
+        String base = "https://api.themoviedb.org/3/search/";
+        JSONArray r = cachedGet(c, base + (series ? "tv" : "movie") + "?api_key=" + k + "&query=" + Uri.encode(it.title), "results");
+        if ((r == null || r.length() == 0) && !series) {
+            r = cachedGet(c, base + "tv?api_key=" + k + "&query=" + Uri.encode(it.title), "results");
+            series = r != null && r.length() > 0;
+        }
+        JSONObject o = r == null ? null : r.optJSONObject(0);
+        if (o == null) return;
+        it.tmdbId = o.optLong("id", 0);
+        it.matchId = it.tmdbId;
+        it.matchType = series ? "tv" : "movie";
+        it.type = series ? "series" : "movie";
+        if (TextUtils.isEmpty(it.imdbId) && it.tmdbId > 0) it.imdbId = "tmdb:" + it.tmdbId;
+        if (TextUtils.isEmpty(it.poster)) {
+            String bd = o.optString("backdrop_path", "");
+            if (!TextUtils.isEmpty(bd) && !"null".equals(bd)) it.poster = "https://image.tmdb.org/t/p/original" + bd;
+        }
+        if (TextUtils.isEmpty(it.posterTall)) {
+            String ps = o.optString("poster_path", "");
+            if (!TextUtils.isEmpty(ps) && !"null".equals(ps)) it.posterTall = "https://image.tmdb.org/t/p/w342" + ps;
+        }
+    }
+
+    /** Opens a YouTube trailer, preferring SmartTube if installed, else the system YouTube app. */
+    static boolean openTrailer(Context c, String youtubeKey) {
+        if (TextUtils.isEmpty(youtubeKey)) return false;
+        Uri uri = Uri.parse("https://www.youtube.com/watch?v=" + youtubeKey);
+        String[] preferred = {"com.teamsmart.videomanager.tv", "com.liskovsoft.smarttubetv2.beta", "com.liskovsoft.smarttubetv.beta", "com.google.android.youtube.tv"};
+        android.content.pm.PackageManager pm = c.getPackageManager();
+        for (String pkg : preferred) {
+            if (U.isInstalled(pm, pkg)) {
+                Intent i = new Intent(Intent.ACTION_VIEW, uri).setPackage(pkg);
+                if (Apps.start(c, i)) return true;
+            }
+        }
+        return Apps.start(c, new Intent(Intent.ACTION_VIEW, uri));
+    }
+
+    // ---------------------------------------------------------------- open in Nuvio
+
+    static boolean open(Context c, Nuvio.Item it) {
+        if (it == null) return false;
+        List<String> links = new ArrayList<>();
+        if (it.tmdbId > 0) {
+            links.add("nuvio://tmdb/" + it.type + "/" + it.tmdbId);
+        } else {
+            links.add("nuvio://" + it.type + "/" + it.imdbId);
+            links.add("nuvio://detail/" + it.type + "/" + it.imdbId);
+        }
+        String nuvio = U.nuvioPkg(c);
+        for (String l : links) {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(l)).setPackage(nuvio);
+            if (Apps.start(c, i)) { Apps.noteLaunch(c, nuvio); return true; }
+        }
+        return Apps.launchPackage(c, nuvio);
+    }
+
+    // ---------------------------------------------------------------- http + disk cache
+
+    private static JSONObject cachedObj(Context c, String url) {
+        try {
+            File f = Img.file(c, "json:" + url);
+            String body = null;
+            boolean fresh = f.exists() && System.currentTimeMillis() - f.lastModified() < 6 * 3600_000L;
+            if (!fresh) {
+                body = get(url);
+                if (body != null) try (FileOutputStream o = new FileOutputStream(f)) { o.write(body.getBytes("UTF-8")); }
+            }
+            if (body == null && f.exists()) body = read(f);
+            return body == null ? null : new JSONObject(body);
+        } catch (Throwable t) {
+            Log.w(TAG, "get " + url.replaceAll("api_key=[^&]+", "api_key=…"), t);
+            return null;
+        }
+    }
+
+    private static JSONArray cachedGet(Context c, String url, String arrayKey) {
+        JSONObject o = cachedObj(c, url);
+        return o == null ? null : o.optJSONArray(arrayKey);
+    }
+
+    /** Fetches multiple cached TMDB URLs concurrently when any are cold/stale (zero thread overhead when warm). */
+    private static JSONArray[] cachedGetAll(final Context c, final String[] urls, final String arrayKey) {
+        final JSONArray[] out = new JSONArray[urls.length];
+        Thread[] workers = new Thread[urls.length];
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < urls.length; i++) {
+            final String u = urls[i];
+            if (u == null) continue;
+            boolean fresh = false;
+            try {
+                File f = Img.file(c, "json:" + u);
+                fresh = f.exists() && now - f.lastModified() < 6 * 3600_000L;
+            } catch (Throwable ignored) {}
+            if (fresh) {
+                out[i] = cachedGet(c, u, arrayKey);
+            } else {
+                final int idx = i;
+                workers[i] = new Thread(() -> out[idx] = cachedGet(c, u, arrayKey), "tmdb-" + i);
+                workers[i].start();
+            }
+        }
+        // One shared deadline, longer than a single request may take (8 s connect + 15 s read), so a slow answer is
+        // still used. Anything not back by then falls back to the last saved copy, as the one-by-one fetch did.
+        long end = System.currentTimeMillis() + 25_000L;
+        for (Thread w : workers) {
+            if (w == null) continue;
+            long left = end - System.currentTimeMillis();
+            if (left > 0) try { w.join(left); } catch (InterruptedException ignored) {}
+        }
+        JSONArray[] res = out.clone(); // a late worker must not change what the caller is reading
+        for (int i = 0; i < urls.length; i++) {
+            if (res[i] == null && urls[i] != null) res[i] = savedCopy(c, urls[i], arrayKey);
+        }
+        return res;
+    }
+
+    /** The last saved answer for a URL, however old, or null. */
+    private static JSONArray savedCopy(Context c, String url, String arrayKey) {
+        try {
+            File f = Img.file(c, "json:" + url);
+            if (!f.exists()) return null;
+            return new JSONObject(read(f)).optJSONArray(arrayKey);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static String get(String url) {
+        HttpURLConnection con = null;
+        try {
+            con = (HttpURLConnection) new URL(url).openConnection();
+            con.setConnectTimeout(8000);
+            con.setReadTimeout(15000);
+            con.setRequestProperty("User-Agent", "VesperHome/1.2 (Android TV)");
+            if (con.getResponseCode() != 200) return null;
+            try (InputStream in = con.getInputStream()) {
+                ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                byte[] b = new byte[16384];
+                int n;
+                while ((n = in.read(b)) > 0) bo.write(b, 0, n);
+                return bo.toString("UTF-8");
+            }
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            if (con != null) con.disconnect();
+        }
+    }
+
+    private static String read(File f) throws Exception {
+        try (InputStream in = new FileInputStream(f)) {
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] b = new byte[16384];
+            int n;
+            while ((n = in.read(b)) > 0) bo.write(b, 0, n);
+            return bo.toString("UTF-8");
+        }
+    }
+}
