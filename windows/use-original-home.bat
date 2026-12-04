@@ -16,10 +16,7 @@ rem -- undo install-vesper.bat: original launcher, Home button and helper --
 "%ADB%" -s %IP% shell pm enable com.google.android.apps.tv.launcherx >nul 2>&1
 set /p H=<"%B%\home.txt"
 if defined H "%ADB%" -s %IP% shell cmd package set-home-activity %H%
-set /p S=<"%B%\a11y-services.txt"
-set /p E=<"%B%\a11y-enabled.txt"
-if "%S%"=="null" ( "%ADB%" -s %IP% shell settings delete secure enabled_accessibility_services ) else ( "%ADB%" -s %IP% shell settings put secure enabled_accessibility_services "%S%" )
-if "%E%"=="null" ( "%ADB%" -s %IP% shell settings delete secure accessibility_enabled ) else ( "%ADB%" -s %IP% shell settings put secure accessibility_enabled %E% )
+"%ADB%" -s %IP% shell "S=com.vesper.home/com.vesper.home.HomeButtonService; SH=com.vesper.home/.HomeButtonService; C=$(settings get secure enabled_accessibility_services | tr -d '\r\n'); OUT=''; IFS=:; for x in $C; do case $x in ''|null|$S|$SH) continue;; esac; OUT=${OUT:+$OUT:}$x; done; case $OUT in '') settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0;; *) settings put secure enabled_accessibility_services $OUT;; esac"
 "%ADB%" -s %IP% shell input keyevent KEYCODE_HOME
 echo Back on the original home screen. Vesper is still installed; run use-vesper-home.bat to switch back.
 pause

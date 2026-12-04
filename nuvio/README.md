@@ -1,6 +1,8 @@
-# Nuvio Home layout (Nuvio Personalized)
+# Nuvio Home layout (optional reference)
 
-`collections-template.json` is my Nuvio Home layout, exported from Nuvio Personalized and cleaned:
+> *Carried over from the upstream Horizon Home Kit as an optional example — Vesper Home works fine with any Nuvio setup.*
+
+`collections-template.json` is an example Nuvio Home layout exported from Nuvio Personalized and cleaned:
 
 - 5 pinned collections: **Discover** (8 folders), **Streaming Services** (22), **Genres** (21), **Anime** (5), **Formats** (2)
 - each folder keeps its title, tile shape, artwork and the catalogs it shows

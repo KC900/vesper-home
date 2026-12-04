@@ -22,14 +22,12 @@ jobs:
       - name: Release signing key
         env:
           KS: ${{ secrets.VESPER_RELEASE_KEYSTORE }}
-          LINEAGE: ${{ secrets.VESPER_SIGNING_LINEAGE }}
           PASS: ${{ secrets.VESPER_RELEASE_PASS }}
         run: |
-          if [ -n "$KS" ] && [ -n "$LINEAGE" ] && [ -n "$PASS" ]; then
+          if [ -n "$KS" ] && [ -n "$PASS" ]; then
             umask 077
             d="$HOME/.config/vesper-kit/signing"; mkdir -p "$d"
             printf '%s' "$KS" | base64 -d > "$d/release.jks"
-            printf '%s' "$LINEAGE" | base64 -d > "$d/lineage.bin"
             printf 'RELEASE_PASS=%s\n' "$PASS" > "$d/signing.env"
             echo "RELEASE_SIGNED=1" >> "$GITHUB_ENV"
           else
@@ -52,7 +50,7 @@ jobs:
           VN=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' launcher/AndroidManifest.xml)
           gh release delete latest -y --cleanup-tag 2>/dev/null || true
           gh release create latest launcher/build/VesperHome.apk -t "Vesper Home $VN (latest build)" \
-            -n "Vesper Home $VN, built automatically from commit ${GITHUB_SHA::7}. Install via mac/build-and-install.command or windows/install-vesper.bat."
+            -n "Vesper Home $VN, built automatically from commit ${GITHUB_SHA::7}. Install via mac/install-vesper.command or windows/install-vesper.bat."
       - name: Remove the release key
         if: always()
         run: rm -rf "$HOME/.config/vesper-kit/signing"

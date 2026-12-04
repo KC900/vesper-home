@@ -1,4 +1,6 @@
-# Nuvio addon setup (template)
+# Nuvio addon setup (optional template)
+
+> *Carried over from the upstream Horizon Home Kit as a starting point — pick whatever fits your region and skip the rest.*
 
 The order below is the order to install them in Nuvio. Nuvio asks addons top to bottom, so put metadata and catalogs first.
 

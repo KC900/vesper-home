@@ -258,11 +258,14 @@ public class SettingsActivity extends Activity {
                 Toast.makeText(this, "Set a valid NextDNS profile ID first", Toast.LENGTH_LONG).show();
                 return;
             }
+            final String host = prof + ".dns.nextdns.io";
             confirmRun(on ? "Turn off ad & tracker blocking?" : "Turn ad & tracker blocking back on?",
                     on ? "This device goes back to its normal DNS. Ads and trackers will load again."
                        : "Lookups are encrypted and filtered by your NextDNS profile again.",
-                    on ? "settings delete global private_dns_mode; settings delete global private_dns_specifier"
-                       : "settings put global private_dns_specifier " + prof + ".dns.nextdns.io; settings put global private_dns_mode hostname");
+                    () -> on ? "settings delete global private_dns_mode; settings delete global private_dns_specifier"
+                             : "settings put global private_dns_specifier " + host + "; settings put global private_dns_mode hostname",
+                    () -> on ? !dnsOn() : (dnsOn() && host.equals(Settings.Global.getString(getContentResolver(), "private_dns_specifier"))),
+                    null);
         });
         if (U.isXgimi()) {
             action("Power button", () -> fullOff() ? "Full shutdown \u00b7 logo on every start" : "Quick standby", () -> {
@@ -270,7 +273,9 @@ public class SettingsActivity extends Activity {
                 confirmRun(full ? "Switch Power Off to quick standby?" : "Make Power Off a full shutdown?",
                         full ? "Turning on takes about 2 seconds. The XGIMI logo only plays after a full start (XGIMI does one on every 15th power-off)."
                              : "Every Power Off uses XGIMI's own shutdown (cover closes). The XGIMI logo plays each time, but starting takes about 30\u201340 seconds.",
-                        full ? "settings delete system power_key_definition" : "settings put system power_key_definition 1");
+                        () -> full ? "settings delete system power_key_definition" : "settings put system power_key_definition 1",
+                        () -> full ? !fullOff() : fullOff(),
+                        null);
             });
         }
         if (U.isShield()) {
@@ -281,32 +286,50 @@ public class SettingsActivity extends Activity {
             final boolean fast = fastAnim();
             confirmRun(fast ? "Back to normal animation speed?" : "Use fast animations?",
                     "Changes how quickly menus and screens animate in every app.",
-                    fast ? "settings put global window_animation_scale 1.0; settings put global transition_animation_scale 1.0; settings delete global animator_duration_scale"
-                         : "settings put global window_animation_scale 0.5; settings put global transition_animation_scale 0.5; settings put global animator_duration_scale 0.5");
+                    () -> fast ? "settings put global window_animation_scale 1.0; settings put global transition_animation_scale 1.0; settings delete global animator_duration_scale"
+                               : "settings put global window_animation_scale 0.5; settings put global transition_animation_scale 0.5; settings put global animator_duration_scale 0.5",
+                    () -> fast ? !fastAnim() : fastAnim(),
+                    null);
         });
         action("Google TV recommendations", () -> enabled(TVREC) ? "On" : "Off", () -> {
             final boolean on = enabled(TVREC);
             confirmRun(on ? "Turn off Google TV recommendations?" : "Turn Google TV recommendations back on?",
                     "A background service only Google's home screen uses. Off saves memory.",
-                    (on ? "pm disable-user --user 0 " : "pm enable ") + TVREC);
+                    () -> (on ? "pm disable-user --user 0 " : "pm enable ") + TVREC,
+                    () -> on ? !enabled(TVREC) : enabled(TVREC),
+                    null);
         });
         action("Home screen", () -> vesperIsHome() ? "Vesper" : "Google TV", () -> {
+            final String pkg = getPackageName();
+            final String cls = pkg + ".HomeButtonService";
             if (vesperIsHome()) {
                 confirmRun("Go back to the Google TV home screen?",
                         "Turns Google's home and its recommendations back on and makes it the home screen. "
                                 + "Vesper stays installed: open it from your apps any time to switch back.",
-                        "pm enable " + TVLAUNCHER + "; pm enable " + TVREC
-                                + "; cmd package set-home-activity " + TVLAUNCHER + "/.MainActivity"
-                                + "; settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0"
-                                + "; am start -a android.intent.action.MAIN -c android.intent.category.HOME");
+                        () -> {
+                            String remaining = removeAccessibilityService(currentA11y(), pkg, cls);
+                            String a11yCmd = remaining.isEmpty()
+                                    ? "settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0"
+                                    : "settings put secure enabled_accessibility_services " + shellQuote(remaining);
+                            return "pm enable " + TVLAUNCHER + "; pm enable " + TVREC
+                                    + "; cmd package set-home-activity " + TVLAUNCHER + "/.MainActivity; " + a11yCmd
+                                    + "; am start -a android.intent.action.MAIN -c android.intent.category.HOME";
+                        },
+                        () -> !vesperIsHome() && !hasAccessibilityService(currentA11y(), pkg, cls),
+                        null);
             } else {
                 confirmRun("Make Vesper your home screen?",
                         "Switches Google's home off (it stays installed) and makes the Home button open Vesper.",
-                        "cmd package set-home-activity " + getPackageName() + "/.HomeActivity"
-                                + "; settings put secure enabled_accessibility_services " + getPackageName() + "/" + getPackageName() + ".HomeButtonService"
-                                + "; settings put secure accessibility_enabled 1"
-                                + "; pm disable-user --user 0 " + TVREC + "; pm disable-user --user 0 " + TVLAUNCHER
-                                + "; am start -a android.intent.action.MAIN -c android.intent.category.HOME -p " + getPackageName());
+                        () -> {
+                            String updated = addAccessibilityService(currentA11y(), pkg, cls);
+                            return "cmd package set-home-activity " + pkg + "/.HomeActivity"
+                                    + "; settings put secure enabled_accessibility_services " + shellQuote(updated)
+                                    + "; settings put secure accessibility_enabled 1"
+                                    + "; pm disable-user --user 0 " + TVREC + "; pm disable-user --user 0 " + TVLAUNCHER
+                                    + "; am start -a android.intent.action.MAIN -c android.intent.category.HOME -p " + pkg;
+                        },
+                        () -> vesperIsHome() && hasAccessibilityService(currentA11y(), pkg, cls) && a11yEnabled(),
+                        null);
             }
         });
 
@@ -538,17 +561,85 @@ public class SettingsActivity extends Activity {
         return r != null && r.activityInfo != null && getPackageName().equals(r.activityInfo.packageName);
     }
 
-    /** Asks first via Liquid Glass modal, then runs the shell command through local ADB. */
-    private void confirmRun(String title, String message, final String cmd) {
-        confirmRun(title, message, cmd, null);
+    private String currentA11y() {
+        return Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
     }
 
-    /** As above; onDone runs on the main thread once the command has gone through, instead of the "Done" note. */
-    private void confirmRun(String title, String message, final String cmd, final Runnable onDone) {
+    private boolean a11yEnabled() {
+        return Settings.Secure.getInt(getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 0) == 1;
+    }
+
+    private static final String OK_MARKER = "__VESPER_OK__";
+
+    interface Cmd { String get(); }
+
+    /** True when the colon-separated enabled_accessibility_services list contains pkg/cls (full or short form). */
+    static boolean hasAccessibilityService(String current, String pkg, String cls) {
+        if (current == null || current.isEmpty() || "null".equals(current)) return false;
+        String full = pkg + "/" + cls;
+        String shortForm = cls.startsWith(pkg + ".") ? pkg + "/" + cls.substring(pkg.length()) : full;
+        for (String raw : current.split(":")) {
+            String part = raw.trim();
+            if (part.equals(full) || part.equals(shortForm)) return true;
+        }
+        return false;
+    }
+
+    /** Adds pkg/cls to a colon-separated accessibility-service list while preserving all other entries without duplicates. */
+    static String addAccessibilityService(String current, String pkg, String cls) {
+        String full = pkg + "/" + cls;
+        String remaining = removeAccessibilityService(current, pkg, cls);
+        return remaining.isEmpty() ? full : remaining + ":" + full;
+    }
+
+    /** Removes pkg/cls (full or short form) from a colon-separated accessibility-service list, preserving all other entries. */
+    static String removeAccessibilityService(String current, String pkg, String cls) {
+        if (current == null || current.isEmpty() || "null".equals(current)) return "";
+        String full = pkg + "/" + cls;
+        String shortForm = cls.startsWith(pkg + ".") ? pkg + "/" + cls.substring(pkg.length()) : full;
+        StringBuilder sb = new StringBuilder();
+        for (String raw : current.split(":")) {
+            String part = raw.trim();
+            if (part.isEmpty() || "null".equals(part) || part.equals(full) || part.equals(shortForm)) continue;
+            if (sb.length() > 0) sb.append(':');
+            sb.append(part);
+        }
+        return sb.toString();
+    }
+
+    static String shellQuote(String value) {
+        return "'" + value.replace("'", "'\\''") + "'";
+    }
+
+    /** Evaluates whether a local-ADB device tweak actually succeeded instead of treating any output as success. */
+    static boolean commandSucceeded(String output, Boolean stateOk) {
+        if (output == null) return false;
+        if (stateOk != null) return stateOk;
+        if (!output.contains(OK_MARKER)) return false;
+        String body = output.replace(OK_MARKER, "").trim().toLowerCase(java.util.Locale.ROOT);
+        if (body.isEmpty()) return true;
+        return !(body.contains("exception") || body.contains("error:") || body.contains("failure")
+                || body.contains("permission denied") || body.contains("inaccessible or not found")
+                || body.contains("unknown package"));
+    }
+
+    /** Asks first via Liquid Glass modal, runs the command through local ADB, and verifies the resulting state before reporting success. */
+    private void confirmRun(String title, String message, final Cmd cmdSupplier, final On verified, final Runnable onDone) {
         glassMenu.confirm(title, message, "Yes, apply", () -> {
             Toast.makeText(this, "Working\u2026", Toast.LENGTH_SHORT).show();
             U.ADB.execute(() -> {
-                final String out = AdbLocal.exec(getApplicationContext(), cmd);
+                final String cmd = cmdSupplier.get();
+                final String out = AdbLocal.exec(getApplicationContext(), "( " + cmd + " ) && echo " + OK_MARKER);
+                Boolean stateOk = null;
+                if (out != null && verified != null) {
+                    boolean ok = verified.get();
+                    if (!ok) {
+                        try { Thread.sleep(150); } catch (InterruptedException ignored) {}
+                        ok = verified.get();
+                    }
+                    stateOk = ok;
+                }
+                final boolean succeeded = commandSucceeded(out, stateOk);
                 U.MAIN.post(() -> {
                     android.content.Context ctx = getApplicationContext();
                     if (out == null) {
@@ -556,6 +647,8 @@ public class SettingsActivity extends Activity {
                                 ? "Allow the network debugging prompt on screen, then try again"
                                 : "Couldn't reach this device's debugging port. Turn on network debugging in Developer options.",
                                 Toast.LENGTH_LONG).show();
+                    } else if (!succeeded) {
+                        Toast.makeText(ctx, "Couldn't apply that change on this device", Toast.LENGTH_LONG).show();
                     } else {
                         if (onDone != null) onDone.run(); // gives its own feedback
                         else Toast.makeText(ctx, "Done", Toast.LENGTH_SHORT).show();
@@ -733,7 +826,8 @@ public class SettingsActivity extends Activity {
             action("Show app sizes", "Lets Vesper read how much space each app takes (Usage access)", () -> "Allow",
                     () -> confirmRun("Let Vesper see app sizes?",
                             "Turns on Usage access for Vesper, so it can list the apps that take the most space.",
-                            "appops set " + getPackageName() + " GET_USAGE_STATS allow", this::remeasure));
+                            () -> "appops set " + getPackageName() + " GET_USAGE_STATS allow",
+                            this::usageAccess, this::remeasure));
             return;
         }
         if (bigApps == null) {
@@ -841,7 +935,7 @@ public class SettingsActivity extends Activity {
         confirmRun("Clear all app caches?",
                 "Deletes the temporary files apps keep to start faster. Your sign-ins, downloads and settings stay. "
                         + "Apps may take a moment longer the first time you open them again.",
-                "pm trim-caches 1000G", () -> {
+                () -> "pm trim-caches 1000G", null, () -> {
                     long freed = freeBytes() - before;
                     Toast.makeText(this, freed > 1_000_000 ? "Freed " + Formatter.formatShortFileSize(this, freed)
                             : "Done: there was nothing left to clear", Toast.LENGTH_LONG).show();
@@ -888,7 +982,8 @@ public class SettingsActivity extends Activity {
             if (state == 0) {
                 confirmRun("Turn the Netflix button back on?",
                         "Netflix is switched back on and the button opens it again.",
-                        "pm enable " + NETFLIX, () -> { setQuietNetflix(false); done(); });
+                        () -> "pm enable " + NETFLIX, () -> netflixState() == 1,
+                        () -> { setQuietNetflix(false); done(); });
             } else {
                 setQuietNetflix(false); // no Netflix: the button opens its Play Store page again
             }
@@ -897,7 +992,8 @@ public class SettingsActivity extends Activity {
                 confirmRun("Disable the Netflix button?",
                         "This switches off the Netflix app (your sign-in and data are kept), so the button can't start it. "
                                 + "Netflix leaves All apps until you turn this off again.",
-                        "pm disable-user --user 0 " + NETFLIX, () -> { setQuietNetflix(true); done(); });
+                        () -> "pm disable-user --user 0 " + NETFLIX, () -> netflixState() == 0,
+                        () -> { setQuietNetflix(true); done(); });
             } else {
                 setQuietNetflix(true);
             }

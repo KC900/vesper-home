@@ -62,7 +62,7 @@ echo; echo "Vesper Home"
 P=com.vesper.home
 apk=$(A shell pm path $P | sed -n 's/^package://p' | head -1)
 if [ -z "$apk" ]; then
-  fail "Vesper Home is not installed" "Run mac/build-and-install.command"
+  fail "Vesper Home is not installed" "Run mac/install-vesper.command (or mac/build-and-install.command)"
 else
   ver=$(A shell dumpsys package $P | sed -n 's/.*versionName=//p' | head -1)
   code=$(A shell dumpsys package $P | sed -n 's/.*versionCode=\([0-9]*\).*/\1/p' | head -1)
@@ -72,7 +72,7 @@ else
     if [ "$(shasum -a 256 VesperHome.apk | cut -d' ' -f1)" = "$sum" ]; then
       build="$build — matches windows/VesperHome.apk"
     else
-      build="$build — differs from windows/VesperHome.apk (run mac/build-and-install.command to update)"
+      build="$build — differs from windows/VesperHome.apk (run mac/install-vesper.command to update)"
     fi
   fi
   pass "Installed: $build"
@@ -124,7 +124,7 @@ try:
     total = sum(d.values()); blocked = d.get("blocked", 0)
     print(f"  · Last 24 h: {total:,} lookups, {blocked:,} blocked ({blocked * 100 // max(total, 1)}%)")
     al = [x for x in json.loads(sys.argv[2])["data"] if x.get("active", True)]
-    print(f"  · Allowlist: {len(al)} domains (keeps VTM GO, VRT MAX and Play working)")
+    print(f"  · Allowlist: {len(al)} domains (streaming services the blocklists would otherwise break)")
 except Exception:
     print("  · NextDNS stats unavailable right now")
 EOF

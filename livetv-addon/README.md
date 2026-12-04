@@ -19,7 +19,7 @@ The channel and guide data is rebuilt by GitHub Actions in [jyotiprakash101/nuvi
    - pick countries, categories, languages, sources
    - using Vesper Home? tick **Add "Open TV Guide" link**
    - **Copy addon link** → paste into Nuvio (Addons → Add Addon)
-5. For Vesper Home, put that link (without `/manifest.json`) in `windows/config.bat` as `LIVETV=`.
+5. For Vesper Home, put that link (without `/manifest.json`) in `~/.config/vesper-kit/config.env` (Mac) or `windows/config.bat` (Windows) as `LIVETV=`.
 
 Using Wrangler instead: `npx wrangler deploy` in this folder (uses `wrangler.toml`, `worker/src/index.js`).
 

@@ -112,6 +112,7 @@ public final class RefreshRegression {
         truth(!logos.containsKey(missKey), "a logo miss is forgotten so the title is retried later");
 
         dockChecks();
+        settingsChecks();
         System.out.println("PASS: " + checks + " refresh regression checks");
     }
 
@@ -164,6 +165,40 @@ public final class RefreshRegression {
                 "duplicates dropped, pins after the order");
         equal(6, Apps.dockPkgs("nuvio,smarttube,tidal,nordvpn,netflix,youtube,kodi", null, installed, seed).size(),
                 "dock never holds more than 6 apps");
+    }
+
+    /** Accessibility-list preservation and local-ADB command verification in Settings. */
+    private static void settingsChecks() {
+        String pkg = "com.vesper.home";
+        String cls = "com.vesper.home.HomeButtonService";
+        String full = pkg + "/" + cls;
+        String other = "flar2.homebutton/flar2.homebutton.a.i";
+        String third = "dev.vodik7.tvquickactions/.MainService";
+
+        equal(full, SettingsActivity.addAccessibilityService(null, pkg, cls), "add a11y onto null");
+        equal(full, SettingsActivity.addAccessibilityService("null", pkg, cls), "add a11y onto literal null");
+        equal(other + ":" + full, SettingsActivity.addAccessibilityService(other, pkg, cls), "add a11y preserves other services");
+        equal(other + ":" + third + ":" + full,
+                SettingsActivity.addAccessibilityService(other + ":" + pkg + "/.HomeButtonService:" + third, pkg, cls),
+                "add a11y deduplicates short form while keeping others");
+        equal(other + ":" + third,
+                SettingsActivity.removeAccessibilityService(other + ":" + full + ":" + third, pkg, cls),
+                "remove a11y strips only Vesper");
+        equal(other,
+                SettingsActivity.removeAccessibilityService(pkg + "/.HomeButtonService:" + other, pkg, cls),
+                "remove a11y strips short form and keeps other");
+        equal("", SettingsActivity.removeAccessibilityService(full, pkg, cls), "remove sole a11y returns empty");
+        truth(SettingsActivity.hasAccessibilityService(other + ":" + pkg + "/.HomeButtonService", pkg, cls),
+                "hasAccessibilityService matches short form");
+        truth(!SettingsActivity.hasAccessibilityService(other, pkg, cls),
+                "hasAccessibilityService ignores unrelated services");
+
+        truth(!SettingsActivity.commandSucceeded(null, null), "null adb output fails");
+        truth(!SettingsActivity.commandSucceeded("SecurityException: Permission denial", null), "error text without marker fails");
+        truth(!SettingsActivity.commandSucceeded("Error: unknown package\n__VESPER_OK__", null), "error text even with marker fails");
+        truth(SettingsActivity.commandSucceeded("__VESPER_OK__\n", null), "clean marker succeeds when no state check");
+        truth(!SettingsActivity.commandSucceeded("__VESPER_OK__\n", Boolean.FALSE), "failed state check overrides marker");
+        truth(SettingsActivity.commandSucceeded("Warning: benign\n", Boolean.TRUE), "verified state check confirms success");
     }
 
     private static void selected(HomeActivity home, Nuvio.Item expected, String message) throws Exception {

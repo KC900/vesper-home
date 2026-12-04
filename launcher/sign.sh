@@ -3,11 +3,9 @@
 #
 # Which key signs it:
 #  - KEYSTORE=/path/to.keystore (with KEYSTORE_PASS): that one key. For special cases only.
-#  - The maintainer's release key, if $VESPER_SIGNING (default ~/.config/vesper-kit/signing) holds release.jks,
-#    lineage.bin and signing.env (made once by launcher/make-release-key.sh, never in git). The APK is signed with
-#    that private key plus the proof that it took over from the old, public upstream key (kit.keystore), using
-#    Android's key rotation: Android 9+ installs it as an update over Vesper signed with either key, and once
-#    updated, only the private key can update it again.
+#  - The maintainer's release key, if $VESPER_SIGNING (default ~/.config/vesper-kit/signing) holds release.jks
+#    and signing.env (made once by launcher/make-release-key.sh, never in git). The APK is signed directly with
+#    that private key across all supported Android versions (no fallback to the public upstream key).
 #  - Anyone else (a fork, a contributor): your own key, launcher/local.keystore, made on first use (never in git).
 #    A Vesper signed with another key must then be uninstalled once before yours installs.
 set -e
@@ -26,19 +24,17 @@ fi
 BT="$SDK/build-tools/${BUILD_TOOLS:-$(ls "$SDK/build-tools" | sort -V | tail -1)}"
 SIGNER=("$JAVA" -jar "$BT/lib/apksigner.jar")
 
-LEGACY=kit.keystore; LEGACY_PASS="horizonkit"   # upstream's key: public, kept only as the start of the lineage
 SIGN_DIR="${VESPER_SIGNING:-$HOME/.config/vesper-kit/signing}"
 
 if [ -n "$KEYSTORE" ]; then
-  "${SIGNER[@]}" sign --ks "$KEYSTORE" --ks-pass "pass:${KEYSTORE_PASS:-$LEGACY_PASS}" --key-pass "pass:${KEYSTORE_PASS:-$LEGACY_PASS}" \
+  "${SIGNER[@]}" sign --ks "$KEYSTORE" --ks-pass "pass:${KEYSTORE_PASS:-horizon-local}" --key-pass "pass:${KEYSTORE_PASS:-horizon-local}" \
       --out "$OUT" "$IN"
   echo "Signed with $KEYSTORE"
-elif [ -f "$SIGN_DIR/release.jks" ] && [ -f "$SIGN_DIR/lineage.bin" ] && [ -f "$SIGN_DIR/signing.env" ]; then
+elif [ -f "$SIGN_DIR/release.jks" ] && [ -f "$SIGN_DIR/signing.env" ]; then
   set -a; . "$SIGN_DIR/signing.env"; set +a          # RELEASE_PASS, read by apksigner from the environment
-  "${SIGNER[@]}" sign --ks "$LEGACY" --ks-pass "pass:$LEGACY_PASS" --key-pass "pass:$LEGACY_PASS" \
-      --next-signer --ks "$SIGN_DIR/release.jks" --ks-pass env:RELEASE_PASS --key-pass env:RELEASE_PASS \
-      --lineage "$SIGN_DIR/lineage.bin" --rotation-min-sdk-version 28 --out "$OUT" "$IN"
-  echo "Signed with the release key (rotated from the upstream key)"
+  "${SIGNER[@]}" sign --ks "$SIGN_DIR/release.jks" --ks-pass env:RELEASE_PASS --key-pass env:RELEASE_PASS \
+      --out "$OUT" "$IN"
+  echo "Signed with the release key"
 else
   LOCAL=local.keystore; LOCAL_PASS=horizon-local
   if [ ! -f "$LOCAL" ]; then
