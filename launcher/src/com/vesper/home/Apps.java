@@ -332,6 +332,10 @@ final class Apps {
         }
     }
 
+    static final String ICON_LIVETV = "vesper.tile.livetv";
+    static final String ICON_ALLAPPS = "vesper.tile.allapps";
+    static final String ICON_SETTINGS = "vesper.tile.settings";
+
     static File customIconFile(Context c, String pkg) {
         if (c == null || !U.isValidPackageName(pkg)) return null;
         return new File(new File(c.getFilesDir(), "icons"), pkg + ".png");
@@ -414,14 +418,17 @@ final class Apps {
         p.edit().putInt(U.P_ICON_REV, p.getInt(U.P_ICON_REV, 0) + 1).apply();
     }
 
-    /** Encodes the app's current icon (custom or stock) as a small PNG for the Phone Setup page. */
+    /** Encodes the app's (or built-in Vesper tile's) current icon as a small PNG for the Phone Setup page. */
     static byte[] iconPngBytes(Context c, String pkg) {
         if (c == null || !U.isValidPackageName(pkg)) return null;
         try {
             Drawable d = loadCustomIcon(c, pkg);
+            int sz = 96;
+            if (d == null && (ICON_LIVETV.equals(pkg) || ICON_ALLAPPS.equals(pkg) || ICON_SETTINGS.equals(pkg))) {
+                return defaultTilePng(pkg, sz);
+            }
             if (d == null) d = c.getPackageManager().getApplicationIcon(pkg);
             if (d == null) return null;
-            int sz = 96;
             Bitmap bm = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888);
             Canvas cv = new Canvas(bm);
             int iw = d.getIntrinsicWidth(), ih = d.getIntrinsicHeight();
@@ -441,6 +448,47 @@ final class Apps {
         } catch (Throwable ignored) {
             return null;
         }
+    }
+
+    private static byte[] defaultTilePng(String pkg, int sz) {
+        Bitmap bm = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888);
+        Canvas cv = new Canvas(bm);
+        android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        android.graphics.RectF r = new android.graphics.RectF(2, 2, sz - 2, sz - 2);
+        if (ICON_LIVETV.equals(pkg)) {
+            p.setColor(0xFF5A1520);
+            cv.drawRoundRect(r, 20, 20, p);
+            p.setColor(0xFFFF7A7A);
+            p.setTextAlign(android.graphics.Paint.Align.CENTER);
+            p.setTextSize(18f);
+            cv.drawText("\u25cf LIVE", sz / 2f, 36f, p);
+            p.setColor(0xFFFFFFFF);
+            p.setFakeBoldText(true);
+            p.setTextSize(32f);
+            cv.drawText("TV", sz / 2f, 72f, p);
+        } else if (ICON_ALLAPPS.equals(pkg)) {
+            p.setColor(0xFF232A38);
+            cv.drawRoundRect(r, 20, 20, p);
+            p.setColor(0xFFFFFFFF);
+            float[] pts = {34f, 62f};
+            for (float y : pts) for (float x : pts) cv.drawCircle(x, y, 7.5f, p);
+        } else {
+            p.setColor(0xFF232A38);
+            cv.drawCircle(sz / 2f, sz / 2f, sz / 2f - 2, p);
+            p.setColor(0xFFFFFFFF);
+            p.setStyle(android.graphics.Paint.Style.STROKE);
+            p.setStrokeWidth(6f);
+            cv.drawCircle(sz / 2f, sz / 2f, 16f, p);
+            for (int i = 0; i < 8; i++) {
+                double a = i * Math.PI / 4.0;
+                cv.drawLine((float) (sz / 2f + Math.cos(a) * 18), (float) (sz / 2f + Math.sin(a) * 18),
+                        (float) (sz / 2f + Math.cos(a) * 26), (float) (sz / 2f + Math.sin(a) * 26), p);
+            }
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        bm.compress(Bitmap.CompressFormat.PNG, 90, out);
+        bm.recycle();
+        return out.toByteArray();
     }
 
     static int dominant(Drawable d) {

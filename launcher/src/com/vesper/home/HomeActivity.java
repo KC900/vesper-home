@@ -483,7 +483,10 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             if (wlRow != null) V.unclip(wlRow);
         } else if (U.P_DOCK_ORDER.equals(key)) {
             fillApps();
-        } else if (U.P_ICON_REV.equals(key) || key.startsWith("cat_") || key.startsWith("hide_")) {
+        } else if (U.P_ICON_REV.equals(key)) {
+            loadApps();
+            refreshSettingsButtonIcon();
+        } else if (key.startsWith("cat_") || key.startsWith("hide_")) {
             loadApps();
         } else if (key.startsWith("svc_hide_") || key.startsWith("svc_pin_")) {
             fillServices();
@@ -855,12 +858,36 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             topBarBtns.add(hdmiBtn);
             right.addView(hdmiBtn, lp(V.dp(barH), V.dp(barH), 8, 0, 0, 0));
         }
-        View settingsBtn = glassIconButton(new Icon(this, Icon.GEAR), "Vesper settings", barH, v -> startActivity(new Intent(this, SettingsActivity.class)));
+        settingsGearIcon = new Icon(this, Icon.GEAR);
+        View settingsBtn = glassIconButton(settingsGearIcon, "Vesper settings", barH, v -> startActivity(new Intent(this, SettingsActivity.class)));
+        settingsBtnView = (FrameLayout) settingsBtn;
+        settingsCustomIcon = V.image(this, ImageView.ScaleType.CENTER_CROP);
+        settingsCustomIcon.setVisibility(View.GONE);
+        settingsBtnView.addView(settingsCustomIcon, U.flp(V.dp(20), V.dp(20), Gravity.CENTER));
+        refreshSettingsButtonIcon();
         topBarBtns.add(settingsBtn);
         settingsBtn.setId(View.generateViewId());
         settingsBtn.setNextFocusRightId(settingsBtn.getId());
         right.addView(settingsBtn, lp(V.dp(barH), V.dp(barH), 8, 0, 0, 0));
         bar.addView(right, U.flp(U.WRAP, V.dp(barH), Gravity.END | Gravity.CENTER_VERTICAL));
+    }
+
+    private FrameLayout settingsBtnView;
+    private Icon settingsGearIcon;
+    private ImageView settingsCustomIcon;
+
+    private void refreshSettingsButtonIcon() {
+        if (settingsGearIcon == null || settingsCustomIcon == null) return;
+        Drawable custom = Apps.loadCustomIcon(this, Apps.ICON_SETTINGS);
+        if (custom != null) {
+            settingsCustomIcon.setImageDrawable(custom);
+            settingsCustomIcon.setVisibility(View.VISIBLE);
+            settingsGearIcon.setVisibility(View.GONE);
+        } else {
+            settingsCustomIcon.setImageDrawable(null);
+            settingsCustomIcon.setVisibility(View.GONE);
+            settingsGearIcon.setVisibility(View.VISIBLE);
+        }
     }
 
     private void startVoiceSearch() {
@@ -1070,7 +1097,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             boolean isTrend = key instanceof String && ((String) key).startsWith("trend:");
             heroLogo.setMaxHeight(V.dp(shelvesOpen ? 50 : (isTrend ? 86 : 92)));
             if (spotRow != null) {
-                spotRow.setVisibility(isTrend || (spotBtn != null && spotBtn.hasFocus()) ? View.VISIBLE : View.GONE);
+                spotRow.setVisibility(isTrend || ("greet".equals(key) && needsSetup()) || (spotBtn != null && spotBtn.hasFocus()) ? View.VISIBLE : View.GONE);
             }
             if (instant) {
                 hero.setTranslationY(0);
@@ -1152,19 +1179,37 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         if (spotBtn != null) styleSpotBtn(spotBtn.hasFocus());
     }
 
+    private boolean needsSetup() {
+        return prefs != null && TextUtils.isEmpty(prefs.getString("tmdb_key", ""));
+    }
+
     private void showGreeting() { showGreeting(false); }
 
     /** instant: put the greeting back at once (a restyle while it was showing), with the time of day brought up to date. */
     private void showGreeting(boolean instant) {
-        Calendar cal = Calendar.getInstance();
-        String name = prefs.getString(U.P_NAME, "");
-        String hi = U.greeting(cal.get(Calendar.HOUR_OF_DAY)) + (TextUtils.isEmpty(name) ? "" : ", " + name);
-        String label;
-        label = "Vesper";
-        String date = DateFormat.format("EEEE, d MMMM", new Date()).toString();
+        String label, hi, line;
+        if (needsSetup()) {
+            label = "WELCOME TO VESPER";
+            hi = "Set up Vesper";
+            line = "4 quick steps: TMDB key (QR), default home, Home button & Nuvio";
+            if (spotBtnLabel != null) spotBtnLabel.setText("Open setup checklist");
+            if (spotDots != null) spotDots.setVisibility(View.GONE);
+        } else {
+            Calendar cal = Calendar.getInstance();
+            String name = prefs.getString(U.P_NAME, "");
+            hi = U.greeting(cal.get(Calendar.HOUR_OF_DAY)) + (TextUtils.isEmpty(name) ? "" : ", " + name);
+            label = "Vesper";
+            line = DateFormat.format("EEEE, d MMMM", new Date()).toString();
+            if (spotBtnLabel != null) spotBtnLabel.setText("More info");
+            if (spotDots != null) spotDots.setVisibility(View.VISIBLE);
+        }
         heroKey = null;
-        if (instant) setHeroNow("greet", label, hi, null, date, 0, null, null, true);
-        else setHero("greet", label, hi, null, date, 0, null, null);
+        if (instant) setHeroNow("greet", label, hi, null, line, 0, null, null, true);
+        else setHero("greet", label, hi, null, line, 0, null, null);
+        if (needsSetup() && spotBtn != null && !firstKeyDone) {
+            defaultFocusId = spotBtn.getId();
+            spotBtn.post(spotBtn::requestFocus);
+        }
     }
 
     // ------------------------------------------------------------------ rows
@@ -2256,20 +2301,30 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         }
         if (!movingFound) movingPkg = null;
 
-        // Live TV dock icon (translucent crimson glass inside the 40x40 rounded square)
-        LinearLayout liveInner = U.col(this);
-        liveInner.setGravity(Gravity.CENTER);
-        liveInner.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] {0xA67A1420, 0x661A0A0E}));
-        TextView dot = V.caps(this, "\u25cf Live", 6.5f, 0xFFFF7A7A);
-        dot.setLetterSpacing(0.06f);
-        dot.setGravity(Gravity.CENTER);
-        dot.setSingleLine(true);
-        liveInner.addView(dot, new LinearLayout.LayoutParams(U.WRAP, U.WRAP));
-        TextView tvTxt = V.text(this, "TV", 13, 800, V.TEXT);
-        tvTxt.setLetterSpacing(-0.02f);
-        tvTxt.setGravity(Gravity.CENTER);
-        tvTxt.setSingleLine(true);
-        liveInner.addView(tvTxt, lp(U.WRAP, U.WRAP, 0, 1.5f, 0, 0));
+        // Live TV dock icon (custom icon if uploaded, else translucent crimson glass inside the 40x40 rounded square)
+        View liveInner;
+        Drawable customLive = Apps.loadCustomIcon(this, Apps.ICON_LIVETV);
+        if (customLive != null) {
+            ImageView lic = V.image(this, ImageView.ScaleType.CENTER_CROP);
+            lic.setImageDrawable(customLive);
+            lic.setBackground(V.shape(0x22FFFFFF, 10, 0));
+            liveInner = lic;
+        } else {
+            LinearLayout defLive = U.col(this);
+            defLive.setGravity(Gravity.CENTER);
+            defLive.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] {0xA67A1420, 0x661A0A0E}));
+            TextView dot = V.caps(this, "\u25cf Live", 6.5f, 0xFFFF7A7A);
+            dot.setLetterSpacing(0.06f);
+            dot.setGravity(Gravity.CENTER);
+            dot.setSingleLine(true);
+            defLive.addView(dot, new LinearLayout.LayoutParams(U.WRAP, U.WRAP));
+            TextView tvTxt = V.text(this, "TV", 13, 800, V.TEXT);
+            tvTxt.setLetterSpacing(-0.02f);
+            tvTxt.setGravity(Gravity.CENTER);
+            tvTxt.setSingleLine(true);
+            defLive.addView(tvTxt, lp(U.WRAP, U.WRAP, 0, 1.5f, 0, 0));
+            liveInner = defLive;
+        }
         final FrameLayout[] liveRef = new FrameLayout[1];
         final FrameLayout liveItem = dockIconWrap(liveInner, LIVE_LABEL, () -> {
             liveFocusView = liveRef[0];
@@ -2280,16 +2335,28 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         liveRef[0] = liveItem;
         liveFocusView = liveItem;
         liveItem.setOnClickListener(v -> openLiveGuide());
+        liveItem.setOnLongClickListener(v -> tileIconMenu(Apps.ICON_LIVETV, "Live TV"));
         dockRow.addView(liveItem, lp(liveItem.getLayoutParams().width, liveItem.getLayoutParams().height, 10, 0, 4, 0));
 
-        // All Apps dock icon
-        FrameLayout allInner = new FrameLayout(this);
-        allInner.setBackground(V.shape(0x1DFFFFFF, 10, 0));
-        Icon gridIcon = new Icon(this, Icon.GRID4);
-        gridIcon.setColor(V.TEXT);
-        allInner.addView(gridIcon, U.flp(V.dp(16), V.dp(16), Gravity.CENTER));
+        // All Apps dock icon (custom icon if uploaded, else 4-dot glass icon)
+        View allInner;
+        Drawable customAll = Apps.loadCustomIcon(this, Apps.ICON_ALLAPPS);
+        if (customAll != null) {
+            ImageView aic = V.image(this, ImageView.ScaleType.CENTER_CROP);
+            aic.setImageDrawable(customAll);
+            aic.setBackground(V.shape(0x22FFFFFF, 10, 0));
+            allInner = aic;
+        } else {
+            FrameLayout defAll = new FrameLayout(this);
+            defAll.setBackground(V.shape(0x1DFFFFFF, 10, 0));
+            Icon gridIcon = new Icon(this, Icon.GRID4);
+            gridIcon.setColor(V.TEXT);
+            defAll.addView(gridIcon, U.flp(V.dp(16), V.dp(16), Gravity.CENTER));
+            allInner = defAll;
+        }
         FrameLayout allItem = dockIconWrap(allInner, "All apps", this::restoreSpotlightIfNeeded);
         allItem.setOnClickListener(v -> startActivity(new Intent(this, AllAppsActivity.class)));
+        allItem.setOnLongClickListener(v -> tileIconMenu(Apps.ICON_ALLAPPS, "All apps"));
         dockRow.addView(allItem);
         liveItem.setTag(DOCK_TAG + "live");
         allItem.setTag(DOCK_TAG + "all");
@@ -2395,6 +2462,15 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     /** Pinned apps: your custom Cinema Dock order first, then other pins, then most-used apps. */
     private List<Apps.App> pinned() {
         return Apps.dock(this, apps);
+    }
+
+    private boolean tileIconMenu(final String tileId, final String label) {
+        if (!Apps.hasCustomIcon(this, tileId)) return false;
+        glassMenu.show(label, new String[] {"Reset custom icon"}, which -> {
+            Apps.clearCustomIcon(this, tileId);
+            Toast.makeText(this, "Restored default icon for " + label, Toast.LENGTH_SHORT).show();
+        });
+        return true;
     }
 
     /** Long-press menu of an app on Home. In the Cinema Dock it also offers to move the app left or right. */
@@ -2666,6 +2742,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     private int trendIdx;
     private LinearLayout spotRow, spotDots;
     private View spotBtn;
+    private TextView spotBtnLabel;
 
     private final Runnable trendTick = new Runnable() {
         @Override public void run() {
@@ -2795,9 +2872,14 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         btn.addView(new Icon(this, Icon.INFO), new LinearLayout.LayoutParams(V.dp(11), V.dp(11)));
         TextView btnTxt = V.text(this, "More info", 10.5f, 600, V.TEXT);
         btnTxt.setShadowLayer(V.dpf(4), 0, V.dpf(1), 0xB3000000);
+        spotBtnLabel = btnTxt;
         btn.addView(btnTxt, lp(U.WRAP, U.WRAP, 6, 0, 0, 0));
         btn.setContentDescription("More info (long-press for Details or Open in Nuvio)");
         btn.setOnClickListener(v -> {
+            if (trend.isEmpty() && needsSetup()) {
+                startActivity(new Intent(this, SettingsActivity.class).putExtra(SettingsActivity.EXTRA_SETUP_CHECKLIST, true));
+                return;
+            }
             // The selection can advance before its fade completes. Act on the title still visible.
             if (!isTrendKey(displayedHeroKey) || displayedTrendItem == null) return;
             Nuvio.Item cur = displayedTrendItem;
@@ -2884,6 +2966,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     private void applyTrending(List<Nuvio.Item> list) {
         if (list.isEmpty() || spotBtn == null) return;
+        if (spotBtnLabel != null) spotBtnLabel.setText("More info");
+        if (spotDots != null) spotDots.setVisibility(View.VISIBLE);
         boolean had = !trend.isEmpty();
         Nuvio.Item selected = selectedTrendItem();
         int previousIndex = trendIdx;

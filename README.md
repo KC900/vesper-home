@@ -4,7 +4,7 @@ An ad-free, movie-first home screen for Android TV, built and tested on my **NVI
 
 The launcher itself (`launcher/`) is ~330 KB of plain Java and Android SDK with no Gradle. The repo also includes Mac and Windows scripts for installing over ADB and cleaning up the Shield — or you can install straight on the TV with no computer using the built-in Phone QR setup.
 
-**v1.1.0** · Downloader code: **`4975548`** · MIT licence · no account, no telemetry
+**v1.1.1** · Downloader code: **`4975548`** · MIT licence · no account, no telemetry
 
 ![Vesper Home](screenshots/v4-home.png)
 
@@ -72,10 +72,14 @@ You'll need:
 
 ### Directly on the TV (no computer needed)
 1. Open **Downloader by AFTVnews** on your TV and enter code **`4975548`** *(or grab `VesperHome.apk` from **Releases → latest**)* and install it.
-2. Open **Vesper Home → Settings → Phone setup & icons** and scan the QR code with your phone (same Wi-Fi).
-3. Paste your free **TMDB API key** (and optionally upload **custom app icons** or add a Live TV URL / NextDNS ID) and tap **Save**.
-4. To make the remote's Home button open Vesper, open **Settings → Device & Live TV → Home button (Accessibility)** and enable **Vesper Home** (or turn on *Network debugging* in Developer options and use **Home screen** in Vesper Settings).
-5. In **Settings → Apps & sources**, pick your Nuvio app/fork (Auto detects installed forks automatically) and tap **Nuvio connection** to allow reading TV home rows.
+2. Open **Vesper Home** and press **OK** on **Open setup checklist** (4 quick rows in one place):
+   - **TMDB API key:** scan the QR code on your phone (same Wi-Fi/LAN) and paste either TMDB's short API Key or long Read Access Token — Vesper verifies it on save. On the same phone page you can upload **custom icons** for any app, Live TV, All apps, or Settings.
+   - **Default home app:** uses Android's built-in home chooser so your TV boots straight into Vesper without ADB or disabling Google's launcher.
+   - **Home button (Accessibility):** shows a short guide, then opens Accessibility settings to switch on **Vesper Home button** *(on Android 13+ Google TV, you may need "Allow restricted settings" in Vesper's App info first)*.
+   - **Nuvio connection:** allows reading Continue Watching from Nuvio, Nuvio Arc, KE, Enhanced, One, or other `nuvio://` forks.
+3. To uninstall safely later, use **Settings → Device & Live TV → Uninstall Vesper** (restores Google's home screen and accessibility first before opening Android's uninstall screen).
+
+*(Note: optional system tweaks inside **Settings → Device & Live TV** — like Disable Netflix button, NextDNS, 0.5× animations, and clearing all app caches — use local Network debugging, which works on Shield TV and Android TV boxes with Network debugging, but not on Wireless-debugging-only Google TV devices.)*
 
 ### Mac (ADB toolkit — what I use)
 *(Needs **Network debugging** enabled on Shield: Settings → Device Preferences → About → click Build 7 times → Developer options → Network debugging.)*
@@ -152,7 +156,8 @@ No accounts, no analytics, no crash reporting. Network requests Vesper makes (or
 - **Android system speech recognition** (`SpeechRecognizer`) when you use voice search — depending on your TV's speech provider (Google on Shield), voice audio may be transmitted to remote servers for transcription.
 - Your own **Live TV worker** (plus the upstream channel data on GitHub if you open the Live TV guide) and **NextDNS**, only if you configure them.
 - Public image hosts for service tiles (GitHub, Wikimedia, Tumblr, Dribbble), and YouTube/SmartTube when you open a trailer.
-- **Phone setup & custom icons** runs a temporary HTTP server strictly on your local Wi-Fi while the QR dialog is open (protected by a fresh random session token, shut down immediately when you press Done, never touches external servers).
+- **Phone setup & custom icons** runs a temporary HTTP server strictly on your local Wi-Fi/LAN while the QR dialog is open (protected by a fresh random session token, shut down immediately when you press Done, never touches external servers).
+- **GitHub Releases API** (`api.github.com/repos/KC900/vesper-home/releases/tags/latest`) at most once per day when you open Settings (or when you click **About**) to check if a newer release is out.
 
 Continue watching originates locally from Android's TV provider (where Nuvio writes it), and those watched titles are queried against TMDB for matching metadata and artwork.
 
@@ -185,7 +190,7 @@ java -cp "launcher/build/test-classes:launcher/build/classes:$SDK_JAR" com.vespe
 - **"unauthorized" in ADB:** accept the *Allow debugging* prompt on the TV and tick *Always allow*.
 - **Android 11+ Wireless debugging:** pair once with `adb pair <ip>:<pair-port>` or `windows/pair-device.bat` (the port can change after a reboot).
 - **Continue watching is empty:** it follows whichever Nuvio Arc profile is active; switch profiles in Nuvio and Home catches up in a couple seconds.
-- **Home button opens Google TV again:** force-stopping Vesper turns off its accessibility service — run `mac/use-vesper-home.command` (or `windows/use-vesper-home.bat`) to re-enable it.
+- **Home button opens Google TV again:** force-stopping Vesper turns off its accessibility service — turn **Vesper Home button** back on via **Settings → Device & Live TV → Home button (Accessibility)** (no PC needed), or run `mac/use-vesper-home.command` / `windows/use-vesper-home.bat`.
 
 ## Credits & licence
 

@@ -11,12 +11,15 @@ import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.URL;
 import java.net.URLDecoder;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.ArrayList;
@@ -174,12 +177,25 @@ final class PhoneSetup {
         JSONObject o = new JSONObject(jsonText);
         SharedPreferences.Editor ed = U.prefs(app).edit();
         List<String> updated = new ArrayList<>();
+        String note = "";
 
         if (o.has("tmdb")) {
             String v = o.optString("tmdb", "").trim();
             if (!v.isEmpty()) {
+                String fmtErr = validateTmdbKeyFormat(v);
+                if (fmtErr != null) {
+                    sendJson(out, 400, new JSONObject().put("error", fmtErr).toString());
+                    return;
+                }
+                int code = verifyTmdbKeyOnline(v);
+                if (code == 401 || code == 403) {
+                    sendJson(out, 400, new JSONObject().put("error",
+                            "TMDB rejected that key — double-check you copied your API Key or Read Access Token cleanly.").toString());
+                    return;
+                }
                 ed.putString("tmdb_key", v);
-                updated.add("TMDB key");
+                updated.add(code == 200 ? "TMDB key (verified)" : "TMDB key");
+                if (code == 0) note = "Saved (couldn't reach TMDB right now to verify).";
             }
         }
         if (o.has("livetv")) {
@@ -211,7 +227,42 @@ final class PhoneSetup {
         }
         ed.apply();
         if (!updated.isEmpty()) emit("Saved " + TextUtils.join(", ", updated));
-        sendJson(out, 200, "{\"ok\":true,\"saved\":" + updated.size() + "}");
+        JSONObject resp = new JSONObject().put("ok", true).put("saved", updated.size());
+        if (!note.isEmpty()) resp.put("note", note);
+        else if (!updated.isEmpty()) resp.put("note", "Saved " + TextUtils.join(", ", updated) + "!");
+        sendJson(out, 200, resp.toString());
+    }
+
+    /** Accepts both TMDB's short 32-char v3 API Key and its long JWT v4 Read Access Token. */
+    static String validateTmdbKeyFormat(String key) {
+        if (key == null) return "TMDB key is empty.";
+        String k = key.trim();
+        if (k.startsWith("eyJ")) {
+            if (k.length() >= 60 && k.matches("[a-zA-Z0-9_.-]+") && k.indexOf('.') > 0) return null;
+            return "That TMDB Read Access Token looks incomplete — make sure you copied the whole thing.";
+        }
+        if (k.length() >= 16 && k.length() <= 64 && k.matches("[a-zA-Z0-9]+")) return null;
+        return "That doesn't look like a TMDB API Key or Read Access Token.";
+    }
+
+    /** Returns HTTP status (200 = valid, 401/403 = rejected), or 0 if offline/timeout. */
+    static int verifyTmdbKeyOnline(String key) {
+        HttpURLConnection conn = null;
+        try {
+            boolean bearer = key.startsWith("eyJ");
+            URL u = new URL(bearer ? "https://api.themoviedb.org/3/configuration"
+                    : "https://api.themoviedb.org/3/configuration?api_key=" + URLEncoder.encode(key, "UTF-8"));
+            conn = (HttpURLConnection) u.openConnection();
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(5000);
+            conn.setRequestMethod("GET");
+            if (bearer) conn.setRequestProperty("Authorization", "Bearer " + key);
+            return conn.getResponseCode();
+        } catch (Throwable offline) {
+            return 0;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
     }
 
     private String buildAppsJson() {
@@ -229,12 +280,28 @@ final class PhoneSetup {
         for (Apps.App a : all) if (!dockSet.contains(a.pkg)) ordered.add(a);
 
         JSONArray arr = new JSONArray();
+        // Built-in Vesper dock/header buttons first so monochrome icon setups can theme them too
+        String[][] tiles = {
+                {Apps.ICON_LIVETV, "Live TV"},
+                {Apps.ICON_ALLAPPS, "All apps"},
+                {Apps.ICON_SETTINGS, "Settings"}
+        };
+        for (String[] t : tiles) {
+            try {
+                JSONObject obj = new JSONObject();
+                obj.put("pkg", t[0]);
+                obj.put("label", t[1]);
+                obj.put("badge", "Vesper");
+                obj.put("custom", Apps.hasCustomIcon(app, t[0]));
+                arr.put(obj);
+            } catch (Throwable ignored) {}
+        }
         for (Apps.App a : ordered) {
             try {
                 JSONObject obj = new JSONObject();
                 obj.put("pkg", a.pkg);
                 obj.put("label", a.label);
-                obj.put("dock", dockSet.contains(a.pkg));
+                if (dockSet.contains(a.pkg)) obj.put("badge", "Dock");
                 obj.put("custom", Apps.hasCustomIcon(app, a.pkg));
                 arr.put(obj);
             } catch (Throwable ignored) {}
@@ -243,6 +310,9 @@ final class PhoneSetup {
     }
 
     private String appLabel(String pkg) {
+        if (Apps.ICON_LIVETV.equals(pkg)) return "Live TV";
+        if (Apps.ICON_ALLAPPS.equals(pkg)) return "All apps";
+        if (Apps.ICON_SETTINGS.equals(pkg)) return "Settings";
         try {
             CharSequence l = app.getPackageManager().getApplicationLabel(app.getPackageManager().getApplicationInfo(pkg, 0));
             if (l != null && l.length() > 0) return l.toString();
@@ -307,8 +377,8 @@ final class PhoneSetup {
                 + "</style></head><body><div class=wrap>"
                 + "<h1>Vesper Home</h1><p class=sub>Local Wi-Fi setup — stays on your home network.</p>"
                 + "<div class=card><h2>Keys &amp; Services</h2>"
-                + "<label>TMDB API Key (v3) · <a href='https://www.themoviedb.org/settings/api' target=_blank>Get free key</a></label>"
-                + "<input id=tmdb type=text autocomplete=off placeholder='" + escHtml(tmdbHint.isEmpty() ? "Paste your 32-character TMDB key" : tmdbHint + " — paste new to replace") + "'>"
+                + "<label>TMDB API Key or Read Access Token · <a href='https://www.themoviedb.org/settings/api' target=_blank>Get free key</a></label>"
+                + "<input id=tmdb type=text autocomplete=off placeholder='" + escHtml(tmdbHint.isEmpty() ? "Paste either TMDB key (verified on save)" : tmdbHint + " — paste new to replace") + "'>"
                 + "<label>Live TV Worker URL (optional)</label>"
                 + "<input id=livetv type=text autocomplete=off value='" + liveTv + "' placeholder='https://your-worker.workers.dev'>"
                 + "<label>NextDNS Profile ID (optional)</label>"
@@ -327,14 +397,14 @@ final class PhoneSetup {
                 + "const body={tmdb:tmdb.value,livetv:livetv.value,nextdns_id:ndid.value,nextdns_key:ndkey.value};"
                 + "try{const r=await fetch(B+'/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});"
                 + "const d=await r.json();if(!r.ok){m.className='msg err';m.textContent=d.error||'Failed';return;}"
-                + "m.textContent=d.saved?'Saved to your TV!':'Settings saved.';tmdb.value='';ndkey.value='';}catch(e){m.className='msg err';m.textContent='Could not reach TV';}}"
+                + "m.textContent=d.note||(d.saved?'Saved to your TV!':'Settings saved.');tmdb.value='';ndkey.value='';}catch(e){m.className='msg err';m.textContent='Could not reach TV';}}"
                 + "async function loadApps(){"
                 + "const box=document.getElementById('apps');try{const list=await (await fetch(B+'/apps')).json();box.innerHTML='';"
                 + "list.forEach(a=>{const row=document.createElement('div');row.className='app';"
                 + "const img=document.createElement('img');img.src=B+'/icon?pkg='+encodeURIComponent(a.pkg)+'&t='+Date.now();"
                 + "const meta=document.createElement('div');meta.className='meta';"
                 + "const nm=document.createElement('div');nm.className='name';nm.textContent=a.label;"
-                + "if(a.dock){const b=document.createElement('span');b.className='badge';b.textContent='Dock';nm.appendChild(b);}"
+                + "if(a.badge){const b=document.createElement('span');b.className='badge';b.textContent=a.badge;nm.appendChild(b);}"
                 + "meta.appendChild(nm);"
                 + "const acts=document.createElement('div');acts.className='acts';"
                 + "const up=document.createElement('button');up.className='ghost filebtn';up.textContent='Change';"
@@ -357,23 +427,38 @@ final class PhoneSetup {
                 + "loadApps();</script></body></html>";
     }
 
+    /** True for VPN / tunnel / cellular virtual interfaces that phones on LAN cannot reach. */
+    static boolean isVpnInterface(String name) {
+        if (name == null) return false;
+        String n = name.toLowerCase(Locale.ROOT);
+        return n.startsWith("tun") || n.startsWith("tap") || n.startsWith("wg") || n.startsWith("ppp")
+                || n.startsWith("nordlynx") || n.startsWith("tailscale") || n.startsWith("utun")
+                || n.startsWith("ipsec") || n.startsWith("rmnet") || n.startsWith("ccmni") || n.startsWith("dummy");
+    }
+
+    /** Picks the TV's real LAN IPv4 address (preferring eth/wlan and skipping VPN tunnel interfaces). */
     private static String localIpv4() {
-        String fallback = null;
+        String preferred = null, otherLan = null, fallback = null;
         try {
             Enumeration<NetworkInterface> ifaces = NetworkInterface.getNetworkInterfaces();
             if (ifaces == null) return null;
             for (NetworkInterface ni : Collections.list(ifaces)) {
-                if (!ni.isUp() || ni.isLoopback() || ni.isVirtual()) continue;
+                if (!ni.isUp() || ni.isLoopback() || ni.isVirtual() || isVpnInterface(ni.getName())) continue;
+                String name = ni.getName() == null ? "" : ni.getName().toLowerCase(Locale.ROOT);
+                boolean lanIf = name.startsWith("eth") || name.startsWith("wlan") || name.startsWith("en");
                 for (InetAddress addr : Collections.list(ni.getInetAddresses())) {
                     if (!(addr instanceof Inet4Address) || addr.isLoopbackAddress()) continue;
                     String ip = addr.getHostAddress();
                     if (ip == null) continue;
-                    if (ip.startsWith("192.168.") || ip.startsWith("10.") || ip.startsWith("172.")) return ip;
-                    if (fallback == null) fallback = ip;
+                    boolean priv = ip.startsWith("192.168.") || ip.startsWith("10.") || ip.startsWith("172.");
+                    if (lanIf && priv) return ip;
+                    if (lanIf && preferred == null) preferred = ip;
+                    else if (priv && otherLan == null) otherLan = ip;
+                    else if (fallback == null) fallback = ip;
                 }
             }
         } catch (Throwable ignored) {}
-        return fallback;
+        return preferred != null ? preferred : (otherLan != null ? otherLan : fallback);
     }
 
     private static String readLine(InputStream in) throws Exception {

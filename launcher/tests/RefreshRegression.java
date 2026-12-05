@@ -230,6 +230,33 @@ public final class RefreshRegression {
         truth(qr[0][28] && qr[3][25] && !qr[1][27], "top-right finder pattern valid");
         truth(qr[28][0] && qr[25][3] && !qr[27][1], "bottom-left finder pattern valid");
         truth(qr[21][8], "fixed dark module present");
+
+        // v1.1.1 checks: dual TMDB key/token support, VPN interface filtering, update version comparison
+        equal(null, PhoneSetup.validateTmdbKeyFormat("a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"), "valid 32-char TMDB v3 key accepted");
+        String jwt = "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiIxMjM0NTY3ODkwMTIzNDU2Nzg5MCJ9.sig_abc123456";
+        equal(null, PhoneSetup.validateTmdbKeyFormat(jwt), "valid TMDB v4 JWT Read Access Token accepted");
+        truth(PhoneSetup.validateTmdbKeyFormat("short") != null, "too-short key rejected");
+        truth(PhoneSetup.validateTmdbKeyFormat("bad key with spaces 123456") != null, "key with spaces rejected");
+
+        String[] v3Req = Http.prepareTmdbRequest("https://api.themoviedb.org/3/trending/all/week?api_key=abc123def456&language=en-US");
+        equal(null, v3Req[1], "v3 key keeps query param without Bearer header");
+        String[] v4Req = Http.prepareTmdbRequest("https://api.themoviedb.org/3/trending/all/week?api_key=" + jwt + "&language=en-US");
+        equal("https://api.themoviedb.org/3/trending/all/week?language=en-US", v4Req[0], "v4 token stripped cleanly from query");
+        equal(jwt, v4Req[1], "v4 token moved to Bearer header");
+        String[] v4Only = Http.prepareTmdbRequest("https://api.themoviedb.org/3/configuration?api_key=" + jwt);
+        equal("https://api.themoviedb.org/3/configuration", v4Only[0], "sole v4 api_key strips trailing question mark");
+
+        truth(PhoneSetup.isVpnInterface("tun0"), "tun0 detected as VPN");
+        truth(PhoneSetup.isVpnInterface("wg0"), "wg0 detected as VPN");
+        truth(PhoneSetup.isVpnInterface("nordlynx"), "nordlynx detected as VPN");
+        truth(!PhoneSetup.isVpnInterface("wlan0"), "wlan0 allowed for LAN QR");
+        truth(!PhoneSetup.isVpnInterface("eth0"), "eth0 allowed for LAN QR");
+
+        equal("1.2.0", SettingsActivity.parseReleaseVersion("{\"name\":\"Vesper Home 1.2.0\",\"tag_name\":\"latest\"}"), "parseReleaseVersion extracts version from name");
+        truth(SettingsActivity.isNewerVersion("1.1.1", "1.2.0"), "1.2.0 is newer than 1.1.1");
+        truth(SettingsActivity.isNewerVersion("1.1.1", "1.1.2"), "1.1.2 is newer than 1.1.1");
+        truth(!SettingsActivity.isNewerVersion("1.1.1", "1.1.1"), "same version is not newer");
+        truth(!SettingsActivity.isNewerVersion("1.2.0", "1.1.9"), "older version is not newer");
     }
 
     private static void selected(HomeActivity home, Nuvio.Item expected, String message) throws Exception {

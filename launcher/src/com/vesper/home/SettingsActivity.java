@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.AppOpsManager;
+import android.app.role.RoleManager;
 import android.app.usage.StorageStats;
 import android.app.usage.StorageStatsManager;
 import android.content.Intent;
@@ -14,6 +15,8 @@ import android.graphics.Bitmap;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.StatFs;
@@ -42,6 +45,8 @@ import java.util.Map;
 
 /** Home settings: artwork, layout, Live TV, and device tweaks. */
 public class SettingsActivity extends Activity {
+    static final String EXTRA_PHONE_SETUP = "open_phone_setup";
+    static final String EXTRA_SETUP_CHECKLIST = "open_setup_checklist";
     private SharedPreferences prefs;
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
@@ -123,8 +128,15 @@ public class SettingsActivity extends Activity {
         panel.addView(connectionLabel, U.flp(U.MATCH, V.dp(14), Gravity.BOTTOM, 34, 0, 34, 24));
         glassMenu = new GlassMenu(this, root);
         setContentView(root);
+        if (getIntent() != null && getIntent().getBooleanExtra(EXTRA_SETUP_CHECKLIST, false)) {
+            page = "setup";
+            returnTitle = "Setup checklist";
+        }
         build();
         V.unclip(panel);
+        if (getIntent() != null && getIntent().getBooleanExtra(EXTRA_PHONE_SETUP, false)) {
+            root.post(this::showPhoneSetup);
+        }
     }
 
     private View drawerButton(int type, String label, Runnable action) {
@@ -164,6 +176,7 @@ public class SettingsActivity extends Activity {
         }
         for (Runnable r : refreshers) r.run();
         updateConnectionStatus();
+        checkForUpdates(false);
     }
 
     private void build() { build(true); }
@@ -177,9 +190,15 @@ public class SettingsActivity extends Activity {
         statusValue = null;
         statusRow = null;
         drawerTitle.setText("main".equals(page) ? "SETTINGS" : "appearance".equals(page) ? "APPEARANCE"
-                : "sources".equals(page) ? "APPS & SOURCES" : "storage".equals(page) ? "STORAGE" : "DEVICE & LIVE TV");
+                : "sources".equals(page) ? "APPS & SOURCES" : "setup".equals(page) ? "SETUP CHECKLIST"
+                : "storage".equals(page) ? "STORAGE" : "DEVICE & LIVE TV");
         backButton.setVisibility("main".equals(page) ? View.GONE : View.VISIBLE);
         if ("main".equals(page)) {
+            if (setupDoneCount() < 4) {
+                section("GET STARTED");
+                action("Setup checklist", "Finish TMDB key, default home, Home button and Nuvio setup in one place",
+                        () -> setupDoneCount() + " / 4 done", () -> openPage("setup", "Setup checklist"));
+            }
             section("LOOK");
             action("Theme", () -> Glyphs.with(Glyphs.swatch(accent, U.mix(accent, 0xFF6A3CDC, 0.55f), U.s(12)), themeName()), this::nextTheme);
             atmosphereChoice();
@@ -195,9 +214,9 @@ public class SettingsActivity extends Activity {
                     new int[] {8, 12, 20, 30, 60}, new String[] {"8 s", "12 s", "20 s", "30 s", "1 min"});
             action("Apps & sources", () -> Glyphs.with(Glyphs.appIcon(this, U.nuvioPkg(this), U.s(15)),
                     U.nuvioLabel(this, U.nuvioPkg(this))), () -> openPage("sources", "Apps & sources"));
-            action("Phone setup & icons", "Scan a QR code on your phone to paste your TMDB key or upload custom app icons",
+            action("Phone setup & icons", "Scan a QR code on your phone to paste your TMDB key or upload custom icons",
                     () -> TextUtils.isEmpty(prefs.getString("tmdb_key", "")) ? "Set up TMDB" : "QR \u203a", this::showPhoneSetup);
-            action("Device & Live TV", () -> "\u203a", () -> openPage("device", "Device & Live TV"));
+            action("Device & Live TV", () -> hasUpdate() ? "Update \u203a" : "\u203a", () -> openPage("device", "Device & Live TV"));
             action("Storage", "Free up space: clear app caches and see which apps take the most room",
                     () -> Formatter.formatShortFileSize(this, freeBytes()) + " free", () -> {
                         bigApps = null; // measure afresh each time the page opens
@@ -205,13 +224,17 @@ public class SettingsActivity extends Activity {
                         openPage("storage", "Storage");
                     });
             action("Sleep timer", this::sleepValue, this::nextSleep);
+        } else if ("setup".equals(page)) {
+            buildSetupChecklist();
         } else if ("appearance".equals(page)) {
             buildAppearance();
         } else if ("sources".equals(page)) {
             section("SETUP & ICONS");
+            action("Setup checklist", "Check TMDB key, default home, Home button and Nuvio in one place",
+                    () -> setupDoneCount() + " / 4 done", () -> openPage("setup", "Setup checklist"));
             action("Setup from phone (QR)", "Paste your TMDB key, Live TV URL, NextDNS ID, or upload custom app icons over Wi-Fi",
                     () -> "QR \u203a", this::showPhoneSetup);
-            action("TMDB API key", "Free v3 API key for artwork, logos, details and search",
+            action("TMDB API key", "Paste either TMDB's short 32-char API Key or long Read Access Token",
                     () -> {
                         String m = PhoneSetup.maskSecret(prefs.getString("tmdb_key", ""));
                         return m.isEmpty() ? "Not set" : m;
@@ -347,32 +370,32 @@ public class SettingsActivity extends Activity {
                         null);
             } else {
                 confirmRun("Make Vesper your home screen?",
-                        "Switches Google's home off (it stays installed) and makes the Home button open Vesper.",
+                        "Sets Vesper as your default home and enables the Home-button service. "
+                                + "Google's launcher stays enabled in the background so uninstalling Vesper is always safe.",
                         () -> {
                             String updated = addAccessibilityService(currentA11y(), pkg, cls);
-                            return "cmd package set-home-activity " + pkg + "/.HomeActivity"
+                            return "pm enable " + TVLAUNCHER
+                                    + "; cmd package set-home-activity " + pkg + "/.HomeActivity"
                                     + "; settings put secure enabled_accessibility_services " + shellQuote(updated)
                                     + "; settings put secure accessibility_enabled 1"
-                                    + "; pm disable-user --user 0 " + TVREC + "; pm disable-user --user 0 " + TVLAUNCHER
                                     + "; am start -a android.intent.action.MAIN -c android.intent.category.HOME -p " + pkg;
                         },
                         () -> vesperIsHome() && hasAccessibilityService(currentA11y(), pkg, cls) && a11yEnabled(),
                         null);
             }
         });
+        action("Uninstall Vesper", "Safely restores Google's home screen and accessibility first, then opens Android's uninstall screen",
+                () -> "\u203a", this::uninstallVesperSafely);
 
         section("LIVE TV");
         action("Open TV guide", "Channels and listings from your Live TV addon", () -> "\u203a", () -> startActivity(new Intent(this, GuideActivity.class)));
         action("Install Live TV in Nuvio", "Adds the addon with the TV GUIDE link to the Nuvio profile in use", () -> "\u203a", this::installLiveTv);
 
         section("GENERAL");
-        action("Home button (Accessibility)", "Turn on Vesper Home under Accessibility so the remote Home button opens Vesper (no PC needed)",
-                () -> hasAccessibilityService(currentA11y(), getPackageName(), getPackageName() + ".HomeButtonService") && a11yEnabled() ? "On" : "Open \u203a",
-                () -> {
-                    if (!Apps.start(this, new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))) {
-                        Apps.start(this, new Intent(Settings.ACTION_SETTINGS));
-                    }
-                });
+        action("Default home app (no PC)", "Use Android's built-in chooser so your TV boots into Vesper without Network debugging",
+                () -> vesperIsHome() ? "Vesper" : "Set \u203a", this::requestDefaultHomeRole);
+        action("Home button (Accessibility)", "Turn on Vesper Home button under Accessibility so the remote Home button opens Vesper (no PC needed)",
+                () -> vesperA11yOn() ? "On" : "Open \u203a", this::openGuidedAccessibility);
         choice("Ambient mode after", "Set to Never to let your Shield launch Aerial Views directly", U.P_AMBIENT_MIN, 0,
                 new int[] {0, 5, 10, 20, 30}, new String[] {"Never", "5 min", "10 min", "20 min", "30 min"});
         action("Network", "Wi-Fi and Ethernet settings", () -> "\u203a", () -> {
@@ -383,8 +406,183 @@ public class SettingsActivity extends Activity {
                 () -> "\u203a",
                 () -> Apps.start(this, new Intent(Settings.ACTION_SETTINGS)));
         // TMDB's API terms ask every app that uses it to show this notice.
-        action("About", "Ad-free home for " + U.deviceLabel() + ". Open source (MIT). Film and series data and images come from"
-                + " TMDB: this product uses the TMDB API but is not endorsed or certified by TMDB.", () -> "v" + version(), null);
+        action("About", aboutSubtitle(), () -> hasUpdate() ? "Update v" + latestRelease() : "v" + version(), () -> checkForUpdates(true));
+    }
+
+    private boolean vesperA11yOn() {
+        return hasAccessibilityService(currentA11y(), getPackageName(), getPackageName() + ".HomeButtonService") && a11yEnabled();
+    }
+
+    private int setupDoneCount() {
+        int n = 0;
+        if (!TextUtils.isEmpty(prefs.getString("tmdb_key", ""))) n++;
+        if (vesperIsHome()) n++;
+        if (vesperA11yOn()) n++;
+        if (connectionReady) n++;
+        return n;
+    }
+
+    private void buildSetupChecklist() {
+        section("FOUR QUICK STEPS");
+        action("1. TMDB API key", "Scan a QR code on your phone to paste either your TMDB API Key or Read Access Token",
+                () -> !TextUtils.isEmpty(prefs.getString("tmdb_key", "")) ? "\u2713 Saved" : "Scan QR \u203a", this::showPhoneSetup);
+        action("2. Default home app", "Let Android boot straight into Vesper (no computer or debugging needed)",
+                () -> vesperIsHome() ? "\u2713 Vesper" : "Set default \u203a", this::requestDefaultHomeRole);
+        action("3. Home button (Accessibility)", "Makes the remote's Home button always open Vesper while keeping double-press and hold",
+                () -> vesperA11yOn() ? "\u2713 On" : "Turn on \u203a", this::openGuidedAccessibility);
+        action("4. Nuvio connection", "Allow Vesper to read Continue Watching from Nuvio, Nuvio Arc, KE, One or other forks",
+                () -> connectionReady ? "\u2713 Connected" : "Connect \u203a", this::requestNuvioPermissionOrOpen);
+        section("CUSTOMIZE");
+        action("Custom app icons (QR)", "Upload custom icons for apps, Live TV, All apps & Settings straight from your phone",
+                () -> "QR \u203a", this::showPhoneSetup);
+    }
+
+    private void openGuidedAccessibility() {
+        glassMenu.confirm("Enable the Home button",
+                "In the next screen, find \"Vesper Home button\" and switch it on. Android shows a standard warning about full control \u2014 Vesper only watches for the Home key and never reads your screen.",
+                "Open Accessibility", () -> {
+                    if (!Apps.start(this, new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))) {
+                        Apps.start(this, new Intent(Settings.ACTION_SETTINGS));
+                    }
+                });
+    }
+
+    private void requestDefaultHomeRole() {
+        if (Build.VERSION.SDK_INT >= 29) {
+            try {
+                RoleManager rm = (RoleManager) getSystemService(ROLE_SERVICE);
+                if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                    if (rm.isRoleHeld(RoleManager.ROLE_HOME)) {
+                        Toast.makeText(this, "Vesper is already the default home app", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_HOME), 41);
+                    return;
+                }
+            } catch (Throwable ignored) {}
+        }
+        if (!Apps.start(this, new Intent(Settings.ACTION_HOME_SETTINGS))) {
+            Apps.start(this, new Intent(Settings.ACTION_SETTINGS));
+        }
+    }
+
+    private void uninstallVesperSafely() {
+        final String pkg = getPackageName();
+        final String cls = pkg + ".HomeButtonService";
+        glassMenu.confirm("Uninstall Vesper safely?",
+                "Re-enables Google's home screen and removes Vesper's Home-button service first (so your TV always keeps a working launcher), then opens Android's uninstall dialog.",
+                "Restore & uninstall", () -> {
+                    Toast.makeText(this, "Restoring Google TV home\u2026", Toast.LENGTH_SHORT).show();
+                    U.ADB.execute(() -> {
+                        String remaining = removeAccessibilityService(currentA11y(), pkg, cls);
+                        String a11yCmd = remaining.isEmpty()
+                                ? "settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0"
+                                : "settings put secure enabled_accessibility_services " + shellQuote(remaining);
+                        String cmd = "pm enable " + TVLAUNCHER + "; pm enable " + TVREC
+                                + "; cmd package set-home-activity " + TVLAUNCHER + "/.MainActivity; " + a11yCmd;
+                        AdbLocal.exec(getApplicationContext(), cmd);
+                        U.MAIN.post(() -> {
+                            if (!enabled(TVLAUNCHER)) {
+                                Toast.makeText(getApplicationContext(),
+                                        "Turn on Network debugging (or run uninstall-vesper script) first so Google's launcher can be re-enabled before uninstalling.",
+                                        Toast.LENGTH_LONG).show();
+                                return;
+                            }
+                            Intent del = new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + pkg));
+                            if (!Apps.start(SettingsActivity.this, del)) {
+                                Apps.start(SettingsActivity.this, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg)));
+                            }
+                        });
+                    });
+                });
+    }
+
+    private void requestNuvioPermissionOrOpen() {
+        if (checkSelfPermission("com.android.providers.tv.permission.READ_EPG_DATA") != PackageManager.PERMISSION_GRANTED
+                || checkSelfPermission("android.permission.READ_TV_LISTINGS") != PackageManager.PERMISSION_GRANTED) {
+            try {
+                requestPermissions(new String[] {"com.android.providers.tv.permission.READ_EPG_DATA",
+                        "android.permission.READ_TV_LISTINGS", Manifest.permission.READ_EXTERNAL_STORAGE}, 3);
+            } catch (Throwable ignored) {}
+        } else {
+            Apps.launchPackage(this, U.nuvioPkg(this));
+        }
+    }
+
+    // ------------------------------------------------------------------ update check (GitHub latest release)
+
+    private static final String RELEASE_API = "https://api.github.com/repos/KC900/vesper-home/releases/tags/latest";
+    private boolean updateChecking;
+
+    private String latestRelease() { return prefs.getString("upd_latest", ""); }
+    private boolean hasUpdate() { return isNewerVersion(version(), latestRelease()); }
+
+    private String aboutSubtitle() {
+        if (hasUpdate()) {
+            return "Update v" + latestRelease() + " is out! Enter 4975548 in Downloader to update (your settings stay intact).";
+        }
+        return "Ad-free home for " + U.deviceLabel() + ". Open source (MIT). Click to check for updates. "
+                + "Film and series data and images come from TMDB: this product uses the TMDB API but is not endorsed or certified by TMDB.";
+    }
+
+    private void checkForUpdates(final boolean manual) {
+        if (updateChecking) return;
+        long last = prefs.getLong("upd_checked_at", 0L);
+        if (!manual && System.currentTimeMillis() - last < 24 * 3600_000L) return;
+        updateChecking = true;
+        if (manual) Toast.makeText(this, "Checking for updates\u2026", Toast.LENGTH_SHORT).show();
+        U.IO.execute(() -> {
+            String found = "";
+            try {
+                found = parseReleaseVersion(Http.get(RELEASE_API));
+            } catch (Throwable ignored) {}
+            final String ver = found;
+            U.MAIN.post(() -> {
+                updateChecking = false;
+                if (!ver.isEmpty()) {
+                    prefs.edit().putString("upd_latest", ver).putLong("upd_checked_at", System.currentTimeMillis()).apply();
+                } else if (!manual) {
+                    prefs.edit().putLong("upd_checked_at", System.currentTimeMillis()).apply();
+                }
+                if (manual) {
+                    if (ver.isEmpty()) Toast.makeText(getApplicationContext(), "Couldn't check GitHub right now", Toast.LENGTH_SHORT).show();
+                    else if (isNewerVersion(version(), ver)) Toast.makeText(getApplicationContext(),
+                            "Update v" + ver + " available — enter 4975548 in Downloader", Toast.LENGTH_LONG).show();
+                    else Toast.makeText(getApplicationContext(), "You're on the latest version (v" + version() + ")", Toast.LENGTH_SHORT).show();
+                }
+                if (!isFinishing() && !isDestroyed()) {
+                    for (Runnable r : refreshers) r.run();
+                }
+            });
+        });
+    }
+
+    /** Extracts a dotted version like "1.1.1" from GitHub's release JSON ("name" or "tag_name"). */
+    static String parseReleaseVersion(String json) {
+        if (json == null || json.isEmpty()) return "";
+        for (String field : new String[] {"name", "tag_name"}) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                    "\"" + field + "\"\\s*:\\s*\"[^\"]*?(\\d+\\.\\d+(?:\\.\\d+)?)").matcher(json);
+            if (m.find()) return m.group(1);
+        }
+        return "";
+    }
+
+    /** True when {@code latest} is strictly higher than {@code current} (major.minor.patch). */
+    static boolean isNewerVersion(String current, String latest) {
+        if (current == null || latest == null || current.isEmpty() || latest.isEmpty()) return false;
+        String[] a = current.split("\\."), b = latest.split("\\.");
+        int len = Math.max(a.length, b.length);
+        for (int i = 0; i < len; i++) {
+            int va = i < a.length ? parseIntSafe(a[i]) : 0;
+            int vb = i < b.length ? parseIntSafe(b[i]) : 0;
+            if (vb != va) return vb > va;
+        }
+        return false;
+    }
+
+    private static int parseIntSafe(String s) {
+        try { return Integer.parseInt(s.replaceAll("[^0-9]", "")); } catch (Throwable e) { return 0; }
     }
 
     private void openPage(String next, String fromTitle) {
@@ -585,18 +783,44 @@ public class SettingsActivity extends Activity {
         final EditText input = new EditText(this);
         input.setSingleLine(true);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
-        input.setHint("Paste your TMDB v3 API key");
+        input.setHint("Paste TMDB API Key or Read Access Token");
         input.setText(prefs.getString("tmdb_key", ""));
         input.setSelection(input.getText().length());
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("TMDB API key")
-                .setMessage("Tip: Setup from phone (QR) is much faster than typing with a remote.")
+                .setMessage("Accepts either TMDB's short API Key or long Read Access Token. Tip: Setup from phone (QR) is much faster.")
                 .setView(input)
                 .setPositiveButton("Save", (d, w) -> {
-                    String key = input.getText().toString().trim();
-                    prefs.edit().putString("tmdb_key", key).apply();
-                    Toast.makeText(this, key.isEmpty() ? "TMDB key cleared" : "TMDB key saved", Toast.LENGTH_SHORT).show();
-                    for (Runnable r : refreshers) r.run();
+                    final String key = input.getText().toString().trim();
+                    if (key.isEmpty()) {
+                        prefs.edit().putString("tmdb_key", "").apply();
+                        Toast.makeText(this, "TMDB key cleared", Toast.LENGTH_SHORT).show();
+                        for (Runnable r : refreshers) r.run();
+                        return;
+                    }
+                    String fmtErr = PhoneSetup.validateTmdbKeyFormat(key);
+                    if (fmtErr != null) {
+                        Toast.makeText(this, fmtErr, Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    Toast.makeText(this, "Checking TMDB key\u2026", Toast.LENGTH_SHORT).show();
+                    U.IO.execute(() -> {
+                        int code = PhoneSetup.verifyTmdbKeyOnline(key);
+                        U.MAIN.post(() -> {
+                            if (code == 401 || code == 403) {
+                                Toast.makeText(getApplicationContext(),
+                                        "TMDB rejected that key — double-check you copied it cleanly", Toast.LENGTH_LONG).show();
+                                return;
+                            }
+                            prefs.edit().putString("tmdb_key", key).apply();
+                            Toast.makeText(getApplicationContext(),
+                                    code == 200 ? "TMDB key verified and saved" : "TMDB key saved (offline, not verified)",
+                                    Toast.LENGTH_SHORT).show();
+                            if (!isFinishing() && !isDestroyed()) {
+                                for (Runnable r : refreshers) r.run();
+                            }
+                        });
+                    });
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
@@ -875,10 +1099,18 @@ public class SettingsActivity extends Activity {
                 U.MAIN.post(() -> {
                     android.content.Context ctx = getApplicationContext();
                     if (out == null) {
-                        Toast.makeText(ctx, "waiting".equals(AdbLocal.state)
-                                ? "Allow the network debugging prompt on screen, then try again"
-                                : "Couldn't reach this device's debugging port. Turn on network debugging in Developer options.",
-                                Toast.LENGTH_LONG).show();
+                        if ("waiting".equals(AdbLocal.state)) {
+                            Toast.makeText(ctx, "Allow the network debugging prompt on screen (tick Always allow), then try again", Toast.LENGTH_LONG).show();
+                        } else if (!isFinishing() && !isDestroyed()) {
+                            glassMenu.confirm("Network debugging needed",
+                                    "This tweak uses on-device Network debugging:\n"
+                                            + "1. System settings \u2192 Device Preferences \u2192 About \u2192 press Build 7 times\n"
+                                            + "2. Back \u2192 Developer options \u2192 turn on Network debugging\n"
+                                            + "3. Try again and pick \"Always allow\" on the prompt\n\n"
+                                            + "(Google TV boxes that only offer Wireless debugging don't support this tweak.)",
+                                    "Open System settings",
+                                    () -> Apps.start(SettingsActivity.this, new Intent(Settings.ACTION_SETTINGS)));
+                        }
                     } else if (!succeeded) {
                         Toast.makeText(ctx, "Couldn't apply that change on this device", Toast.LENGTH_LONG).show();
                     } else {
