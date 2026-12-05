@@ -1,0 +1,423 @@
+package com.vesper.home;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.text.TextUtils;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Enumeration;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Temporary local-Wi-Fi web server for phone-based setup (TMDB key, Live TV URL, NextDNS, and
+ * custom app icons). Runs only while the Setup from phone dialog is open, gated by a per-session
+ * random URL token, and never touches external servers.
+ */
+final class PhoneSetup {
+    interface Listener { void onEvent(String message); }
+
+    private static final int MAX_BODY = 5 * 1024 * 1024;
+    private final Context app;
+    private final Listener listener;
+    private volatile ServerSocket server;
+    private volatile boolean running;
+    private String token = "";
+    private String url = "";
+
+    PhoneSetup(Context ctx, Listener listener) {
+        this.app = ctx.getApplicationContext();
+        this.listener = listener;
+    }
+
+    /** Starts the temporary local HTTP server and returns the full setup URL, or null if offline. */
+    synchronized String start() {
+        stop();
+        String ip = localIpv4();
+        if (ip == null) return null;
+        ServerSocket ss = null;
+        try {
+            try { ss = new ServerSocket(8765); } catch (Throwable busy) { ss = new ServerSocket(0); }
+            byte[] rnd = new byte[4];
+            new SecureRandom().nextBytes(rnd);
+            StringBuilder tb = new StringBuilder(8);
+            for (byte b : rnd) tb.append(String.format(Locale.ROOT, "%02x", b & 0xFF));
+            token = tb.toString();
+            server = ss;
+            running = true;
+            url = "http://" + ip + ":" + ss.getLocalPort() + "/" + token;
+            final ServerSocket listen = ss;
+            Thread t = new Thread(() -> acceptLoop(listen), "vesper-phone-setup");
+            t.setDaemon(true);
+            t.start();
+            return url;
+        } catch (Throwable e) {
+            try { if (ss != null) ss.close(); } catch (Throwable ignored) {}
+            return null;
+        }
+    }
+
+    synchronized void stop() {
+        running = false;
+        ServerSocket ss = server;
+        server = null;
+        if (ss != null) try { ss.close(); } catch (Throwable ignored) {}
+    }
+
+    String url() { return url; }
+
+    private void acceptLoop(ServerSocket ss) {
+        while (running) {
+            try {
+                final Socket s = ss.accept();
+                U.IO.execute(() -> handle(s));
+            } catch (Throwable closed) {
+                break;
+            }
+        }
+    }
+
+    private void handle(Socket s) {
+        try (Socket sock = s) {
+            sock.setSoTimeout(15000);
+            BufferedInputStream in = new BufferedInputStream(sock.getInputStream());
+            OutputStream out = sock.getOutputStream();
+
+            String reqLine = readLine(in);
+            if (reqLine == null || reqLine.isEmpty()) return;
+            String[] parts = reqLine.split(" ");
+            if (parts.length < 2) return;
+            String method = parts[0];
+            String rawTarget = parts[1];
+
+            int contentLen = 0;
+            String line;
+            while ((line = readLine(in)) != null && !line.isEmpty()) {
+                int colon = line.indexOf(':');
+                if (colon > 0 && "content-length".equalsIgnoreCase(line.substring(0, colon).trim())) {
+                    try { contentLen = Integer.parseInt(line.substring(colon + 1).trim()); } catch (Throwable ignored) {}
+                }
+            }
+
+            if (contentLen < 0 || contentLen > MAX_BODY) {
+                sendJson(out, 413, "{\"error\":\"File too large (max 5 MB)\"}");
+                return;
+            }
+
+            int qIdx = rawTarget.indexOf('?');
+            String path = qIdx >= 0 ? rawTarget.substring(0, qIdx) : rawTarget;
+            String query = qIdx >= 0 ? rawTarget.substring(qIdx + 1) : "";
+            String prefix = "/" + token;
+            if (!path.equals(prefix) && !path.startsWith(prefix + "/")) {
+                sendText(out, 404, "text/plain", "Not found");
+                return;
+            }
+            String sub = path.length() == prefix.length() ? "/" : path.substring(prefix.length());
+
+            if ("GET".equals(method) && "/".equals(sub)) {
+                sendText(out, 200, "text/html; charset=utf-8", buildPage());
+            } else if ("GET".equals(method) && "/apps".equals(sub)) {
+                sendJson(out, 200, buildAppsJson());
+            } else if ("GET".equals(method) && "/icon".equals(sub)) {
+                String pkg = queryParam(query, "pkg");
+                byte[] png = Apps.iconPngBytes(app, pkg);
+                if (png == null) sendText(out, 404, "text/plain", "No icon");
+                else sendBytes(out, 200, "image/png", png);
+            } else if ("POST".equals(method) && "/config".equals(sub)) {
+                byte[] body = readBody(in, contentLen);
+                handleConfig(out, new String(body, StandardCharsets.UTF_8));
+            } else if ("POST".equals(method) && "/icon".equals(sub)) {
+                String pkg = queryParam(query, "pkg");
+                byte[] body = readBody(in, contentLen);
+                if (Apps.saveCustomIcon(app, pkg, body)) {
+                    emit("Updated icon for " + appLabel(pkg));
+                    sendJson(out, 200, "{\"ok\":true}");
+                } else {
+                    sendJson(out, 400, "{\"error\":\"Could not read image (use PNG, JPG, or WebP)\"}");
+                }
+            } else if ("POST".equals(method) && "/reset-icon".equals(sub)) {
+                String pkg = queryParam(query, "pkg");
+                if (U.isValidPackageName(pkg)) {
+                    Apps.clearCustomIcon(app, pkg);
+                    emit("Restored default icon for " + appLabel(pkg));
+                    sendJson(out, 200, "{\"ok\":true}");
+                } else {
+                    sendJson(out, 400, "{\"error\":\"Invalid package\"}");
+                }
+            } else {
+                sendText(out, 404, "text/plain", "Not found");
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void handleConfig(OutputStream out, String jsonText) throws Exception {
+        JSONObject o = new JSONObject(jsonText);
+        SharedPreferences.Editor ed = U.prefs(app).edit();
+        List<String> updated = new ArrayList<>();
+
+        if (o.has("tmdb")) {
+            String v = o.optString("tmdb", "").trim();
+            if (!v.isEmpty()) {
+                ed.putString("tmdb_key", v);
+                updated.add("TMDB key");
+            }
+        }
+        if (o.has("livetv")) {
+            String v = o.optString("livetv", "").trim().replaceAll("/+$", "");
+            if (v.isEmpty() || v.startsWith("https://")) {
+                ed.putString(GuideActivity.P_SRC, v);
+                if (!v.isEmpty()) updated.add("Live TV URL");
+            } else {
+                sendJson(out, 400, "{\"error\":\"Live TV URL must start with https://\"}");
+                return;
+            }
+        }
+        if (o.has("nextdns_id")) {
+            String v = o.optString("nextdns_id", "").trim();
+            if (v.isEmpty() || U.isValidNextDnsId(v)) {
+                ed.putString("nextdns_id", v);
+                if (!v.isEmpty()) updated.add("NextDNS ID");
+            } else {
+                sendJson(out, 400, "{\"error\":\"NextDNS profile ID should be 4–16 letters/numbers\"}");
+                return;
+            }
+        }
+        if (o.has("nextdns_key")) {
+            String v = o.optString("nextdns_key", "").trim();
+            if (!v.isEmpty()) {
+                ed.putString("nextdns_key", v);
+                updated.add("NextDNS key");
+            }
+        }
+        ed.apply();
+        if (!updated.isEmpty()) emit("Saved " + TextUtils.join(", ", updated));
+        sendJson(out, 200, "{\"ok\":true,\"saved\":" + updated.size() + "}");
+    }
+
+    private String buildAppsJson() {
+        List<Apps.App> all = Apps.load(app);
+        List<String> dock = Apps.dockPkgs(app, all);
+        Set<String> dockSet = new HashSet<>(dock);
+        Map<String, Apps.App> byPkg = new HashMap<>();
+        for (Apps.App a : all) byPkg.put(a.pkg, a);
+
+        List<Apps.App> ordered = new ArrayList<>();
+        for (String p : dock) {
+            Apps.App a = byPkg.get(p);
+            if (a != null) ordered.add(a);
+        }
+        for (Apps.App a : all) if (!dockSet.contains(a.pkg)) ordered.add(a);
+
+        JSONArray arr = new JSONArray();
+        for (Apps.App a : ordered) {
+            try {
+                JSONObject obj = new JSONObject();
+                obj.put("pkg", a.pkg);
+                obj.put("label", a.label);
+                obj.put("dock", dockSet.contains(a.pkg));
+                obj.put("custom", Apps.hasCustomIcon(app, a.pkg));
+                arr.put(obj);
+            } catch (Throwable ignored) {}
+        }
+        return arr.toString();
+    }
+
+    private String appLabel(String pkg) {
+        try {
+            CharSequence l = app.getPackageManager().getApplicationLabel(app.getPackageManager().getApplicationInfo(pkg, 0));
+            if (l != null && l.length() > 0) return l.toString();
+        } catch (Throwable ignored) {}
+        return pkg;
+    }
+
+    private void emit(final String msg) {
+        if (listener != null) U.MAIN.post(() -> listener.onEvent(msg));
+    }
+
+    static String maskSecret(String s) {
+        if (s == null || s.trim().isEmpty()) return "";
+        String t = s.trim();
+        if (t.length() <= 4) return "••••";
+        return "Saved (…" + t.substring(t.length() - 4) + ")";
+    }
+
+    static String queryParam(String query, String key) {
+        if (query == null || query.isEmpty()) return "";
+        for (String pair : query.split("&")) {
+            int eq = pair.indexOf('=');
+            if (eq <= 0) continue;
+            if (key.equals(pair.substring(0, eq))) {
+                try { return URLDecoder.decode(pair.substring(eq + 1), "UTF-8"); } catch (Throwable e) { return pair.substring(eq + 1); }
+            }
+        }
+        return "";
+    }
+
+    private static String escHtml(String s) {
+        if (s == null) return "";
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
+    }
+
+    private String buildPage() {
+        SharedPreferences p = U.prefs(app);
+        String tmdbHint = maskSecret(p.getString("tmdb_key", ""));
+        String liveTv = escHtml(p.getString(GuideActivity.P_SRC, ""));
+        String nextId = escHtml(p.getString("nextdns_id", ""));
+        String nextKeyHint = maskSecret(p.getString("nextdns_key", ""));
+        String base = "/" + token;
+        return "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+                + "<title>Vesper Home Setup</title><style>"
+                + "body{margin:0;background:#0b0f18;color:#f3f5fa;font-family:-apple-system,BlinkMacSystemFont,sans-serif;padding:20px 16px 48px}"
+                + ".wrap{max-width:520px;margin:0 auto}"
+                + "h1{font-size:22px;margin:0 0 4px}p.sub{color:#9ca5b8;font-size:14px;margin:0 0 20px}"
+                + ".card{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:16px;margin-bottom:16px}"
+                + "h2{font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:#ffb36b;margin:0 0 12px}"
+                + "label{display:block;font-size:13px;color:#c9d1e0;margin:10px 0 4px}"
+                + "input[type=text]{width:100%;box-sizing:border-box;padding:11px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:#121826;color:#fff;font-size:15px}"
+                + "a{color:#ffb36b;text-decoration:none}"
+                + "button{background:#ffb36b;color:#111520;border:0;border-radius:10px;padding:11px 16px;font-weight:700;font-size:14px;cursor:pointer}"
+                + "button.ghost{background:rgba(255,255,255,.1);color:#eef2fa;font-weight:600;padding:7px 11px;font-size:12px}"
+                + ".msg{margin-top:10px;font-size:13px;color:#8be29b;min-height:18px}.err{color:#ff8686}"
+                + ".app{display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid rgba(255,255,255,.08)}"
+                + ".app:first-child{border-top:0}.app img{width:42px;height:42px;border-radius:10px;background:#161c2a;object-fit:contain}"
+                + ".meta{flex:1;min-width:0}.name{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
+                + ".badge{display:inline-block;font-size:10px;padding:2px 6px;border-radius:6px;background:rgba(255,179,107,.2);color:#ffb36b;margin-left:6px;vertical-align:middle}"
+                + ".acts{display:flex;gap:6px;align-items:center}.filebtn{position:relative;overflow:hidden}"
+                + ".filebtn input{position:absolute;inset:0;opacity:0;cursor:pointer}"
+                + "</style></head><body><div class=wrap>"
+                + "<h1>Vesper Home</h1><p class=sub>Local Wi-Fi setup — stays on your home network.</p>"
+                + "<div class=card><h2>Keys &amp; Services</h2>"
+                + "<label>TMDB API Key (v3) · <a href='https://www.themoviedb.org/settings/api' target=_blank>Get free key</a></label>"
+                + "<input id=tmdb type=text autocomplete=off placeholder='" + escHtml(tmdbHint.isEmpty() ? "Paste your 32-character TMDB key" : tmdbHint + " — paste new to replace") + "'>"
+                + "<label>Live TV Worker URL (optional)</label>"
+                + "<input id=livetv type=text autocomplete=off value='" + liveTv + "' placeholder='https://your-worker.workers.dev'>"
+                + "<label>NextDNS Profile ID (optional)</label>"
+                + "<input id=ndid type=text autocomplete=off value='" + nextId + "' placeholder='6-character ID'>"
+                + "<label>NextDNS API Key (optional)</label>"
+                + "<input id=ndkey type=text autocomplete=off placeholder='" + escHtml(nextKeyHint.isEmpty() ? "Optional" : nextKeyHint + " — paste new to replace") + "'>"
+                + "<div style='margin-top:14px'><button onclick='saveCfg()'>Save settings</button></div>"
+                + "<div id=cmsg class=msg></div></div>"
+                + "<div class=card><h2>Custom App Icons</h2>"
+                + "<p class=sub style='margin-bottom:10px'>Pick any PNG, JPG, or WebP from your phone. Your Cinema Dock apps are listed first.</p>"
+                + "<div id=imsg class=msg style='margin:0 0 8px'></div><div id=apps>Loading apps…</div></div>"
+                + "</div><script>"
+                + "const B='" + base + "';"
+                + "async function saveCfg(){"
+                + "const m=document.getElementById('cmsg');m.className='msg';m.textContent='Saving…';"
+                + "const body={tmdb:tmdb.value,livetv:livetv.value,nextdns_id:ndid.value,nextdns_key:ndkey.value};"
+                + "try{const r=await fetch(B+'/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});"
+                + "const d=await r.json();if(!r.ok){m.className='msg err';m.textContent=d.error||'Failed';return;}"
+                + "m.textContent=d.saved?'Saved to your TV!':'Settings saved.';tmdb.value='';ndkey.value='';}catch(e){m.className='msg err';m.textContent='Could not reach TV';}}"
+                + "async function loadApps(){"
+                + "const box=document.getElementById('apps');try{const list=await (await fetch(B+'/apps')).json();box.innerHTML='';"
+                + "list.forEach(a=>{const row=document.createElement('div');row.className='app';"
+                + "const img=document.createElement('img');img.src=B+'/icon?pkg='+encodeURIComponent(a.pkg)+'&t='+Date.now();"
+                + "const meta=document.createElement('div');meta.className='meta';"
+                + "const nm=document.createElement('div');nm.className='name';nm.textContent=a.label;"
+                + "if(a.dock){const b=document.createElement('span');b.className='badge';b.textContent='Dock';nm.appendChild(b);}"
+                + "meta.appendChild(nm);"
+                + "const acts=document.createElement('div');acts.className='acts';"
+                + "const up=document.createElement('button');up.className='ghost filebtn';up.textContent='Change';"
+                + "const inp=document.createElement('input');inp.type='file';inp.accept='image/png,image/jpeg,image/webp';"
+                + "inp.onchange=()=>uploadIcon(a.pkg,a.label,inp.files[0],img,rst);up.appendChild(inp);acts.appendChild(up);"
+                + "const rst=document.createElement('button');rst.className='ghost';rst.textContent='Reset';rst.style.display=a.custom?'':'none';"
+                + "rst.onclick=()=>resetIcon(a.pkg,a.label,img,rst);acts.appendChild(rst);"
+                + "row.appendChild(img);row.appendChild(meta);row.appendChild(acts);box.appendChild(row);});}catch(e){box.textContent='Could not load apps.';}}"
+                + "async function uploadIcon(pkg,label,file,img,rst){if(!file)return;"
+                + "const m=document.getElementById('imsg');m.className='msg';m.textContent='Uploading icon for '+label+'…';"
+                + "try{const r=await fetch(B+'/icon?pkg='+encodeURIComponent(pkg),{method:'POST',body:file});"
+                + "const d=await r.json();if(!r.ok){m.className='msg err';m.textContent=d.error||'Upload failed';return;}"
+                + "img.src=B+'/icon?pkg='+encodeURIComponent(pkg)+'&t='+Date.now();rst.style.display='';m.textContent='Updated icon for '+label+'!';}"
+                + "catch(e){m.className='msg err';m.textContent='Upload failed';}}"
+                + "async function resetIcon(pkg,label,img,rst){"
+                + "const m=document.getElementById('imsg');m.className='msg';m.textContent='Resetting…';"
+                + "try{const r=await fetch(B+'/reset-icon?pkg='+encodeURIComponent(pkg),{method:'POST'});"
+                + "if(r.ok){img.src=B+'/icon?pkg='+encodeURIComponent(pkg)+'&t='+Date.now();rst.style.display='none';m.textContent='Restored default icon for '+label;}}"
+                + "catch(e){m.className='msg err';m.textContent='Reset failed';}}"
+                + "loadApps();</script></body></html>";
+    }
+
+    private static String localIpv4() {
+        String fallback = null;
+        try {
+            Enumeration<NetworkInterface> ifaces = NetworkInterface.getNetworkInterfaces();
+            if (ifaces == null) return null;
+            for (NetworkInterface ni : Collections.list(ifaces)) {
+                if (!ni.isUp() || ni.isLoopback() || ni.isVirtual()) continue;
+                for (InetAddress addr : Collections.list(ni.getInetAddresses())) {
+                    if (!(addr instanceof Inet4Address) || addr.isLoopbackAddress()) continue;
+                    String ip = addr.getHostAddress();
+                    if (ip == null) continue;
+                    if (ip.startsWith("192.168.") || ip.startsWith("10.") || ip.startsWith("172.")) return ip;
+                    if (fallback == null) fallback = ip;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return fallback;
+    }
+
+    private static String readLine(InputStream in) throws Exception {
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        int b;
+        while ((b = in.read()) != -1) {
+            if (b == '\n') break;
+            if (b != '\r') buf.write(b);
+            if (buf.size() > 8192) break;
+        }
+        return (b == -1 && buf.size() == 0) ? null : buf.toString("UTF-8");
+    }
+
+    private static byte[] readBody(InputStream in, int len) throws Exception {
+        byte[] out = new byte[len];
+        int off = 0;
+        while (off < len) {
+            int n = in.read(out, off, len - off);
+            if (n <= 0) break;
+            off += n;
+        }
+        if (off == len) return out;
+        byte[] trim = new byte[off];
+        System.arraycopy(out, 0, trim, 0, off);
+        return trim;
+    }
+
+    private static void sendText(OutputStream out, int code, String type, String body) throws Exception {
+        sendBytes(out, code, type, body.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void sendJson(OutputStream out, int code, String json) throws Exception {
+        sendBytes(out, code, "application/json; charset=utf-8", json.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void sendBytes(OutputStream out, int code, String type, byte[] data) throws Exception {
+        String status = code == 200 ? "OK" : code == 400 ? "Bad Request" : code == 413 ? "Payload Too Large" : "Not Found";
+        String hdr = "HTTP/1.1 " + code + " " + status + "\r\n"
+                + "Content-Type: " + type + "\r\n"
+                + "Content-Length: " + data.length + "\r\n"
+                + "Cache-Control: no-store\r\n"
+                + "Connection: close\r\n\r\n";
+        out.write(hdr.getBytes(StandardCharsets.US_ASCII));
+        out.write(data);
+        out.flush();
+    }
+}

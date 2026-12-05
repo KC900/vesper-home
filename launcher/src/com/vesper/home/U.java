@@ -2,11 +2,15 @@ package com.vesper.home;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -20,7 +24,13 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -59,17 +69,23 @@ final class U {
     static final String P_SPOT_TYPE = "spot_type";
     static final String P_SPOT_MIN_RATING = "spot_min_rating";
     static final String P_CLOCK_24H = "clock_24h";
+    static final String P_TEMP_F = "temp_f";
     static final String P_DOCK_ORDER = "dock_order";
     static final String P_ATMOSPHERE = "atmosphere";
     static final String P_POSTER_LABELS = "poster_labels";
+    static final String P_ICON_REV = "icon_rev";
 
     static final String NUVIO_ARC = "com.nuvio.tv.test";
     static final String NUVIO_STD = "com.nuvio.tv";
+    static final String NUVIO_KE = "com.nuvio.tv.ke";
+    static final String NUVIO_ENHANCED = "com.nuvio.enhanced";
     /** The same Nuvio TV code published under another package name; it shares home rows too. */
     static final String NUVIO_APP = "com.nuvio.app";
     static final String NUVIO = NUVIO_ARC;
+    private static final String[] KNOWN_NUVIO = {NUVIO_ARC, NUVIO_STD, NUVIO_KE, NUVIO_ENHANCED, NUVIO_APP};
 
     private static volatile String resolvedNuvio;
+    private static volatile Set<String> discoveredNuvio = Collections.emptySet();
 
     private U() {}
 
@@ -87,15 +103,73 @@ final class U {
         return "Android TV";
     }
 
-    /** Active Nuvio package: respects user override, else prefers Nuvio Arc if installed, else Nuvio. */
+    /** Pure helpers kept in a nested class so host-JVM regression checks don't trigger U's Android static fields. */
+    static final class Forks {
+        static boolean matches(String pkg) {
+            return pkg != null && pkg.startsWith("com.nuvio.");
+        }
+        static String fallbackLabel(String pkg) {
+            if ("com.nuvio.tv.test".equals(pkg)) return "Nuvio Arc";
+            if ("com.nuvio.tv.ke".equals(pkg)) return "Nuvio KE";
+            if ("com.nuvio.enhanced".equals(pkg)) return "Nuvio Enhanced";
+            return "Nuvio";
+        }
+    }
+
+    /** Converts Celsius from Open-Meteo to the user's preferred unit. */
+    static String formatTemp(Context c, int tempC) {
+        return WeatherGlyph.formatTemp(tempC, prefs(c).getBoolean(P_TEMP_F, false));
+    }
+
+    /** Every installed Nuvio app / fork (known packages, any com.nuvio.*, and any nuvio:// intent handler). */
+    static List<String> installedNuvioPkgs(Context c) {
+        PackageManager pm = c.getPackageManager();
+        LinkedHashSet<String> found = new LinkedHashSet<>();
+        for (String pkg : KNOWN_NUVIO) if (isInstalled(pm, pkg)) found.add(pkg);
+        try {
+            Intent probe = new Intent(Intent.ACTION_VIEW, Uri.parse("nuvio://tmdb/movie/1"));
+            for (ResolveInfo ri : pm.queryIntentActivities(probe, 0)) {
+                if (ri.activityInfo != null && ri.activityInfo.packageName != null) {
+                    String p = ri.activityInfo.packageName;
+                    if (!"com.vesper.home".equals(p)) found.add(p);
+                }
+            }
+        } catch (Throwable ignored) {}
+        try {
+            for (ApplicationInfo ai : pm.getInstalledApplications(0)) {
+                if (ai.packageName != null && ai.packageName.startsWith("com.nuvio.")) found.add(ai.packageName);
+            }
+        } catch (Throwable ignored) {}
+        discoveredNuvio = new HashSet<>(found);
+        return new ArrayList<>(found);
+    }
+
+    /** Human-readable name for a Nuvio package (reads its actual Android app label when installed). */
+    static String nuvioLabel(Context c, String pkg) {
+        if (TextUtils.isEmpty(pkg)) return "Nuvio";
+        if (c != null) {
+            try {
+                PackageManager pm = c.getPackageManager();
+                CharSequence lab = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0));
+                if (lab != null && lab.length() > 0) {
+                    String s = lab.toString().trim();
+                    // Nuvio Arc sometimes labels itself "Nuvio TV" or "Nuvio"; distinguish Arc cleanly when standard Nuvio is also present
+                    if (NUVIO_ARC.equals(pkg) && "Nuvio".equalsIgnoreCase(s)) return "Nuvio Arc";
+                    return s;
+                }
+            } catch (Throwable ignored) {}
+        }
+        return Forks.fallbackLabel(pkg);
+    }
+
+    /** Active Nuvio package: respects user override, else prefers installed Nuvio forks in priority order. */
     static String nuvioPkg(Context c) {
         String pref = prefs(c).getString(P_NUVIO_PKG, "");
         if (!TextUtils.isEmpty(pref) && isValidPackageName(pref)) return pref;
         String cached = resolvedNuvio;
         if (cached != null) return cached;
-        PackageManager pm = c.getPackageManager();
-        String chosen = isInstalled(pm, NUVIO_ARC) ? NUVIO_ARC
-                : isInstalled(pm, NUVIO_STD) ? NUVIO_STD : NUVIO_ARC;
+        List<String> installed = installedNuvioPkgs(c);
+        String chosen = installed.isEmpty() ? NUVIO_ARC : installed.get(0);
         resolvedNuvio = chosen;
         return chosen;
     }
@@ -112,7 +186,7 @@ final class U {
     }
 
     static boolean isNuvioPkg(String pkg) {
-        return NUVIO_ARC.equals(pkg) || NUVIO_STD.equals(pkg) || NUVIO_APP.equals(pkg);
+        return Forks.matches(pkg) || (pkg != null && discoveredNuvio.contains(pkg));
     }
 
     static boolean isValidNextDnsId(String id) {

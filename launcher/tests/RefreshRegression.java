@@ -113,6 +113,7 @@ public final class RefreshRegression {
 
         dockChecks();
         settingsChecks();
+        v11Checks();
         System.out.println("PASS: " + checks + " refresh regression checks");
     }
 
@@ -199,6 +200,36 @@ public final class RefreshRegression {
         truth(SettingsActivity.commandSucceeded("__VESPER_OK__\n", null), "clean marker succeeds when no state check");
         truth(!SettingsActivity.commandSucceeded("__VESPER_OK__\n", Boolean.FALSE), "failed state check overrides marker");
         truth(SettingsActivity.commandSucceeded("Warning: benign\n", Boolean.TRUE), "verified state check confirms success");
+    }
+
+    /** v1.1.0 checks: Fahrenheit weather, Nuvio fork recognition, PhoneSetup helpers, and QR code matrix structure. */
+    private static void v11Checks() {
+        equal(32, WeatherGlyph.displayTemp(0, true), "0C converts to 32F");
+        equal(68, WeatherGlyph.displayTemp(20, true), "20C converts to 68F");
+        equal(14, WeatherGlyph.displayTemp(-10, true), "-10C converts to 14F");
+        equal("8\u00b0", WeatherGlyph.formatTemp(8, false), "Celsius formatting");
+        equal("46\u00b0F", WeatherGlyph.formatTemp(8, true), "Fahrenheit formatting");
+
+        truth(U.Forks.matches("com.nuvio.tv"), "standard Nuvio recognized");
+        truth(U.Forks.matches("com.nuvio.tv.test"), "Nuvio Arc recognized");
+        truth(U.Forks.matches("com.nuvio.tv.ke"), "Nuvio KE recognized");
+        truth(U.Forks.matches("com.nuvio.enhanced"), "Nuvio Enhanced recognized");
+        truth(U.Forks.matches("com.nuvio.one"), "arbitrary com.nuvio.* fork recognized");
+        truth(!U.Forks.matches("com.netflix.ninja"), "non-Nuvio package ignored");
+        equal("Nuvio KE", U.Forks.fallbackLabel("com.nuvio.tv.ke"), "Nuvio KE fallback label");
+        equal("Nuvio Enhanced", U.Forks.fallbackLabel("com.nuvio.enhanced"), "Nuvio Enhanced fallback label");
+
+        equal("Saved (\u2026cdef)", PhoneSetup.maskSecret("1234567890abcdef"), "maskSecret hides prefix");
+        equal("", PhoneSetup.maskSecret("   "), "maskSecret handles blank");
+        equal("com.nuvio.tv.ke", PhoneSetup.queryParam("pkg=com.nuvio.tv.ke&t=99", "pkg"), "queryParam extracts pkg");
+
+        boolean[][] qr = QrCode.encode("http://192.168.1.50:8765/a1b2c3d4");
+        equal(29, qr.length, "33-byte URL fits in QR Version 3 (29x29)");
+        equal(29, qr[0].length, "QR matrix is square");
+        truth(qr[0][0] && qr[3][3] && !qr[1][1], "top-left finder pattern valid");
+        truth(qr[0][28] && qr[3][25] && !qr[1][27], "top-right finder pattern valid");
+        truth(qr[28][0] && qr[25][3] && !qr[27][1], "bottom-left finder pattern valid");
+        truth(qr[21][8], "fixed dark module present");
     }
 
     private static void selected(HomeActivity home, Nuvio.Item expected, String message) throws Exception {

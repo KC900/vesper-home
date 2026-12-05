@@ -28,6 +28,14 @@ final class WeatherGlyph extends View {
     /** WMO weather code (as Open-Meteo reports it) and whether it's daytime. */
     void set(int wmo, boolean isDay) { code = wmo; day = isDay; invalidate(); }
 
+    static int displayTemp(int tempC, boolean fahrenheit) {
+        return fahrenheit ? (int) Math.round(tempC * 9.0 / 5.0 + 32.0) : tempC;
+    }
+
+    static String formatTemp(int tempC, boolean fahrenheit) {
+        return fahrenheit ? (displayTemp(tempC, true) + "\u00b0F") : (tempC + "\u00b0");
+    }
+
     static String describe(int c) {
         if (c == 0) return "Clear";
         if (c == 1) return "Mostly clear";

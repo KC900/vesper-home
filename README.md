@@ -2,9 +2,9 @@
 
 An ad-free, movie-first home screen for Android TV, built and tested on my **NVIDIA Shield TV Pro**. Full-screen artwork, frosted glass controls, a small dock for your own apps, and zero sponsored rows. Uses [TMDB](https://www.themoviedb.org) for artwork/metadata and pairs nicely with [Nuvio](https://nuvio.tv) (works fine without it too).
 
-The launcher itself (`launcher/`) is ~300 KB of plain Java and Android SDK with no Gradle. The repo also includes Mac and Windows scripts for installing over ADB and cleaning up the Shield.
+The launcher itself (`launcher/`) is ~330 KB of plain Java and Android SDK with no Gradle. The repo also includes Mac and Windows scripts for installing over ADB and cleaning up the Shield — or you can install straight on the TV with no computer using the built-in Phone QR setup.
 
-**v1.0.0** · MIT licence · no account, no telemetry
+**v1.1.0** · Downloader code: **`4975548`** · MIT licence · no account, no telemetry
 
 ![Vesper Home](screenshots/v4-home.png)
 
@@ -41,8 +41,8 @@ Everything from the original kit that's still useful (the optional Live TV guide
 
 ### Home & browsing
 - **Full-screen spotlight** with official TMDB title logos, cycling through trending, new, popular, and "Because you watched…" picks. Left/Right on **More info** steps through titles; auto-rotation pauses whenever you're in the dock so art doesn't shift under you.
-- **Floating Cinema Dock** for up to 6 apps, plus a Live TV tile (which plays a muted live channel if you set up the Live TV addon) and All apps. Long-press any app to move it left/right, remove it, hide it, or open App info. Removing an app leaves it gone instead of pulling in random stand-ins.
-- **Sliding shelves** (press Down from the dock): **Continue watching** synced live from Nuvio Arc (with time left, "done by", and kids' titles tucked at the end), your **Watchlist** (with progress bars), and **21 streaming service pages** (Netflix, Apple TV+, Prime Video, Disney+, HBO Max, Hulu, Criterion, MUBI, Crunchyroll, and more).
+- **Floating Cinema Dock** for up to 6 apps, plus a Live TV tile (which plays a muted live channel if you set up the Live TV addon) and All apps. Long-press any app to move it left/right, remove it, hide it, reset a custom icon, or open App info. Removing an app leaves it gone instead of pulling in random stand-ins.
+- **Sliding shelves** (press Down from the dock): **Continue watching** synced live from Nuvio / Nuvio Arc / Nuvio KE / Nuvio Enhanced / any `nuvio://` fork (with time left, "done by", and kids' titles tucked at the end), your **Watchlist** (with progress bars), and **21 streaming service pages** (Netflix, Apple TV+, Prime Video, Disney+, HBO Max, Hulu, Criterion, MUBI, Crunchyroll, and more).
 - **Details & person pages**: click any title for its logo, rating, runtime, expandable synopsis, YouTube trailers, **More like this**, and clickable cast + director pages with full filterable filmographies (`All / Movies / Series / Directing`). Back always takes you right back where you were.
 - **Voice & keyboard search** across films, series, actors, directors, and installed apps. Voice listens directly inside the search sheet so it works properly on Android TV 11 (where the system voice popup doesn't hand results back cleanly).
 
@@ -50,7 +50,7 @@ Everything from the original kit that's still useful (the optional Live TV guide
 - **Liquid glass UI** with **8 themes** (Ember, Veil, Aurora, Haze, Glacier, Bloom, Mono, Gilded) and optional artwork-matched accents.
 - **Atmosphere** (optional): subtle snow, rain, autumn leaves, cosy embers, or cinema-night effects that can follow your local weather or a fixed mood.
 - **Evening mode** (dims and warms artwork after sunset), **Ambient mode** (idle screensaver with rotating cinema stills, off by default), and a **Sleep timer** with a live countdown chip (`+15m / +30m / Cancel`).
-- **Paged Settings drawer** right on the TV — poster labels, edge margin, 12/24h clock, classic vs dock layout, spotlight filters, and device tweaks.
+- **Paged Settings drawer** right on the TV — poster labels, edge margin, 12/24h clock, °C/°F weather, classic vs dock layout, spotlight filters, custom app icons (via phone QR upload), and device tweaks.
 
 ### Shield fixes
 - **Home button that actually behaves:** an accessibility service catches Home so it always opens Vesper (it never reads screen content), while keeping **double-press for recent apps** and **hold for All apps** — both of which most custom launchers lose.
@@ -66,11 +66,19 @@ Everything from the original kit that's still useful (the optional Live TV guide
 ## Install
 
 You'll need:
-- An Android TV 8+ device with **Network debugging** enabled (on Shield: *Settings → Device Preferences → About → click Build 7 times*, then *Developer options → Network debugging*).
+- An Android TV 8+ / Google TV device.
 - A free [TMDB API key](https://www.themoviedb.org/settings/api) for artwork, logos, details, and search.
-- *(Optional)* [Nuvio Arc](https://nuvio.tv) for Continue watching and playback.
+- *(Optional)* [Nuvio](https://nuvio.tv) (or a fork such as **Nuvio Arc**, **Nuvio KE**, **Nuvio One**, or **Nuvio Enhanced**) for Continue watching and playback.
 
-### Mac (what I use)
+### Directly on the TV (no computer needed)
+1. Open **Downloader by AFTVnews** on your TV and enter code **`4975548`** *(or grab `VesperHome.apk` from **Releases → latest**)* and install it.
+2. Open **Vesper Home → Settings → Phone setup & icons** and scan the QR code with your phone (same Wi-Fi).
+3. Paste your free **TMDB API key** (and optionally upload **custom app icons** or add a Live TV URL / NextDNS ID) and tap **Save**.
+4. To make the remote's Home button open Vesper, open **Settings → Device & Live TV → Home button (Accessibility)** and enable **Vesper Home** (or turn on *Network debugging* in Developer options and use **Home screen** in Vesper Settings).
+5. In **Settings → Apps & sources**, pick your Nuvio app/fork (Auto detects installed forks automatically) and tap **Nuvio connection** to allow reading TV home rows.
+
+### Mac (ADB toolkit — what I use)
+*(Needs **Network debugging** enabled on Shield: Settings → Device Preferences → About → click Build 7 times → Developer options → Network debugging.)*
 1. Install ADB (no JDK or Android SDK needed):
    ```bash
    brew install --cask android-platform-tools
@@ -144,6 +152,7 @@ No accounts, no analytics, no crash reporting. Network requests Vesper makes (or
 - **Android system speech recognition** (`SpeechRecognizer`) when you use voice search — depending on your TV's speech provider (Google on Shield), voice audio may be transmitted to remote servers for transcription.
 - Your own **Live TV worker** (plus the upstream channel data on GitHub if you open the Live TV guide) and **NextDNS**, only if you configure them.
 - Public image hosts for service tiles (GitHub, Wikimedia, Tumblr, Dribbble), and YouTube/SmartTube when you open a trailer.
+- **Phone setup & custom icons** runs a temporary HTTP server strictly on your local Wi-Fi while the QR dialog is open (protected by a fresh random session token, shut down immediately when you press Done, never touches external servers).
 
 Continue watching originates locally from Android's TV provider (where Nuvio writes it), and those watched titles are queried against TMDB for matching metadata and artwork.
 

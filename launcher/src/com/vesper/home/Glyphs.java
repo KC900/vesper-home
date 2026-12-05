@@ -145,7 +145,8 @@ final class Glyphs {
 
     static Drawable appIcon(Context ctx, String pkg, int size) {
         try {
-            Drawable d = ctx.getPackageManager().getApplicationIcon(pkg);
+            Drawable d = Apps.loadCustomIcon(ctx, pkg);
+            if (d == null) d = ctx.getPackageManager().getApplicationIcon(pkg);
             d.setBounds(0, 0, size, size);
             return d;
         } catch (Throwable notInstalled) {

@@ -9,11 +9,16 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.widget.Toast;
 
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -42,7 +47,7 @@ final class Apps {
     private static final Set<String> HIDDEN = new HashSet<>();
     /** Default order before the launcher has learned what you use. */
     static final String[] SEED = {
-            "com.nuvio.tv.test", "com.nuvio.tv", "com.netflix.ninja", "com.amazon.amazonvideo.livingroom",
+            "com.nuvio.tv.test", "com.nuvio.tv", "com.nuvio.tv.ke", "com.nuvio.enhanced", "com.netflix.ninja", "com.amazon.amazonvideo.livingroom",
             "com.disney.disneyplus", "com.apple.atve.androidtv.appletv", "com.google.android.youtube.tv",
             "com.stremio.one", "com.spotify.tv.android", "com.plexapp.android", "org.jellyfin.androidtv",
             "in.startv.hotstar", "com.crunchyroll.crunchyroid", "com.apple.android.music", "com.aspiro.tidal",
@@ -50,7 +55,8 @@ final class Apps {
             "com.redphx.betterxc", "net.gtvbox.videoplayer", "com.google.android.videos"};
 
     static {
-        String[] watch = {"com.nuvio.tv.test", "com.nuvio.tv", "com.google.android.youtube.tv", "com.amazon.amazonvideo.livingroom",
+        String[] watch = {"com.nuvio.tv.test", "com.nuvio.tv", "com.nuvio.tv.ke", "com.nuvio.enhanced",
+                "com.google.android.youtube.tv", "com.amazon.amazonvideo.livingroom",
                 "in.startv.hotstar", "com.crunchyroll.crunchyroid", "com.fancode.tv", "com.stremio.one",
                 "com.google.android.videos", "com.ted.android.tv", "net.gtvbox.videoplayer", "com.netflix.ninja",
                 "com.graymatrix.did", "com.sonyliv", "com.jio.jioplay.tv", "com.disney.disneyplus",
@@ -104,11 +110,18 @@ final class Apps {
         a.label = l == null ? pkg : l.toString();
         if ("com.xgimi.atmosphere".equals(pkg)) a.label = "XGIMI Wall";
         if ("com.android.tv.settings".equals(pkg)) a.label = "Settings";
-        try { a.banner = ri.activityInfo.loadBanner(pm); } catch (Throwable ignored) {}
-        if (a.banner == null) {
-            try { a.banner = pm.getApplicationBanner(pkg); } catch (Throwable ignored) {}
+        Bitmap custom = loadCustomIconBitmap(c, pkg);
+        if (custom != null) {
+            BitmapDrawable cd = new BitmapDrawable(c.getResources(), custom);
+            a.icon = cd;
+            a.banner = custom.getWidth() > custom.getHeight() * 1.45f ? cd : null;
+        } else {
+            try { a.banner = ri.activityInfo.loadBanner(pm); } catch (Throwable ignored) {}
+            if (a.banner == null) {
+                try { a.banner = pm.getApplicationBanner(pkg); } catch (Throwable ignored) {}
+            }
+            try { a.icon = ri.loadIcon(pm); } catch (Throwable ignored) {}
         }
-        try { a.icon = ri.loadIcon(pm); } catch (Throwable ignored) {}
         a.category = prefs.getString("cat_" + pkg, null);
         if (a.category == null) a.category = guess(ri.activityInfo.applicationInfo, pkg);
         a.color = dominant(a.icon);
@@ -116,6 +129,7 @@ final class Apps {
     }
 
     static String guess(ApplicationInfo ai, String pkg) {
+        if (pkg != null && pkg.startsWith("com.nuvio.")) return WATCH;
         String k = KNOWN.get(pkg);
         if (k != null) return k;
         if (ai != null) {
@@ -315,6 +329,117 @@ final class Apps {
             return true;
         } catch (Throwable t) {
             return false;
+        }
+    }
+
+    static File customIconFile(Context c, String pkg) {
+        if (c == null || !U.isValidPackageName(pkg)) return null;
+        return new File(new File(c.getFilesDir(), "icons"), pkg + ".png");
+    }
+
+    static boolean hasCustomIcon(Context c, String pkg) {
+        File f = customIconFile(c, pkg);
+        return f != null && f.isFile() && f.length() > 0;
+    }
+
+    static Bitmap loadCustomIconBitmap(Context c, String pkg) {
+        File f = customIconFile(c, pkg);
+        if (f == null || !f.isFile()) return null;
+        try { return BitmapFactory.decodeFile(f.getPath()); } catch (Throwable ignored) { return null; }
+    }
+
+    static Drawable loadCustomIcon(Context c, String pkg) {
+        Bitmap b = loadCustomIconBitmap(c, pkg);
+        return b == null ? null : new BitmapDrawable(c.getResources(), b);
+    }
+
+    /** Scales and saves a user-uploaded PNG/JPG/WebP into private app storage (icons/<pkg>.png), then refreshes UI. */
+    static boolean saveCustomIcon(Context c, String pkg, byte[] raw) {
+        if (c == null || !U.isValidPackageName(pkg) || raw == null || raw.length == 0 || raw.length > 5 * 1024 * 1024) {
+            return false;
+        }
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(raw, 0, raw.length, bounds);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return false;
+            int sample = 1;
+            int maxDim = Math.max(bounds.outWidth, bounds.outHeight);
+            while (maxDim / sample > 512) sample *= 2;
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = sample;
+            opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            Bitmap decoded = BitmapFactory.decodeByteArray(raw, 0, raw.length, opts);
+            if (decoded == null) return false;
+            Bitmap outBm = decoded;
+            int w = decoded.getWidth(), h = decoded.getHeight();
+            if (Math.max(w, h) > 256) {
+                float scale = 256f / Math.max(w, h);
+                int nw = Math.max(1, Math.round(w * scale));
+                int nh = Math.max(1, Math.round(h * scale));
+                outBm = Bitmap.createScaledBitmap(decoded, nw, nh, true);
+                if (outBm != decoded) decoded.recycle();
+            }
+            File target = customIconFile(c, pkg);
+            File dir = target.getParentFile();
+            if (dir != null && !dir.exists() && !dir.mkdirs()) return false;
+            File tmp = new File(dir, pkg + ".tmp");
+            try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                if (!outBm.compress(Bitmap.CompressFormat.PNG, 100, fos)) {
+                    tmp.delete();
+                    return false;
+                }
+            } finally {
+                outBm.recycle();
+            }
+            if (!tmp.renameTo(target)) {
+                tmp.delete();
+                return false;
+            }
+            bumpIconRev(c);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    static void clearCustomIcon(Context c, String pkg) {
+        File f = customIconFile(c, pkg);
+        if (f != null && f.exists()) f.delete();
+        bumpIconRev(c);
+    }
+
+    private static void bumpIconRev(Context c) {
+        SharedPreferences p = U.prefs(c);
+        p.edit().putInt(U.P_ICON_REV, p.getInt(U.P_ICON_REV, 0) + 1).apply();
+    }
+
+    /** Encodes the app's current icon (custom or stock) as a small PNG for the Phone Setup page. */
+    static byte[] iconPngBytes(Context c, String pkg) {
+        if (c == null || !U.isValidPackageName(pkg)) return null;
+        try {
+            Drawable d = loadCustomIcon(c, pkg);
+            if (d == null) d = c.getPackageManager().getApplicationIcon(pkg);
+            if (d == null) return null;
+            int sz = 96;
+            Bitmap bm = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888);
+            Canvas cv = new Canvas(bm);
+            int iw = d.getIntrinsicWidth(), ih = d.getIntrinsicHeight();
+            if (iw > 0 && ih > 0 && iw != ih) {
+                float sc = Math.min((float) sz / iw, (float) sz / ih);
+                int dw = Math.max(1, Math.round(iw * sc)), dh = Math.max(1, Math.round(ih * sc));
+                int dx = (sz - dw) / 2, dy = (sz - dh) / 2;
+                d.setBounds(dx, dy, dx + dw, dy + dh);
+            } else {
+                d.setBounds(0, 0, sz, sz);
+            }
+            d.draw(cv);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            bm.compress(Bitmap.CompressFormat.PNG, 90, out);
+            bm.recycle();
+            return out.toByteArray();
+        } catch (Throwable ignored) {
+            return null;
         }
     }
 

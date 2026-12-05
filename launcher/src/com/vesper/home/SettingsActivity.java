@@ -2,6 +2,7 @@ package com.vesper.home;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.AppOpsManager;
 import android.app.usage.StorageStats;
 import android.app.usage.StorageStatsManager;
@@ -9,6 +10,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -16,6 +18,7 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.StatFs;
 import android.provider.Settings;
+import android.text.InputType;
 import android.text.SpannableStringBuilder;
 import android.text.TextUtils;
 import android.text.format.Formatter;
@@ -23,7 +26,9 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -43,6 +48,9 @@ public class SettingsActivity extends Activity {
         if (U.isNetflixButton(e)) return true;
         return super.dispatchKeyEvent(e);
     }
+    private FrameLayout rootView, phoneOverlay;
+    private View phoneReturnFocus;
+    private PhoneSetup phoneSetup;
     private LinearLayout list;
     private GlassMenu glassMenu;
     private final List<Runnable> refreshers = new ArrayList<>();
@@ -66,6 +74,7 @@ public class SettingsActivity extends Activity {
         registerValueGlyphs();
 
         FrameLayout root = new FrameLayout(this);
+        rootView = root;
         View dim = Ui.gradient(this, GradientDrawable.Orientation.RIGHT_LEFT, 0x3304060B, 0x1604060B, 0x0004060B);
         root.addView(dim, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
 
@@ -131,6 +140,7 @@ public class SettingsActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        if (phoneOverlay != null) { closePhoneSetup(); return; }
         if (glassMenu != null && glassMenu.handleBack()) return;
         if (!"main".equals(page)) {
             page = "main";
@@ -139,6 +149,11 @@ public class SettingsActivity extends Activity {
             return;
         }
         super.onBackPressed();
+    }
+
+    @Override protected void onDestroy() {
+        closePhoneSetup();
+        super.onDestroy();
     }
 
     @Override protected void onResume() {
@@ -179,7 +194,9 @@ public class SettingsActivity extends Activity {
             choice("Change title every", U.P_HERO_SECS, 12,
                     new int[] {8, 12, 20, 30, 60}, new String[] {"8 s", "12 s", "20 s", "30 s", "1 min"});
             action("Apps & sources", () -> Glyphs.with(Glyphs.appIcon(this, U.nuvioPkg(this), U.s(15)),
-                    U.NUVIO_ARC.equals(U.nuvioPkg(this)) ? "Nuvio Arc" : "Nuvio"), () -> openPage("sources", "Apps & sources"));
+                    U.nuvioLabel(this, U.nuvioPkg(this))), () -> openPage("sources", "Apps & sources"));
+            action("Phone setup & icons", "Scan a QR code on your phone to paste your TMDB key or upload custom app icons",
+                    () -> TextUtils.isEmpty(prefs.getString("tmdb_key", "")) ? "Set up TMDB" : "QR \u203a", this::showPhoneSetup);
             action("Device & Live TV", () -> "\u203a", () -> openPage("device", "Device & Live TV"));
             action("Storage", "Free up space: clear app caches and see which apps take the most room",
                     () -> Formatter.formatShortFileSize(this, freeBytes()) + " free", () -> {
@@ -191,8 +208,17 @@ public class SettingsActivity extends Activity {
         } else if ("appearance".equals(page)) {
             buildAppearance();
         } else if ("sources".equals(page)) {
+            section("SETUP & ICONS");
+            action("Setup from phone (QR)", "Paste your TMDB key, Live TV URL, NextDNS ID, or upload custom app icons over Wi-Fi",
+                    () -> "QR \u203a", this::showPhoneSetup);
+            action("TMDB API key", "Free v3 API key for artwork, logos, details and search",
+                    () -> {
+                        String m = PhoneSetup.maskSecret(prefs.getString("tmdb_key", ""));
+                        return m.isEmpty() ? "Not set" : m;
+                    }, this::editTmdbOnTv);
             section("NUVIO");
-            action("Nuvio app", this::nuvioChoiceLabel, this::nextNuvioChoice);
+            action("Nuvio app", "Switch between Auto and any installed Nuvio app or fork (Arc, KE, One, Enhanced, etc.)",
+                    this::nuvioChoiceLabel, this::nextNuvioChoice);
             toggle("Fill in from other apps", "Add available titles from YouTube, Prime Video and other apps", U.P_HERO_FILL, true);
             buildNuvioStatus();
             section("APPS & SERVICES");
@@ -238,11 +264,13 @@ public class SettingsActivity extends Activity {
         toggle("Colours from artwork", "Subtle artwork colour across the glass and section labels", "art_colours", true);
         toggle("Brighter service backdrops", "Show service poster walls with a lighter shade", U.P_BRIGHT_SVC, false);
         toggle("Weather", "Temperature next to the clock", "weather", true);
+        final View tempUnit = boolChoice("Temperature", "Choose Celsius (\u00b0C) or Fahrenheit (\u00b0F) for weather", U.P_TEMP_F, false, "\u00b0C", "\u00b0F");
         toggle("Evening mode", "After sunset the artwork dims and warms and the spotlight slows down", "evening", true);
         final View ambientArt = toggle("Art-Frame backdrop rotation", "In Ambient mode, crossfade cinema stills every 60 seconds", U.P_AMBIENT_ART, true);
         final View ambientClock = toggle("Clock in ambient mode", "A dimmed, gently shifting clock and weather while idle", U.P_AMBIENT_CLOCK, true);
         refreshers.add(() -> {
             appsFirst.setVisibility(prefs.getBoolean(U.P_CINEMA_DOCK, true) ? View.GONE : View.VISIBLE);
+            tempUnit.setVisibility(prefs.getBoolean("weather", true) ? View.VISIBLE : View.GONE);
             boolean ambient = prefs.getInt(U.P_AMBIENT_MIN, 0) > 0;
             ambientArt.setVisibility(ambient ? View.VISIBLE : View.GONE);
             ambientClock.setVisibility(ambient ? View.VISIBLE : View.GONE);
@@ -338,6 +366,13 @@ public class SettingsActivity extends Activity {
         action("Install Live TV in Nuvio", "Adds the addon with the TV GUIDE link to the Nuvio profile in use", () -> "\u203a", this::installLiveTv);
 
         section("GENERAL");
+        action("Home button (Accessibility)", "Turn on Vesper Home under Accessibility so the remote Home button opens Vesper (no PC needed)",
+                () -> hasAccessibilityService(currentA11y(), getPackageName(), getPackageName() + ".HomeButtonService") && a11yEnabled() ? "On" : "Open \u203a",
+                () -> {
+                    if (!Apps.start(this, new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))) {
+                        Apps.start(this, new Intent(Settings.ACTION_SETTINGS));
+                    }
+                });
         choice("Ambient mode after", "Set to Never to let your Shield launch Aerial Views directly", U.P_AMBIENT_MIN, 0,
                 new int[] {0, 5, 10, 20, 30}, new String[] {"Never", "5 min", "10 min", "20 min", "30 min"});
         action("Network", "Wi-Fi and Ethernet settings", () -> "\u203a", () -> {
@@ -387,17 +422,184 @@ public class SettingsActivity extends Activity {
 
     private String nuvioChoiceLabel() {
         String p = prefs.getString(U.P_NUVIO_PKG, "");
-        if (U.NUVIO_ARC.equals(p)) return "Nuvio Arc";
-        if (U.NUVIO_STD.equals(p)) return "Nuvio";
-        return "Auto (" + (U.NUVIO_ARC.equals(U.nuvioPkg(this)) ? "Nuvio Arc" : "Nuvio") + ")";
+        if (!TextUtils.isEmpty(p)) return U.nuvioLabel(this, p);
+        return "Auto (" + U.nuvioLabel(this, U.nuvioPkg(this)) + ")";
     }
 
     private void nextNuvioChoice() {
-        String p = prefs.getString(U.P_NUVIO_PKG, "");
-        String next = p.isEmpty() ? U.NUVIO_ARC : U.NUVIO_ARC.equals(p) ? U.NUVIO_STD : "";
+        List<String> choices = new ArrayList<>();
+        choices.add(""); // Auto
+        for (String pkg : U.installedNuvioPkgs(this)) {
+            if (!choices.contains(pkg)) choices.add(pkg);
+        }
+        if (choices.size() == 1) { // nothing installed yet: keep standard presets browsable
+            choices.add(U.NUVIO_ARC);
+            choices.add(U.NUVIO_STD);
+            choices.add(U.NUVIO_KE);
+        }
+        String cur = prefs.getString(U.P_NUVIO_PKG, "");
+        int idx = choices.indexOf(cur);
+        String next = choices.get((idx + 1) % choices.size());
         prefs.edit().putString(U.P_NUVIO_PKG, next).apply();
         U.clearNuvioCache();
         updateConnectionStatus();
+    }
+
+    // ------------------------------------------------------------------ phone QR setup & on-TV TMDB entry
+
+    private void showPhoneSetup() {
+        closePhoneSetup();
+        phoneSetup = new PhoneSetup(this, msg -> {
+            Toast.makeText(getApplicationContext(), msg, Toast.LENGTH_SHORT).show();
+            if (!isFinishing() && !isDestroyed()) {
+                if (phoneStatusText != null) phoneStatusText.setText("\u2713  " + msg);
+                for (Runnable r : refreshers) r.run();
+            }
+        });
+        String url = phoneSetup.start();
+        if (url == null) {
+            Toast.makeText(this, "Connect this TV to Wi-Fi or Ethernet first", Toast.LENGTH_LONG).show();
+            editTmdbOnTv();
+            return;
+        }
+        Bitmap qr;
+        try {
+            qr = QrCode.toBitmap(url, V.dp(176));
+        } catch (Throwable e) {
+            closePhoneSetup();
+            editTmdbOnTv();
+            return;
+        }
+
+        phoneReturnFocus = getCurrentFocus();
+        for (int i = 0; i < rootView.getChildCount(); i++) {
+            View ch = rootView.getChildAt(i);
+            if (ch instanceof ViewGroup) ((ViewGroup) ch).setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        }
+        final FrameLayout ov = new FrameLayout(this);
+        ov.setBackgroundColor(0xB805070C);
+        ov.setClickable(true);
+        ov.setOnClickListener(v -> closePhoneSetup());
+
+        LinearLayout card = U.col(this);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.setPadding(V.dp(24), V.dp(20), V.dp(24), V.dp(20));
+        GradientDrawable cardBg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[] {0xF2161B28, 0xF20C0F18});
+        cardBg.setCornerRadius(V.dpf(22));
+        cardBg.setStroke(Math.max(1, V.dp(1)), 0x45FFFFFF);
+        card.setBackground(cardBg);
+
+        TextView title = V.text(this, "Setup from your phone", 15f, 700, V.TEXT);
+        card.addView(title, U.llp(U.WRAP, U.WRAP, 0, 0, 0, 4));
+        TextView sub = V.text(this, "Scan with your phone camera (same Wi-Fi) to paste your TMDB key or upload custom app icons",
+                10.5f, 400, U.alpha(V.TEXT, 0.75f));
+        sub.setGravity(Gravity.CENTER);
+        card.addView(sub, U.llp(U.MATCH, U.WRAP, 0, 0, 0, 14));
+
+        FrameLayout qrWrap = new FrameLayout(this);
+        qrWrap.setPadding(V.dp(10), V.dp(10), V.dp(10), V.dp(10));
+        qrWrap.setBackground(V.shape(0xFFFFFFFF, 14, 0));
+        ImageView qrImg = new ImageView(this);
+        qrImg.setImageBitmap(qr);
+        qrImg.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        qrWrap.addView(qrImg, new FrameLayout.LayoutParams(V.dp(168), V.dp(168)));
+        card.addView(qrWrap, U.llp(U.WRAP, U.WRAP, 0, 0, 0, 10));
+
+        TextView urlView = V.text(this, url, 10.5f, 600, accent);
+        urlView.setSingleLine(true);
+        card.addView(urlView, U.llp(U.WRAP, U.WRAP, 0, 0, 0, 6));
+
+        phoneStatusText = V.text(this, "Waiting for phone\u2026 (closes automatically when you press Done)",
+                9.5f, 400, U.alpha(V.TEXT, 0.68f));
+        phoneStatusText.setGravity(Gravity.CENTER);
+        card.addView(phoneStatusText, U.llp(U.MATCH, U.WRAP, 0, 0, 0, 14));
+
+        LinearLayout btns = U.row(this);
+        btns.setGravity(Gravity.CENTER);
+        TextView doneBtn = modalButton("Done", this::closePhoneSetup);
+        TextView tvBtn = modalButton("Type TMDB key on TV", () -> { closePhoneSetup(); editTmdbOnTv(); });
+        btns.addView(doneBtn, U.llp(U.WRAP, U.WRAP, 0, 0, 10, 0));
+        btns.addView(tvBtn, U.llp(U.WRAP, U.WRAP, 0, 0, 0, 0));
+        card.addView(btns, U.llp(U.WRAP, U.WRAP, 0, 0, 0, 0));
+
+        ov.addView(card, new FrameLayout.LayoutParams(V.dp(460), U.WRAP, Gravity.CENTER));
+        float top = 0f;
+        for (int i = 0; i < rootView.getChildCount(); i++) top = Math.max(top, rootView.getChildAt(i).getZ());
+        ov.setOutlineProvider(null);
+        ov.setTranslationZ(top + 2f);
+        rootView.addView(ov, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+        ov.bringToFront();
+        phoneOverlay = ov;
+        doneBtn.post(doneBtn::requestFocus);
+    }
+
+    private TextView phoneStatusText;
+
+    private TextView modalButton(String label, final Runnable onClick) {
+        final TextView b = V.text(this, label, 11.5f, 600, U.alpha(V.TEXT, 0.88f));
+        b.setPadding(V.dp(16), V.dp(9), V.dp(16), V.dp(9));
+        b.setFocusable(true);
+        b.setFocusableInTouchMode(true);
+        final GradientDrawable idle = V.shape(0x18FFFFFF, 12, 0);
+        idle.setStroke(Math.max(1, V.dp(0.8f)), 0x28FFFFFF);
+        b.setBackground(idle);
+        b.setOnFocusChangeListener((v, has) -> {
+            if (has) {
+                GradientDrawable foc = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[] {0x2AFFFFFF, 0x700C1018});
+                foc.setCornerRadius(V.dpf(12));
+                foc.setStroke(Math.max(1, V.dp(1.5f)), V.FOCUS);
+                b.setBackground(foc);
+                b.setTextColor(V.TEXT);
+            } else {
+                b.setBackground(idle);
+                b.setTextColor(U.alpha(V.TEXT, 0.88f));
+            }
+        });
+        b.setOnClickListener(v -> onClick.run());
+        return b;
+    }
+
+    private void closePhoneSetup() {
+        if (phoneSetup != null) { phoneSetup.stop(); phoneSetup = null; }
+        phoneStatusText = null;
+        if (phoneOverlay != null) {
+            if (phoneOverlay.getParent() == rootView) rootView.removeView(phoneOverlay);
+            phoneOverlay = null;
+            for (int i = 0; i < rootView.getChildCount(); i++) {
+                View ch = rootView.getChildAt(i);
+                if (ch instanceof ViewGroup) ((ViewGroup) ch).setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+            }
+        }
+        if (phoneReturnFocus != null && phoneReturnFocus.isAttachedToWindow()) {
+            final View rf = phoneReturnFocus;
+            phoneReturnFocus = null;
+            rf.post(rf::requestFocus);
+        } else {
+            phoneReturnFocus = null;
+        }
+    }
+
+    private void editTmdbOnTv() {
+        final EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        input.setHint("Paste your TMDB v3 API key");
+        input.setText(prefs.getString("tmdb_key", ""));
+        input.setSelection(input.getText().length());
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("TMDB API key")
+                .setMessage("Tip: Setup from phone (QR) is much faster than typing with a remote.")
+                .setView(input)
+                .setPositiveButton("Save", (d, w) -> {
+                    String key = input.getText().toString().trim();
+                    prefs.edit().putString("tmdb_key", key).apply();
+                    Toast.makeText(this, key.isEmpty() ? "TMDB key cleared" : "TMDB key saved", Toast.LENGTH_SHORT).show();
+                    for (Runnable r : refreshers) r.run();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     // ------------------------------------------------------------------ pieces
@@ -484,6 +686,36 @@ public class SettingsActivity extends Activity {
             int idx = indexOf(values, prefs.getInt(key, def));
             int n = (idx + dir + values.length) % values.length;
             prefs.edit().putInt(key, values[n]).apply();
+            for (Runnable r : refreshers) r.run();
+            return true;
+        });
+        refresh.run();
+        return row;
+    }
+
+    private View boolChoice(String title, String subtitle, final String key, final boolean def, final String offLabel, final String onLabel) {
+        final LinearLayout row = rowBase(title, subtitle);
+        final TextView val = settingsText(this, "", 13.5f, 0xCCFFFFFF, U.MED);
+        val.setSingleLine(true);
+        val.setGravity(Gravity.CENTER);
+        val.setPadding(U.s(6), 0, 0, 0);
+        row.addView(val, U.llp(U.WRAP, U.WRAP, 14, 0, 0, 0));
+        final Runnable refresh = () -> {
+            boolean on = prefs.getBoolean(key, def);
+            boolean focused = row.hasFocus();
+            String lab = on ? onLabel : offLabel;
+            val.setText(focused ? "\u2039  " + lab + "  \u203a" : lab);
+            val.setTextColor(focused ? 0xFFFFFFFF : 0xCCFFFFFF);
+        };
+        refreshers.add(refresh);
+        focusStyle(row, val);
+        View.OnFocusChangeListener base = row.getOnFocusChangeListener();
+        row.setOnFocusChangeListener((v, has) -> { base.onFocusChange(v, has); refresh.run(); });
+        row.setOnKeyListener((v, code, e) -> {
+            if (e.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (code != KeyEvent.KEYCODE_DPAD_RIGHT && code != KeyEvent.KEYCODE_DPAD_LEFT
+                    && code != KeyEvent.KEYCODE_DPAD_CENTER && code != KeyEvent.KEYCODE_ENTER) return false;
+            prefs.edit().putBoolean(key, !prefs.getBoolean(key, def)).apply();
             for (Runnable r : refreshers) r.run();
             return true;
         });
@@ -717,7 +949,7 @@ public class SettingsActivity extends Activity {
                 connectionLoading = false;
                 if (isFinishing() || isDestroyed()) return;
                 if (!pkg.equals(U.nuvioPkg(this))) { updateConnectionStatus(); return; }
-                String app = U.NUVIO_ARC.equals(pkg) ? "Nuvio Arc" : "Nuvio";
+                String app = U.nuvioLabel(this, pkg);
                 int count = Math.max(result.nuvioPicks, result.nuvioContinue);
                 connectionReady = result.error == null && count > 0;
                 connectionDetail = "permission".equals(result.error) ? "Select to allow reading the TV home rows"
@@ -750,7 +982,7 @@ public class SettingsActivity extends Activity {
         labelFns.put(U.P_ATMOSPHERE, (v, lab) -> {
             if (v != AtmosphereView.MODE_LIVE_WEATHER || !prefs.contains("wx_temp")) return lab;
             return Glyphs.with(Glyphs.weather(this, prefs.getInt("wx_code", 0), prefs.getBoolean("wx_day", true), U.s(15)),
-                    "Live  \u00b7  " + prefs.getInt("wx_temp", 0) + "\u00b0");
+                    "Live  \u00b7  " + U.formatTemp(this, prefs.getInt("wx_temp", 0)));
         });
         labelFns.put(U.P_POSTER_LABELS, (v, lab) -> Glyphs.with(Glyphs.poster(g, 0xCCFFFFFF), lab));
         labelFns.put(U.P_SPOT_MIN_RATING, (v, lab) -> v <= 0 ? "Any"

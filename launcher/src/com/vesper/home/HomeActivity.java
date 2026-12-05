@@ -449,6 +449,10 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         } else if ("weather".equals(key)) {
             weatherAt = 0;
             loadWeather();
+        } else if (U.P_TEMP_F.equals(key)) {
+            if (prefs.getBoolean("weather", true) && prefs.contains("wx_temp")) {
+                showWeather(prefs.getInt("wx_code", 0), prefs.getBoolean("wx_day", true), prefs.getInt("wx_temp", 0));
+            }
         } else if (U.P_ATMOSPHERE.equals(key)) {
             updateAtmosphere();
         } else if (U.P_POSTER_LABELS.equals(key)) {
@@ -479,7 +483,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             if (wlRow != null) V.unclip(wlRow);
         } else if (U.P_DOCK_ORDER.equals(key)) {
             fillApps();
-        } else if (key.startsWith("cat_") || key.startsWith("hide_")) {
+        } else if (U.P_ICON_REV.equals(key) || key.startsWith("cat_") || key.startsWith("hide_")) {
             loadApps();
         } else if (key.startsWith("svc_hide_") || key.startsWith("svc_pin_")) {
             fillServices();
@@ -2401,6 +2405,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         final List<String> items = new ArrayList<>();
         if (canMove) items.add("Move left or right");
         items.add(inDock ? (cinemaDock ? "Remove from dock" : "Unpin from Home") : (cinemaDock ? "Add to dock" : "Pin to Home"));
+        if (Apps.hasCustomIcon(this, a.pkg)) items.add("Reset custom icon");
         items.add("Hide app");
         items.add("App info");
         glassMenu.show(a.label, items.toArray(new String[0]), which -> {
@@ -2419,6 +2424,9 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
                 }
                 dock.add(a.pkg);
                 Apps.saveDock(this, dock);
+            } else if (pick.startsWith("Reset custom")) {
+                Apps.clearCustomIcon(this, a.pkg);
+                android.widget.Toast.makeText(this, "Restored default icon for " + a.label, android.widget.Toast.LENGTH_SHORT).show();
             } else if (pick.startsWith("Hide")) {
                 // Hidden apps leave the dock too, and nothing takes their place.
                 int at = dock.indexOf(a.pkg);
@@ -2626,12 +2634,13 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             weatherIcon.set(code, day);
             weatherIcon.setVisibility(View.VISIBLE);
         }
+        String tempStr = U.formatTemp(this, temp);
         if (weatherDivider != null) weatherDivider.setVisibility(View.VISIBLE);
-        if (weatherText != null) weatherText.setText(temp + "°");
+        if (weatherText != null) weatherText.setText(tempStr);
         if (ambientWeatherIcon != null) {
             ambientWeatherIcon.set(code, day);
             ambientWeatherIcon.setVisibility(View.VISIBLE);
-            ambientWeatherText.setText(temp + "°  ·  " + WeatherGlyph.describe(code));
+            ambientWeatherText.setText(tempStr + "  ·  " + WeatherGlyph.describe(code));
         }
     }
 
