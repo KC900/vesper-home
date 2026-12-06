@@ -212,6 +212,8 @@ public class SettingsActivity extends Activity {
                     new int[] {0, 60, 65, 70, 75}, new String[] {"Any", "6.0+ \u2605", "6.5+ \u2605", "7.0+ \u2605", "7.5+ \u2605"});
             choice("Change title every", U.P_HERO_SECS, 12,
                     new int[] {8, 12, 20, 30, 60}, new String[] {"8 s", "12 s", "20 s", "30 s", "1 min"});
+            choice("New titles every", "How often the spotlight picks a fresh batch of titles", U.P_SPOT_REFRESH, 360,
+                    new int[] {60, 180, 360, 720, 1440}, new String[] {"1 hour", "3 hours", "6 hours", "12 hours", "Daily"});
             action("Apps & sources", () -> Glyphs.with(Glyphs.appIcon(this, U.nuvioPkg(this), U.s(15)),
                     U.nuvioLabel(this, U.nuvioPkg(this))), () -> openPage("sources", "Apps & sources"));
             action("Phone setup & icons", "Scan a QR code on your phone to paste your TMDB key or upload custom icons",
@@ -288,12 +290,16 @@ public class SettingsActivity extends Activity {
         toggle("Brighter service backdrops", "Show service poster walls with a lighter shade", U.P_BRIGHT_SVC, false);
         toggle("Weather", "Temperature next to the clock", "weather", true);
         final View tempUnit = boolChoice("Temperature", "Choose Celsius (\u00b0C) or Fahrenheit (\u00b0F) for weather", U.P_TEMP_F, false, "\u00b0C", "\u00b0F");
+        final View weatherLoc = action("Weather location", "Set your city manually if automatic IP location isn't working, or use Automatic",
+                () -> Weather.locationValue(prefs), this::chooseWeatherLocation);
         toggle("Evening mode", "After sunset the artwork dims and warms and the spotlight slows down", "evening", true);
         final View ambientArt = toggle("Art-Frame backdrop rotation", "In Ambient mode, crossfade cinema stills every 60 seconds", U.P_AMBIENT_ART, true);
         final View ambientClock = toggle("Clock in ambient mode", "A dimmed, gently shifting clock and weather while idle", U.P_AMBIENT_CLOCK, true);
         refreshers.add(() -> {
             appsFirst.setVisibility(prefs.getBoolean(U.P_CINEMA_DOCK, true) ? View.GONE : View.VISIBLE);
-            tempUnit.setVisibility(prefs.getBoolean("weather", true) ? View.VISIBLE : View.GONE);
+            boolean wxOn = prefs.getBoolean("weather", true);
+            tempUnit.setVisibility(wxOn ? View.VISIBLE : View.GONE);
+            weatherLoc.setVisibility(wxOn ? View.VISIBLE : View.GONE);
             boolean ambient = prefs.getInt(U.P_AMBIENT_MIN, 0) > 0;
             ambientArt.setVisibility(ambient ? View.VISIBLE : View.GONE);
             ambientClock.setVisibility(ambient ? View.VISIBLE : View.GONE);
@@ -647,11 +653,26 @@ public class SettingsActivity extends Activity {
 
     private void showPhoneSetup() {
         closePhoneSetup();
-        phoneSetup = new PhoneSetup(this, msg -> {
-            Toast.makeText(getApplicationContext(), msg, Toast.LENGTH_SHORT).show();
-            if (!isFinishing() && !isDestroyed()) {
-                if (phoneStatusText != null) phoneStatusText.setText("\u2713  " + msg);
-                for (Runnable r : refreshers) r.run();
+        phoneHadConnect = false;
+        phoneHadSave = false;
+        phoneSetup = new PhoneSetup(this, new PhoneSetup.Listener() {
+            @Override public void onEvent(String msg) {
+                phoneHadConnect = true;
+                phoneHadSave = true;
+                if (phoneHintTick != null) { U.MAIN.removeCallbacks(phoneHintTick); phoneHintTick = null; }
+                Toast.makeText(getApplicationContext(), msg, Toast.LENGTH_SHORT).show();
+                if (!isFinishing() && !isDestroyed()) {
+                    if (phoneStatusText != null) phoneStatusText.setText("\u2713  " + msg);
+                    for (Runnable r : refreshers) r.run();
+                }
+            }
+
+            @Override public void onStatus(String status) {
+                phoneHadConnect = true;
+                if (phoneHintTick != null) { U.MAIN.removeCallbacks(phoneHintTick); phoneHintTick = null; }
+                if (!isFinishing() && !isDestroyed() && !phoneHadSave && phoneStatusText != null) {
+                    phoneStatusText.setText("\u2713  Phone connected \u2014 fill in the page on your phone");
+                }
             }
         });
         String url = phoneSetup.start();
@@ -729,10 +750,19 @@ public class SettingsActivity extends Activity {
         rootView.addView(ov, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
         ov.bringToFront();
         phoneOverlay = ov;
+        phoneHintTick = () -> {
+            if (!isFinishing() && !isDestroyed() && phoneStatusText != null && !phoneHadConnect) {
+                phoneStatusText.setText("No phone yet? Use the same Wi-Fi (not guest), turn off mobile data & VPN. "
+                        + "On iPhone Chrome, allow Local Network \u2014 or press Type TMDB key on TV.");
+            }
+        };
+        U.MAIN.postDelayed(phoneHintTick, 45_000L);
         doneBtn.post(doneBtn::requestFocus);
     }
 
     private TextView phoneStatusText;
+    private boolean phoneHadConnect, phoneHadSave;
+    private Runnable phoneHintTick;
 
     private TextView modalButton(String label, final Runnable onClick) {
         final TextView b = V.text(this, label, 11.5f, 600, U.alpha(V.TEXT, 0.88f));
@@ -760,8 +790,11 @@ public class SettingsActivity extends Activity {
     }
 
     private void closePhoneSetup() {
+        if (phoneHintTick != null) { U.MAIN.removeCallbacks(phoneHintTick); phoneHintTick = null; }
         if (phoneSetup != null) { phoneSetup.stop(); phoneSetup = null; }
         phoneStatusText = null;
+        phoneHadConnect = false;
+        phoneHadSave = false;
         if (phoneOverlay != null) {
             if (phoneOverlay.getParent() == rootView) rootView.removeView(phoneOverlay);
             phoneOverlay = null;
@@ -819,6 +852,86 @@ public class SettingsActivity extends Activity {
                             if (!isFinishing() && !isDestroyed()) {
                                 for (Runnable r : refreshers) r.run();
                             }
+                        });
+                    });
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void chooseWeatherLocation() {
+        String[] opts = {"Detect automatically", "Type a city\u2026"};
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Weather location")
+                .setItems(opts, (d, which) -> {
+                    if (which == 0) {
+                        Weather.clearManualCity(prefs);
+                        Toast.makeText(this, "Weather set to Automatic", Toast.LENGTH_SHORT).show();
+                        for (Runnable r : refreshers) r.run();
+                    } else {
+                        editWeatherCityOnTv();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void editWeatherCityOnTv() {
+        final EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        input.setHint("e.g. Ghent, Belgium or Austin, TX");
+        if (prefs.getBoolean("wx_manual", false)) {
+            input.setText(prefs.getString("wx_city", ""));
+            input.setSelection(input.getText().length());
+        }
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Weather city")
+                .setMessage("Enter a city name (optional: add state or country). You can also set this from Phone setup (QR).")
+                .setView(input)
+                .setPositiveButton("Search", (d, w) -> {
+                    final String q = input.getText().toString().trim();
+                    if (q.isEmpty()) return;
+                    Toast.makeText(this, "Searching\u2026", Toast.LENGTH_SHORT).show();
+                    U.IO.execute(() -> {
+                        List<Weather.GeoMatch> found = null;
+                        String err = null;
+                        try {
+                            found = Weather.searchCity(q);
+                        } catch (Throwable t) {
+                            err = "Couldn't reach Open-Meteo right now";
+                        }
+                        final List<Weather.GeoMatch> matches = found;
+                        final String fail = err;
+                        U.MAIN.post(() -> {
+                            if (isFinishing() || isDestroyed()) return;
+                            if (fail != null) {
+                                Toast.makeText(this, fail, Toast.LENGTH_LONG).show();
+                                return;
+                            }
+                            if (matches == null || matches.isEmpty()) {
+                                Toast.makeText(this, "No matching city found", Toast.LENGTH_LONG).show();
+                                return;
+                            }
+                            if (matches.size() == 1) {
+                                Weather.GeoMatch m = matches.get(0);
+                                Weather.saveManualCity(prefs, m);
+                                Toast.makeText(this, "Weather set to " + m.label(), Toast.LENGTH_SHORT).show();
+                                for (Runnable r : refreshers) r.run();
+                                return;
+                            }
+                            String[] labels = new String[matches.size()];
+                            for (int i = 0; i < matches.size(); i++) labels[i] = matches.get(i).label();
+                            new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                                    .setTitle("Pick your city")
+                                    .setItems(labels, (d2, idx) -> {
+                                        Weather.GeoMatch m = matches.get(idx);
+                                        Weather.saveManualCity(prefs, m);
+                                        Toast.makeText(this, "Weather set to " + m.label(), Toast.LENGTH_SHORT).show();
+                                        for (Runnable r : refreshers) r.run();
+                                    })
+                                    .setNegativeButton("Cancel", null)
+                                    .show();
                         });
                     });
                 })
@@ -1125,11 +1238,11 @@ public class SettingsActivity extends Activity {
         });
     }
 
-    private void action(String title, final Text value, final Runnable onClick) {
-        action(title, null, value, onClick);
+    private LinearLayout action(String title, final Text value, final Runnable onClick) {
+        return action(title, null, value, onClick);
     }
 
-    private void action(String title, String subtitle, final Text value, final Runnable onClick) {
+    private LinearLayout action(String title, String subtitle, final Text value, final Runnable onClick) {
         final LinearLayout row = rowBase(title, subtitle);
         final TextView val = settingsText(this, "", 13, 0xB3FFFFFF, U.REG);
         val.setSingleLine(true);
@@ -1142,6 +1255,7 @@ public class SettingsActivity extends Activity {
         focusStyle(row, val);
         if (onClick != null) row.setOnClickListener(v -> { onClick.run(); refresh.run(); });
         refresh.run();
+        return row;
     }
 
     private void buildNuvioStatus() {

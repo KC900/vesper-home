@@ -152,7 +152,7 @@ The `windows/` folder has matching `.bat` scripts (`install-vesper`, `update-ves
 No accounts, no analytics, no crash reporting. Network requests Vesper makes (or triggers via Android):
 - **TMDB** (using your own API key) for artwork, logos, details, search, service catalogs, and matching titles from your local Continue watching row (so Vesper can fetch metadata, sort kids' titles, and build "Because you watched…" picks).
 - **Fallback catalog service** (`7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club`) for streaming service rows if no TMDB key is set or TMDB returns no rows.
-- **Open-Meteo** and **ipapi.co** for weather + rough IP location (turn Weather off and neither is touched).
+- **Open-Meteo** (forecast & optional city search) and automatic IP location fallbacks (**ipapi.co**, **geojs.io**, **ipwho.is**). Setting a manual city in **Settings → Appearance → Weather location** (or via Phone setup) skips all IP lookups; turning **Weather** off touches none of them.
 - **Android system speech recognition** (`SpeechRecognizer`) when you use voice search — depending on your TV's speech provider (Google on Shield), voice audio may be transmitted to remote servers for transcription.
 - Your own **Live TV worker** (plus the upstream channel data on GitHub if you open the Live TV guide) and **NextDNS**, only if you configure them.
 - Public image hosts for service tiles (GitHub, Wikimedia, Tumblr, Dribbble), and YouTube/SmartTube when you open a trailer.
@@ -189,6 +189,8 @@ java -cp "launcher/build/test-classes:launcher/build/classes:$SDK_JAR" com.vespe
 
 - **"unauthorized" in ADB:** accept the *Allow debugging* prompt on the TV and tick *Always allow*.
 - **Android 11+ Wireless debugging:** pair once with `adb pair <ip>:<pair-port>` or `windows/pair-device.bat` (the port can change after a reboot).
+- **Phone setup QR page won't load / times out:** make sure your phone is on the **same Wi-Fi** as the TV (not a guest network), with mobile data and any VPN turned off. On iPhone with Chrome, allow **Local Network** under *Settings → Privacy & Security → Local Network* (or open the URL in Safari). You can also press **Type TMDB key on TV** in the QR dialog.
+- **Weather doesn't show:** set your city manually in **Settings → Appearance → Weather location** (or from the Phone setup QR page) — useful if your ISP or ad-blocker blocks IP geolocation.
 - **Continue watching is empty:** it follows whichever Nuvio Arc profile is active; switch profiles in Nuvio and Home catches up in a couple seconds.
 - **Home button opens Google TV again:** force-stopping Vesper turns off its accessibility service — turn **Vesper Home button** back on via **Settings → Device & Live TV → Home button (Accessibility)** (no PC needed), or run `mac/use-vesper-home.command` / `windows/use-vesper-home.bat`.
 
@@ -199,7 +201,7 @@ MIT licence — see [`LICENSE`](LICENSE).
 - Built on [Horizon Home Kit](https://github.com/jyotiprakash101/horizon-home-kit) by jyotiprakash101 (MIT).
 - Visual inspiration from [Veil](https://github.com/trbrnt/Veil) by trbrnt (separate codebase, same calm dark-glass vibe).
 - Film/series data and artwork from [TMDB](https://www.themoviedb.org). *This product uses the TMDB API but is not endorsed or certified by TMDB.*
-- Weather & location: [Open-Meteo](https://open-meteo.com) and [ipapi.co](https://ipapi.co).
+- Weather & location: [Open-Meteo](https://open-meteo.com), [ipapi.co](https://ipapi.co), [GeoJS](https://www.geojs.io), and [ipwho.is](https://ipwho.is).
 - Watching: [Nuvio](https://nuvio.tv) / Nuvio Arc.
 - Live TV listings & guides: [iptv-org](https://github.com/iptv-org), [Free-TV/IPTV](https://github.com/Free-TV/IPTV), [AdeelWajid/iptv_validated_list](https://github.com/AdeelWajid/iptv_validated_list), [i.mjh.nz](https://github.com/matthuisman/i.mjh.nz), [epg.pw](https://epg.pw), and epgshare01.
 - Font: Manrope (SIL Open Font License 1.1).

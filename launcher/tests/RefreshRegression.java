@@ -114,6 +114,7 @@ public final class RefreshRegression {
         dockChecks();
         settingsChecks();
         v11Checks();
+        v112Checks();
         System.out.println("PASS: " + checks + " refresh regression checks");
     }
 
@@ -257,6 +258,149 @@ public final class RefreshRegression {
         truth(SettingsActivity.isNewerVersion("1.1.1", "1.1.2"), "1.1.2 is newer than 1.1.1");
         truth(!SettingsActivity.isNewerVersion("1.1.1", "1.1.1"), "same version is not newer");
         truth(!SettingsActivity.isNewerVersion("1.2.0", "1.1.9"), "older version is not newer");
+    }
+
+    private static void v112Checks() throws Exception {
+        // 1. PhoneSetup head parsing & non-blocking pool
+        PhoneSetup.Head getHead = PhoneSetup.readHead(new java.io.ByteArrayInputStream(
+                "GET /abcd1234/apps HTTP/1.1\r\nHost: 10.0.0.11:8765\r\nBadHeaderNoColon\r\n\r\n".getBytes("UTF-8")));
+        truth(getHead != null, "valid GET head parsed");
+        equal("GET", getHead.method, "GET method parsed");
+        equal("/abcd1234/apps", getHead.target, "GET target parsed");
+        equal(0, getHead.contentLen, "GET has zero content length");
+        truth(!getHead.tooLarge, "GET not marked tooLarge");
+
+        PhoneSetup.Head postHead = PhoneSetup.readHead(new java.io.ByteArrayInputStream(
+                "POST /abcd1234/config HTTP/1.1\r\nContent-Length: 42\r\n\r\n".getBytes("UTF-8")));
+        truth(postHead != null && "POST".equals(postHead.method) && postHead.contentLen == 42 && !postHead.tooLarge,
+                "POST Content-Length parsed cleanly");
+
+        PhoneSetup.Head bigHead = PhoneSetup.readHead(new java.io.ByteArrayInputStream(
+                "POST /abcd1234/icon HTTP/1.1\r\nContent-Length: 6000000\r\n\r\n".getBytes("UTF-8")));
+        truth(bigHead != null && bigHead.tooLarge, "oversize Content-Length flagged as 413");
+
+        equal(null, PhoneSetup.readHead(new java.io.ByteArrayInputStream(new byte[0])), "empty stream returns null head");
+        equal(null, PhoneSetup.readHead(new java.io.ByteArrayInputStream(new byte[] {0x16, 0x03, 0x01, 0x00, 0x05})),
+                "TLS ClientHello fails fast");
+
+        // Pool concurrency test: 6 idle sockets must not block a 7th real GET
+        java.util.concurrent.ThreadPoolExecutor pool = PhoneSetup.newConnPool("test-phone-conn");
+        java.net.ServerSocket ss = new java.net.ServerSocket(0, 16, java.net.InetAddress.getLoopbackAddress());
+        final java.util.concurrent.atomic.AtomicInteger timedOut = new java.util.concurrent.atomic.AtomicInteger();
+        Thread acceptThread = new Thread(() -> {
+            while (!ss.isClosed()) {
+                try {
+                    final java.net.Socket s = ss.accept();
+                    pool.execute(() -> {
+                        try (java.net.Socket sock = s) {
+                            sock.setSoTimeout(350);
+                            PhoneSetup.Head h = PhoneSetup.readHead(sock.getInputStream());
+                            if (h != null && "GET".equals(h.method)) {
+                                sock.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nOK".getBytes("US-ASCII"));
+                                sock.getOutputStream().flush();
+                            }
+                        } catch (java.net.SocketTimeoutException ste) {
+                            timedOut.incrementAndGet();
+                        } catch (Throwable ignored) {}
+                    });
+                } catch (Throwable closed) {
+                    break;
+                }
+            }
+        });
+        acceptThread.setDaemon(true);
+        acceptThread.start();
+        List<java.net.Socket> idles = new ArrayList<>();
+        try {
+            int port = ss.getLocalPort();
+            for (int i = 0; i < 6; i++) idles.add(new java.net.Socket("127.0.0.1", port));
+            long t0 = System.currentTimeMillis();
+            try (java.net.Socket real = new java.net.Socket("127.0.0.1", port)) {
+                real.setSoTimeout(1000);
+                real.getOutputStream().write("GET /ping HTTP/1.1\r\n\r\n".getBytes("US-ASCII"));
+                real.getOutputStream().flush();
+                byte[] buf = new byte[64];
+                int n = real.getInputStream().read(buf);
+                String resp = new String(buf, 0, Math.max(0, n), "US-ASCII");
+                truth(resp.contains("200 OK"), "real GET succeeds immediately despite 6 idle sockets");
+            }
+            truth(System.currentTimeMillis() - t0 < 1000L, "real GET completed under 1s");
+            Thread.sleep(500);
+            equal(6, timedOut.get(), "all 6 idle sockets closed by read timeout");
+        } finally {
+            for (java.net.Socket s : idles) try { s.close(); } catch (Throwable ignored) {}
+            try { ss.close(); } catch (Throwable ignored) {}
+            pool.shutdownNow();
+        }
+
+        // 2. Weather parsing, validation, retries, provider order
+        Weather.Location ipapi = Weather.parseIpLocation("https://ipapi.co/json/",
+                "{\"city\":\"Ghent\",\"latitude\":51.0543,\"longitude\":3.7174}");
+        truth(ipapi != null && "Ghent".equals(ipapi.city) && Math.abs(ipapi.lat - 51.0543) < 1e-4, "ipapi.co parsed");
+
+        Weather.Location geojs = Weather.parseIpLocation("https://get.geojs.io/v1/ip/geo.json",
+                "{\"city\":\"Austin\",\"latitude\":\"30.2672\",\"longitude\":\"-97.7431\"}");
+        truth(geojs != null && "Austin".equals(geojs.city) && Math.abs(geojs.lon + 97.7431) < 1e-4, "geojs string coords parsed");
+
+        Weather.Location ipwhoOk = Weather.parseIpLocation("https://ipwho.is/",
+                "{\"success\":true,\"city\":\"London\",\"latitude\":51.5072,\"longitude\":-0.1276}");
+        truth(ipwhoOk != null && "London".equals(ipwhoOk.city), "ipwho.is success:true parsed");
+        equal(null, Weather.parseIpLocation("https://ipwho.is/",
+                "{\"success\":false,\"message\":\"limit\",\"latitude\":51.5,\"longitude\":-0.1}"), "ipwho.is success:false rejected");
+
+        truth(!Weather.validCoords(Double.NaN, 3.7), "NaN lat rejected");
+        truth(!Weather.validCoords(0.0, 0.0), "(0,0) rejected");
+        truth(!Weather.validCoords(91.0, 0.0), "lat > 90 rejected");
+        truth(!Weather.validCoords(50.0, -181.0), "lon < -180 rejected");
+        truth(Weather.validCoords(51.05, 3.72), "valid coords accepted");
+
+        List<Weather.GeoMatch> geos = Weather.parseGeocoding(
+                "{\"results\":[{\"name\":\"Paris\",\"admin1\":\"\\u00cele-de-France\",\"country\":\"France\",\"latitude\":48.8566,\"longitude\":2.3522},"
+                        + "{\"name\":\"Singapore\",\"country\":\"Singapore\",\"latitude\":1.3521,\"longitude\":103.8198}]}");
+        equal(2, geos.size(), "geocoding parses multiple results");
+        equal("Paris, \u00cele-de-France, France", geos.get(0).label(), "geocoding label decodes unicode admin1");
+        equal("Singapore, Singapore", geos.get(1).label(), "geocoding label omits missing admin1");
+
+        equal(2 * 60_000L, Weather.retryDelayMs(1), "1st failure retries in 2 min");
+        equal(5 * 60_000L, Weather.retryDelayMs(2), "2nd failure retries in 5 min");
+        equal(20 * 60_000L, Weather.retryDelayMs(3), "3rd+ failure retries in 20 min");
+        equal(0, Weather.providerPlan(true).size(), "manual city skips all IP providers");
+        equal(3, Weather.providerPlan(false).size(), "auto mode plans 3 IP providers");
+
+        // 3. Spotlight batching, dedupe, seeded shuffle, previous-batch deprioritization
+        int utcPlus2 = 2 * 3600_000;
+        long beforeMidnight = 1_700_000_000_000L - ((1_700_000_000_000L + utcPlus2) % 86_400_000L) - 60_000L;
+        long afterMidnight = beforeMidnight + 120_000L;
+        truth(Streaming.Spot.batch(beforeMidnight, utcPlus2, 1440) + 1 == Streaming.Spot.batch(afterMidnight, utcPlus2, 1440),
+                "Daily batch flips at local midnight");
+        long before06 = beforeMidnight + 60_000L + 6 * 3600_000L - 60_000L;
+        long after06 = before06 + 120_000L;
+        truth(Streaming.Spot.batch(before06, utcPlus2, 360) + 1 == Streaming.Spot.batch(after06, utcPlus2, 360),
+                "6-hour batch flips at local 06:00");
+        truth(Streaming.Spot.batch(afterMidnight, 0, 1440) != Streaming.Spot.batch(afterMidnight, utcPlus2, 1440),
+                "timezone offset affects batch boundary");
+
+        List<Nuvio.Item> poolItems = new ArrayList<>();
+        for (int i = 1; i <= 30; i++) poolItems.add(item("movie", i, "Movie " + i));
+        List<Nuvio.Item> dupes = new ArrayList<>(poolItems.subList(0, 5));
+        dupes.add(item("movie", 1, "Movie 1 dup"));
+        dupes.add(item("series", 1, "Series 1"));
+        equal(6, Streaming.Spot.dedupe(dupes).size(), "dedupeSpotItems removes same-type dup but keeps different-type ID");
+
+        java.util.Set<String> noPrev = new java.util.HashSet<>();
+        List<Nuvio.Item> b1a = Streaming.Spot.shuffle(poolItems, 100L * 1_000_003L, noPrev);
+        List<Nuvio.Item> b1b = Streaming.Spot.shuffle(poolItems, 100L * 1_000_003L, noPrev);
+        equal(Streaming.Spot.joinKeys(b1a, 12), Streaming.Spot.joinKeys(b1b, 12), "same batch seed gives identical order");
+
+        java.util.Set<String> prev12 = Streaming.Spot.parseKeys(Streaming.Spot.joinKeys(b1a, 12));
+        List<Nuvio.Item> b2 = Streaming.Spot.shuffle(poolItems, 101L * 1_000_003L, prev12);
+        truth(!Streaming.Spot.itemKey(b1a.get(0)).equals(Streaming.Spot.itemKey(b2.get(0))), "next batch opens with a different title");
+        for (int i = 0; i < 18; i++) {
+            truth(!prev12.contains(Streaming.Spot.itemKey(b2.get(i))), "fresh title precedes previous-batch titles at index " + i);
+        }
+        for (int i = 18; i < 30; i++) {
+            truth(prev12.contains(Streaming.Spot.itemKey(b2.get(i))), "previous-batch title moved to back at index " + i);
+        }
     }
 
     private static void selected(HomeActivity home, Nuvio.Item expected, String message) throws Exception {

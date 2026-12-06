@@ -131,7 +131,12 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     // state
     private boolean ambient, started, swallowUp, receiversOn, hasStartedOnce;
     private long lastInput = System.currentTimeMillis();
-    private long trendAt;
+    private long trendAt, trendBatch = -1, trendFailAt;
+    private int trendRefreshMin = -1;
+    private boolean trendInFlight;
+    private long weatherOkAt;
+    private int weatherFails;
+    private boolean weatherInFlight;
     private int lastWeatherCode = -1;
     private boolean lastWeatherDay = true;
     private AtmosphereView atmosphere;
@@ -149,17 +154,36 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     /** A home row changed in the TV provider while Home is showing: reload, and redraw only if it differs. */
     private final Runnable observedNuvio = () -> { if (started) { nuvioQuiet = true; loadNuvio(); } };
     private final Runnable staggerTrend = () -> {
-        if (started && (this.trend.isEmpty() || System.currentTimeMillis() - trendAt > 15 * 60_000L)) loadTrending();
+        if (started && needsTrendBatch()) loadTrending();
     };
     private final Runnable staggerLiveWeather = () -> {
         if (started) { loadLiveNow(false); loadWeather(); }
     };
+
+    private boolean needsTrendBatch() {
+        if (trendInFlight || prefs == null) return false;
+        int mins = Math.max(60, prefs.getInt(U.P_SPOT_REFRESH, 360));
+        long batch = Streaming.Spot.currentBatch(mins);
+        if (!trend.isEmpty() && batch == trendBatch && mins == trendRefreshMin) return false;
+        if (trendFailAt > 0 && System.currentTimeMillis() - trendFailAt < 5 * 60_000L) return false;
+        return true;
+    }
+
+    private boolean weatherDue() {
+        if (weatherInFlight || prefs == null || !prefs.getBoolean("weather", true)) return false;
+        long now = System.currentTimeMillis();
+        if (weatherOkAt > 0 && now - weatherOkAt < Weather.REFRESH_OK_MS) return false;
+        if (weatherAt > 0 && now - weatherAt < Weather.retryDelayMs(weatherFails)) return false;
+        return true;
+    }
 
     private final Runnable idleTick = new Runnable() {
         @Override public void run() {
             if (!started) return;
             int mins = prefs.getInt(U.P_AMBIENT_MIN, 0);
             if (!ambient && mins > 0 && System.currentTimeMillis() - lastInput > mins * 60000L) enterAmbient();
+            if (weatherDue()) loadWeather();
+            if (!ambient && needsTrendBatch()) loadTrending();
             U.MAIN.postDelayed(this, 10000);
         }
     };
@@ -446,8 +470,10 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             fillRows();
         } else if (U.P_BRIGHT_SVC.equals(key)) {
             setShadeLevel(1f);
-        } else if ("weather".equals(key)) {
+        } else if ("weather".equals(key) || U.P_WX_REV.equals(key)) {
             weatherAt = 0;
+            weatherOkAt = 0;
+            weatherFails = 0;
             loadWeather();
         } else if (U.P_TEMP_F.equals(key)) {
             if (prefs.getBoolean("weather", true) && prefs.contains("wx_temp")) {
@@ -470,11 +496,19 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         } else if (U.P_CLOCK_24H.equals(key)) {
             updateClock();
             updateSleepChip();
+        } else if (U.P_SPOT_REFRESH.equals(key)) {
+            trendFailAt = 0;
+            U.MAIN.removeCallbacks(staggerTrend);
+            U.MAIN.postDelayed(staggerTrend, 800);
         } else if (U.P_SPOT_TYPE.equals(key) || U.P_SPOT_MIN_RATING.equals(key)) {
             trendIdx = 0;
+            trendBatch = -1;
+            trendFailAt = 0;
             loadTrending();
         } else if (U.P_HERO_FILL.equals(key) || "tmdb_key".equals(key) || U.P_NUVIO_PKG.equals(key)) {
             if (U.P_NUVIO_PKG.equals(key)) U.clearNuvioCache();
+            trendBatch = -1;
+            trendFailAt = 0;
             loadNuvio();
             loadTrending();
             fillRows();
@@ -2662,6 +2696,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     private void loadWeather() {
         if (!prefs.getBoolean("weather", true)) {
             weatherAt = 0;
+            weatherOkAt = 0;
+            weatherFails = 0;
             weatherIcon.setVisibility(View.GONE); weatherDivider.setVisibility(View.GONE); weatherText.setText("");
             if (ambientWeatherIcon != null) { ambientWeatherIcon.setVisibility(View.GONE); ambientWeatherText.setText(""); }
             return;
@@ -2669,37 +2705,49 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         // A redraw of the top bar (theme, layout or other look settings) creates an empty weather capsule: show the
         // last known weather at once, so the icon never goes missing while the next fetch is not due yet.
         if (prefs.contains("wx_temp")) showWeather(prefs.getInt("wx_code", 0), prefs.getBoolean("wx_day", true), prefs.getInt("wx_temp", 0));
-        long now = System.currentTimeMillis();
-        if (weatherAt > 0 && now - weatherAt < 20 * 60_000L) return;
-        weatherAt = now;
+        if (!weatherDue()) return;
+        weatherInFlight = true;
+        weatherAt = System.currentTimeMillis();
         U.IO.execute(() -> {
+            Weather.Location loc = Weather.resolveLocation(prefs);
+            if (loc == null) {
+                prefs.edit().putString("wx_fail", "location").putLong("wx_fail_at", System.currentTimeMillis()).apply();
+                U.MAIN.post(() -> {
+                    weatherInFlight = false;
+                    weatherFails++;
+                });
+                return;
+            }
             try {
-                double lat = Double.longBitsToDouble(prefs.getLong("wx_lat", Double.doubleToLongBits(Double.NaN)));
-                double lon = Double.longBitsToDouble(prefs.getLong("wx_lon", Double.doubleToLongBits(Double.NaN)));
-                if (Double.isNaN(lat)) {
-                    JSONObject loc = new JSONObject(Http.get("https://ipapi.co/json/"));
-                    lat = loc.getDouble("latitude");
-                    lon = loc.getDouble("longitude");
-                    prefs.edit().putLong("wx_lat", Double.doubleToLongBits(lat)).putLong("wx_lon", Double.doubleToLongBits(lon))
-                            .putString("wx_city", loc.optString("city")).apply();
-                }
-                JSONObject all = new JSONObject(Http.get("https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon
-                        + "&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset&timezone=auto&forecast_days=1"));
+                JSONObject all = new JSONObject(Http.get("https://api.open-meteo.com/v1/forecast?latitude=" + loc.lat + "&longitude=" + loc.lon
+                        + "&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset&timezone=auto&forecast_days=1",
+                        5000, 5000));
                 JSONObject w = all.getJSONObject("current");
                 final int temp = (int) Math.round(w.getDouble("temperature_2m"));
                 final int code = w.optInt("weather_code");
                 final boolean day = w.optInt("is_day", 1) == 1;
                 JSONObject dl = all.optJSONObject("daily");
-                SharedPreferences.Editor wx = prefs.edit().putInt("wx_code", code).putBoolean("wx_day", day).putInt("wx_temp", temp);
+                SharedPreferences.Editor wx = prefs.edit()
+                        .putInt("wx_code", code).putBoolean("wx_day", day).putInt("wx_temp", temp)
+                        .remove("wx_fail").remove("wx_fail_at");
                 int rise = dl == null ? -1 : minuteOfDay(dl.optJSONArray("sunrise")), set = dl == null ? -1 : minuteOfDay(dl.optJSONArray("sunset"));
                 if (rise >= 0 && set > rise) wx.putInt("sun_rise_min", rise).putInt("sun_set_min", set);
                 wx.apply();
                 U.MAIN.post(() -> {
-                    if (!prefs.getBoolean("weather", true)) return; // switched off while fetching
+                    weatherInFlight = false;
+                    weatherOkAt = System.currentTimeMillis();
+                    weatherFails = 0;
+                    if (isDestroyed() || !prefs.getBoolean("weather", true)) return;
                     showWeather(code, day, temp);
                     updateAtmosphere();
                 });
-            } catch (Throwable ignored) {}
+            } catch (Throwable ignored) {
+                prefs.edit().putString("wx_fail", "forecast").putLong("wx_fail_at", System.currentTimeMillis()).apply();
+                U.MAIN.post(() -> {
+                    weatherInFlight = false;
+                    weatherFails++;
+                });
+            }
         });
     }
 
@@ -2955,12 +3003,26 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     }
 
     private void loadTrending() {
-        if (spotBtn == null) return;
+        if (spotBtn == null || trendInFlight) return;
+        trendInFlight = true;
         trendAt = System.currentTimeMillis();
+        final int mins = Math.max(60, prefs.getInt(U.P_SPOT_REFRESH, 360));
+        final long batch = Streaming.Spot.currentBatch(mins);
         final Context app = getApplicationContext();
         U.IO.execute(() -> {
             final List<Nuvio.Item> list = Streaming.trending(app);
-            U.MAIN.post(() -> applyTrending(list));
+            U.MAIN.post(() -> {
+                trendInFlight = false;
+                if (isDestroyed()) return;
+                if (list.isEmpty()) {
+                    trendFailAt = System.currentTimeMillis();
+                    return;
+                }
+                trendFailAt = 0;
+                trendBatch = batch;
+                trendRefreshMin = mins;
+                applyTrending(list);
+            });
         });
     }
 

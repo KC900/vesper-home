@@ -68,8 +68,10 @@ final class U {
     static final String P_NUVIO_PKG = "nuvio_pkg";
     static final String P_SPOT_TYPE = "spot_type";
     static final String P_SPOT_MIN_RATING = "spot_min_rating";
+    static final String P_SPOT_REFRESH = "spot_refresh_min";
     static final String P_CLOCK_24H = "clock_24h";
     static final String P_TEMP_F = "temp_f";
+    static final String P_WX_REV = "wx_rev";
     static final String P_DOCK_ORDER = "dock_order";
     static final String P_ATMOSPHERE = "atmosphere";
     static final String P_POSTER_LABELS = "poster_labels";

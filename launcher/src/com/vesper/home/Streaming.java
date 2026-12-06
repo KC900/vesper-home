@@ -316,11 +316,77 @@ final class Streaming {
     // ---------------------------------------------------------------- trending (home spotlight)
 
     static final String SPOT_TRENDING = "Trending this week", SPOT_NEW = "New", SPOT_POPULAR = "Popular";
+    private static final Object SPOT_LOCK = new Object();
+
+    /** Pure spotlight batching helpers kept in a nested class so host-JVM tests don't trigger Streaming's Android static fields. */
+    static final class Spot {
+        private Spot() {}
+
+        /** Local-time-aligned batch number: Daily flips at local midnight, 6 hours at 00/06/12/18. */
+        static long batch(long nowMs, int tzOffsetMs, int minutes) {
+            int m = Math.max(60, minutes);
+            return (nowMs + tzOffsetMs) / (m * 60_000L);
+        }
+
+        static long currentBatch(int minutes) {
+            long now = System.currentTimeMillis();
+            return batch(now, java.util.TimeZone.getDefault().getOffset(now), minutes);
+        }
+
+        static String itemKey(Nuvio.Item it) {
+            return (it.type == null ? "" : it.type) + ":" + it.tmdbId;
+        }
+
+        static List<Nuvio.Item> dedupe(List<Nuvio.Item> items) {
+            List<Nuvio.Item> out = new ArrayList<>(items.size());
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (Nuvio.Item it : items) {
+                if (seen.add(itemKey(it))) out.add(it);
+            }
+            return out;
+        }
+
+        /** Deterministically shuffles a source list for a batch and moves recently shown titles to the back. */
+        static List<Nuvio.Item> shuffle(List<Nuvio.Item> items, long seed, java.util.Set<String> prevKeys) {
+            List<Nuvio.Item> shuffled = new ArrayList<>(items);
+            java.util.Collections.shuffle(shuffled, new java.util.Random(seed));
+            if (prevKeys == null || prevKeys.isEmpty()) return shuffled;
+            List<Nuvio.Item> fresh = new ArrayList<>(shuffled.size());
+            List<Nuvio.Item> back = new ArrayList<>();
+            for (Nuvio.Item it : shuffled) {
+                if (prevKeys.contains(itemKey(it))) back.add(it);
+                else fresh.add(it);
+            }
+            fresh.addAll(back);
+            return fresh;
+        }
+
+        static java.util.Set<String> parseKeys(String csv) {
+            java.util.Set<String> out = new java.util.HashSet<>();
+            if (csv == null || csv.isEmpty()) return out;
+            for (String s : csv.split(",")) {
+                String t = s.trim();
+                if (!t.isEmpty()) out.add(t);
+            }
+            return out;
+        }
+
+        static String joinKeys(List<Nuvio.Item> items, int max) {
+            StringBuilder sb = new StringBuilder();
+            int n = Math.min(items.size(), max);
+            for (int i = 0; i < n; i++) {
+                if (i > 0) sb.append(',');
+                sb.append(itemKey(items.get(i)));
+            }
+            return sb.toString();
+        }
+    }
 
     /**
-     * The Home spotlight: TMDB's trending films and series this week, with titles released in the last
-     * two months and the most popular ones mixed in (trending, new, trending, popular, ...). Each title
-     * keeps the label of the list it came from. TMDB answers are cached for 6 hours.
+     * The Home spotlight: TMDB's trending films and series (week pages 1-2 + day), with titles released
+     * in the last two months and the most popular ones mixed in (trending, new, trending, popular, ...).
+     * Batches follow the user's "New titles every" setting, deterministically shuffled per batch with
+     * the previous batch's opening titles pushed to the back.
      */
     static List<Nuvio.Item> trending(Context c) {
         String k = tmdbKey(c);
@@ -329,6 +395,9 @@ final class Streaming {
         android.content.SharedPreferences p = U.prefs(c);
         int typeMode = p.getInt(U.P_SPOT_TYPE, 0); // 0=all, 1=movies, 2=series
         int minTenths = p.getInt(U.P_SPOT_MIN_RATING, 65); // 0=off, 65=6.5+, 70=7.0+, 75=7.5+
+        int refreshMin = Math.max(60, p.getInt(U.P_SPOT_REFRESH, 360));
+        long batch = Spot.currentBatch(refreshMin);
+        long maxAgeMs = Math.min(6 * 3600_000L, refreshMin * 60_000L);
         boolean films = typeMode != 2, series = typeMode != 1;
         String seg = typeMode == 1 ? "movie" : (typeMode == 2 ? "tv" : "all");
         String fallback = typeMode == 2 ? "series" : "movie";
@@ -343,6 +412,8 @@ final class Streaming {
 
         String[] urls = new String[] {
                 api + "trending/" + seg + "/week?api_key=" + k,
+                api + "trending/" + seg + "/week?api_key=" + k + "&page=2",
+                api + "trending/" + seg + "/day?api_key=" + k,
                 films ? api + "discover/movie?api_key=" + k + "&primary_release_date.gte=" + from
                         + "&primary_release_date.lte=" + to + "&sort_by=popularity.desc&vote_count.gte=25&without_genres=99" : null,
                 series ? api + "discover/tv?api_key=" + k + "&first_air_date.gte=" + from
@@ -351,33 +422,64 @@ final class Streaming {
                 series ? api + "discover/tv?api_key=" + k + "&air_date.gte=" + aired
                         + "&sort_by=popularity.desc&vote_count.gte=200" + tvSkip : null
         };
-        JSONArray[] res = cachedGetAll(c, urls, "results");
+        JSONArray[] res = cachedGetAll(c, urls, "results", maxAgeMs);
 
         List<Nuvio.Item> none = new ArrayList<>();
-        List<Nuvio.Item> trend = spotList(parseTmdb(res[0], fallback, null), SPOT_TRENDING, minTenths);
+        List<Nuvio.Item> rawTrend = new ArrayList<>();
+        rawTrend.addAll(parseTmdb(res[0], fallback, null));
+        rawTrend.addAll(parseTmdb(res[1], fallback, null));
+        rawTrend.addAll(parseTmdb(res[2], fallback, null));
+        List<Nuvio.Item> trendBase = spotList(Spot.dedupe(rawTrend), SPOT_TRENDING, minTenths);
         // Films and series take turns: TMDB's TV popularity runs higher and would crowd films out.
-        List<Nuvio.Item> fresh = alternate(
-                films ? spotList(parseTmdb(res[1], "movie", null), SPOT_NEW, minTenths) : none,
-                series ? spotList(parseTmdb(res[2], "series", null), SPOT_NEW, minTenths) : none);
+        List<Nuvio.Item> freshBase = alternate(
+                films ? spotList(parseTmdb(res[3], "movie", null), SPOT_NEW, minTenths) : none,
+                series ? spotList(parseTmdb(res[4], "series", null), SPOT_NEW, minTenths) : none);
         // Popular series must have aired in the last year, so long-finished shows don't fill the slot.
-        List<Nuvio.Item> popular = alternate(
-                films ? spotList(parseTmdb(res[3], "movie", null), SPOT_POPULAR, minTenths) : none,
-                series ? spotList(parseTmdb(res[4], "series", null), SPOT_POPULAR, minTenths) : none);
+        List<Nuvio.Item> popularBase = alternate(
+                films ? spotList(parseTmdb(res[5], "movie", null), SPOT_POPULAR, minTenths) : none,
+                series ? spotList(parseTmdb(res[6], "series", null), SPOT_POPULAR, minTenths) : none);
 
-        // Mostly trending, with a new and a popular title taking turns in between; no title twice.
-        java.util.Set<String> seen = new java.util.HashSet<>();
-        int t = 0, n = 0, q = 0;
-        for (int slot = 0; out.size() < 24 && (t < trend.size() || n < fresh.size() || q < popular.size()); slot++) {
-            int want = slot % 2 == 0 ? 0 : (slot % 4 == 1 ? 1 : 2);
-            Nuvio.Item pick = null;
-            for (int tries = 0; tries < 3 && pick == null; tries++, want = (want + 1) % 3) {
-                List<Nuvio.Item> src = want == 0 ? trend : want == 1 ? fresh : popular;
-                while (pick == null && (want == 0 ? t : want == 1 ? n : q) < src.size()) {
-                    Nuvio.Item it = src.get(want == 0 ? t++ : want == 1 ? n++ : q++);
-                    if (seen.add(it.type + ":" + it.tmdbId)) pick = it;
+        synchronized (SPOT_LOCK) {
+            String batchKey = refreshMin + ":" + batch;
+            String savedKey = p.getString("spot_batch_key", "");
+            int savedMin = p.getInt("spot_batch_min", 0);
+            String savedCur = p.getString("spot_cur_keys", "");
+            String savedPrev = p.getString("spot_prev_keys", "");
+
+            boolean sameBatch = batchKey.equals(savedKey);
+            String effectivePrevCsv = sameBatch ? savedPrev
+                    : (savedMin == refreshMin && !savedCur.isEmpty() ? savedCur : savedPrev);
+            java.util.Set<String> prevKeys = Spot.parseKeys(effectivePrevCsv);
+
+            long baseSeed = batch * 1_000_003L + typeMode;
+            List<Nuvio.Item> trend = Spot.shuffle(trendBase, baseSeed, prevKeys);
+            List<Nuvio.Item> fresh = Spot.shuffle(freshBase, baseSeed + 17L, prevKeys);
+            List<Nuvio.Item> popular = Spot.shuffle(popularBase, baseSeed + 31L, prevKeys);
+
+            // Mostly trending, with a new and a popular title taking turns in between; no title twice.
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            int t = 0, n = 0, q = 0;
+            for (int slot = 0; out.size() < 24 && (t < trend.size() || n < fresh.size() || q < popular.size()); slot++) {
+                int want = slot % 2 == 0 ? 0 : (slot % 4 == 1 ? 1 : 2);
+                Nuvio.Item pick = null;
+                for (int tries = 0; tries < 3 && pick == null; tries++, want = (want + 1) % 3) {
+                    List<Nuvio.Item> src = want == 0 ? trend : want == 1 ? fresh : popular;
+                    while (pick == null && (want == 0 ? t : want == 1 ? n : q) < src.size()) {
+                        Nuvio.Item it = src.get(want == 0 ? t++ : want == 1 ? n++ : q++);
+                        if (seen.add(Spot.itemKey(it))) pick = it;
+                    }
                 }
+                if (pick != null) out.add(pick);
             }
-            if (pick != null) out.add(pick);
+
+            if (!out.isEmpty() && !sameBatch) {
+                p.edit()
+                        .putString("spot_batch_key", batchKey)
+                        .putInt("spot_batch_min", refreshMin)
+                        .putString("spot_prev_keys", effectivePrevCsv)
+                        .putString("spot_cur_keys", Spot.joinKeys(out, 12))
+                        .apply();
+            }
         }
         return out;
     }
@@ -875,10 +977,14 @@ final class Streaming {
     // ---------------------------------------------------------------- http + disk cache
 
     private static JSONObject cachedObj(Context c, String url) {
+        return cachedObj(c, url, 6 * 3600_000L);
+    }
+
+    private static JSONObject cachedObj(Context c, String url, long maxAgeMs) {
         try {
             File f = Img.file(c, "json:" + url);
             String body = null;
-            boolean fresh = f.exists() && System.currentTimeMillis() - f.lastModified() < 6 * 3600_000L;
+            boolean fresh = f.exists() && System.currentTimeMillis() - f.lastModified() < maxAgeMs;
             if (!fresh) {
                 body = get(url);
                 if (body != null) try (FileOutputStream o = new FileOutputStream(f)) { o.write(body.getBytes("UTF-8")); }
@@ -892,12 +998,20 @@ final class Streaming {
     }
 
     private static JSONArray cachedGet(Context c, String url, String arrayKey) {
-        JSONObject o = cachedObj(c, url);
+        return cachedGet(c, url, arrayKey, 6 * 3600_000L);
+    }
+
+    private static JSONArray cachedGet(Context c, String url, String arrayKey, long maxAgeMs) {
+        JSONObject o = cachedObj(c, url, maxAgeMs);
         return o == null ? null : o.optJSONArray(arrayKey);
     }
 
     /** Fetches multiple cached TMDB URLs concurrently when any are cold/stale (zero thread overhead when warm). */
     private static JSONArray[] cachedGetAll(final Context c, final String[] urls, final String arrayKey) {
+        return cachedGetAll(c, urls, arrayKey, 6 * 3600_000L);
+    }
+
+    private static JSONArray[] cachedGetAll(final Context c, final String[] urls, final String arrayKey, final long maxAgeMs) {
         final JSONArray[] out = new JSONArray[urls.length];
         Thread[] workers = new Thread[urls.length];
         long now = System.currentTimeMillis();
@@ -907,13 +1021,13 @@ final class Streaming {
             boolean fresh = false;
             try {
                 File f = Img.file(c, "json:" + u);
-                fresh = f.exists() && now - f.lastModified() < 6 * 3600_000L;
+                fresh = f.exists() && now - f.lastModified() < maxAgeMs;
             } catch (Throwable ignored) {}
             if (fresh) {
-                out[i] = cachedGet(c, u, arrayKey);
+                out[i] = cachedGet(c, u, arrayKey, maxAgeMs);
             } else {
                 final int idx = i;
-                workers[i] = new Thread(() -> out[idx] = cachedGet(c, u, arrayKey), "tmdb-" + i);
+                workers[i] = new Thread(() -> out[idx] = cachedGet(c, u, arrayKey, maxAgeMs), "tmdb-" + i);
                 workers[i].start();
             }
         }
@@ -946,10 +1060,12 @@ final class Streaming {
     private static String get(String url) {
         HttpURLConnection con = null;
         try {
-            con = (HttpURLConnection) new URL(url).openConnection();
+            String[] req = Http.prepareTmdbRequest(url);
+            con = (HttpURLConnection) new URL(req[0]).openConnection();
             con.setConnectTimeout(8000);
             con.setReadTimeout(15000);
             con.setRequestProperty("User-Agent", "VesperHome/1.2 (Android TV)");
+            if (req[1] != null) con.setRequestProperty("Authorization", "Bearer " + req[1]);
             if (con.getResponseCode() != 200) return null;
             try (InputStream in = con.getInputStream()) {
                 ByteArrayOutputStream bo = new ByteArrayOutputStream();

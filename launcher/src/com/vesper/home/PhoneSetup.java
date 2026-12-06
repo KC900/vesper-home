@@ -31,20 +31,51 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
- * Temporary local-Wi-Fi web server for phone-based setup (TMDB key, Live TV URL, NextDNS, and
- * custom app icons). Runs only while the Setup from phone dialog is open, gated by a per-session
- * random URL token, and never touches external servers.
+ * Temporary local-Wi-Fi web server for phone-based setup (TMDB key, Weather city, Live TV URL,
+ * NextDNS, and custom app icons). Runs only while the Setup from phone dialog is open, gated by a
+ * per-session random URL token, and never exposes keys outside your home network.
  */
 final class PhoneSetup {
-    interface Listener { void onEvent(String message); }
+    interface Listener {
+        void onEvent(String message);
+        default void onStatus(String status) {}
+    }
 
-    private static final int MAX_BODY = 5 * 1024 * 1024;
+    static final int MAX_BODY = 5 * 1024 * 1024;
+    static final int HEAD_TIMEOUT_MS = 5000;
+    static final int BODY_TIMEOUT_MS = 20000;
+
+    static final class Head {
+        final String method;
+        final String target;
+        final int contentLen;
+        final boolean tooLarge;
+        Head(String method, String target, int contentLen, boolean tooLarge) {
+            this.method = method;
+            this.target = target;
+            this.contentLen = contentLen;
+            this.tooLarge = tooLarge;
+        }
+    }
+
+    private final class ConnTask implements Runnable {
+        final Socket socket;
+        ConnTask(Socket socket) { this.socket = socket; }
+        @Override public void run() { handle(socket); }
+    }
+
     private final Context app;
     private final Listener listener;
+    private final Set<Socket> activeSockets = new HashSet<>();
     private volatile ServerSocket server;
+    private volatile ThreadPoolExecutor pool;
     private volatile boolean running;
+    private volatile boolean phoneConnected;
     private String token = "";
     private String url = "";
 
@@ -53,12 +84,23 @@ final class PhoneSetup {
         this.listener = listener;
     }
 
+    static ThreadPoolExecutor newConnPool(String namePrefix) {
+        ThreadPoolExecutor p = new ThreadPoolExecutor(
+                8, 12, 30, TimeUnit.SECONDS,
+                new LinkedBlockingQueue<>(64),
+                r -> { Thread t = new Thread(r, namePrefix); t.setDaemon(true); return t; },
+                (r, ex) -> { if (r instanceof ConnTask) closeQuietly(((ConnTask) r).socket); });
+        p.allowCoreThreadTimeOut(true);
+        return p;
+    }
+
     /** Starts the temporary local HTTP server and returns the full setup URL, or null if offline. */
     synchronized String start() {
         stop();
         String ip = localIpv4();
         if (ip == null) return null;
         ServerSocket ss = null;
+        ThreadPoolExecutor exec = null;
         try {
             try { ss = new ServerSocket(8765); } catch (Throwable busy) { ss = new ServerSocket(0); }
             byte[] rnd = new byte[4];
@@ -66,15 +108,20 @@ final class PhoneSetup {
             StringBuilder tb = new StringBuilder(8);
             for (byte b : rnd) tb.append(String.format(Locale.ROOT, "%02x", b & 0xFF));
             token = tb.toString();
+            exec = newConnPool("vesper-phone-conn");
+            pool = exec;
             server = ss;
+            phoneConnected = false;
             running = true;
             url = "http://" + ip + ":" + ss.getLocalPort() + "/" + token;
             final ServerSocket listen = ss;
-            Thread t = new Thread(() -> acceptLoop(listen), "vesper-phone-setup");
+            final ThreadPoolExecutor workerPool = exec;
+            Thread t = new Thread(() -> acceptLoop(listen, workerPool), "vesper-phone-setup");
             t.setDaemon(true);
             t.start();
             return url;
         } catch (Throwable e) {
+            if (exec != null) exec.shutdownNow();
             try { if (ss != null) ss.close(); } catch (Throwable ignored) {}
             return null;
         }
@@ -85,15 +132,31 @@ final class PhoneSetup {
         ServerSocket ss = server;
         server = null;
         if (ss != null) try { ss.close(); } catch (Throwable ignored) {}
+        ThreadPoolExecutor exec = pool;
+        pool = null;
+        if (exec != null) exec.shutdownNow();
+        List<Socket> toClose;
+        synchronized (activeSockets) {
+            toClose = new ArrayList<>(activeSockets);
+            activeSockets.clear();
+        }
+        for (Socket s : toClose) closeQuietly(s);
     }
 
     String url() { return url; }
 
-    private void acceptLoop(ServerSocket ss) {
+    private void acceptLoop(ServerSocket ss, ThreadPoolExecutor workerPool) {
         while (running) {
             try {
                 final Socket s = ss.accept();
-                U.IO.execute(() -> handle(s));
+                if (!running) { closeQuietly(s); break; }
+                synchronized (activeSockets) { activeSockets.add(s); }
+                try {
+                    workerPool.execute(new ConnTask(s));
+                } catch (Throwable rejected) {
+                    synchronized (activeSockets) { activeSockets.remove(s); }
+                    closeQuietly(s);
+                }
             } catch (Throwable closed) {
                 break;
             }
@@ -102,42 +165,41 @@ final class PhoneSetup {
 
     private void handle(Socket s) {
         try (Socket sock = s) {
-            sock.setSoTimeout(15000);
+            sock.setSoTimeout(HEAD_TIMEOUT_MS);
             BufferedInputStream in = new BufferedInputStream(sock.getInputStream());
             OutputStream out = sock.getOutputStream();
 
-            String reqLine = readLine(in);
-            if (reqLine == null || reqLine.isEmpty()) return;
-            String[] parts = reqLine.split(" ");
-            if (parts.length < 2) return;
-            String method = parts[0];
-            String rawTarget = parts[1];
-
-            int contentLen = 0;
-            String line;
-            while ((line = readLine(in)) != null && !line.isEmpty()) {
-                int colon = line.indexOf(':');
-                if (colon > 0 && "content-length".equalsIgnoreCase(line.substring(0, colon).trim())) {
-                    try { contentLen = Integer.parseInt(line.substring(colon + 1).trim()); } catch (Throwable ignored) {}
-                }
-            }
-
-            if (contentLen < 0 || contentLen > MAX_BODY) {
+            Head head = readHead(in);
+            if (head == null) return;
+            if (head.tooLarge) {
                 sendJson(out, 413, "{\"error\":\"File too large (max 5 MB)\"}");
                 return;
             }
+            if (head.contentLen > 0) sock.setSoTimeout(BODY_TIMEOUT_MS);
+
+            String method = head.method;
+            String rawTarget = head.target;
+            int contentLen = head.contentLen;
 
             int qIdx = rawTarget.indexOf('?');
             String path = qIdx >= 0 ? rawTarget.substring(0, qIdx) : rawTarget;
             String query = qIdx >= 0 ? rawTarget.substring(qIdx + 1) : "";
             String prefix = "/" + token;
             if (!path.equals(prefix) && !path.startsWith(prefix + "/")) {
-                sendText(out, 404, "text/plain", "Not found");
+                if ("/favicon.ico".equals(path) || "/apple-touch-icon.png".equals(path)) {
+                    sendText(out, 404, "text/plain", "Not found");
+                } else {
+                    sendText(out, 404, "text/html; charset=utf-8", expiredPage());
+                }
                 return;
             }
             String sub = path.length() == prefix.length() ? "/" : path.substring(prefix.length());
 
             if ("GET".equals(method) && "/".equals(sub)) {
+                if (!phoneConnected) {
+                    phoneConnected = true;
+                    emitStatus("Phone connected");
+                }
                 sendText(out, 200, "text/html; charset=utf-8", buildPage());
             } else if ("GET".equals(method) && "/apps".equals(sub)) {
                 sendJson(out, 200, buildAppsJson());
@@ -170,7 +232,53 @@ final class PhoneSetup {
             } else {
                 sendText(out, 404, "text/plain", "Not found");
             }
-        } catch (Throwable ignored) {}
+        } catch (Throwable ignored) {
+        } finally {
+            synchronized (activeSockets) { activeSockets.remove(s); }
+        }
+    }
+
+    /** Parses the HTTP request line and headers (Content-Length), rejecting oversize bodies or TLS ClientHello bytes. */
+    static Head readHead(InputStream in) throws Exception {
+        String reqLine = readLine(in);
+        if (reqLine == null || reqLine.isEmpty()) return null;
+        // Fast-fail if the client accidentally sent a TLS ClientHello (e.g. https:// typed manually).
+        char first = reqLine.charAt(0);
+        if (first < 0x20 || first > 0x7E) return null;
+        String[] parts = reqLine.split(" ");
+        if (parts.length < 2) return null;
+        String method = parts[0];
+        String target = parts[1];
+
+        int contentLen = 0;
+        boolean tooLarge = false;
+        String line;
+        while ((line = readLine(in)) != null && !line.isEmpty()) {
+            int colon = line.indexOf(':');
+            if (colon > 0 && "content-length".equalsIgnoreCase(line.substring(0, colon).trim())) {
+                try {
+                    long parsed = Long.parseLong(line.substring(colon + 1).trim());
+                    if (parsed < 0 || parsed > MAX_BODY) tooLarge = true;
+                    else contentLen = (int) parsed;
+                } catch (Throwable ignored) {}
+            }
+        }
+        return new Head(method, target, contentLen, tooLarge);
+    }
+
+    private static void closeQuietly(Socket s) {
+        if (s != null) try { s.close(); } catch (Throwable ignored) {}
+    }
+
+    private static String expiredPage() {
+        return "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+                + "<title>Vesper Home Setup</title><style>"
+                + "body{margin:0;background:#0b0f18;color:#f3f5fa;font-family:-apple-system,BlinkMacSystemFont,sans-serif;padding:40px 20px;text-align:center}"
+                + ".card{max-width:420px;margin:0 auto;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:24px}"
+                + "h1{font-size:20px;margin:0 0 10px;color:#ffb36b}p{font-size:14px;color:#c9d1e0;line-height:1.5;margin:0}"
+                + "</style></head><body><div class=card><h1>Setup link expired</h1>"
+                + "<p>This setup link is from an earlier session. Open <b>Settings &rarr; Phone setup &amp; icons</b> on your TV and scan the new QR code.</p>"
+                + "</div></body></html>";
     }
 
     private void handleConfig(OutputStream out, String jsonText) throws Exception {
@@ -225,7 +333,38 @@ final class PhoneSetup {
                 updated.add("NextDNS key");
             }
         }
+        Weather.GeoMatch weatherPick = null;
+        boolean clearWeatherCity = false;
+        if (o.has("weather_city")) {
+            String v = o.optString("weather_city", "").trim();
+            SharedPreferences prefs = U.prefs(app);
+            boolean wasManual = prefs.getBoolean("wx_manual", false);
+            String prevCity = prefs.getString("wx_city", "");
+            if (v.isEmpty()) {
+                if (wasManual) clearWeatherCity = true;
+            } else if (!wasManual || !v.equalsIgnoreCase(prevCity)) {
+                List<Weather.GeoMatch> matches;
+                try {
+                    matches = Weather.searchCity(v);
+                } catch (Throwable offline) {
+                    sendJson(out, 400, "{\"error\":\"Couldn't reach Open-Meteo to look up that city right now.\"}");
+                    return;
+                }
+                if (matches.isEmpty()) {
+                    sendJson(out, 400, "{\"error\":\"Couldn't find that city — try City, Country (e.g. Ghent, Belgium or Austin, TX).\"}");
+                    return;
+                }
+                weatherPick = matches.get(0);
+            }
+        }
         ed.apply();
+        if (weatherPick != null) {
+            Weather.saveManualCity(U.prefs(app), weatherPick);
+            updated.add("Weather (" + weatherPick.label() + ")");
+        } else if (clearWeatherCity) {
+            Weather.clearManualCity(U.prefs(app));
+            updated.add("Weather (Automatic)");
+        }
         if (!updated.isEmpty()) emit("Saved " + TextUtils.join(", ", updated));
         JSONObject resp = new JSONObject().put("ok", true).put("saved", updated.size());
         if (!note.isEmpty()) resp.put("note", note);
@@ -253,8 +392,8 @@ final class PhoneSetup {
             URL u = new URL(bearer ? "https://api.themoviedb.org/3/configuration"
                     : "https://api.themoviedb.org/3/configuration?api_key=" + URLEncoder.encode(key, "UTF-8"));
             conn = (HttpURLConnection) u.openConnection();
-            conn.setConnectTimeout(5000);
-            conn.setReadTimeout(5000);
+            conn.setConnectTimeout(4000);
+            conn.setReadTimeout(4000);
             conn.setRequestMethod("GET");
             if (bearer) conn.setRequestProperty("Authorization", "Bearer " + key);
             return conn.getResponseCode();
@@ -324,6 +463,10 @@ final class PhoneSetup {
         if (listener != null) U.MAIN.post(() -> listener.onEvent(msg));
     }
 
+    private void emitStatus(final String status) {
+        if (listener != null) U.MAIN.post(() -> listener.onStatus(status));
+    }
+
     static String maskSecret(String s) {
         if (s == null || s.trim().isEmpty()) return "";
         String t = s.trim();
@@ -354,6 +497,7 @@ final class PhoneSetup {
         String liveTv = escHtml(p.getString(GuideActivity.P_SRC, ""));
         String nextId = escHtml(p.getString("nextdns_id", ""));
         String nextKeyHint = maskSecret(p.getString("nextdns_key", ""));
+        String weatherCity = p.getBoolean("wx_manual", false) ? escHtml(p.getString("wx_city", "")) : "";
         String base = "/" + token;
         return "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
                 + "<title>Vesper Home Setup</title><style>"
@@ -379,6 +523,8 @@ final class PhoneSetup {
                 + "<div class=card><h2>Keys &amp; Services</h2>"
                 + "<label>TMDB API Key or Read Access Token · <a href='https://www.themoviedb.org/settings/api' target=_blank>Get free key</a></label>"
                 + "<input id=tmdb type=text autocomplete=off placeholder='" + escHtml(tmdbHint.isEmpty() ? "Paste either TMDB key (verified on save)" : tmdbHint + " — paste new to replace") + "'>"
+                + "<label>Weather city (optional — leave blank for automatic)</label>"
+                + "<input id=wcity type=text autocomplete=off value='" + weatherCity + "' placeholder='e.g. Ghent, Belgium or Austin, TX'>"
                 + "<label>Live TV Worker URL (optional)</label>"
                 + "<input id=livetv type=text autocomplete=off value='" + liveTv + "' placeholder='https://your-worker.workers.dev'>"
                 + "<label>NextDNS Profile ID (optional)</label>"
@@ -394,14 +540,14 @@ final class PhoneSetup {
                 + "const B='" + base + "';"
                 + "async function saveCfg(){"
                 + "const m=document.getElementById('cmsg');m.className='msg';m.textContent='Saving…';"
-                + "const body={tmdb:tmdb.value,livetv:livetv.value,nextdns_id:ndid.value,nextdns_key:ndkey.value};"
+                + "const body={tmdb:tmdb.value,weather_city:wcity.value,livetv:livetv.value,nextdns_id:ndid.value,nextdns_key:ndkey.value};"
                 + "try{const r=await fetch(B+'/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});"
                 + "const d=await r.json();if(!r.ok){m.className='msg err';m.textContent=d.error||'Failed';return;}"
                 + "m.textContent=d.note||(d.saved?'Saved to your TV!':'Settings saved.');tmdb.value='';ndkey.value='';}catch(e){m.className='msg err';m.textContent='Could not reach TV';}}"
                 + "async function loadApps(){"
                 + "const box=document.getElementById('apps');try{const list=await (await fetch(B+'/apps')).json();box.innerHTML='';"
                 + "list.forEach(a=>{const row=document.createElement('div');row.className='app';"
-                + "const img=document.createElement('img');img.src=B+'/icon?pkg='+encodeURIComponent(a.pkg)+'&t='+Date.now();"
+                + "const img=document.createElement('img');img.loading='lazy';img.src=B+'/icon?pkg='+encodeURIComponent(a.pkg)+'&t='+Date.now();"
                 + "const meta=document.createElement('div');meta.className='meta';"
                 + "const nm=document.createElement('div');nm.className='name';nm.textContent=a.label;"
                 + "if(a.badge){const b=document.createElement('span');b.className='badge';b.textContent=a.badge;nm.appendChild(b);}"

@@ -33,11 +33,15 @@ final class Http {
     }
 
     static String get(String url) throws Exception {
+        return get(url, 8000, 12000);
+    }
+
+    static String get(String url, int connectMs, int readMs) throws Exception {
         String[] req = prepareTmdbRequest(url);
         HttpURLConnection con = (HttpURLConnection) new URL(req[0]).openConnection();
         try {
-            con.setConnectTimeout(8000);
-            con.setReadTimeout(12000);
+            con.setConnectTimeout(connectMs);
+            con.setReadTimeout(readMs);
             con.setRequestProperty("User-Agent", "VesperHome/2.0 (Android TV)");
             if (req[1] != null) con.setRequestProperty("Authorization", "Bearer " + req[1]);
             if (con.getResponseCode() != 200) throw new Exception("HTTP " + con.getResponseCode());
