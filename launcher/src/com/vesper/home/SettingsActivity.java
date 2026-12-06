@@ -214,8 +214,12 @@ public class SettingsActivity extends Activity {
                     new int[] {8, 12, 20, 30, 60}, new String[] {"8 s", "12 s", "20 s", "30 s", "1 min"});
             choice("New titles every", "How often the spotlight picks a fresh batch of titles", U.P_SPOT_REFRESH, 360,
                     new int[] {60, 180, 360, 720, 1440}, new String[] {"1 hour", "3 hours", "6 hours", "12 hours", "Daily"});
-            action("Apps & sources", () -> Glyphs.with(Glyphs.appIcon(this, U.nuvioPkg(this), U.s(15)),
-                    U.nuvioLabel(this, U.nuvioPkg(this))), () -> openPage("sources", "Apps & sources"));
+            action("Content language", "Language for TMDB titles, descriptions, logos and search (falls back to English if unavailable)",
+                    this::contentLangLabel, this::pickContentLang);
+            action("Content region", "Local streaming service catalogs and releases (falls back to US for US-only services)",
+                    this::contentRegionLabel, this::pickContentRegion);
+            action("Apps & sources", () -> Glyphs.with(Glyphs.appIcon(this, U.playerPkg(this), U.s(15)),
+                    U.playerLabel(this, U.playerPkg(this))), () -> openPage("sources", "Apps & sources"));
             action("Phone setup (QR)", "Scan a QR code on your phone to set up TMDB, weather city, or custom app icons",
                     () -> TextUtils.isEmpty(prefs.getString("tmdb_key", "")) ? "Set up TMDB" : "QR \u203a", this::showPhoneSetup);
             action("Device & Live TV", () -> hasUpdate() ? "Update \u203a" : "\u203a", () -> openPage("device", "Device & Live TV"));
@@ -241,10 +245,12 @@ public class SettingsActivity extends Activity {
                         String m = PhoneSetup.maskSecret(prefs.getString("tmdb_key", ""));
                         return m.isEmpty() ? "Not set" : m;
                     }, this::editTmdbOnTv);
-            section("NUVIO");
-            action("Nuvio app", "Switch between Auto and any installed Nuvio app or fork (Arc, KE, One, Enhanced, etc.)",
-                    this::nuvioChoiceLabel, this::nextNuvioChoice);
+            section("PLAYERS & WATCH NEXT");
+            action("Player app", "Default app for opening titles (Auto, any installed Nuvio fork, or Stremio)",
+                    this::playerChoiceLabel, this::pickPlayerChoice);
             toggle("Fill in from other apps", "Add available titles from YouTube, Prime Video and other apps", U.P_HERO_FILL, true);
+            action("Show hidden Continue watching", "Restore titles you hid from Continue watching",
+                    () -> hiddenCwCount() + " hidden", this::unhideAllContinue);
             buildNuvioStatus();
             section("APPS & SERVICES");
             action("Show hidden apps again", () -> hiddenCount() + " hidden", this::unhideAll);
@@ -624,29 +630,101 @@ public class SettingsActivity extends Activity {
         }
     }
 
-    private String nuvioChoiceLabel() {
-        String p = prefs.getString(U.P_NUVIO_PKG, "");
-        if (!TextUtils.isEmpty(p)) return U.nuvioLabel(this, p);
-        return "Auto (" + U.nuvioLabel(this, U.nuvioPkg(this)) + ")";
+    private String playerChoiceLabel() {
+        String p = prefs.getString(U.P_PLAYER_PKG, "");
+        if (TextUtils.isEmpty(p)) p = prefs.getString(U.P_NUVIO_PKG, "");
+        if (!TextUtils.isEmpty(p)) return U.playerLabel(this, p);
+        return "Auto (" + U.playerLabel(this, U.playerPkg(this)) + ")";
     }
 
-    private void nextNuvioChoice() {
-        List<String> choices = new ArrayList<>();
+    private void pickPlayerChoice() {
+        final List<String> installed = U.installedPlayerPkgs(this);
+        final List<String> choices = new ArrayList<>();
         choices.add(""); // Auto
-        for (String pkg : U.installedNuvioPkgs(this)) {
+        for (String pkg : installed) {
             if (!choices.contains(pkg)) choices.add(pkg);
         }
         if (choices.size() == 1) { // nothing installed yet: keep standard presets browsable
             choices.add(U.NUVIO_ARC);
             choices.add(U.NUVIO_STD);
-            choices.add(U.NUVIO_KE);
+            choices.add(U.STREMIO);
         }
-        String cur = prefs.getString(U.P_NUVIO_PKG, "");
-        int idx = choices.indexOf(cur);
-        String next = choices.get((idx + 1) % choices.size());
-        prefs.edit().putString(U.P_NUVIO_PKG, next).apply();
-        U.clearNuvioCache();
-        updateConnectionStatus();
+        String autoPkg = installed.isEmpty() ? U.NUVIO_ARC : installed.get(0);
+        String cur = prefs.getString(U.P_PLAYER_PKG, "");
+        if (TextUtils.isEmpty(cur)) cur = prefs.getString(U.P_NUVIO_PKG, "");
+        int curIdx = Math.max(0, choices.indexOf(cur));
+        String[] labels = new String[choices.size()];
+        for (int i = 0; i < choices.size(); i++) {
+            String c = choices.get(i);
+            String lab = c.isEmpty() ? "Auto (" + U.playerLabel(this, autoPkg) + ")" : U.playerLabel(this, c);
+            labels[i] = (i == curIdx ? "\u2713  " : "") + lab;
+        }
+        glassMenu.show("Player app", labels, curIdx, which -> {
+            String chosen = choices.get(which);
+            SharedPreferences.Editor ed = prefs.edit().putString(U.P_PLAYER_PKG, chosen);
+            // Only update the Continue Watching source when the user explicitly picks Auto or a Nuvio fork.
+            if (chosen.isEmpty() || U.isNuvioPkg(chosen)) ed.putString(U.P_NUVIO_PKG, chosen);
+            ed.apply();
+            U.clearNuvioCache();
+            for (Runnable r : refreshers) r.run();
+            updateConnectionStatus();
+        });
+    }
+
+    private String contentLangLabel() {
+        String pref = prefs.getString(U.P_TMDB_LANG, "");
+        if (TextUtils.isEmpty(pref)) {
+            return "Auto (" + Streaming.LocaleCfg.languageDisplayName(Streaming.contentLanguage(this)) + ")";
+        }
+        return Streaming.LocaleCfg.languageDisplayName(pref);
+    }
+
+    private void pickContentLang() {
+        final String[] vals = Streaming.LocaleCfg.LANG_VALUES;
+        final String[] rawLabels = Streaming.LocaleCfg.LANG_LABELS;
+        String cur = prefs.getString(U.P_TMDB_LANG, "");
+        int curIdx = 0;
+        for (int i = 0; i < vals.length; i++) if (vals[i].equals(cur)) { curIdx = i; break; }
+        String autoName = Streaming.LocaleCfg.languageDisplayName(Streaming.LocaleCfg.resolveLanguage(
+                "", java.util.Locale.getDefault().getLanguage(), java.util.Locale.getDefault().getCountry()));
+        String[] labels = new String[vals.length];
+        for (int i = 0; i < vals.length; i++) {
+            String lab = i == 0 ? "Auto (" + autoName + ")" : rawLabels[i];
+            labels[i] = (i == curIdx ? "\u2713  " : "") + lab;
+        }
+        glassMenu.show("Content language", labels, curIdx, which -> {
+            prefs.edit().putString(U.P_TMDB_LANG, vals[which]).apply();
+            Streaming.clearMemCache();
+            for (Runnable r : refreshers) r.run();
+        });
+    }
+
+    private String contentRegionLabel() {
+        String pref = prefs.getString(U.P_TMDB_REGION, "");
+        if (TextUtils.isEmpty(pref)) return "Auto (" + Streaming.contentRegion(this) + ")";
+        String[] vals = Streaming.LocaleCfg.REGION_VALUES;
+        String[] labs = Streaming.LocaleCfg.REGION_LABELS;
+        for (int i = 0; i < vals.length; i++) if (vals[i].equals(pref)) return labs[i] + " (" + pref + ")";
+        return pref;
+    }
+
+    private void pickContentRegion() {
+        final String[] vals = Streaming.LocaleCfg.REGION_VALUES;
+        final String[] rawLabels = Streaming.LocaleCfg.REGION_LABELS;
+        String cur = prefs.getString(U.P_TMDB_REGION, "");
+        int curIdx = 0;
+        for (int i = 0; i < vals.length; i++) if (vals[i].equals(cur)) { curIdx = i; break; }
+        String autoReg = Streaming.LocaleCfg.resolveRegion("", java.util.Locale.getDefault().getCountry());
+        String[] labels = new String[vals.length];
+        for (int i = 0; i < vals.length; i++) {
+            String lab = i == 0 ? "Auto (" + autoReg + ")" : rawLabels[i] + " (" + vals[i] + ")";
+            labels[i] = (i == curIdx ? "\u2713  " : "") + lab;
+        }
+        glassMenu.show("Content region", labels, curIdx, which -> {
+            prefs.edit().putString(U.P_TMDB_REGION, vals[which]).apply();
+            Streaming.clearMemCache();
+            for (Runnable r : refreshers) r.run();
+        });
     }
 
     // ------------------------------------------------------------------ phone QR setup & on-TV TMDB entry
@@ -1576,6 +1654,15 @@ public class SettingsActivity extends Activity {
                 setQuietNetflix(true);
             }
         }
+    }
+
+    private int hiddenCwCount() {
+        return HomeActivity.parseHiddenCw(prefs.getString(U.P_CW_HIDDEN, "")).size();
+    }
+
+    private void unhideAllContinue() {
+        prefs.edit().remove(U.P_CW_HIDDEN).apply();
+        Toast.makeText(this, "Hidden Continue watching titles restored", Toast.LENGTH_SHORT).show();
     }
 
     private int hiddenCount() {

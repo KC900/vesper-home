@@ -25,7 +25,7 @@ final class Nuvio {
     private static final String TAG = "VesperNuvio";
 
     static final class Item {
-        String pkg, title, episode, desc, longDesc, poster, thumb, logo, intentUri, channel;
+        String pkg, title, origTitle, episode, desc, longDesc, poster, thumb, logo, intentUri, channel;
         String genre, rating, year, contentRating;
         String type, imdbId, posterTall, runtime;
         long tmdbId;

@@ -68,6 +68,7 @@ final class DetailsSheet {
     private final FrameLayout overlay;
     private final FrameLayout card;
     private final ImageView cardArt;
+    private final GlassMenu playerMenu;
 
     // Expandable full-text reader layer inside card (for long synopses & actor bios)
     private final LinearLayout textOverlay;
@@ -120,6 +121,7 @@ final class DetailsSheet {
         overlay.setClickable(true);
         overlay.setFocusable(false);
         overlay.setAlpha(0f);
+        playerMenu = new GlassMenu(a, overlay);
 
         // Centered floating Liquid Glass card (408dp tall, balanced margins all around)
         card = new FrameLayout(a);
@@ -261,11 +263,19 @@ final class DetailsSheet {
         actionsRow.setGravity(Gravity.CENTER_VERTICAL);
         actionsRow.setClipChildren(false);
         final TextView[] playRef = new TextView[1];
-        playBtn = pill(true, Icon.PLAY, "Open in Nuvio", playRef, v -> {
+        playBtn = pill(true, Icon.PLAY, "Open", playRef, v -> {
             if (current != null && current.item != null) {
                 if (current.item.positionMs > 0 && !TextUtils.isEmpty(current.item.intentUri)) Nuvio.open(act, current.item);
                 else Streaming.open(act, current.item);
             }
+        });
+        playBtn.setContentDescription("Open (hold to choose app)");
+        playBtn.setOnLongClickListener(v -> {
+            if (current != null && current.item != null) {
+                showPlayerChooser(current.item);
+                return true;
+            }
+            return false;
         });
         playBtnText = playRef[0];
         actionsRow.addView(playBtn, new LinearLayout.LayoutParams(U.WRAP, V.dp(34)));
@@ -610,6 +620,7 @@ final class DetailsSheet {
 
     boolean handleBack() {
         if (!open) return false;
+        if (playerMenu != null && playerMenu.handleBack()) return true;
         if (textOverlay.getVisibility() == View.VISIBLE) {
             closeFullText();
             return true;
@@ -627,6 +638,7 @@ final class DetailsSheet {
         if (!open) return;
         open = false;
         loadToken++;
+        if (playerMenu != null) playerMenu.dismiss(false);
         closeFullText();
         for (int i = 0; i < blockedSiblings.size(); i++) {
             blockedSiblings.get(i).setDescendantFocusability(savedFocusability.get(i));
@@ -727,7 +739,7 @@ final class DetailsSheet {
             });
         }
 
-        playBtnText.setText(it.positionMs > 0 ? "Continue watching" : "Open in Nuvio");
+        playBtnText.setText(it.positionMs > 0 ? "Continue watching" : "Open");
         updateSaveLabel(Watchlist.contains(act, it));
         playBtn.post(playBtn::requestFocus);
 
@@ -769,6 +781,27 @@ final class DetailsSheet {
                 applyDetails(it, d, token);
             });
         });
+    }
+
+    private void showPlayerChooser(final Nuvio.Item it) {
+        final List<String> pkgs = new ArrayList<>();
+        final List<String> labels = new ArrayList<>();
+        final java.util.Set<String> seen = new java.util.HashSet<>();
+        // Direct-link players (Nuvio forks + Stremio) first, then other installed Watch / media apps only.
+        for (String pkg : U.installedPlayerPkgs(act)) {
+            if (seen.add(pkg)) {
+                pkgs.add(pkg);
+                labels.add(U.playerLabel(act, pkg));
+            }
+        }
+        for (Apps.App app : Apps.load(act)) {
+            if (Apps.WATCH.equals(app.category) && seen.add(app.pkg)) {
+                pkgs.add(app.pkg);
+                labels.add(app.label);
+            }
+        }
+        if (pkgs.isEmpty()) { Streaming.open(act, it); return; }
+        playerMenu.show("Open with\u2026", labels.toArray(new String[0]), which -> Streaming.openIn(act, it, pkgs.get(which)));
     }
 
     private void applyDetails(Nuvio.Item it, Streaming.Details d, final int token) {

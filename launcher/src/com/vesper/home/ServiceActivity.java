@@ -102,7 +102,8 @@ public class ServiceActivity extends Activity {
         sep.setBackgroundColor(0x3DFFFFFF);
         badge.addView(sep, lpm(Math.max(1, V.dp(1)), V.dp(11), 9, 0, 9, 0));
 
-        badge.addView(V.caps(this, "On Nuvio", 8, U.alpha(V.TEXT, 0.72f)));
+        final TextView badgeSub = V.caps(this, "On " + U.playerLabel(this, U.playerPkg(this)), 8, U.alpha(V.TEXT, 0.72f));
+        badge.addView(badgeSub);
 
         FrameLayout.LayoutParams bp = U.flp(U.WRAP, V.dp(28), Gravity.TOP | Gravity.START);
         bp.leftMargin = V.dp(EDGE);
@@ -183,6 +184,8 @@ public class ServiceActivity extends Activity {
                 return;
             }
             status.setVisibility(View.GONE);
+            String fb = Streaming.fallbackRegion(svc.key);
+            if (!TextUtils.isEmpty(fb)) badgeSub.setText(fb + " catalog");
             buildGrid();
         });
     }
@@ -274,11 +277,22 @@ public class ServiceActivity extends Activity {
             card.setOnLongClickListener(v -> {
                 lastFocusedCard = card;
                 final boolean saved = Watchlist.contains(this, it);
-                String[] opts = {"Details", "Open in Nuvio", saved ? "Remove from Watchlist" : "+ Add to Watchlist"};
+                final List<String> players = U.installedPlayerPkgs(this);
+                final String openLbl = "Open in " + U.playerLabel(this, U.playerPkg(this));
+                final boolean multi = players.size() > 1;
+                String[] opts = multi
+                        ? new String[] {"Details", openLbl, "Open with\u2026", saved ? "Remove from Watchlist" : "+ Add to Watchlist"}
+                        : new String[] {"Details", openLbl, saved ? "Remove from Watchlist" : "+ Add to Watchlist"};
                 glassMenu.show(it.title, opts, which -> {
                     if (which == 0) details.show(it);
                     else if (which == 1) Streaming.open(this, it);
-                    else if (which == 2) Watchlist.toggle(this, it);
+                    else if (multi && which == 2) {
+                        String[] pLabels = new String[players.size()];
+                        for (int pi = 0; pi < players.size(); pi++) pLabels[pi] = U.playerLabel(this, players.get(pi));
+                        glassMenu.show("Open with\u2026", pLabels, pi -> Streaming.openIn(this, it, players.get(pi)));
+                    } else {
+                        Watchlist.toggle(this, it);
+                    }
                 });
                 return true;
             });

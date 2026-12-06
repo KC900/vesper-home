@@ -10,6 +10,7 @@ import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.ArrayList;
@@ -44,16 +45,20 @@ final class GlassMenu {
     boolean isOpen() { return overlay != null; }
 
     void show(String title, String[] options, final Pick pick) {
-        showInternal(title, null, options, pick);
+        showInternal(title, null, options, 0, pick);
+    }
+
+    void show(String title, String[] options, int initialFocus, final Pick pick) {
+        showInternal(title, null, options, initialFocus, pick);
     }
 
     void confirm(String title, String message, String yesLabel, final Runnable onYes) {
-        showInternal(title, message, new String[] {yesLabel, "Cancel"}, which -> {
+        showInternal(title, message, new String[] {yesLabel, "Cancel"}, 0, which -> {
             if (which == 0 && onYes != null) onYes.run();
         });
     }
 
-    private void showInternal(String title, String message, String[] options, final Pick pick) {
+    private void showInternal(String title, String message, String[] options, int initialFocus, final Pick pick) {
         dismissImmediate(false);
         returnFocus = act.getCurrentFocus();
 
@@ -102,7 +107,15 @@ final class GlassMenu {
             card.addView(msg, mp);
         }
 
-        View firstBtn = null;
+        LinearLayout listBox = options.length > 7 ? U.col(act) : card;
+        if (listBox != card) {
+            listBox.setPadding(V.dp(4), V.dp(3), V.dp(4), V.dp(3));
+            listBox.setClipChildren(false);
+            listBox.setClipToPadding(false);
+        }
+
+        View focusBtn = null;
+        int wantFocus = Math.max(0, Math.min(options.length - 1, initialFocus));
         for (int i = 0; i < options.length; i++) {
             final int idx = i;
             final TextView row = V.text(act, options[i], 12.5f, 600, U.alpha(V.TEXT, 0.86f));
@@ -145,8 +158,17 @@ final class GlassMenu {
             });
             LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(U.MATCH, U.WRAP);
             if (i > 0) rp.topMargin = V.dp(7);
-            card.addView(row, rp);
-            if (firstBtn == null) firstBtn = row;
+            listBox.addView(row, rp);
+            if (i == wantFocus || focusBtn == null) focusBtn = row;
+        }
+
+        if (listBox != card) {
+            ScrollView sv = new ScrollView(act);
+            sv.setVerticalScrollBarEnabled(false);
+            sv.setClipChildren(false);
+            sv.setClipToPadding(false);
+            sv.addView(listBox, new FrameLayout.LayoutParams(U.MATCH, U.WRAP));
+            card.addView(sv, new LinearLayout.LayoutParams(U.MATCH, V.dp(360)));
         }
 
         int widthDp = TextUtils.isEmpty(message) ? 340 : 410;
@@ -169,8 +191,8 @@ final class GlassMenu {
         card.animate().scaleX(1f).scaleY(1f).setDuration(190).setInterpolator(new DecelerateInterpolator(1.6f)).start();
 
         if (onStateChange != null) onStateChange.run();
-        if (firstBtn != null) {
-            final View ff = firstBtn;
+        if (focusBtn != null) {
+            final View ff = focusBtn;
             ff.post(ff::requestFocus);
         }
     }

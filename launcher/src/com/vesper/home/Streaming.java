@@ -66,14 +66,14 @@ final class Streaming {
             new Service("criterion", "Criterion Channel", "crc", 0xFF8A8A8A, A + "criterion-channel/criterion-channel-cover.png", P + "providers/258-criterion-channel/logos/white/258_white_1.png", P + "providers/258-criterion-channel" + BD, "258", "US", 0),
             new Service("crunchyroll", "Crunchyroll", "cru", 0xFFF47521, K + "129a4038.webp", "https://upload.wikimedia.org/wikipedia/commons/thumb/d/de/Crunchyroll_logo_2024.png/960px-Crunchyroll_logo_2024.png", P + "providers/283-crunchyroll" + BD, "283", "US", 8679744),
             new Service("curiosity", "Curiosity Stream", "cts", 0xFFF2B33D, A + "curiosity-stream/curiosity-stream-cover.png", "https://upload.wikimedia.org/wikipedia/commons/thumb/3/37/CuriosityStream.svg/960px-CuriosityStream.svg.png", K + "dce3256c.webp", "190", "US", 0),
-            new Service("discovery", "Discovery+", "dpe", 0xFF2175D9, K + "dbed63f2.webp", K + "4676e4ff.webp", K + "8815e841.webp", "520", "US", 8679745),
+            new Service("discovery", "Discovery+", "dpe", 0xFF2175D9, K + "dbed63f2.webp", K + "4676e4ff.webp", K + "8815e841.webp", "520|524", "US", 8679745),
             new Service("disney", "Disney+", "dnp", 0xFF1A3DBE, K + "b8c0d25b.webp", P + "networks/2739-disney/logos/color/2739_color_4.png", P + "providers/337-disney-plus" + BD, "337", "US", 8679746),
             new Service("hayu", "Hayu", "hay", 0xFFFF2D6F, A + "hayu/hayu-cover.png", null, A + "hayu/hayu-backdrop.jpg", "223", "CA", 0),
-            new Service("max", "HBO Max", "hbm", 0xFF2B3DF5, K + "b59babf1.webp", K + "6e4c10d3.webp", P + "providers/1899-hbo-max" + BD, "1899|1825", "US", 8679740),
+            new Service("max", "HBO Max", "hbm", 0xFF2B3DF5, K + "b59babf1.webp", K + "6e4c10d3.webp", P + "providers/1899-hbo-max" + BD, "1899|1825|384", "US", 8679740),
             new Service("magellan", "MagellanTV", "mgl", 0xFF35C2E8, A + "magellan/magellan-cover.png", null, A + "magellan/magellan-backdrop.jpg", "551", "US", 0),
-            new Service("mgm", "MGM+", null, 0xFFC8A55A, K + "d490e713.webp", P + "networks/6219-mgm/logos/color/6219_color_1.png", P + "providers/34-mgm-plus" + BD, "34", "US", 8679747),
+            new Service("mgm", "MGM+", null, 0xFFC8A55A, K + "d490e713.webp", P + "networks/6219-mgm/logos/color/6219_color_1.png", P + "providers/34-mgm-plus" + BD, "34|588|2141", "US", 8679747),
             new Service("mubi", "MUBI", "mbi", 0xFF1032D8, K + "7c4bd708.webp", P + "companies/204957-mubi/logos/white/204957_white_2.png", P + "companies/204957-mubi" + BD, "11", "US", 8679748),
-            new Service("paramount", "Paramount+", "pmp", 0xFF0064FF, A + "paramount-plus/paramount-plus-cover.png", P + "networks/4330-paramount/logos/color/4330_color_2.png", P + "providers/2303-paramount-plus-premium" + BD, "2303", "US", 8679749),
+            new Service("paramount", "Paramount+", "pmp", 0xFF0064FF, A + "paramount-plus/paramount-plus-cover.png", P + "networks/4330-paramount/logos/color/4330_color_2.png", P + "providers/2303-paramount-plus-premium" + BD, "531|2303|1853", "US", 8679749),
             new Service("peacock", "Peacock", "pcp", 0xFFE8E8E8, K + "970b675f.webp", P + "networks/3353-peacock/logos/color/3353_color_1.png", P + "providers/386-peacock-premium" + BD, "387", "US", 8679750),
             new Service("pluto", "Pluto TV", null, 0xFFFF3EA5, A + "pluto-tv/pluto-tv-cover.png", "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c3/Pluto_TV_logo_2024.svg/500px-Pluto_TV_logo_2024.svg.png", Q + "providers/300-pluto-tv" + BD, "300", "US", 8679754),
             new Service("shudder", "Shudder", "shd", 0xFFE01C1C, K + "99e24ce1.webp", P + "companies/142877-shudder/logos/color/142877_color_1.png", P + "providers/99-shudder" + BD, "99", "US", 8679751),
@@ -113,6 +113,8 @@ final class Streaming {
 
     private static final Map<String, List<Row>> mem = new HashMap<>();
     private static final Map<String, Long> memAt = new HashMap<>();
+    private static final Map<String, String> memFallbackRegion = new HashMap<>();
+    private static volatile boolean stremioLaunching;
 
     private Streaming() {}
 
@@ -122,6 +124,102 @@ final class Streaming {
     }
 
     static String tmdbKey(Context c) { return U.prefs(c).getString("tmdb_key", ""); }
+
+    /** Pure TMDB language/region & player deep-link helpers (host-JVM testable without triggering Streaming.<clinit>). */
+    static final class LocaleCfg {
+        static final String[] LANG_VALUES = {"", "en-US", "fr-FR", "es-ES", "es-MX", "pt-BR", "pt-PT", "nl-NL", "de-DE", "it-IT"};
+        static final String[] LANG_LABELS = {"Auto", "English", "Fran\u00e7ais", "Espa\u00f1ol (ES)", "Espa\u00f1ol (LATAM)", "Portugu\u00eas (BR)", "Portugu\u00eas (PT)", "Nederlands", "Deutsch", "Italiano"};
+        static final String[] REGION_VALUES = {"", "US", "GB", "CA", "BE", "NL", "FR", "DE", "ES", "PT", "BR", "IT", "AU", "MX", "JP", "IN"};
+        static final String[] REGION_LABELS = {"Auto", "United States", "United Kingdom", "Canada", "Belgium", "Netherlands", "France", "Germany", "Spain", "Portugal", "Brazil", "Italy", "Australia", "Mexico", "Japan", "India"};
+        private static final String LATAM = "MX,AR,CO,CL,PE,VE,EC,UY,PY,BO,CR,PA,GT,DO,HN,SV,NI,PR";
+
+        private LocaleCfg() {}
+
+        /**
+         * Resolves TMDB content language. For Auto, maps languages to their primary TMDB tag (e.g. nl-BE -> nl-NL,
+         * de-AT -> de-DE, fr-BE -> fr-FR) because TMDB leaves regional variants empty for many titles; keeps regional
+         * variants only for Portuguese (PT vs BR) and Spanish (ES vs LATAM).
+         */
+        static String resolveLanguage(String pref, String deviceLang, String deviceCountry) {
+            if (pref != null) {
+                String p = pref.trim();
+                if (p.matches("[a-z]{2}-[A-Z]{2}")) return p;
+            }
+            String l = deviceLang == null ? "" : deviceLang.trim().toLowerCase(java.util.Locale.ROOT);
+            if (!l.matches("[a-z]{2}")) return "en-US";
+            String c = deviceCountry == null ? "" : deviceCountry.trim().toUpperCase(java.util.Locale.ROOT);
+            if ("en".equals(l)) return "en-US";
+            if ("nl".equals(l)) return "nl-NL";
+            if ("de".equals(l)) return "de-DE";
+            if ("fr".equals(l)) return "fr-FR";
+            if ("it".equals(l)) return "it-IT";
+            if ("pt".equals(l)) return "PT".equals(c) ? "pt-PT" : "pt-BR";
+            if ("es".equals(l)) return (c.length() == 2 && LATAM.contains(c)) ? "es-MX" : "es-ES";
+            if (c.matches("[A-Z]{2}")) return l + "-" + c;
+            return l + "-" + l.toUpperCase(java.util.Locale.ROOT);
+        }
+
+        static String languageDisplayName(String tmdbLang) {
+            for (int i = 1; i < LANG_VALUES.length; i++) {
+                if (LANG_VALUES[i].equals(tmdbLang)) return LANG_LABELS[i];
+            }
+            return tmdbLang == null ? "English" : tmdbLang;
+        }
+
+        static String resolveRegion(String pref, String deviceCountry) {
+            if (pref != null) {
+                String p = pref.trim().toUpperCase(java.util.Locale.ROOT);
+                if (p.matches("[A-Z]{2}")) return p;
+            }
+            if (deviceCountry != null) {
+                String c = deviceCountry.trim().toUpperCase(java.util.Locale.ROOT);
+                if (c.matches("[A-Z]{2}")) return c;
+            }
+            return "US";
+        }
+
+        static String langCode(String tmdbLang) {
+            if (tmdbLang == null || tmdbLang.length() < 2) return "en";
+            return tmdbLang.substring(0, 2).toLowerCase(java.util.Locale.ROOT);
+        }
+
+        static boolean isEnglish(String tmdbLang) {
+            return "en".equals(langCode(tmdbLang));
+        }
+
+        static String logoLanguages(String tmdbLang) {
+            String code = langCode(tmdbLang);
+            return "en".equals(code) ? "en,null" : (code + ",en,null");
+        }
+
+        static String stremioUri(String type, String imdbId) {
+            if (imdbId == null || !imdbId.startsWith("tt")) return null;
+            return "stremio:///detail/" + ("series".equals(type) ? "series" : "movie") + "/" + imdbId;
+        }
+    }
+
+    static String contentLanguage(Context c) {
+        String pref = c == null ? "" : U.prefs(c).getString(U.P_TMDB_LANG, "");
+        java.util.Locale loc = java.util.Locale.getDefault();
+        return LocaleCfg.resolveLanguage(pref, loc.getLanguage(), loc.getCountry());
+    }
+
+    static String contentRegion(Context c) {
+        String pref = c == null ? "" : U.prefs(c).getString(U.P_TMDB_REGION, "");
+        return LocaleCfg.resolveRegion(pref, java.util.Locale.getDefault().getCountry());
+    }
+
+    /** Non-null (e.g. "US") when this service fell back from the user's region to its home catalog. */
+    static synchronized String fallbackRegion(String key) {
+        return memFallbackRegion.get(key);
+    }
+
+    static synchronized void clearMemCache() {
+        mem.clear();
+        memAt.clear();
+        memFallbackRegion.clear();
+        searchMem.evictAll();
+    }
 
     /** Services we can show titles for right now. */
     static boolean canBrowse(Context c, Service s) {
@@ -171,15 +269,46 @@ final class Streaming {
     // ---------------------------------------------------------------- TMDB (same sources as Nuvio)
 
     private static List<Row> tmdbRows(Context c, Service s, String k) {
+        String lang = contentLanguage(c);
+        String userRegion = contentRegion(c);
+        List<Row> local = fetchRegionRows(c, s, k, userRegion, lang);
+        boolean fellBack = false;
+        if (local.size() < 2 && !userRegion.equals(s.region)) {
+            // Services like Hulu, Peacock, Starz or Tubi don't exist in every country: fall back cleanly to their home catalog.
+            List<Row> fallback = fetchRegionRows(c, s, k, s.region, lang);
+            if (fallback.size() > local.size()) {
+                local = fallback;
+                fellBack = true;
+            }
+        }
+        if (fellBack) memFallbackRegion.put(s.key, s.region);
+        else memFallbackRegion.remove(s.key);
         List<Row> rows = new ArrayList<>();
+        if (s.tmdbList > 0 && (userRegion.equals(s.region) || fellBack)) {
+            add(rows, "Top 10 Movies", parseTmdb(cachedGet(c,
+                    "https://api.themoviedb.org/3/list/" + s.tmdbList + "?api_key=" + k + "&language=" + lang, "items"), "movie", s));
+        }
+        rows.addAll(local);
+        return rows;
+    }
+
+    private static List<Row> fetchRegionRows(Context c, Service s, String k, String region, String lang) {
         String base = "https://api.themoviedb.org/3";
-        String prov = "&with_watch_providers=" + Uri.encode(s.providers) + "&watch_region=" + s.region;
-        if (s.tmdbList > 0) add(rows, "Top 10 Movies", parseTmdb(cachedGet(c, base + "/list/" + s.tmdbList + "?api_key=" + k, "items"), "movie", s));
-        add(rows, "Popular Series", parseTmdb(cachedGet(c, base + "/discover/tv?api_key=" + k + prov + "&sort_by=popularity.desc&vote_count.gte=25", "results"), "series", s));
-        add(rows, "Popular Movies", parseTmdb(cachedGet(c, base + "/discover/movie?api_key=" + k + prov + "&sort_by=popularity.desc&vote_count.gte=25", "results"), "movie", s));
-        add(rows, "New Series", parseTmdb(cachedGet(c, base + "/discover/tv?api_key=" + k + prov + "&sort_by=first_air_date.desc&vote_count.gte=5", "results"), "series", s));
-        add(rows, "New Movies", parseTmdb(cachedGet(c, base + "/discover/movie?api_key=" + k + prov + "&sort_by=primary_release_date.desc&vote_count.gte=5&without_genres=99", "results"), "movie", s));
-        add(rows, "Top Rated", parseTmdb(cachedGet(c, base + "/discover/movie?api_key=" + k + prov + "&sort_by=vote_average.desc&vote_count.gte=300", "results"), "movie", s));
+        String prov = "&with_watch_providers=" + Uri.encode(s.providers) + "&watch_region=" + region + "&language=" + lang;
+        String[] urls = new String[] {
+                base + "/discover/tv?api_key=" + k + prov + "&sort_by=popularity.desc&vote_count.gte=25",
+                base + "/discover/movie?api_key=" + k + prov + "&sort_by=popularity.desc&vote_count.gte=25",
+                base + "/discover/tv?api_key=" + k + prov + "&sort_by=first_air_date.desc&vote_count.gte=5",
+                base + "/discover/movie?api_key=" + k + prov + "&sort_by=primary_release_date.desc&vote_count.gte=5&without_genres=99",
+                base + "/discover/movie?api_key=" + k + prov + "&sort_by=vote_average.desc&vote_count.gte=300"
+        };
+        JSONArray[] res = cachedGetAll(c, urls, "results");
+        List<Row> rows = new ArrayList<>();
+        add(rows, "Popular Series", parseTmdb(res[0], "series", s));
+        add(rows, "Popular Movies", parseTmdb(res[1], "movie", s));
+        add(rows, "New Series", parseTmdb(res[2], "series", s));
+        add(rows, "New Movies", parseTmdb(res[3], "movie", s));
+        add(rows, "Top Rated", parseTmdb(res[4], "movie", s));
         return rows;
     }
 
@@ -202,6 +331,7 @@ final class Streaming {
             it.tmdbId = o.optLong("id");
             it.imdbId = "tmdb:" + it.tmdbId;
             it.title = o.optString("movie".equals(type) ? "title" : "name", o.optString("title", o.optString("name")));
+            it.origTitle = o.optString("movie".equals(type) ? "original_title" : "original_name", null);
             if (TextUtils.isEmpty(it.title) || it.tmdbId == 0) continue;
             it.desc = o.optString("overview", null);
             String bd = o.optString("backdrop_path", null), ps = o.optString("poster_path", null);
@@ -226,12 +356,13 @@ final class Streaming {
         return out;
     }
 
-    /** Title logo (the film's own wordmark) from TMDB, preferring crisp landscape English PNGs. */
+    /** Title logo (the film's own wordmark) from TMDB, preferring the user's content language, then English. */
     static String tmdbLogo(Context c, Nuvio.Item it) {
         String k = tmdbKey(c);
         if (TextUtils.isEmpty(k) || it.tmdbId == 0) return null;
+        String prefLang = LocaleCfg.langCode(contentLanguage(c));
         JSONArray logos = cachedGet(c, "https://api.themoviedb.org/3/" + ("series".equals(it.type) ? "tv" : "movie") + "/" + it.tmdbId
-                + "/images?api_key=" + k + "&include_image_language=en,null", "logos");
+                + "/images?api_key=" + k + "&include_image_language=" + LocaleCfg.logoLanguages(prefLang), "logos");
         if (logos == null || logos.length() == 0) return null;
         String bestRaster = null, bestSvg = null;
         double bestRasterScore = -1e9, bestSvgScore = -1e9;
@@ -246,7 +377,8 @@ final class Streaming {
             double ar = o.optDouble("aspect_ratio", 2.0);
             int w = o.optInt("width", 0);
             double vote = o.optDouble("vote_average", 0.0);
-            double score = ("en".equals(lang) ? 100.0 : 0.0)
+            double langScore = prefLang.equals(lang) ? 120.0 : ("en".equals(lang) ? 100.0 : 0.0);
+            double score = langScore
                     + (ar >= 1.25 && ar <= 6.5 ? 30.0 : 0.0)
                     + (w >= 300 ? 15.0 : 0.0)
                     + vote * 2.0
@@ -296,14 +428,24 @@ final class Streaming {
     static Nuvio.Item becauseYouWatched(Context c, List<Nuvio.Item> cw) {
         String k = tmdbKey(c);
         if (TextUtils.isEmpty(k)) return null;
+        String lang = contentLanguage(c);
         Set<String> watching = new HashSet<>();
-        for (Nuvio.Item it : cw) watching.add(it.title.toLowerCase(java.util.Locale.ROOT));
+        Set<String> watchingIds = new HashSet<>();
+        for (Nuvio.Item it : cw) {
+            if (!TextUtils.isEmpty(it.title)) watching.add(it.title.toLowerCase(java.util.Locale.ROOT));
+            if (!TextUtils.isEmpty(it.origTitle)) watching.add(it.origTitle.toLowerCase(java.util.Locale.ROOT));
+            long id = it.tmdbId > 0 ? it.tmdbId : it.matchId;
+            if (id > 0) watchingIds.add(HomeActivity.mediaType(it) + ":" + id);
+        }
         for (Nuvio.Item src : cw) {
             if (src.kids || src.matchId == 0) continue;
             List<Nuvio.Item> recs = new ArrayList<>();
             for (Nuvio.Item it : parseTmdb(cachedGet(c, "https://api.themoviedb.org/3/" + src.matchType + "/" + src.matchId
-                    + "/recommendations?api_key=" + k, "results"), "tv".equals(src.matchType) ? "series" : "movie", null)) {
-                if (!TextUtils.isEmpty(it.poster) && !watching.contains(it.title.toLowerCase(java.util.Locale.ROOT))) recs.add(it);
+                    + "/recommendations?api_key=" + k + "&language=" + lang, "results"), "tv".equals(src.matchType) ? "series" : "movie", null)) {
+                boolean dupId = it.tmdbId > 0 && watchingIds.contains(HomeActivity.mediaType(it) + ":" + it.tmdbId);
+                boolean dupTitle = (!TextUtils.isEmpty(it.title) && watching.contains(it.title.toLowerCase(java.util.Locale.ROOT)))
+                        || (!TextUtils.isEmpty(it.origTitle) && watching.contains(it.origTitle.toLowerCase(java.util.Locale.ROOT)));
+                if (!TextUtils.isEmpty(it.poster) && !dupId && !dupTitle) recs.add(it);
             }
             if (recs.isEmpty()) return null;
             Nuvio.Item pick = recs.get((int) ((System.currentTimeMillis() / 86400000L) % Math.min(5, recs.size())));
@@ -402,6 +544,9 @@ final class Streaming {
         String seg = typeMode == 1 ? "movie" : (typeMode == 2 ? "tv" : "all");
         String fallback = typeMode == 2 ? "series" : "movie";
         String api = "https://api.themoviedb.org/3/";
+        String lang = contentLanguage(c);
+        String region = contentRegion(c);
+        String lp = "&language=" + lang;
         // Talk shows, soaps, news and reality fill TMDB's TV charts but make poor spotlight titles.
         String tvSkip = "&without_genres=10763,10764,10766,10767";
 
@@ -411,15 +556,15 @@ final class Streaming {
         String aired = day.format(new java.util.Date(now - 365L * 86_400_000L));
 
         String[] urls = new String[] {
-                api + "trending/" + seg + "/week?api_key=" + k,
-                api + "trending/" + seg + "/week?api_key=" + k + "&page=2",
-                api + "trending/" + seg + "/day?api_key=" + k,
-                films ? api + "discover/movie?api_key=" + k + "&primary_release_date.gte=" + from
+                api + "trending/" + seg + "/week?api_key=" + k + lp,
+                api + "trending/" + seg + "/week?api_key=" + k + "&page=2" + lp,
+                api + "trending/" + seg + "/day?api_key=" + k + lp,
+                films ? api + "discover/movie?api_key=" + k + lp + "&region=" + region + "&primary_release_date.gte=" + from
                         + "&primary_release_date.lte=" + to + "&sort_by=popularity.desc&vote_count.gte=25&without_genres=99" : null,
-                series ? api + "discover/tv?api_key=" + k + "&first_air_date.gte=" + from
+                series ? api + "discover/tv?api_key=" + k + lp + "&first_air_date.gte=" + from
                         + "&first_air_date.lte=" + to + "&sort_by=popularity.desc&vote_count.gte=25" + tvSkip : null,
-                films ? api + "movie/popular?api_key=" + k : null,
-                series ? api + "discover/tv?api_key=" + k + "&air_date.gte=" + aired
+                films ? api + "movie/popular?api_key=" + k + lp + "&region=" + region : null,
+                series ? api + "discover/tv?api_key=" + k + lp + "&air_date.gte=" + aired
                         + "&sort_by=popularity.desc&vote_count.gte=200" + tvSkip : null
         };
         JSONArray[] res = cachedGetAll(c, urls, "results", maxAgeMs);
@@ -570,7 +715,7 @@ final class Streaming {
     }
 
     static final class Details {
-        String overview, tagline, runtimeText, credit, voteText, genres, year, trailerKey;
+        String overview, tagline, runtimeText, credit, voteText, genres, year, trailerKey, imdbId;
         long creditId;
         int voteCount;
         final List<CastMember> cast = new ArrayList<>();
@@ -583,18 +728,49 @@ final class Streaming {
         final List<Nuvio.Item> credits = new ArrayList<>();
     }
 
-    /** Full TMDB details (synopsis, runtime/seasons, credits, YouTube trailer, recommendations) in one cached call. */
+    private static String pickYoutubeTrailer(JSONObject vids) {
+        if (vids == null) return null;
+        JSONArray vr = vids.optJSONArray("results");
+        if (vr == null) return null;
+        int bestRank = -1;
+        String best = null;
+        for (int i = 0; i < vr.length(); i++) {
+            JSONObject vo = vr.optJSONObject(i);
+            if (vo == null || !"YouTube".equalsIgnoreCase(vo.optString("site"))) continue;
+            String key = vo.optString("key", "");
+            if (TextUtils.isEmpty(key)) continue;
+            String type = vo.optString("type", "");
+            boolean official = vo.optBoolean("official", false);
+            int rank = ("Trailer".equalsIgnoreCase(type) ? 4 : "Teaser".equalsIgnoreCase(type) ? 2 : 1) + (official ? 2 : 0);
+            if (rank > bestRank) { bestRank = rank; best = key; }
+        }
+        return best;
+    }
+
+    /** Full TMDB details (synopsis, runtime/seasons, credits, YouTube trailer, external IDs, recommendations) in one cached call. */
     static Details tmdbDetails(Context c, Nuvio.Item it) {
         String k = tmdbKey(c);
         if (TextUtils.isEmpty(k) || it == null || it.tmdbId <= 0) return null;
         boolean series = "series".equals(it.type);
+        String lang = contentLanguage(c);
         String url = "https://api.themoviedb.org/3/" + (series ? "tv" : "movie") + "/" + it.tmdbId
-                + "?api_key=" + k + "&append_to_response=credits,videos,recommendations";
+                + "?api_key=" + k + "&language=" + lang
+                + "&include_video_language=" + LocaleCfg.logoLanguages(lang)
+                + "&append_to_response=credits,videos,recommendations,external_ids";
         JSONObject o = cachedObj(c, url);
         if (o == null) return null;
         Details d = new Details();
-        d.overview = o.optString("overview", it.desc);
+        d.overview = o.optString("overview", "");
         d.tagline = o.optString("tagline", "");
+        JSONObject ext = o.optJSONObject("external_ids");
+        String extImdb = ext == null ? "" : ext.optString("imdb_id", "");
+        if (extImdb.startsWith("tt")) {
+            d.imdbId = extImdb;
+            it.imdbId = extImdb;
+        } else if (o.optString("imdb_id", "").startsWith("tt")) {
+            d.imdbId = o.optString("imdb_id", "");
+            it.imdbId = d.imdbId;
+        }
         String date = o.optString(series ? "first_air_date" : "release_date", "");
         d.year = date.length() >= 4 ? date.substring(0, 4) : it.year;
         double v = o.optDouble("vote_average", it.vote);
@@ -659,23 +835,18 @@ final class Streaming {
                 }
             }
         }
-        JSONObject vids = o.optJSONObject("videos");
-        if (vids != null) {
-            JSONArray vr = vids.optJSONArray("results");
-            int bestRank = -1;
-            if (vr != null) {
-                for (int i = 0; i < vr.length(); i++) {
-                    JSONObject vo = vr.optJSONObject(i);
-                    if (vo == null || !"YouTube".equalsIgnoreCase(vo.optString("site"))) continue;
-                    String key = vo.optString("key", "");
-                    if (TextUtils.isEmpty(key)) continue;
-                    String type = vo.optString("type", "");
-                    boolean official = vo.optBoolean("official", false);
-                    int rank = ("Trailer".equalsIgnoreCase(type) ? 4 : "Teaser".equalsIgnoreCase(type) ? 2 : 1) + (official ? 2 : 0);
-                    if (rank > bestRank) { bestRank = rank; d.trailerKey = key; }
-                }
+        d.trailerKey = pickYoutubeTrailer(o.optJSONObject("videos"));
+        // English fallback when a non-English TMDB entry lacks a translated synopsis or trailer.
+        if (!LocaleCfg.isEnglish(lang) && (TextUtils.isEmpty(d.overview) || TextUtils.isEmpty(d.trailerKey))) {
+            JSONObject en = cachedObj(c, "https://api.themoviedb.org/3/" + (series ? "tv" : "movie") + "/" + it.tmdbId
+                    + "?api_key=" + k + "&language=en-US&append_to_response=videos");
+            if (en != null) {
+                if (TextUtils.isEmpty(d.overview)) d.overview = en.optString("overview", "");
+                if (TextUtils.isEmpty(d.tagline)) d.tagline = en.optString("tagline", "");
+                if (TextUtils.isEmpty(d.trailerKey)) d.trailerKey = pickYoutubeTrailer(en.optJSONObject("videos"));
             }
         }
+        if (TextUtils.isEmpty(d.overview)) d.overview = it.desc;
         JSONObject recs = o.optJSONObject("recommendations");
         if (recs != null) {
             List<Nuvio.Item> parsed = parseTmdb(recs.optJSONArray("results"), series ? "series" : "movie", null);
@@ -691,8 +862,9 @@ final class Streaming {
     static PersonDetails tmdbPerson(Context c, long personId) {
         String k = tmdbKey(c);
         if (TextUtils.isEmpty(k) || personId <= 0) return null;
+        String lang = contentLanguage(c);
         String url = "https://api.themoviedb.org/3/person/" + personId
-                + "?api_key=" + k + "&append_to_response=combined_credits";
+                + "?api_key=" + k + "&language=" + lang + "&append_to_response=combined_credits";
         JSONObject o = cachedObj(c, url);
         if (o == null) return null;
         PersonDetails p = new PersonDetails();
@@ -700,6 +872,10 @@ final class Streaming {
         p.name = o.optString("name", "");
         p.department = o.optString("known_for_department", "");
         p.biography = o.optString("biography", "");
+        if (!LocaleCfg.isEnglish(lang) && TextUtils.isEmpty(p.biography)) {
+            JSONObject en = cachedObj(c, "https://api.themoviedb.org/3/person/" + personId + "?api_key=" + k + "&language=en-US");
+            if (en != null) p.biography = en.optString("biography", "");
+        }
         String pp = o.optString("profile_path", "");
         if (!TextUtils.isEmpty(pp) && !"null".equals(pp)) p.photoUrl = "https://image.tmdb.org/t/p/w185" + pp;
 
@@ -811,9 +987,11 @@ final class Streaming {
         String k = tmdbKey(c);
         if (TextUtils.isEmpty(k) || TextUtils.isEmpty(query) || query.trim().length() < 2) return out;
         String qKey = query.trim().toLowerCase(java.util.Locale.ROOT);
-        SearchResults hit = searchMem.get(qKey);
+        String lang = contentLanguage(c);
+        String cacheKey = lang + ":" + qKey;
+        SearchResults hit = searchMem.get(cacheKey);
         if (hit != null) return hit;
-        String url = "https://api.themoviedb.org/3/search/multi?api_key=" + k
+        String url = "https://api.themoviedb.org/3/search/multi?api_key=" + k + "&language=" + lang
                 + "&include_adult=false&query=" + Uri.encode(query.trim());
         JSONArray res = null;
         try {
@@ -851,6 +1029,7 @@ final class Streaming {
                 it.tmdbId = tid;
                 it.imdbId = "tmdb:" + tid;
                 it.title = title;
+                it.origTitle = o.optString("movie".equals(mt) ? "original_title" : "original_name", null);
                 it.desc = o.optString("overview", null);
                 if (!TextUtils.isEmpty(bd) && !"null".equals(bd)) {
                     it.poster = "https://image.tmdb.org/t/p/original" + bd;
@@ -888,7 +1067,7 @@ final class Streaming {
         }
         out.people.clear();
         out.people.addAll(ranked);
-        searchMem.put(qKey, out);
+        searchMem.put(cacheKey, out);
         return out;
     }
 
@@ -957,10 +1136,45 @@ final class Streaming {
         return Apps.start(c, new Intent(Intent.ACTION_VIEW, uri));
     }
 
-    // ---------------------------------------------------------------- open in Nuvio
+    // ---------------------------------------------------------------- open in player (Nuvio forks + Stremio)
 
     static boolean open(Context c, Nuvio.Item it) {
+        return openIn(c, it, U.playerPkg(c));
+    }
+
+    /** Opens a title in a specific player package (Nuvio fork or Stremio). */
+    static boolean openIn(Context c, Nuvio.Item it, String pkg) {
         if (it == null) return false;
+        final String target = TextUtils.isEmpty(pkg) ? U.playerPkg(c) : pkg;
+        if (U.isStremioPkg(target)) {
+            if (!TextUtils.isEmpty(it.imdbId) && it.imdbId.startsWith("tt")) {
+                return launchStremio(c, target, it.type, it.imdbId);
+            }
+            if (stremioLaunching) return true;
+            stremioLaunching = true;
+            final Context app = c.getApplicationContext();
+            U.MAIN.post(() -> android.widget.Toast.makeText(app, "Opening in " + U.playerLabel(app, target) + "\u2026",
+                    android.widget.Toast.LENGTH_SHORT).show());
+            // Resolve IMDb ID from TMDB external_ids off the main thread when launching directly (e.g. long-press).
+            U.IO.execute(() -> {
+                String imdb = null;
+                try {
+                    if (it.tmdbId <= 0) resolveTmdb(app, it);
+                    imdb = resolveImdbId(app, it);
+                } finally {
+                    final String resolved = imdb;
+                    U.MAIN.post(() -> {
+                        stremioLaunching = false;
+                        if (!TextUtils.isEmpty(resolved)) launchStremio(app, target, it.type, resolved);
+                        else Apps.launchPackage(app, target);
+                    });
+                }
+            });
+            return true;
+        }
+        if (!U.isNuvioPkg(target)) {
+            return Apps.launchPackage(c, target);
+        }
         List<String> links = new ArrayList<>();
         if (it.tmdbId > 0) {
             links.add("nuvio://tmdb/" + it.type + "/" + it.tmdbId);
@@ -968,12 +1182,40 @@ final class Streaming {
             links.add("nuvio://" + it.type + "/" + it.imdbId);
             links.add("nuvio://detail/" + it.type + "/" + it.imdbId);
         }
-        String nuvio = U.nuvioPkg(c);
         for (String l : links) {
-            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(l)).setPackage(nuvio);
-            if (Apps.start(c, i)) { Apps.noteLaunch(c, nuvio); return true; }
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(l)).setPackage(target);
+            if (Apps.start(c, i)) { Apps.noteLaunch(c, target); return true; }
         }
-        return Apps.launchPackage(c, nuvio);
+        return Apps.launchPackage(c, target);
+    }
+
+    private static boolean launchStremio(Context c, String pkg, String type, String imdbId) {
+        String uri = LocaleCfg.stremioUri(type, imdbId);
+        if (uri != null) {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setPackage(pkg);
+            if (Apps.start(c, i)) { Apps.noteLaunch(c, pkg); return true; }
+            Intent any = new Intent(Intent.ACTION_VIEW, Uri.parse(uri));
+            if (Apps.start(c, any)) { Apps.noteLaunch(c, pkg); return true; }
+        }
+        return Apps.launchPackage(c, pkg);
+    }
+
+    /** Resolves and caches a title's IMDb ID (tt...) via TMDB external_ids for Stremio deep links. */
+    static String resolveImdbId(Context c, Nuvio.Item it) {
+        if (it == null) return null;
+        if (!TextUtils.isEmpty(it.imdbId) && it.imdbId.startsWith("tt")) return it.imdbId;
+        String k = tmdbKey(c);
+        if (TextUtils.isEmpty(k) || it.tmdbId <= 0) return null;
+        boolean series = "series".equals(it.type);
+        JSONObject o = cachedObj(c, "https://api.themoviedb.org/3/" + (series ? "tv" : "movie") + "/" + it.tmdbId
+                + "/external_ids?api_key=" + k);
+        if (o == null) return null;
+        String imdb = o.optString("imdb_id", "");
+        if (imdb.startsWith("tt")) {
+            it.imdbId = imdb;
+            return imdb;
+        }
+        return null;
     }
 
     // ---------------------------------------------------------------- http + disk cache

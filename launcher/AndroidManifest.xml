@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.vesper.home"
-    android:versionCode="10103"
-    android:versionName="1.1.3">
+    android:versionCode="10200"
+    android:versionName="1.2.0">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
 
@@ -38,11 +38,17 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="nuvio" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="stremio" />
+        </intent>
         <package android:name="com.nuvio.tv" />
         <package android:name="com.nuvio.tv.test" />
         <package android:name="com.nuvio.tv.ke" />
         <package android:name="com.nuvio.enhanced" />
         <package android:name="com.nuvio.app" />
+        <package android:name="com.stremio.one" />
+        <package android:name="com.stremio.android" />
         <package android:name="com.xgimi.xhplayer" />
         <package android:name="com.xgimi.atmosphere" />
         <package android:name="com.google.android.tvlauncher" />

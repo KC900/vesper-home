@@ -133,7 +133,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     private long lastInput = System.currentTimeMillis();
     private long trendAt, trendBatch = -1, trendFailAt;
     private int trendRefreshMin = -1;
-    private boolean trendInFlight;
+    private boolean trendInFlight, trendReloadQueued;
     private long weatherOkAt;
     private int weatherFails;
     private boolean weatherInFlight, weatherReloadQueued;
@@ -497,6 +497,20 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         } else if (U.P_CLOCK_24H.equals(key)) {
             updateClock();
             updateSleepChip();
+        } else if (U.P_TMDB_LANG.equals(key) || U.P_TMDB_REGION.equals(key)) {
+            Streaming.clearMemCache();
+            trendLogos.clear();
+            trendIdx = 0;
+            trendBatch = -1;
+            trendFailAt = 0;
+            if (trendInFlight) trendReloadQueued = true;
+            else loadTrending();
+            fillRows();
+        } else if (U.P_PLAYER_PKG.equals(key)) {
+            U.clearNuvioCache();
+        } else if (U.P_CW_HIDDEN.equals(key)) {
+            nuvioSig = null;
+            loadNuvio();
         } else if (U.P_SPOT_REFRESH.equals(key)) {
             trendFailAt = 0;
             U.MAIN.removeCallbacks(staggerTrend);
@@ -505,13 +519,15 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             trendIdx = 0;
             trendBatch = -1;
             trendFailAt = 0;
-            loadTrending();
+            if (trendInFlight) trendReloadQueued = true;
+            else loadTrending();
         } else if (U.P_HERO_FILL.equals(key) || "tmdb_key".equals(key) || U.P_NUVIO_PKG.equals(key)) {
             if (U.P_NUVIO_PKG.equals(key)) U.clearNuvioCache();
             trendBatch = -1;
             trendFailAt = 0;
             loadNuvio();
-            loadTrending();
+            if (trendInFlight) trendReloadQueued = true;
+            else loadTrending();
             fillRows();
         } else if (Watchlist.PREF_KEY.equals(key)) {
             fillWatchlist();
@@ -1625,7 +1641,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             });
             p.setOnClickListener(v -> Nuvio.open(this, it));
             p.setOnLongClickListener(v -> {
-                showTitleMenu(it, it.positionMs > 0, () -> Nuvio.open(this, it));
+                showContinueMenu(it);
                 return true;
             });
             addToRow(cwRow, p);
@@ -1720,14 +1736,21 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             wrap.setOnClickListener(v -> openDetails(it));
             wrap.setOnLongClickListener(v -> {
                 final Nuvio.Item cwMatch = findInContinue(it);
-                String[] opts = {"Details", cwMatch != null ? "Continue watching" : "Open in Nuvio", "Remove from Watchlist"};
+                final List<String> players = U.installedPlayerPkgs(this);
+                final boolean multi = players.size() > 1;
+                final String openLbl = cwMatch != null ? "Continue watching" : "Open in " + U.playerLabel(this, U.playerPkg(this));
+                String[] opts = multi
+                        ? new String[] {"Details", openLbl, "Open with\u2026", "Remove from Watchlist"}
+                        : new String[] {"Details", openLbl, "Remove from Watchlist"};
                 glassMenu.show(it.title, opts, which -> {
                     if (which == 0) {
                         openDetails(cwMatch != null ? cwMatch : it);
                     } else if (which == 1) {
                         if (cwMatch != null) Nuvio.open(this, cwMatch);
                         else Streaming.open(this, it);
-                    } else if (which == 2) {
+                    } else if (multi && which == 2) {
+                        showOpenWithMenu(cwMatch != null ? cwMatch : it, players);
+                    } else {
                         Watchlist.remove(this, it);
                     }
                 });
@@ -1738,13 +1761,53 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         refreshDockCaption();
     }
 
-    /** Clean 2-option Liquid Glass long-press menu: Details vs Continue watching / Open in Nuvio. */
+    private void showOpenWithMenu(final Nuvio.Item it, final List<String> players) {
+        if (it == null || glassMenu == null || players == null || players.isEmpty()) return;
+        String[] labels = new String[players.size()];
+        for (int i = 0; i < players.size(); i++) labels[i] = U.playerLabel(this, players.get(i));
+        glassMenu.show("Open with\u2026", labels, pi -> Streaming.openIn(this, it, players.get(pi)));
+    }
+
+    private void showContinueMenu(final Nuvio.Item it) {
+        if (it == null || glassMenu == null) return;
+        final List<String> players = U.installedPlayerPkgs(this);
+        final boolean multi = players.size() > 1;
+        final String openLbl = it.positionMs > 0 ? "Continue watching" : "Open in " + U.playerLabel(this, U.playerPkg(this));
+        String[] opts = multi
+                ? new String[] {"Details", openLbl, "Open with\u2026", "Hide from Continue watching"}
+                : new String[] {"Details", openLbl, "Hide from Continue watching"};
+        glassMenu.show(it.title, opts, which -> {
+            if (which == 0) openDetails(it);
+            else if (which == 1) Nuvio.open(this, it);
+            else if (multi && which == 2) showOpenWithMenu(it, players);
+            else hideContinueItem(it);
+        });
+    }
+
+    private void hideContinueItem(final Nuvio.Item it) {
+        if (it == null || prefs == null) return;
+        String key = cwHideKey(it);
+        if (key.isEmpty()) return;
+        java.util.Map<String, Long> map = parseHiddenCw(prefs.getString(U.P_CW_HIDDEN, ""));
+        long stamp = Math.max(it.engaged, System.currentTimeMillis());
+        map.put(key, stamp);
+        prefs.edit().putString(U.P_CW_HIDDEN, formatHiddenCw(map)).apply();
+        Toast.makeText(this, "Hidden from Continue watching", Toast.LENGTH_SHORT).show();
+    }
+
+    /** Clean Liquid Glass long-press menu: Details, Continue watching / Open in <player>, optional Open with…. */
     private void showTitleMenu(final Nuvio.Item it, boolean isWatching, final Runnable onLaunch) {
         if (it == null || glassMenu == null) return;
-        String[] opts = {"Details", isWatching ? "Continue watching" : "Open in Nuvio"};
+        final List<String> players = U.installedPlayerPkgs(this);
+        final boolean multi = players.size() > 1;
+        final String openLbl = isWatching ? "Continue watching" : "Open in " + U.playerLabel(this, U.playerPkg(this));
+        String[] opts = multi
+                ? new String[] {"Details", openLbl, "Open with\u2026"}
+                : new String[] {"Details", openLbl};
         glassMenu.show(it.title, opts, which -> {
             if (which == 0) openDetails(it);
             else if (which == 1) onLaunch.run();
+            else if (multi && which == 2) showOpenWithMenu(it, players);
         });
     }
 
@@ -1759,8 +1822,65 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     static boolean sameContinueTitle(Nuvio.Item title, Nuvio.Item candidate) {
         if (!mediaType(title).equals(mediaType(candidate))) return false;
         if (title.tmdbId > 0 && (candidate.tmdbId == title.tmdbId || candidate.matchId == title.tmdbId)) return true;
-        return title.title != null && !title.title.trim().isEmpty() && candidate.title != null
-                && title.title.trim().equalsIgnoreCase(candidate.title.trim());
+        String ct = candidate.title == null ? "" : candidate.title.trim();
+        if (ct.isEmpty()) return false;
+        if (title.title != null && ct.equalsIgnoreCase(title.title.trim())) return true;
+        return title.origTitle != null && !title.origTitle.trim().isEmpty()
+                && ct.equalsIgnoreCase(title.origTitle.trim());
+    }
+
+    static String cwHideKey(Nuvio.Item it) {
+        if (it == null) return "";
+        long id = it.tmdbId > 0 ? it.tmdbId : it.matchId;
+        if (id > 0) return mediaType(it) + ":id:" + id;
+        String t = it.title == null ? "" : it.title.trim().toLowerCase(java.util.Locale.ROOT);
+        t = t.replace('|', ' ').replace('=', ' ').replace('\n', ' ');
+        return t.isEmpty() ? "" : mediaType(it) + ":t:" + t;
+    }
+
+    static java.util.Map<String, Long> parseHiddenCw(String raw) {
+        java.util.Map<String, Long> out = new java.util.LinkedHashMap<>();
+        if (raw == null || raw.isEmpty()) return out;
+        for (String line : raw.split("\n")) {
+            int eq = line.lastIndexOf('=');
+            if (eq <= 0) continue;
+            String k = line.substring(0, eq).trim();
+            if (k.isEmpty()) continue;
+            try { out.put(k, Long.parseLong(line.substring(eq + 1).trim())); } catch (Throwable ignored) {}
+        }
+        return out;
+    }
+
+    static String formatHiddenCw(java.util.Map<String, Long> map) {
+        if (map == null || map.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        int count = 0;
+        for (java.util.Map.Entry<String, Long> e : map.entrySet()) {
+            if (count++ >= 120) break;
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(e.getKey()).append('=').append(e.getValue());
+        }
+        return sb.toString();
+    }
+
+    /** True when the user hid this item and hasn't re-watched it since. */
+    static boolean isCwHidden(Nuvio.Item it, java.util.Map<String, Long> hidden) {
+        if (it == null || hidden == null || hidden.isEmpty()) return false;
+        Long at = hidden.get(cwHideKey(it));
+        if (at == null && it.title != null && !it.title.trim().isEmpty()) {
+            String titleKey = mediaType(it) + ":t:" + it.title.trim().toLowerCase(java.util.Locale.ROOT)
+                    .replace('|', ' ').replace('=', ' ').replace('\n', ' ');
+            at = hidden.get(titleKey);
+        }
+        if (at == null) return false;
+        return it.engaged <= 0 || it.engaged <= at;
+    }
+
+    static void filterHiddenCw(List<Nuvio.Item> list, java.util.Map<String, Long> hidden) {
+        if (list == null || list.isEmpty() || hidden == null || hidden.isEmpty()) return;
+        for (int i = list.size() - 1; i >= 0; i--) {
+            if (isCwHidden(list.get(i), hidden)) list.remove(i);
+        }
     }
 
     private String remainingLine(Nuvio.Item it) {
@@ -2617,6 +2737,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             final Nuvio.Result r = Nuvio.load(getApplicationContext(), fill);
             Streaming.classify(getApplicationContext(), r.continueWatching);
             tidyContinue(r.continueWatching);
+            filterHiddenCw(r.continueWatching, parseHiddenCw(prefs.getString(U.P_CW_HIDDEN, "")));
             final StringBuilder sb = new StringBuilder();
             for (Nuvio.Item it : r.continueWatching) sb.append(it.key()).append('@').append(it.positionMs).append(';');
             final String sig = sb.append(r.picks.size()).toString();
@@ -2946,7 +3067,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         btnTxt.setShadowLayer(V.dpf(4), 0, V.dpf(1), 0xB3000000);
         spotBtnLabel = btnTxt;
         btn.addView(btnTxt, lp(U.WRAP, U.WRAP, 6, 0, 0, 0));
-        btn.setContentDescription("More info (long-press for Details or Open in Nuvio)");
+        btn.setContentDescription("More info (long-press for Details or Open)");
         btn.setOnClickListener(v -> {
             if (trend.isEmpty() && needsSetup()) {
                 startActivity(new Intent(this, SettingsActivity.class).putExtra(SettingsActivity.EXTRA_SETUP_CHECKLIST, true));
@@ -3027,8 +3148,10 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     }
 
     private void loadTrending() {
-        if (spotBtn == null || trendInFlight) return;
+        if (spotBtn == null) return;
+        if (trendInFlight) { trendReloadQueued = true; return; }
         trendInFlight = true;
+        trendReloadQueued = false;
         trendAt = System.currentTimeMillis();
         final int mins = Math.max(60, prefs.getInt(U.P_SPOT_REFRESH, 360));
         final long batch = Streaming.Spot.currentBatch(mins);
@@ -3038,6 +3161,11 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             U.MAIN.post(() -> {
                 trendInFlight = false;
                 if (isDestroyed()) return;
+                if (trendReloadQueued) {
+                    trendReloadQueued = false;
+                    loadTrending();
+                    return;
+                }
                 if (list.isEmpty()) {
                     trendFailAt = System.currentTimeMillis();
                     return;

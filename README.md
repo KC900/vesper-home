@@ -4,7 +4,7 @@ An ad-free, movie-first home screen for Android TV, built and tested on my **NVI
 
 The launcher itself (`launcher/`) is ~360 KB of plain Java and Android SDK with no Gradle. The repo also includes Mac and Windows scripts for installing over ADB and cleaning up the Shield — or you can install straight on the TV with no computer using the built-in Phone QR setup.
 
-**v1.1.3** · Downloader code: **`4975548`** · MIT licence · no account, no telemetry
+**v1.2.0** · Downloader code: **`4975548`** · MIT licence · no account, no telemetry
 
 ![Vesper Home](screenshots/v4-home.png)
 
@@ -42,15 +42,15 @@ Everything from the original kit that's still useful (the optional Live TV guide
 ### Home & browsing
 - **Full-screen spotlight** with official TMDB title logos, cycling through trending, new, popular, and "Because you watched…" picks. Left/Right on **More info** steps through titles; auto-rotation pauses whenever you're in the dock so art doesn't shift under you.
 - **Floating Cinema Dock** for up to 6 apps, plus a Live TV tile (which plays a muted live channel if you set up the Live TV addon) and All apps. Long-press any app to move it left/right, remove it, hide it, reset a custom icon, or open App info. Removing an app leaves it gone instead of pulling in random stand-ins.
-- **Sliding shelves** (press Down from the dock): **Continue watching** synced live from Nuvio / Nuvio Arc / Nuvio KE / Nuvio Enhanced / any `nuvio://` fork (with time left, "done by", and kids' titles tucked at the end), your **Watchlist** (with progress bars), and **21 streaming service pages** (Netflix, Apple TV+, Prime Video, Disney+, HBO Max, Hulu, Criterion, MUBI, Crunchyroll, and more).
-- **Details & person pages**: click any title for its logo, rating, runtime, expandable synopsis, YouTube trailers, **More like this**, and clickable cast + director pages with full filterable filmographies (`All / Movies / Series / Directing`). Back always takes you right back where you were.
+- **Sliding shelves** (press Down from the dock): **Continue watching** synced live from Nuvio / Nuvio Arc / Nuvio KE / Nuvio Enhanced / other Watch Next apps (with time left, "done by", kids' titles tucked at the end, and long-press to **Hide from Continue watching**), your **Watchlist** (with progress bars), and **21 streaming service pages** (Netflix, Apple TV+, Prime Video, Disney+, HBO Max, Hulu, Criterion, MUBI, Crunchyroll, and more).
+- **Details & person pages**: click any title for its logo, rating, runtime, expandable synopsis, YouTube trailers, **More like this**, **"Open with…"** (Nuvio forks + **Stremio**), and clickable cast + director pages with full filterable filmographies (`All / Movies / Series / Directing`). Back always takes you right back where you were.
 - **Voice & keyboard search** across films, series, actors, directors, and installed apps. Voice listens directly inside the search sheet so it works properly on Android TV 11 (where the system voice popup doesn't hand results back cleanly).
 
 ### Look & feel
 - **Liquid glass UI** with **8 themes** (Ember, Veil, Aurora, Haze, Glacier, Bloom, Mono, Gilded) and optional artwork-matched accents.
 - **Atmosphere** (optional): subtle snow, rain, autumn leaves, cosy embers, or cinema-night effects that can follow your local weather or a fixed mood.
 - **Evening mode** (dims and warms artwork after sunset), **Ambient mode** (idle screensaver with rotating cinema stills, off by default), and a **Sleep timer** with a live countdown chip (`+15m / +30m / Cancel`).
-- **Paged Settings drawer** right on the TV — poster labels, edge margin, 12/24h clock, °C/°F weather + manual city picker, classic vs dock layout, spotlight filters + **New titles every** batch timer (1 h – Daily), custom app icons (via phone QR upload), and device tweaks.
+- **Paged Settings drawer** right on the TV — poster labels, edge margin, 12/24h clock, °C/°F weather + manual city picker, classic vs dock layout, spotlight filters + **New titles every** batch timer (1 h – Daily), **Content language & region** (with automatic English/US fallbacks), **Player app** (Nuvio forks + Stremio), custom app icons (via phone QR upload), and device tweaks.
 
 ### Shield fixes
 - **Home button that actually behaves:** an accessibility service catches Home so it always opens Vesper (it never reads screen content), while keeping **double-press for recent apps** and **hold for All apps** — both of which most custom launchers lose.

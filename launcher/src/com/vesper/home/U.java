@@ -66,6 +66,10 @@ final class U {
     static final String P_AMBIENT_CLOCK = "ambient_clock";
     static final String P_QUIET_NETFLIX = "quiet_netflix";
     static final String P_NUVIO_PKG = "nuvio_pkg";
+    static final String P_PLAYER_PKG = "player_pkg";
+    static final String P_TMDB_LANG = "tmdb_lang";
+    static final String P_TMDB_REGION = "tmdb_region";
+    static final String P_CW_HIDDEN = "cw_hidden_v1";
     static final String P_SPOT_TYPE = "spot_type";
     static final String P_SPOT_MIN_RATING = "spot_min_rating";
     static final String P_SPOT_REFRESH = "spot_refresh_min";
@@ -83,11 +87,16 @@ final class U {
     static final String NUVIO_ENHANCED = "com.nuvio.enhanced";
     /** The same Nuvio TV code published under another package name; it shares home rows too. */
     static final String NUVIO_APP = "com.nuvio.app";
+    static final String STREMIO = "com.stremio.one";
+    static final String STREMIO_ALT = "com.stremio.android";
     static final String NUVIO = NUVIO_ARC;
     private static final String[] KNOWN_NUVIO = {NUVIO_ARC, NUVIO_STD, NUVIO_KE, NUVIO_ENHANCED, NUVIO_APP};
+    private static final String[] KNOWN_STREMIO = {STREMIO, STREMIO_ALT};
 
     private static volatile String resolvedNuvio;
+    private static volatile String resolvedPlayer;
     private static volatile Set<String> discoveredNuvio = Collections.emptySet();
+    private static volatile Set<String> discoveredStremio = Collections.emptySet();
 
     private U() {}
 
@@ -110,10 +119,14 @@ final class U {
         static boolean matches(String pkg) {
             return pkg != null && pkg.startsWith("com.nuvio.");
         }
+        static boolean isStremio(String pkg) {
+            return pkg != null && (pkg.equals("com.stremio.one") || pkg.equals("com.stremio.android") || pkg.startsWith("com.stremio."));
+        }
         static String fallbackLabel(String pkg) {
             if ("com.nuvio.tv.test".equals(pkg)) return "Nuvio Arc";
             if ("com.nuvio.tv.ke".equals(pkg)) return "Nuvio KE";
             if ("com.nuvio.enhanced".equals(pkg)) return "Nuvio Enhanced";
+            if (isStremio(pkg)) return "Stremio";
             return "Nuvio";
         }
     }
@@ -176,7 +189,55 @@ final class U {
         return chosen;
     }
 
-    static void clearNuvioCache() { resolvedNuvio = null; }
+    static void clearNuvioCache() { resolvedNuvio = null; resolvedPlayer = null; }
+
+    /** Every installed Stremio app / fork (known packages and any stremio:// intent handler). */
+    static List<String> installedStremioPkgs(Context c) {
+        PackageManager pm = c.getPackageManager();
+        LinkedHashSet<String> found = new LinkedHashSet<>();
+        for (String pkg : KNOWN_STREMIO) if (isInstalled(pm, pkg)) found.add(pkg);
+        try {
+            Intent probe = new Intent(Intent.ACTION_VIEW, Uri.parse("stremio:///detail/movie/tt0133093"));
+            for (ResolveInfo ri : pm.queryIntentActivities(probe, 0)) {
+                if (ri.activityInfo != null && ri.activityInfo.packageName != null) {
+                    String p = ri.activityInfo.packageName;
+                    if (!"com.vesper.home".equals(p)) found.add(p);
+                }
+            }
+        } catch (Throwable ignored) {}
+        discoveredStremio = new HashSet<>(found);
+        return new ArrayList<>(found);
+    }
+
+    /** All installed playback apps supported by "Open with…" (Nuvio forks + Stremio). */
+    static List<String> installedPlayerPkgs(Context c) {
+        LinkedHashSet<String> all = new LinkedHashSet<>();
+        all.addAll(installedNuvioPkgs(c));
+        all.addAll(installedStremioPkgs(c));
+        return new ArrayList<>(all);
+    }
+
+    static boolean isStremioPkg(String pkg) {
+        return Forks.isStremio(pkg) || (pkg != null && discoveredStremio.contains(pkg));
+    }
+
+    /** Preferred playback app for "Open in …": respects user override, else first installed Nuvio or Stremio. */
+    static String playerPkg(Context c) {
+        String pref = prefs(c).getString(P_PLAYER_PKG, "");
+        if (!TextUtils.isEmpty(pref) && isValidPackageName(pref)) return pref;
+        String nuvioPref = prefs(c).getString(P_NUVIO_PKG, "");
+        if (!TextUtils.isEmpty(nuvioPref) && isValidPackageName(nuvioPref)) return nuvioPref;
+        String cached = resolvedPlayer;
+        if (cached != null) return cached;
+        List<String> installed = installedPlayerPkgs(c);
+        String chosen = installed.isEmpty() ? NUVIO_ARC : installed.get(0);
+        resolvedPlayer = chosen;
+        return chosen;
+    }
+
+    static String playerLabel(Context c, String pkg) {
+        return nuvioLabel(c, pkg);
+    }
 
     static boolean isInstalled(PackageManager pm, String pkg) {
         try {

@@ -115,6 +115,7 @@ public final class RefreshRegression {
         settingsChecks();
         v11Checks();
         v112Checks();
+        v12Checks();
         System.out.println("PASS: " + checks + " refresh regression checks");
     }
 
@@ -419,6 +420,64 @@ public final class RefreshRegression {
         equal("Saved TMDB key; cleared NextDNS ID",
                 PhoneSetup.formatChangeSummary(Arrays.asList("TMDB key"), Arrays.asList("NextDNS ID")),
                 "mixed save+clear summary reads cleanly");
+    }
+
+    private static void v12Checks() {
+        // 1. TMDB Content language & Region resolution
+        equal("fr-FR", Streaming.LocaleCfg.resolveLanguage("fr-FR", "en", "US"), "explicit content language wins");
+        equal("pt-BR", Streaming.LocaleCfg.resolveLanguage("", "pt", "BR"), "auto Portuguese Brazil keeps pt-BR");
+        equal("pt-PT", Streaming.LocaleCfg.resolveLanguage("", "pt", "PT"), "auto Portuguese Portugal keeps pt-PT");
+        equal("nl-NL", Streaming.LocaleCfg.resolveLanguage("", "nl", "BE"), "auto Dutch Belgium maps to canonical nl-NL");
+        equal("de-DE", Streaming.LocaleCfg.resolveLanguage("", "de", "AT"), "auto German Austria maps to canonical de-DE");
+        equal("fr-FR", Streaming.LocaleCfg.resolveLanguage("", "fr", "BE"), "auto French Belgium maps to canonical fr-FR");
+        equal("es-MX", Streaming.LocaleCfg.resolveLanguage("", "es", "AR"), "auto Spanish LATAM maps to es-MX");
+        equal("es-ES", Streaming.LocaleCfg.resolveLanguage("", "es", "ES"), "auto Spanish Spain maps to es-ES");
+        equal("en-US", Streaming.LocaleCfg.resolveLanguage("", "en", "GB"), "auto English maps to canonical en-US");
+        equal("en-US", Streaming.LocaleCfg.resolveLanguage("", "", ""), "empty locale falls back to en-US");
+        equal("English", Streaming.LocaleCfg.languageDisplayName("en-US"), "languageDisplayName prints human label");
+        equal("Nederlands", Streaming.LocaleCfg.languageDisplayName("nl-NL"), "languageDisplayName prints Dutch label");
+        equal("BE", Streaming.LocaleCfg.resolveRegion("be", "US"), "explicit region uppercases cleanly");
+        equal("NL", Streaming.LocaleCfg.resolveRegion("", "nl"), "auto region uses device country");
+        equal("US", Streaming.LocaleCfg.resolveRegion("", ""), "empty region falls back to US");
+        equal("fr,en,null", Streaming.LocaleCfg.logoLanguages("fr-FR"), "non-English logo languages include English fallback");
+        equal("en,null", Streaming.LocaleCfg.logoLanguages("en-US"), "English logo languages stay compact");
+        truth(Streaming.LocaleCfg.isEnglish("en-GB"), "en-GB treated as English");
+        truth(!Streaming.LocaleCfg.isEnglish("pt-BR"), "pt-BR triggers English synopsis fallback when needed");
+
+        // 2. Stremio player detection & deep-link URI builder
+        truth(U.Forks.isStremio("com.stremio.one"), "com.stremio.one detected as Stremio");
+        truth(!U.Forks.isStremio("com.nuvio.tv"), "Nuvio is not Stremio");
+        equal("Stremio", U.Forks.fallbackLabel("com.stremio.one"), "Stremio fallback label");
+        equal("stremio:///detail/movie/tt0133093", Streaming.LocaleCfg.stremioUri("movie", "tt0133093"), "Stremio movie deep link");
+        equal("stremio:///detail/series/tt0944947", Streaming.LocaleCfg.stremioUri("series", "tt0944947"), "Stremio series deep link");
+        equal(null, Streaming.LocaleCfg.stremioUri("movie", "tmdb:603"), "non-IMDb id returns null Stremio URI");
+
+        // 3. Cross-language Continue Watching title matching (origTitle fallback)
+        Nuvio.Item localized = item("series", 136315, "L'Ours");
+        localized.origTitle = "The Bear";
+        Nuvio.Item englishCw = item("series", 0, "The Bear");
+        truth(HomeActivity.sameContinueTitle(localized, englishCw), "localized TMDB item matches English CW via origTitle");
+        Nuvio.Item wrongType = item("movie", 0, "The Bear");
+        truth(!HomeActivity.sameContinueTitle(localized, wrongType), "origTitle match still respects movie/series namespace");
+
+        // 4. Hide from Continue watching (with auto-reappear on newer engagement)
+        Nuvio.Item bear = item("series", 0, "The Bear");
+        bear.matchId = 136315;
+        bear.engaged = 1_000_000L;
+        Nuvio.Item dune = item("movie", 693134, "Dune: Part Two");
+        dune.engaged = 1_000_000L;
+        java.util.Map<String, Long> hidden = new java.util.LinkedHashMap<>();
+        hidden.put(HomeActivity.cwHideKey(bear), 1_000_000L);
+        String serialized = HomeActivity.formatHiddenCw(hidden);
+        java.util.Map<String, Long> reloaded = HomeActivity.parseHiddenCw(serialized);
+        truth(HomeActivity.isCwHidden(bear, reloaded), "hidden CW item stays hidden at same engagement");
+        truth(!HomeActivity.isCwHidden(dune, reloaded), "unhidden CW item remains visible");
+        List<Nuvio.Item> cwList = new ArrayList<>(Arrays.asList(bear, dune));
+        HomeActivity.filterHiddenCw(cwList, reloaded);
+        equal(1, cwList.size(), "filterHiddenCw removes hidden item");
+        equal(dune, cwList.get(0), "remaining CW item preserved");
+        bear.engaged = 2_000_000L;
+        truth(!HomeActivity.isCwHidden(bear, reloaded), "re-watching hidden item later makes it reappear automatically");
     }
 
     private static void selected(HomeActivity home, Nuvio.Item expected, String message) throws Exception {
