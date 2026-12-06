@@ -4,7 +4,7 @@ An ad-free, movie-first home screen for Android TV, built and tested on my **NVI
 
 The launcher itself (`launcher/`) is ~360 KB of plain Java and Android SDK with no Gradle. The repo also includes Mac and Windows scripts for installing over ADB and cleaning up the Shield — or you can install straight on the TV with no computer using the built-in Phone QR setup.
 
-**v1.2.0** · Downloader code: **`4975548`** · MIT licence · no account, no telemetry
+**v1.2.0** · [Changelog](CHANGELOG.md) · Downloader code: **`4975548`** · MIT licence · no account, no telemetry
 
 ![Vesper Home](screenshots/v4-home.png)
 
