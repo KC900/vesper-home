@@ -401,6 +401,24 @@ public final class RefreshRegression {
         for (int i = 18; i < 30; i++) {
             truth(prev12.contains(Streaming.Spot.itemKey(b2.get(i))), "previous-batch title moved to back at index " + i);
         }
+
+        // 4. v1.1.3 PhoneSetup input normalization
+        equal("a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6",
+                PhoneSetup.cleanTmdbKey("  a1b2c3d4 e5f6a7b8\nc9d0e1f2\ta3b4c5d6 "), "cleanTmdbKey strips accidental whitespace");
+        equal(null, PhoneSetup.validateTmdbKeyFormat(PhoneSetup.cleanTmdbKey("a1b2c3d4 e5f6a7b8 c9d0e1f2 a3b4c5d6")),
+                "cleaned key with spaces passes format validation");
+        equal("", PhoneSetup.normalizeLiveTvUrl("   "), "blank Live TV URL stays blank");
+        equal("https://tv.example.workers.dev", PhoneSetup.normalizeLiveTvUrl("tv.example.workers.dev/"),
+                "Live TV URL without scheme gets https:// and trailing slash trimmed");
+        equal("https://tv.example.workers.dev", PhoneSetup.normalizeLiveTvUrl("https://tv.example.workers.dev///"),
+                "Live TV https URL trims trailing slashes");
+        equal(null, PhoneSetup.normalizeLiveTvUrl("http://tv.example.workers.dev"), "plain http:// rejected");
+        equal(null, PhoneSetup.normalizeLiveTvUrl("not a url"), "non-URL with spaces rejected");
+        equal("Cleared Live TV URL", PhoneSetup.formatChangeSummary(new ArrayList<>(), Arrays.asList("Live TV URL")),
+                "cleared-only summary avoids awkward Saved ... cleared");
+        equal("Saved TMDB key; cleared NextDNS ID",
+                PhoneSetup.formatChangeSummary(Arrays.asList("TMDB key"), Arrays.asList("NextDNS ID")),
+                "mixed save+clear summary reads cleanly");
     }
 
     private static void selected(HomeActivity home, Nuvio.Item expected, String message) throws Exception {

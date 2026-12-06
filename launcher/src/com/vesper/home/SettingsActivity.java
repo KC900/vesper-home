@@ -216,7 +216,7 @@ public class SettingsActivity extends Activity {
                     new int[] {60, 180, 360, 720, 1440}, new String[] {"1 hour", "3 hours", "6 hours", "12 hours", "Daily"});
             action("Apps & sources", () -> Glyphs.with(Glyphs.appIcon(this, U.nuvioPkg(this), U.s(15)),
                     U.nuvioLabel(this, U.nuvioPkg(this))), () -> openPage("sources", "Apps & sources"));
-            action("Phone setup & icons", "Scan a QR code on your phone to paste your TMDB key or upload custom icons",
+            action("Phone setup (QR)", "Scan a QR code on your phone to set up TMDB, weather city, or custom app icons",
                     () -> TextUtils.isEmpty(prefs.getString("tmdb_key", "")) ? "Set up TMDB" : "QR \u203a", this::showPhoneSetup);
             action("Device & Live TV", () -> hasUpdate() ? "Update \u203a" : "\u203a", () -> openPage("device", "Device & Live TV"));
             action("Storage", "Free up space: clear app caches and see which apps take the most room",
@@ -234,7 +234,7 @@ public class SettingsActivity extends Activity {
             section("SETUP & ICONS");
             action("Setup checklist", "Check TMDB key, default home, Home button and Nuvio in one place",
                     () -> setupDoneCount() + " / 4 done", () -> openPage("setup", "Setup checklist"));
-            action("Setup from phone (QR)", "Paste your TMDB key, Live TV URL, NextDNS ID, or upload custom app icons over Wi-Fi",
+            action("Phone setup (QR)", "Set up TMDB, weather city, custom app icons, Live TV add-on or NextDNS over Wi-Fi",
                     () -> "QR \u203a", this::showPhoneSetup);
             action("TMDB API key", "Paste either TMDB's short 32-char API Key or long Read Access Token",
                     () -> {
@@ -439,7 +439,7 @@ public class SettingsActivity extends Activity {
         action("4. Nuvio connection", "Allow Vesper to read Continue Watching from Nuvio, Nuvio Arc, KE, One or other forks",
                 () -> connectionReady ? "\u2713 Connected" : "Connect \u203a", this::requestNuvioPermissionOrOpen);
         section("CUSTOMIZE");
-        action("Custom app icons (QR)", "Upload custom icons for apps, Live TV, All apps & Settings straight from your phone",
+        action("Phone setup (QR)", "Upload custom icons for apps, Live TV, All apps & Settings or set your weather city",
                 () -> "QR \u203a", this::showPhoneSetup);
     }
 
@@ -709,9 +709,9 @@ public class SettingsActivity extends Activity {
         cardBg.setStroke(Math.max(1, V.dp(1)), 0x45FFFFFF);
         card.setBackground(cardBg);
 
-        TextView title = V.text(this, "Setup from your phone", 15f, 700, V.TEXT);
+        TextView title = V.text(this, "Phone setup (QR)", 15f, 700, V.TEXT);
         card.addView(title, U.llp(U.WRAP, U.WRAP, 0, 0, 0, 4));
-        TextView sub = V.text(this, "Scan with your phone camera (same Wi-Fi) to paste your TMDB key or upload custom app icons",
+        TextView sub = V.text(this, "Scan with your phone camera (same Wi-Fi) to paste your TMDB key, set weather city, or upload custom app icons",
                 10.5f, 400, U.alpha(V.TEXT, 0.75f));
         sub.setGravity(Gravity.CENTER);
         card.addView(sub, U.llp(U.MATCH, U.WRAP, 0, 0, 0, 14));
@@ -729,7 +729,7 @@ public class SettingsActivity extends Activity {
         urlView.setSingleLine(true);
         card.addView(urlView, U.llp(U.WRAP, U.WRAP, 0, 0, 0, 6));
 
-        phoneStatusText = V.text(this, "Waiting for phone\u2026 (closes automatically when you press Done)",
+        phoneStatusText = V.text(this, "Waiting for your phone\u2026 Press Done when you're finished.",
                 9.5f, 400, U.alpha(V.TEXT, 0.68f));
         phoneStatusText.setGravity(Gravity.CENTER);
         card.addView(phoneStatusText, U.llp(U.MATCH, U.WRAP, 0, 0, 0, 14));
@@ -821,10 +821,10 @@ public class SettingsActivity extends Activity {
         input.setSelection(input.getText().length());
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("TMDB API key")
-                .setMessage("Accepts either TMDB's short API Key or long Read Access Token. Tip: Setup from phone (QR) is much faster.")
+                .setMessage("Accepts either TMDB's short API Key or long Read Access Token. Tip: Phone setup (QR) is much faster.")
                 .setView(input)
                 .setPositiveButton("Save", (d, w) -> {
-                    final String key = input.getText().toString().trim();
+                    final String key = PhoneSetup.cleanTmdbKey(input.getText().toString());
                     if (key.isEmpty()) {
                         prefs.edit().putString("tmdb_key", "").apply();
                         Toast.makeText(this, "TMDB key cleared", Toast.LENGTH_SHORT).show();

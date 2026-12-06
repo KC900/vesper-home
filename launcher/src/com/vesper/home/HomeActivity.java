@@ -136,7 +136,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     private boolean trendInFlight;
     private long weatherOkAt;
     private int weatherFails;
-    private boolean weatherInFlight;
+    private boolean weatherInFlight, weatherReloadQueued;
     private int lastWeatherCode = -1;
     private boolean lastWeatherDay = true;
     private AtmosphereView atmosphere;
@@ -474,7 +474,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             weatherAt = 0;
             weatherOkAt = 0;
             weatherFails = 0;
-            loadWeather();
+            if (weatherInFlight) weatherReloadQueued = true;
+            else loadWeather();
         } else if (U.P_TEMP_F.equals(key)) {
             if (prefs.getBoolean("weather", true) && prefs.contains("wx_temp")) {
                 showWeather(prefs.getInt("wx_code", 0), prefs.getBoolean("wx_day", true), prefs.getInt("wx_temp", 0));
@@ -2707,13 +2708,22 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         if (prefs.contains("wx_temp")) showWeather(prefs.getInt("wx_code", 0), prefs.getBoolean("wx_day", true), prefs.getInt("wx_temp", 0));
         if (!weatherDue()) return;
         weatherInFlight = true;
+        weatherReloadQueued = false;
         weatherAt = System.currentTimeMillis();
+        final int startRev = prefs.getInt(U.P_WX_REV, 0);
         U.IO.execute(() -> {
             Weather.Location loc = Weather.resolveLocation(prefs);
             if (loc == null) {
-                prefs.edit().putString("wx_fail", "location").putLong("wx_fail_at", System.currentTimeMillis()).apply();
+                if (prefs.getInt(U.P_WX_REV, 0) == startRev) {
+                    prefs.edit().putString("wx_fail", "location").putLong("wx_fail_at", System.currentTimeMillis()).apply();
+                }
                 U.MAIN.post(() -> {
                     weatherInFlight = false;
+                    if (weatherReloadQueued || prefs.getInt(U.P_WX_REV, 0) != startRev) {
+                        weatherReloadQueued = false;
+                        if (!isDestroyed()) loadWeather();
+                        return;
+                    }
                     weatherFails++;
                 });
                 return;
@@ -2727,14 +2737,21 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
                 final int code = w.optInt("weather_code");
                 final boolean day = w.optInt("is_day", 1) == 1;
                 JSONObject dl = all.optJSONObject("daily");
-                SharedPreferences.Editor wx = prefs.edit()
-                        .putInt("wx_code", code).putBoolean("wx_day", day).putInt("wx_temp", temp)
-                        .remove("wx_fail").remove("wx_fail_at");
-                int rise = dl == null ? -1 : minuteOfDay(dl.optJSONArray("sunrise")), set = dl == null ? -1 : minuteOfDay(dl.optJSONArray("sunset"));
-                if (rise >= 0 && set > rise) wx.putInt("sun_rise_min", rise).putInt("sun_set_min", set);
-                wx.apply();
+                if (prefs.getInt(U.P_WX_REV, 0) == startRev) {
+                    SharedPreferences.Editor wx = prefs.edit()
+                            .putInt("wx_code", code).putBoolean("wx_day", day).putInt("wx_temp", temp)
+                            .remove("wx_fail").remove("wx_fail_at");
+                    int rise = dl == null ? -1 : minuteOfDay(dl.optJSONArray("sunrise")), set = dl == null ? -1 : minuteOfDay(dl.optJSONArray("sunset"));
+                    if (rise >= 0 && set > rise) wx.putInt("sun_rise_min", rise).putInt("sun_set_min", set);
+                    wx.apply();
+                }
                 U.MAIN.post(() -> {
                     weatherInFlight = false;
+                    if (weatherReloadQueued || prefs.getInt(U.P_WX_REV, 0) != startRev) {
+                        weatherReloadQueued = false;
+                        if (!isDestroyed()) loadWeather();
+                        return;
+                    }
                     weatherOkAt = System.currentTimeMillis();
                     weatherFails = 0;
                     if (isDestroyed() || !prefs.getBoolean("weather", true)) return;
@@ -2742,9 +2759,16 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
                     updateAtmosphere();
                 });
             } catch (Throwable ignored) {
-                prefs.edit().putString("wx_fail", "forecast").putLong("wx_fail_at", System.currentTimeMillis()).apply();
+                if (prefs.getInt(U.P_WX_REV, 0) == startRev) {
+                    prefs.edit().putString("wx_fail", "forecast").putLong("wx_fail_at", System.currentTimeMillis()).apply();
+                }
                 U.MAIN.post(() -> {
                     weatherInFlight = false;
+                    if (weatherReloadQueued || prefs.getInt(U.P_WX_REV, 0) != startRev) {
+                        weatherReloadQueued = false;
+                        if (!isDestroyed()) loadWeather();
+                        return;
+                    }
                     weatherFails++;
                 });
             }

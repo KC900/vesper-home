@@ -277,99 +277,167 @@ final class PhoneSetup {
                 + ".card{max-width:420px;margin:0 auto;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:24px}"
                 + "h1{font-size:20px;margin:0 0 10px;color:#ffb36b}p{font-size:14px;color:#c9d1e0;line-height:1.5;margin:0}"
                 + "</style></head><body><div class=card><h1>Setup link expired</h1>"
-                + "<p>This setup link is from an earlier session. Open <b>Settings &rarr; Phone setup &amp; icons</b> on your TV and scan the new QR code.</p>"
+                + "<p>This setup link is from an earlier session. Open <b>Settings &rarr; Phone setup (QR)</b> on your TV and scan the new QR code.</p>"
                 + "</div></body></html>";
+    }
+
+    /** Strips whitespace/newlines accidentally copied or typed inside a TMDB key/token. */
+    static String cleanTmdbKey(String raw) {
+        return raw == null ? "" : raw.replaceAll("\\s+", "");
+    }
+
+    /**
+     * Normalizes a Live TV add-on URL: blank stays blank, auto-prepends https:// when scheme is omitted,
+     * strips trailing slashes, and returns null if the URL uses an unsupported scheme or contains spaces.
+     */
+    static String normalizeLiveTvUrl(String raw) {
+        if (raw == null) return "";
+        String v = raw.trim().replaceAll("/+$", "");
+        if (v.isEmpty()) return "";
+        if (v.matches(".*\\s+.*")) return null;
+        if (v.startsWith("https://")) return v.length() > 8 ? v : null;
+        if (v.startsWith("http://")) return null;
+        if (v.contains("://")) return null;
+        if (!v.contains(".")) return null;
+        return "https://" + v;
     }
 
     private void handleConfig(OutputStream out, String jsonText) throws Exception {
         JSONObject o = new JSONObject(jsonText);
-        SharedPreferences.Editor ed = U.prefs(app).edit();
+        SharedPreferences prefs = U.prefs(app);
+        SharedPreferences.Editor ed = prefs.edit();
         List<String> updated = new ArrayList<>();
-        String note = "";
+        List<String> cleared = new ArrayList<>();
+        List<String> errors = new ArrayList<>();
+        String extraNote = "";
+        boolean tmdbSaved = false;
 
         if (o.has("tmdb")) {
-            String v = o.optString("tmdb", "").trim();
+            String v = cleanTmdbKey(o.optString("tmdb", ""));
             if (!v.isEmpty()) {
                 String fmtErr = validateTmdbKeyFormat(v);
                 if (fmtErr != null) {
-                    sendJson(out, 400, new JSONObject().put("error", fmtErr).toString());
-                    return;
+                    errors.add(fmtErr);
+                } else {
+                    int code = verifyTmdbKeyOnline(v);
+                    if (code == 401 || code == 403) {
+                        errors.add("TMDB rejected that key — double-check you copied your API Key cleanly.");
+                    } else {
+                        ed.putString("tmdb_key", v);
+                        tmdbSaved = true;
+                        updated.add(code == 200 ? "TMDB key (verified)" : "TMDB key");
+                        if (code == 0) extraNote = " (couldn't reach TMDB right now to verify)";
+                    }
                 }
-                int code = verifyTmdbKeyOnline(v);
-                if (code == 401 || code == 403) {
-                    sendJson(out, 400, new JSONObject().put("error",
-                            "TMDB rejected that key — double-check you copied your API Key or Read Access Token cleanly.").toString());
-                    return;
-                }
-                ed.putString("tmdb_key", v);
-                updated.add(code == 200 ? "TMDB key (verified)" : "TMDB key");
-                if (code == 0) note = "Saved (couldn't reach TMDB right now to verify).";
             }
         }
         if (o.has("livetv")) {
-            String v = o.optString("livetv", "").trim().replaceAll("/+$", "");
-            if (v.isEmpty() || v.startsWith("https://")) {
-                ed.putString(GuideActivity.P_SRC, v);
-                if (!v.isEmpty()) updated.add("Live TV URL");
+            String raw = o.optString("livetv", "");
+            String norm = normalizeLiveTvUrl(raw);
+            if (norm == null) {
+                errors.add("Live TV add-on URL must be a valid https:// address.");
             } else {
-                sendJson(out, 400, "{\"error\":\"Live TV URL must start with https://\"}");
-                return;
+                String prev = prefs.getString(GuideActivity.P_SRC, "");
+                if (!norm.equals(prev)) {
+                    ed.putString(GuideActivity.P_SRC, norm);
+                    if (norm.isEmpty()) cleared.add("Live TV URL");
+                    else updated.add("Live TV URL");
+                }
             }
         }
         if (o.has("nextdns_id")) {
-            String v = o.optString("nextdns_id", "").trim();
+            String v = o.optString("nextdns_id", "").trim().toLowerCase(Locale.ROOT);
             if (v.isEmpty() || U.isValidNextDnsId(v)) {
-                ed.putString("nextdns_id", v);
-                if (!v.isEmpty()) updated.add("NextDNS ID");
+                String prev = prefs.getString("nextdns_id", "");
+                if (!v.equals(prev)) {
+                    ed.putString("nextdns_id", v);
+                    if (v.isEmpty()) cleared.add("NextDNS ID");
+                    else updated.add("NextDNS ID");
+                }
             } else {
-                sendJson(out, 400, "{\"error\":\"NextDNS profile ID should be 4–16 letters/numbers\"}");
-                return;
-            }
-        }
-        if (o.has("nextdns_key")) {
-            String v = o.optString("nextdns_key", "").trim();
-            if (!v.isEmpty()) {
-                ed.putString("nextdns_key", v);
-                updated.add("NextDNS key");
+                errors.add("NextDNS profile ID should be 4–16 letters/numbers.");
             }
         }
         Weather.GeoMatch weatherPick = null;
         boolean clearWeatherCity = false;
         if (o.has("weather_city")) {
             String v = o.optString("weather_city", "").trim();
-            SharedPreferences prefs = U.prefs(app);
             boolean wasManual = prefs.getBoolean("wx_manual", false);
             String prevCity = prefs.getString("wx_city", "");
             if (v.isEmpty()) {
                 if (wasManual) clearWeatherCity = true;
             } else if (!wasManual || !v.equalsIgnoreCase(prevCity)) {
-                List<Weather.GeoMatch> matches;
                 try {
-                    matches = Weather.searchCity(v);
+                    List<Weather.GeoMatch> matches = Weather.searchCity(v);
+                    if (matches.isEmpty()) {
+                        errors.add("Couldn't find weather city \"" + v + "\" — try City, Country (e.g. Ghent, Belgium or Austin, TX).");
+                    } else {
+                        weatherPick = matches.get(0);
+                    }
                 } catch (Throwable offline) {
-                    sendJson(out, 400, "{\"error\":\"Couldn't reach Open-Meteo to look up that city right now.\"}");
-                    return;
+                    errors.add("Couldn't reach Open-Meteo to look up that city right now.");
                 }
-                if (matches.isEmpty()) {
-                    sendJson(out, 400, "{\"error\":\"Couldn't find that city — try City, Country (e.g. Ghent, Belgium or Austin, TX).\"}");
-                    return;
-                }
-                weatherPick = matches.get(0);
             }
         }
+
+        // Save all valid fields even if another field had an error.
         ed.apply();
         if (weatherPick != null) {
-            Weather.saveManualCity(U.prefs(app), weatherPick);
+            Weather.saveManualCity(prefs, weatherPick);
             updated.add("Weather (" + weatherPick.label() + ")");
         } else if (clearWeatherCity) {
-            Weather.clearManualCity(U.prefs(app));
+            Weather.clearManualCity(prefs);
             updated.add("Weather (Automatic)");
         }
-        if (!updated.isEmpty()) emit("Saved " + TextUtils.join(", ", updated));
-        JSONObject resp = new JSONObject().put("ok", true).put("saved", updated.size());
-        if (!note.isEmpty()) resp.put("note", note);
-        else if (!updated.isEmpty()) resp.put("note", "Saved " + TextUtils.join(", ", updated) + "!");
+
+        String summary = formatChangeSummary(updated, cleared);
+        if (!summary.isEmpty()) emit(summary);
+        int changeCount = updated.size() + cleared.size();
+
+        if (!errors.isEmpty()) {
+            StringBuilder errMsg = new StringBuilder();
+            if (!summary.isEmpty()) errMsg.append(summary).append(" — but ");
+            errMsg.append(TextUtils.join(" ", errors));
+            JSONObject resp = new JSONObject()
+                    .put("ok", false)
+                    .put("saved", changeCount)
+                    .put("tmdb_saved", tmdbSaved)
+                    .put("error", errMsg.toString());
+            sendJson(out, 400, resp.toString());
+            return;
+        }
+
+        JSONObject resp = new JSONObject()
+                .put("ok", true)
+                .put("saved", changeCount)
+                .put("tmdb_saved", tmdbSaved);
+        if (!summary.isEmpty()) {
+            resp.put("note", summary + extraNote
+                    + "! Press Done on your TV, or customize app icons below.");
+        } else {
+            resp.put("note", "No changes to save. Press Done on your TV, or customize app icons below.");
+        }
         sendJson(out, 200, resp.toString());
+    }
+
+    static String formatChangeSummary(List<String> saved, List<String> cleared) {
+        StringBuilder sb = new StringBuilder();
+        if (saved != null && !saved.isEmpty()) {
+            sb.append("Saved ");
+            for (int i = 0; i < saved.size(); i++) {
+                if (i > 0) sb.append(", ");
+                sb.append(saved.get(i));
+            }
+        }
+        if (cleared != null && !cleared.isEmpty()) {
+            if (sb.length() > 0) sb.append("; cleared ");
+            else sb.append("Cleared ");
+            for (int i = 0; i < cleared.size(); i++) {
+                if (i > 0) sb.append(", ");
+                sb.append(cleared.get(i));
+            }
+        }
+        return sb.toString();
     }
 
     /** Accepts both TMDB's short 32-char v3 API Key and its long JWT v4 Read Access Token. */
@@ -496,8 +564,8 @@ final class PhoneSetup {
         String tmdbHint = maskSecret(p.getString("tmdb_key", ""));
         String liveTv = escHtml(p.getString(GuideActivity.P_SRC, ""));
         String nextId = escHtml(p.getString("nextdns_id", ""));
-        String nextKeyHint = maskSecret(p.getString("nextdns_key", ""));
         String weatherCity = p.getBoolean("wx_manual", false) ? escHtml(p.getString("wx_city", "")) : "";
+        boolean advOpen = !liveTv.isEmpty() || !nextId.isEmpty();
         String base = "/" + token;
         return "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
                 + "<title>Vesper Home Setup</title><style>"
@@ -506,12 +574,20 @@ final class PhoneSetup {
                 + "h1{font-size:22px;margin:0 0 4px}p.sub{color:#9ca5b8;font-size:14px;margin:0 0 20px}"
                 + ".card{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:16px;margin-bottom:16px}"
                 + "h2{font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:#ffb36b;margin:0 0 12px}"
-                + "label{display:block;font-size:13px;color:#c9d1e0;margin:10px 0 4px}"
+                + "label{display:block;font-size:13px;color:#c9d1e0;margin:12px 0 4px}"
+                + ".hint{font-size:12px;color:#8e98ad;margin:4px 0 0;line-height:1.45}"
                 + "input[type=text]{width:100%;box-sizing:border-box;padding:11px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:#121826;color:#fff;font-size:15px}"
                 + "a{color:#ffb36b;text-decoration:none}"
+                + "details{margin-top:10px;border-radius:10px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);padding:8px 12px}"
+                + "summary{font-size:12.5px;color:#c9d1e0;cursor:pointer;font-weight:600;list-style:none}"
+                + "summary::-webkit-details-marker{display:none}"
+                + "summary::before{content:'▸ ';color:#ffb36b}details[open]>summary::before{content:'▾ '}"
+                + "ol.steps{margin:8px 0 2px;padding-left:18px;font-size:12.5px;color:#b4bdd0;line-height:1.55}"
+                + "ol.steps li{margin-bottom:3px}"
                 + "button{background:#ffb36b;color:#111520;border:0;border-radius:10px;padding:11px 16px;font-weight:700;font-size:14px;cursor:pointer}"
                 + "button.ghost{background:rgba(255,255,255,.1);color:#eef2fa;font-weight:600;padding:7px 11px;font-size:12px}"
-                + ".msg{margin-top:10px;font-size:13px;color:#8be29b;min-height:18px}.err{color:#ff8686}"
+                + ".msg{margin-top:10px;font-size:13px;color:#8be29b;min-height:18px;line-height:1.4}.err{color:#ff8686}"
+                + ".rmsg{font-size:12px;color:#8be29b;margin-top:2px;line-height:1.35}.rmsg.err{color:#ff8686}"
                 + ".app{display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid rgba(255,255,255,.08)}"
                 + ".app:first-child{border-top:0}.app img{width:42px;height:42px;border-radius:10px;background:#161c2a;object-fit:contain}"
                 + ".meta{flex:1;min-width:0}.name{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
@@ -520,30 +596,40 @@ final class PhoneSetup {
                 + ".filebtn input{position:absolute;inset:0;opacity:0;cursor:pointer}"
                 + "</style></head><body><div class=wrap>"
                 + "<h1>Vesper Home</h1><p class=sub>Local Wi-Fi setup — stays on your home network.</p>"
-                + "<div class=card><h2>Keys &amp; Services</h2>"
-                + "<label>TMDB API Key or Read Access Token · <a href='https://www.themoviedb.org/settings/api' target=_blank>Get free key</a></label>"
-                + "<input id=tmdb type=text autocomplete=off placeholder='" + escHtml(tmdbHint.isEmpty() ? "Paste either TMDB key (verified on save)" : tmdbHint + " — paste new to replace") + "'>"
+                + "<div class=card><h2>Setup</h2>"
+                + "<label style='margin-top:0'>TMDB API Key · <a href='https://www.themoviedb.org/settings/api' target=_blank>Get free key</a></label>"
+                + "<input id=tmdb type=text autocomplete=off autocapitalize=none autocorrect=off spellcheck=false placeholder='" + escHtml(tmdbHint.isEmpty() ? "Paste your TMDB API Key" : tmdbHint + " — paste new to replace") + "'>"
+                + "<details><summary>How do I get a free key? (2 min)</summary>"
+                + "<ol class=steps>"
+                + "<li>Tap <a href='https://www.themoviedb.org/settings/api' target=_blank>Get free key</a> above, create a free TMDB account, and confirm your email.</li>"
+                + "<li>Open <b>Settings &rarr; API &rarr; Create &rarr; Developer</b> and accept the terms.</li>"
+                + "<li>Fill in the short form (for the app details, something like \"Personal TV home screen\") and submit.</li>"
+                + "<li>Copy the <b>API Key</b> (Read Access Token works too) and paste it above.</li>"
+                + "</ol></details>"
                 + "<label>Weather city (optional — leave blank for automatic)</label>"
-                + "<input id=wcity type=text autocomplete=off value='" + weatherCity + "' placeholder='e.g. Ghent, Belgium or Austin, TX'>"
-                + "<label>Live TV Worker URL (optional)</label>"
-                + "<input id=livetv type=text autocomplete=off value='" + liveTv + "' placeholder='https://your-worker.workers.dev'>"
+                + "<input id=wcity type=text autocomplete=off autocorrect=off spellcheck=false value='" + weatherCity + "' placeholder='e.g. Ghent, Belgium or Austin, TX'>"
+                + "<details" + (advOpen ? " open" : "") + " style='margin-top:14px'><summary>Advanced (Live TV add-on &amp; NextDNS)</summary>"
+                + "<label>Live TV add-on URL (optional)</label>"
+                + "<input id=livetv type=text autocomplete=off autocapitalize=none autocorrect=off spellcheck=false value='" + liveTv + "' placeholder='your-worker.workers.dev'>"
+                + "<div class=hint>Only needed if you self-host the Live TV Cloudflare add-on (<a href='https://github.com/KC900/vesper-home#live-tv-optional' target=_blank>setup guide</a>). The built-in TV guide works without this.</div>"
                 + "<label>NextDNS Profile ID (optional)</label>"
-                + "<input id=ndid type=text autocomplete=off value='" + nextId + "' placeholder='6-character ID'>"
-                + "<label>NextDNS API Key (optional)</label>"
-                + "<input id=ndkey type=text autocomplete=off placeholder='" + escHtml(nextKeyHint.isEmpty() ? "Optional" : nextKeyHint + " — paste new to replace") + "'>"
+                + "<input id=ndid type=text autocomplete=off autocapitalize=none autocorrect=off spellcheck=false value='" + nextId + "' placeholder='6-character ID'>"
+                + "<div class=hint>Find your ID at <a href='https://my.nextdns.io' target=_blank>my.nextdns.io</a>, then switch on <b>Ad &amp; tracker blocking</b> in TV Settings &rarr; Device &amp; Live TV (requires Network debugging; not available on Google TV).</div>"
+                + "</details>"
                 + "<div style='margin-top:14px'><button onclick='saveCfg()'>Save settings</button></div>"
                 + "<div id=cmsg class=msg></div></div>"
                 + "<div class=card><h2>Custom App Icons</h2>"
-                + "<p class=sub style='margin-bottom:10px'>Pick any PNG, JPG, or WebP from your phone. Your Cinema Dock apps are listed first.</p>"
-                + "<div id=imsg class=msg style='margin:0 0 8px'></div><div id=apps>Loading apps…</div></div>"
+                + "<p class=sub style='margin-bottom:10px'>Pick any PNG, JPG, or WebP from your phone. Square images look best (max 5 MB). Your Cinema Dock apps are listed first.</p>"
+                + "<div id=apps>Loading apps…</div></div>"
                 + "</div><script>"
                 + "const B='" + base + "';"
                 + "async function saveCfg(){"
                 + "const m=document.getElementById('cmsg');m.className='msg';m.textContent='Saving…';"
-                + "const body={tmdb:tmdb.value,weather_city:wcity.value,livetv:livetv.value,nextdns_id:ndid.value,nextdns_key:ndkey.value};"
+                + "const body={tmdb:tmdb.value,weather_city:wcity.value,livetv:livetv.value,nextdns_id:ndid.value};"
                 + "try{const r=await fetch(B+'/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});"
-                + "const d=await r.json();if(!r.ok){m.className='msg err';m.textContent=d.error||'Failed';return;}"
-                + "m.textContent=d.note||(d.saved?'Saved to your TV!':'Settings saved.');tmdb.value='';ndkey.value='';}catch(e){m.className='msg err';m.textContent='Could not reach TV';}}"
+                + "const d=await r.json();if(d.tmdb_saved)tmdb.value='';"
+                + "if(!r.ok){m.className='msg err';m.textContent=d.error||'Failed';return;}"
+                + "m.textContent=d.note||'Saved! Press Done on your TV.';}catch(e){m.className='msg err';m.textContent='Could not reach TV';}}"
                 + "async function loadApps(){"
                 + "const box=document.getElementById('apps');try{const list=await (await fetch(B+'/apps')).json();box.innerHTML='';"
                 + "list.forEach(a=>{const row=document.createElement('div');row.className='app';"
@@ -551,25 +637,26 @@ final class PhoneSetup {
                 + "const meta=document.createElement('div');meta.className='meta';"
                 + "const nm=document.createElement('div');nm.className='name';nm.textContent=a.label;"
                 + "if(a.badge){const b=document.createElement('span');b.className='badge';b.textContent=a.badge;nm.appendChild(b);}"
-                + "meta.appendChild(nm);"
+                + "const rmsg=document.createElement('div');rmsg.className='rmsg';"
+                + "meta.appendChild(nm);meta.appendChild(rmsg);"
                 + "const acts=document.createElement('div');acts.className='acts';"
                 + "const up=document.createElement('button');up.className='ghost filebtn';up.textContent='Change';"
                 + "const inp=document.createElement('input');inp.type='file';inp.accept='image/png,image/jpeg,image/webp';"
-                + "inp.onchange=()=>uploadIcon(a.pkg,a.label,inp.files[0],img,rst);up.appendChild(inp);acts.appendChild(up);"
+                + "inp.onchange=()=>uploadIcon(a.pkg,a.label,inp.files[0],img,rst,rmsg);up.appendChild(inp);acts.appendChild(up);"
                 + "const rst=document.createElement('button');rst.className='ghost';rst.textContent='Reset';rst.style.display=a.custom?'':'none';"
-                + "rst.onclick=()=>resetIcon(a.pkg,a.label,img,rst);acts.appendChild(rst);"
+                + "rst.onclick=()=>resetIcon(a.pkg,a.label,img,rst,rmsg);acts.appendChild(rst);"
                 + "row.appendChild(img);row.appendChild(meta);row.appendChild(acts);box.appendChild(row);});}catch(e){box.textContent='Could not load apps.';}}"
-                + "async function uploadIcon(pkg,label,file,img,rst){if(!file)return;"
-                + "const m=document.getElementById('imsg');m.className='msg';m.textContent='Uploading icon for '+label+'…';"
+                + "async function uploadIcon(pkg,label,file,img,rst,rmsg){if(!file)return;"
+                + "rmsg.className='rmsg';rmsg.textContent='Uploading…';"
                 + "try{const r=await fetch(B+'/icon?pkg='+encodeURIComponent(pkg),{method:'POST',body:file});"
-                + "const d=await r.json();if(!r.ok){m.className='msg err';m.textContent=d.error||'Upload failed';return;}"
-                + "img.src=B+'/icon?pkg='+encodeURIComponent(pkg)+'&t='+Date.now();rst.style.display='';m.textContent='Updated icon for '+label+'!';}"
-                + "catch(e){m.className='msg err';m.textContent='Upload failed';}}"
-                + "async function resetIcon(pkg,label,img,rst){"
-                + "const m=document.getElementById('imsg');m.className='msg';m.textContent='Resetting…';"
+                + "const d=await r.json();if(!r.ok){rmsg.className='rmsg err';rmsg.textContent=d.error||'Upload failed';return;}"
+                + "img.src=B+'/icon?pkg='+encodeURIComponent(pkg)+'&t='+Date.now();rst.style.display='';rmsg.textContent='Updated!';}"
+                + "catch(e){rmsg.className='rmsg err';rmsg.textContent='Upload failed';}}"
+                + "async function resetIcon(pkg,label,img,rst,rmsg){"
+                + "rmsg.className='rmsg';rmsg.textContent='Resetting…';"
                 + "try{const r=await fetch(B+'/reset-icon?pkg='+encodeURIComponent(pkg),{method:'POST'});"
-                + "if(r.ok){img.src=B+'/icon?pkg='+encodeURIComponent(pkg)+'&t='+Date.now();rst.style.display='none';m.textContent='Restored default icon for '+label;}}"
-                + "catch(e){m.className='msg err';m.textContent='Reset failed';}}"
+                + "if(r.ok){img.src=B+'/icon?pkg='+encodeURIComponent(pkg)+'&t='+Date.now();rst.style.display='none';rmsg.textContent='Restored default';}}"
+                + "catch(e){rmsg.className='rmsg err';rmsg.textContent='Reset failed';}}"
                 + "loadApps();</script></body></html>";
     }
 

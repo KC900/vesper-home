@@ -101,6 +101,12 @@ final class Weather {
                 String body = Http.get(url, 5000, 5000);
                 Location loc = parseIpLocation(url, body);
                 if (loc != null) {
+                    // Re-check in case the user picked a manual city while this IP lookup was in flight.
+                    if (prefs.getBoolean("wx_manual", false)) {
+                        double mLat = Double.longBitsToDouble(prefs.getLong("wx_lat", Double.doubleToLongBits(Double.NaN)));
+                        double mLon = Double.longBitsToDouble(prefs.getLong("wx_lon", Double.doubleToLongBits(Double.NaN)));
+                        if (validCoords(mLat, mLon)) return new Location(mLat, mLon, prefs.getString("wx_city", ""));
+                    }
                     prefs.edit()
                             .putLong("wx_lat", Double.doubleToLongBits(loc.lat))
                             .putLong("wx_lon", Double.doubleToLongBits(loc.lon))

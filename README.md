@@ -2,9 +2,9 @@
 
 An ad-free, movie-first home screen for Android TV, built and tested on my **NVIDIA Shield TV Pro**. Full-screen artwork, frosted glass controls, a small dock for your own apps, and zero sponsored rows. Uses [TMDB](https://www.themoviedb.org) for artwork/metadata and pairs nicely with [Nuvio](https://nuvio.tv) (works fine without it too).
 
-The launcher itself (`launcher/`) is ~330 KB of plain Java and Android SDK with no Gradle. The repo also includes Mac and Windows scripts for installing over ADB and cleaning up the Shield — or you can install straight on the TV with no computer using the built-in Phone QR setup.
+The launcher itself (`launcher/`) is ~360 KB of plain Java and Android SDK with no Gradle. The repo also includes Mac and Windows scripts for installing over ADB and cleaning up the Shield — or you can install straight on the TV with no computer using the built-in Phone QR setup.
 
-**v1.1.1** · Downloader code: **`4975548`** · MIT licence · no account, no telemetry
+**v1.1.3** · Downloader code: **`4975548`** · MIT licence · no account, no telemetry
 
 ![Vesper Home](screenshots/v4-home.png)
 
@@ -50,7 +50,7 @@ Everything from the original kit that's still useful (the optional Live TV guide
 - **Liquid glass UI** with **8 themes** (Ember, Veil, Aurora, Haze, Glacier, Bloom, Mono, Gilded) and optional artwork-matched accents.
 - **Atmosphere** (optional): subtle snow, rain, autumn leaves, cosy embers, or cinema-night effects that can follow your local weather or a fixed mood.
 - **Evening mode** (dims and warms artwork after sunset), **Ambient mode** (idle screensaver with rotating cinema stills, off by default), and a **Sleep timer** with a live countdown chip (`+15m / +30m / Cancel`).
-- **Paged Settings drawer** right on the TV — poster labels, edge margin, 12/24h clock, °C/°F weather, classic vs dock layout, spotlight filters, custom app icons (via phone QR upload), and device tweaks.
+- **Paged Settings drawer** right on the TV — poster labels, edge margin, 12/24h clock, °C/°F weather + manual city picker, classic vs dock layout, spotlight filters + **New titles every** batch timer (1 h – Daily), custom app icons (via phone QR upload), and device tweaks.
 
 ### Shield fixes
 - **Home button that actually behaves:** an accessibility service catches Home so it always opens Vesper (it never reads screen content), while keeping **double-press for recent apps** and **hold for All apps** — both of which most custom launchers lose.
@@ -152,7 +152,7 @@ The `windows/` folder has matching `.bat` scripts (`install-vesper`, `update-ves
 No accounts, no analytics, no crash reporting. Network requests Vesper makes (or triggers via Android):
 - **TMDB** (using your own API key) for artwork, logos, details, search, service catalogs, and matching titles from your local Continue watching row (so Vesper can fetch metadata, sort kids' titles, and build "Because you watched…" picks).
 - **Fallback catalog service** (`7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club`) for streaming service rows if no TMDB key is set or TMDB returns no rows.
-- **Open-Meteo** (forecast & optional city search) and automatic IP location fallbacks (**ipapi.co**, **geojs.io**, **ipwho.is**). Setting a manual city in **Settings → Appearance → Weather location** (or via Phone setup) skips all IP lookups; turning **Weather** off touches none of them.
+- **Open-Meteo** (forecast & optional city search) and automatic IP location fallbacks (**ipapi.co**, **geojs.io**, **ipwho.is**). Setting a manual city in **Settings → More appearance options → Weather location** (or via Phone setup) skips all IP lookups; turning **Weather** off touches none of them.
 - **Android system speech recognition** (`SpeechRecognizer`) when you use voice search — depending on your TV's speech provider (Google on Shield), voice audio may be transmitted to remote servers for transcription.
 - Your own **Live TV worker** (plus the upstream channel data on GitHub if you open the Live TV guide) and **NextDNS**, only if you configure them.
 - Public image hosts for service tiles (GitHub, Wikimedia, Tumblr, Dribbble), and YouTube/SmartTube when you open a trailer.
@@ -190,7 +190,7 @@ java -cp "launcher/build/test-classes:launcher/build/classes:$SDK_JAR" com.vespe
 - **"unauthorized" in ADB:** accept the *Allow debugging* prompt on the TV and tick *Always allow*.
 - **Android 11+ Wireless debugging:** pair once with `adb pair <ip>:<pair-port>` or `windows/pair-device.bat` (the port can change after a reboot).
 - **Phone setup QR page won't load / times out:** make sure your phone is on the **same Wi-Fi** as the TV (not a guest network), with mobile data and any VPN turned off. On iPhone with Chrome, allow **Local Network** under *Settings → Privacy & Security → Local Network* (or open the URL in Safari). You can also press **Type TMDB key on TV** in the QR dialog.
-- **Weather doesn't show:** set your city manually in **Settings → Appearance → Weather location** (or from the Phone setup QR page) — useful if your ISP or ad-blocker blocks IP geolocation.
+- **Weather doesn't show:** set your city manually in **Settings → More appearance options → Weather location** (or from Phone setup (QR)) — useful if your ISP or ad-blocker blocks IP geolocation.
 - **Continue watching is empty:** it follows whichever Nuvio Arc profile is active; switch profiles in Nuvio and Home catches up in a couple seconds.
 - **Home button opens Google TV again:** force-stopping Vesper turns off its accessibility service — turn **Vesper Home button** back on via **Settings → Device & Live TV → Home button (Accessibility)** (no PC needed), or run `mac/use-vesper-home.command` / `windows/use-vesper-home.bat`.
 

@@ -315,7 +315,7 @@ final class Streaming {
 
     // ---------------------------------------------------------------- trending (home spotlight)
 
-    static final String SPOT_TRENDING = "Trending this week", SPOT_NEW = "New", SPOT_POPULAR = "Popular";
+    static final String SPOT_TRENDING = "Trending this week", SPOT_TODAY = "Trending today", SPOT_NEW = "New", SPOT_POPULAR = "Popular";
     private static final Object SPOT_LOCK = new Object();
 
     /** Pure spotlight batching helpers kept in a nested class so host-JVM tests don't trigger Streaming's Android static fields. */
@@ -425,11 +425,13 @@ final class Streaming {
         JSONArray[] res = cachedGetAll(c, urls, "results", maxAgeMs);
 
         List<Nuvio.Item> none = new ArrayList<>();
-        List<Nuvio.Item> rawTrend = new ArrayList<>();
-        rawTrend.addAll(parseTmdb(res[0], fallback, null));
-        rawTrend.addAll(parseTmdb(res[1], fallback, null));
-        rawTrend.addAll(parseTmdb(res[2], fallback, null));
-        List<Nuvio.Item> trendBase = spotList(Spot.dedupe(rawTrend), SPOT_TRENDING, minTenths);
+        List<Nuvio.Item> weekTrend = new ArrayList<>();
+        weekTrend.addAll(parseTmdb(res[0], fallback, null));
+        weekTrend.addAll(parseTmdb(res[1], fallback, null));
+        List<Nuvio.Item> labelledTrend = new ArrayList<>();
+        labelledTrend.addAll(spotList(weekTrend, SPOT_TRENDING, minTenths));
+        labelledTrend.addAll(spotList(parseTmdb(res[2], fallback, null), SPOT_TODAY, minTenths));
+        List<Nuvio.Item> trendBase = Spot.dedupe(labelledTrend);
         // Films and series take turns: TMDB's TV popularity runs higher and would crowd films out.
         List<Nuvio.Item> freshBase = alternate(
                 films ? spotList(parseTmdb(res[3], "movie", null), SPOT_NEW, minTenths) : none,
