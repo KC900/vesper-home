@@ -68,7 +68,8 @@ public class SettingsActivity extends Activity {
     private Glass.Panel drawerGlass;
     private final Map<View, String> rowHelp = new HashMap<>();
     private boolean connectionReady, connectionLoading;
-    private String connectionDetail = "Checking the Nuvio home rows…";
+    private int connectionTotalCount, connectionNuvioCount;
+    private String connectionDetail = "Checking Continue watching access\u2026";
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -218,6 +219,7 @@ public class SettingsActivity extends Activity {
                     this::contentLangLabel, this::pickContentLang);
             action("Content region", "Local streaming service catalogs and releases (falls back to US for US-only services)",
                     this::contentRegionLabel, this::pickContentRegion);
+            toggle("For you picks", "Show personalized TMDB recommendations alongside your Watchlist (built on your TV)", U.P_FY_ON, true);
             action("Apps & sources", () -> Glyphs.with(Glyphs.appIcon(this, U.playerPkg(this), U.s(15)),
                     U.playerLabel(this, U.playerPkg(this))), () -> openPage("sources", "Apps & sources"));
             action("Phone setup (QR)", "Scan a QR code on your phone to set up TMDB, weather city, or custom app icons",
@@ -238,7 +240,7 @@ public class SettingsActivity extends Activity {
             section("SETUP & ICONS");
             action("Setup checklist", "Check TMDB key, default home, Home button and Nuvio in one place",
                     () -> setupDoneCount() + " / 4 done", () -> openPage("setup", "Setup checklist"));
-            action("Phone setup (QR)", "Set up TMDB, weather city, custom app icons, Live TV add-on or NextDNS over Wi-Fi",
+            action("Phone setup (QR)", "Set up TMDB, weather city, custom app icons, your Live TV playlist or add-on, or NextDNS over Wi-Fi",
                     () -> "QR \u203a", this::showPhoneSetup);
             action("TMDB API key", "Paste either TMDB's short 32-char API Key or long Read Access Token",
                     () -> {
@@ -251,6 +253,8 @@ public class SettingsActivity extends Activity {
             toggle("Fill in from other apps", "Add available titles from YouTube, Prime Video and other apps", U.P_HERO_FILL, true);
             action("Show hidden Continue watching", "Restore titles you hid from Continue watching",
                     () -> hiddenCwCount() + " hidden", this::unhideAllContinue);
+            action("Show hidden For you titles", "Restore titles you marked Not interested",
+                    () -> ForYou.hiddenCount(this) + " hidden", this::unhideAllForYou);
             buildNuvioStatus();
             section("APPS & SERVICES");
             action("Show hidden apps again", () -> hiddenCount() + " hidden", this::unhideAll);
@@ -400,7 +404,10 @@ public class SettingsActivity extends Activity {
                 () -> "\u203a", this::uninstallVesperSafely);
 
         section("LIVE TV");
-        action("Open TV guide", "Channels and listings from your Live TV addon", () -> "\u203a", () -> startActivity(new Intent(this, GuideActivity.class)));
+        action("Open TV guide", "Channels and listings from your playlist or Live TV addon", () -> "\u203a", () -> startActivity(new Intent(this, GuideActivity.class)));
+        // never shows the link itself: playlist links usually contain a login
+        action("My playlist", "Your own M3U list as a source in the TV guide. Add or change it with Phone setup (QR)",
+                () -> Playlist.configured(this) ? Playlist.label(this) + "  \u203a" : "Add \u203a", this::playlistMenu);
         action("Install Live TV in Nuvio", "Adds the addon with the TV GUIDE link to the Nuvio profile in use", () -> "\u203a", this::installLiveTv);
 
         section("GENERAL");
@@ -442,8 +449,8 @@ public class SettingsActivity extends Activity {
                 () -> vesperIsHome() ? "\u2713 Vesper" : "Set default \u203a", this::requestDefaultHomeRole);
         action("3. Home button (Accessibility)", "Makes the remote's Home button always open Vesper while keeping double-press and hold",
                 () -> vesperA11yOn() ? "\u2713 On" : "Turn on \u203a", this::openGuidedAccessibility);
-        action("4. Nuvio connection", "Allow Vesper to read Continue Watching from Nuvio, Nuvio Arc, KE, One or other forks",
-                () -> connectionReady ? "\u2713 Connected" : "Connect \u203a", this::requestNuvioPermissionOrOpen);
+        action("4. Continue watching access", "Lets Vesper show what you're watching in Nuvio, Stremio, Jellyfin apps and other TV apps",
+                this::watchNextChecklistLabel, this::requestWatchNextAccess);
         section("CUSTOMIZE");
         action("Phone setup (QR)", "Upload custom icons for apps, Live TV, All apps & Settings or set your weather city",
                 () -> "QR \u203a", this::showPhoneSetup);
@@ -509,15 +516,29 @@ public class SettingsActivity extends Activity {
                 });
     }
 
-    private void requestNuvioPermissionOrOpen() {
-        if (checkSelfPermission("com.android.providers.tv.permission.READ_EPG_DATA") != PackageManager.PERMISSION_GRANTED
-                || checkSelfPermission("android.permission.READ_TV_LISTINGS") != PackageManager.PERMISSION_GRANTED) {
+    private boolean hasTvListingsPerm() {
+        return checkSelfPermission("com.android.providers.tv.permission.READ_EPG_DATA") == PackageManager.PERMISSION_GRANTED
+                || checkSelfPermission("android.permission.READ_TV_LISTINGS") == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private String watchNextChecklistLabel() {
+        if (!hasTvListingsPerm()) return "Allow \u203a";
+        return connectionTotalCount > 0 ? "\u2713 Allowed \u00b7 " + connectionTotalCount + " titles" : "\u2713 Allowed";
+    }
+
+    private void requestWatchNextAccess() {
+        if (!hasTvListingsPerm()) {
             try {
                 requestPermissions(new String[] {"com.android.providers.tv.permission.READ_EPG_DATA",
                         "android.permission.READ_TV_LISTINGS", Manifest.permission.READ_EXTERNAL_STORAGE}, 3);
             } catch (Throwable ignored) {}
-        } else {
+            return;
+        }
+        List<String> nuvios = U.installedNuvioPkgs(this);
+        if (!nuvios.isEmpty() && connectionNuvioCount == 0) {
             Apps.launchPackage(this, U.nuvioPkg(this));
+        } else {
+            Toast.makeText(this, "Continue watching access is on", Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -612,6 +633,40 @@ public class SettingsActivity extends Activity {
             if (title != null && title.equals(row.getTag())) { row.requestFocus(); return; }
         }
         if (first != null) first.requestFocus();
+    }
+
+    private void playlistMenu() {
+        if (!Playlist.configured(this)) { showPhoneSetup(); return; }
+        glassMenu.show(Playlist.NAME + "  \u00b7  " + Playlist.label(this),
+                new String[] {"Reload now", "Change link (phone setup)", "Remove from this TV"}, which -> {
+                    if (which == 0) reloadPlaylist();
+                    else if (which == 1) showPhoneSetup();
+                    else if (which == 2) glassMenu.confirm("Remove your playlist?",
+                            "Deletes the playlist link, its guide link and the saved channels from this TV. The free channels stay.",
+                            "Remove", () -> {
+                                Playlist.clear(getApplicationContext());
+                                Toast.makeText(this, "Your playlist was removed", Toast.LENGTH_SHORT).show();
+                                for (Runnable r : refreshers) r.run();
+                            });
+                });
+    }
+
+    private void reloadPlaylist() {
+        Toast.makeText(this, "Reloading your playlist\u2026", Toast.LENGTH_SHORT).show();
+        final android.content.Context app = getApplicationContext();
+        Playlist.BG.execute(() -> {
+            String msg;
+            try {
+                msg = Playlist.NAME + ": " + Playlist.reload(app);
+            } catch (Playlist.Failure f) {
+                msg = "Couldn't reload your playlist: " + f.getMessage(); // never contains the link
+            }
+            final String m = msg;
+            U.MAIN.post(() -> {
+                Toast.makeText(app, m, Toast.LENGTH_LONG).show();
+                if (!isFinishing() && !isDestroyed()) for (Runnable r : refreshers) r.run();
+            });
+        });
     }
 
     private void installLiveTv() {
@@ -1337,31 +1392,22 @@ public class SettingsActivity extends Activity {
     }
 
     private void buildNuvioStatus() {
-        final LinearLayout row = rowBase("Nuvio connection", connectionDetail);
-        final TextView value = V.text(this, connectionReady ? "Connected" : "Check setup", 10, 400, 0xB3FFFFFF);
+        final LinearLayout row = rowBase("Continue watching access", connectionDetail);
+        final TextView value = V.text(this, connectionReady ? "Allowed" : "Allow \u203a", 10, 400, 0xB3FFFFFF);
         row.addView(value, U.llp(U.WRAP, U.WRAP, 12, 0, 0, 0));
         statusRow = row;
         statusValue = value;
         focusStyle(row, value);
-        row.setOnClickListener(view -> {
-            if (checkSelfPermission("com.android.providers.tv.permission.READ_EPG_DATA") != PackageManager.PERMISSION_GRANTED
-                    || checkSelfPermission("android.permission.READ_TV_LISTINGS") != PackageManager.PERMISSION_GRANTED) {
-                try {
-                    requestPermissions(new String[] {"com.android.providers.tv.permission.READ_EPG_DATA",
-                            "android.permission.READ_TV_LISTINGS", Manifest.permission.READ_EXTERNAL_STORAGE}, 3);
-                } catch (Throwable ignored) {}
-            } else {
-                Apps.launchPackage(this, U.nuvioPkg(this));
-            }
-        });
+        row.setOnClickListener(view -> requestWatchNextAccess());
     }
 
     private void updateConnectionStatus() {
         if (connectionLoading) return;
         connectionLoading = true;
         final String pkg = U.nuvioPkg(this);
+        final boolean fillOthers = prefs.getBoolean(U.P_HERO_FILL, true);
         U.IO.execute(() -> {
-            final Nuvio.Result result = Nuvio.load(getApplicationContext(), false);
+            final Nuvio.Result result = Nuvio.load(getApplicationContext(), fillOthers);
             for (Nuvio.Item it : result.continueWatching) {
                 if (it.durationMs > 60_000L && it.positionMs > 0 && it.durationMs > it.positionMs) {
                     afterRemaining = it.durationMs - it.positionMs;
@@ -1374,18 +1420,36 @@ public class SettingsActivity extends Activity {
                 if (isFinishing() || isDestroyed()) return;
                 if (!pkg.equals(U.nuvioPkg(this))) { updateConnectionStatus(); return; }
                 String app = U.nuvioLabel(this, pkg);
-                int count = Math.max(result.nuvioPicks, result.nuvioContinue);
-                connectionReady = result.error == null && count > 0;
-                connectionDetail = "permission".equals(result.error) ? "Select to allow reading the TV home rows"
-                        : count == 0 ? "Open " + app + " and enable its Home rows and Continue Watching"
-                        : count + " titles and " + result.nuvioContinue + " in Continue watching from " + app;
-                connectionLabel.setText(connectionReady ? "●  " + app + " connected  ·  " + count + " titles"
-                        : app + "  ·  " + ("permission".equals(result.error) ? "Permission needed" : "No shared titles"));
+                boolean permOk = hasTvListingsPerm() && result.error == null;
+                int nuvioCount = Math.max(result.nuvioPicks, result.nuvioContinue);
+                int otherCw = Math.max(0, result.continueWatching.size() - result.nuvioContinue);
+                int total = nuvioCount + otherCw;
+                connectionNuvioCount = nuvioCount;
+                connectionTotalCount = total;
+                connectionReady = permOk;
+
+                if (!permOk) {
+                    connectionDetail = "Select to allow reading Continue watching from TV apps";
+                    connectionLabel.setText("Continue watching  \u00b7  Permission needed");
+                } else if (total == 0) {
+                    connectionDetail = "Allowed \u2014 nothing shared yet. Start something in Nuvio, Jellyfin, or another TV app";
+                    connectionLabel.setText("\u25cf  Continue watching allowed  \u00b7  No active titles");
+                } else if (nuvioCount > 0 && otherCw > 0) {
+                    connectionDetail = nuvioCount + " from " + app + " \u00b7 " + otherCw + " from other apps";
+                    connectionLabel.setText("\u25cf  " + app + " (" + nuvioCount + ") + " + otherCw + " other titles");
+                } else if (nuvioCount > 0) {
+                    connectionDetail = nuvioCount + " titles (" + result.nuvioContinue + " in Continue watching) from " + app;
+                    connectionLabel.setText("\u25cf  " + app + " connected  \u00b7  " + nuvioCount + " titles");
+                } else {
+                    connectionDetail = otherCw + " in Continue watching from other TV apps";
+                    connectionLabel.setText("\u25cf  Continue watching  \u00b7  " + otherCw + " titles");
+                }
                 if (statusRow != null) {
                     rowHelp.put(statusRow, connectionDetail);
-                    statusValue.setText(connectionReady ? "Connected" : "Check setup");
+                    statusValue.setText(connectionReady ? (total > 0 ? "Allowed \u00b7 " + total : "Allowed") : "Allow \u203a");
                     if (statusRow.hasFocus()) helpText.setText(connectionDetail);
                 }
+                for (Runnable r : refreshers) r.run();
             });
         });
     }
@@ -1663,6 +1727,11 @@ public class SettingsActivity extends Activity {
     private void unhideAllContinue() {
         prefs.edit().remove(U.P_CW_HIDDEN).apply();
         Toast.makeText(this, "Hidden Continue watching titles restored", Toast.LENGTH_SHORT).show();
+    }
+
+    private void unhideAllForYou() {
+        ForYou.clearHidden(this);
+        Toast.makeText(this, "Hidden For you titles restored", Toast.LENGTH_SHORT).show();
     }
 
     private int hiddenCount() {

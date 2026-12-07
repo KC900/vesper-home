@@ -265,8 +265,9 @@ final class DetailsSheet {
         final TextView[] playRef = new TextView[1];
         playBtn = pill(true, Icon.PLAY, "Open", playRef, v -> {
             if (current != null && current.item != null) {
-                if (current.item.positionMs > 0 && !TextUtils.isEmpty(current.item.intentUri)) Nuvio.open(act, current.item);
-                else Streaming.open(act, current.item);
+                Nuvio.Item ci = current.item;
+                if (Nuvio.Resume.useOwnLink(ci.watchNext, ci.positionMs, ci.intentUri)) Nuvio.open(act, ci);
+                else Streaming.open(act, ci);
             }
         });
         playBtn.setContentDescription("Open (hold to choose app)");
@@ -739,7 +740,9 @@ final class DetailsSheet {
             });
         }
 
-        playBtnText.setText(it.positionMs > 0 ? "Continue watching" : "Open");
+        playBtnText.setText(Nuvio.Resume.useOwnLink(it.watchNext, it.positionMs, it.intentUri)
+                ? Nuvio.Resume.label(it.watchNextType, it.positionMs, U.nuvioLabel(act, it.pkg))
+                : "Open");
         updateSaveLabel(Watchlist.contains(act, it));
         playBtn.post(playBtn::requestFocus);
 

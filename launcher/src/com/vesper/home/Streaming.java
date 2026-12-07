@@ -1255,7 +1255,7 @@ final class Streaming {
         return cachedGetAll(c, urls, arrayKey, 6 * 3600_000L);
     }
 
-    private static JSONArray[] cachedGetAll(final Context c, final String[] urls, final String arrayKey, final long maxAgeMs) {
+    static JSONArray[] cachedGetAll(final Context c, final String[] urls, final String arrayKey, final long maxAgeMs) {
         final JSONArray[] out = new JSONArray[urls.length];
         Thread[] workers = new Thread[urls.length];
         long now = System.currentTimeMillis();

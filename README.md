@@ -4,7 +4,7 @@ An ad-free, movie-first home screen for Android TV, built and tested on my **NVI
 
 The launcher itself (`launcher/`) is ~360 KB of plain Java and Android SDK with no Gradle. The repo also includes Mac and Windows scripts for installing over ADB and cleaning up the Shield — or you can install straight on the TV with no computer using the built-in Phone QR setup.
 
-**v1.2.1** · [Changelog](CHANGELOG.md) · Downloader code: **`4975548`** · MIT licence · no account, no telemetry
+**v1.3.0** · [Changelog](CHANGELOG.md) · Downloader code: **`4975548`** · MIT licence · no account, no telemetry
 
 ![Vesper Home](screenshots/v4-home.png)
 
@@ -42,7 +42,7 @@ Everything from the original kit that's still useful (the optional Live TV guide
 ### Home & browsing
 - **Full-screen spotlight** with official TMDB title logos, cycling through trending, new, popular, and "Because you watched…" picks. Left/Right on **More info** steps through titles; auto-rotation pauses whenever you're in the dock so art doesn't shift under you.
 - **Floating Cinema Dock** for up to 6 apps, plus a Live TV tile (which plays a muted live channel if you set up the Live TV addon) and All apps. Long-press any app to move it left/right, remove it, hide it, reset a custom icon, or open App info. Removing an app leaves it gone instead of pulling in random stand-ins.
-- **Sliding shelves** (press Down from the dock): **Continue watching** synced live from Nuvio / Nuvio Arc / Nuvio KE / Nuvio Enhanced / other Watch Next apps (with time left, "done by", kids' titles tucked at the end, and long-press to **Hide from Continue watching**), your **Watchlist** (with progress bars), and **21 streaming service pages** (Netflix, Apple TV+, Prime Video, Disney+, HBO Max, Hulu, Criterion, MUBI, Crunchyroll, and more).
+- **Sliding shelves** (press Down from the dock): **Continue watching** synced live from Nuvio, Jellyfin clients (Wholphin, Moonfin, Zerk Play), and other Watch Next apps (resumes in the app each card came from, with time left, "done by", kids' titles tucked at the end, and long-press to **Hide from Continue watching**), your **Watchlist / For you** shelf (switch between saved titles and on-device TMDB recommendations via the leading switch tile, with long-press **Not interested**), and **21 streaming service pages** (Netflix, Apple TV+, Prime Video, Disney+, HBO Max, Hulu, Criterion, MUBI, Crunchyroll, and more).
 - **Details & person pages**: click any title for its logo, rating, runtime, expandable synopsis, YouTube trailers, **More like this**, **"Open with…"** (Nuvio forks + **Stremio**), and clickable cast + director pages with full filterable filmographies (`All / Movies / Series / Directing`). Back always takes you right back where you were.
 - **Voice & keyboard search** across films, series, actors, directors, and installed apps. Voice listens directly inside the search sheet so it works properly on Android TV 11 (where the system voice popup doesn't hand results back cleanly).
 
@@ -61,6 +61,13 @@ Everything from the original kit that's still useful (the optional Live TV guide
 ### Live TV (optional)
 `livetv-addon/` is a small Cloudflare Worker you host yourself for free. It pulls ~15,500 public channels with guides so Vesper gets a TiviMate-style EPG, an overlay guide while watching, and live previews behind the Home tile. See [`livetv-addon/README.md`](livetv-addon/README.md).
 
+**Bring your own playlist.** Have an IPTV subscription or your own M3U/M3U8 list? Add its link under **Settings → Phone setup (QR) → Advanced → My playlist**, with an optional **Guide (XMLTV) link** (leave it blank to use the `url-tvg` / `x-tvg-url` guide named inside the playlist). Its channels show up in the TV guide as **📺 My playlist** at the top of the country list, next to the free sources, with your playlist's groups as categories, favourites, channel zapping, the overlay guide and the Home tile's "On now" preview.
+- **Live channels only:** films and series in provider lists (`/movie/` and `/series/` links, `.mkv`/`.avi` files) are left out; up to 20,000 channels. Several links for the same channel become **Try another link**.
+- **Headers:** `#EXTVLCOPT:http-user-agent` / `http-referrer` (or the same names as `#EXTINF` attributes) and Kodi-style `link|User-Agent=…&Referer=…` are passed on to the stream.
+- **Guide:** plain or gzipped XMLTV, even tens of MB, is read as a stream once a day and only your channels' programmes for the next ~30 hours are kept. Channels match on `tvg-id`, else on their name; channels without a match show "no TV guide".
+- **Playback** uses Android's built-in player, like the free channels: HLS (`.m3u8`) works best, and Vesper picks its sharpest variant. Other links (`.ts`, Xtream `/live/…`) go straight to the player without an extra connection first, so one-connection subscriptions and one-time links keep working. If a provider's `.ts` links don't play, ask it for the HLS / m3u8 version of your link.
+- **Privacy:** playlist links usually contain your login, so the link stays on the TV (app-private storage, excluded from backups), is never logged, and isn't shown again after saving: Settings and the phone page only show the channel count. Remove it with **Settings → Device & Live TV → My playlist → Remove from this TV**. Vesper doesn't ship, recommend or configure any lists or providers.
+
 ---
 
 ## Install
@@ -76,7 +83,7 @@ You'll need:
    - **TMDB API key:** scan the QR code on your phone (same Wi-Fi/LAN) and paste either TMDB's short API Key or long Read Access Token — Vesper verifies it on save. On the same phone page you can upload **custom icons** for any app, Live TV, All apps, or Settings.
    - **Default home app:** uses Android's built-in home chooser so your TV boots straight into Vesper without ADB or disabling Google's launcher.
    - **Home button (Accessibility):** shows a short guide, then opens Accessibility settings to switch on **Vesper Home button** *(on Android 13+ Google TV, you may need "Allow restricted settings" in Vesper's App info first)*.
-   - **Nuvio connection:** allows reading Continue Watching from Nuvio, Nuvio Arc, KE, Enhanced, One, or other `nuvio://` forks.
+   - **Continue watching access:** allows reading Continue watching from Nuvio, Jellyfin apps (Wholphin, Moonfin, Zerk Play), Stremio, and other Android TV apps.
 3. To uninstall safely later, use **Settings → Device & Live TV → Uninstall Vesper** (restores Google's home screen and accessibility first before opening Android's uninstall screen).
 
 *(Note: optional system tweaks inside **Settings → Device & Live TV** — like Disable Netflix button, NextDNS, 0.5× animations, and clearing all app caches — use local Network debugging, which works on Shield TV and Android TV boxes with Network debugging, but not on Wireless-debugging-only Google TV devices.)*
@@ -155,6 +162,7 @@ No accounts, no analytics, no crash reporting. Network requests Vesper makes (or
 - **Open-Meteo** (forecast & optional city search) and automatic IP location fallbacks (**ipapi.co**, **geojs.io**, **ipwho.is**). Setting a manual city in **Settings → More appearance options → Weather location** (or via Phone setup) skips all IP lookups; turning **Weather** off touches none of them.
 - **Android system speech recognition** (`SpeechRecognizer`) when you use voice search — depending on your TV's speech provider (Google on Shield), voice audio may be transmitted to remote servers for transcription.
 - Your own **Live TV worker** (plus the upstream channel data on GitHub if you open the Live TV guide) and **NextDNS**, only if you configure them.
+- **Your own playlist and its guide** (the links you entered, at most once a day plus when you press **Reload now**), and the channels' streams and logos when you watch them, only if you add a playlist.
 - Public image hosts for service tiles (GitHub, Wikimedia, Tumblr, Dribbble), and YouTube/SmartTube when you open a trailer.
 - **Phone setup & custom icons** runs a temporary HTTP server strictly on your local Wi-Fi/LAN while the QR dialog is open (protected by a fresh random session token, shut down immediately when you press Done, never touches external servers).
 - **GitHub Releases API** (`api.github.com/repos/KC900/vesper-home/releases/tags/latest`) at most once per day when you open Settings (or when you click **About**) to check if a newer release is out.

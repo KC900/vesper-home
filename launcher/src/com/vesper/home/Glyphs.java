@@ -113,6 +113,55 @@ final class Glyphs {
         return d;
     }
 
+    /** A four-point sparkle with a small companion, for For you. */
+    static Drawable sparkle(final int size, final int color) {
+        Drawable d = new Base() {
+            @Override public void draw(Canvas c) {
+                p.setColor(color);
+                c.drawPath(spark(size * 0.42f, size * 0.58f, size * 0.42f), p);
+                c.drawPath(spark(size * 0.84f, size * 0.18f, size * 0.16f), p);
+            }
+        };
+        d.setBounds(0, 0, size, size);
+        return d;
+    }
+
+    private static Path spark(float cx, float cy, float r) {
+        Path s = new Path();
+        s.moveTo(cx, cy - r);
+        s.quadTo(cx, cy, cx + r, cy);
+        s.quadTo(cx, cy, cx, cy + r);
+        s.quadTo(cx, cy, cx - r, cy);
+        s.quadTo(cx, cy, cx, cy - r);
+        s.close();
+        return s;
+    }
+
+    /** A bookmark ribbon outline, for the Watchlist. */
+    static Drawable bookmark(final int size, final int color) {
+        final int w = Math.round(size * 0.72f);
+        Drawable d = new Base() {
+            @Override public void draw(Canvas c) {
+                float sw = Math.max(1.2f, size / 10f), h = sw / 2;
+                Path b = new Path();
+                b.moveTo(h, h);
+                b.lineTo(w - h, h);
+                b.lineTo(w - h, size - h);
+                b.lineTo(w / 2f, size * 0.72f);
+                b.lineTo(h, size - h);
+                b.close();
+                p.setColor(color);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(sw);
+                p.setStrokeJoin(Paint.Join.ROUND);
+                c.drawPath(b, p);
+                p.setStyle(Paint.Style.FILL);
+            }
+        };
+        d.setBounds(0, 0, w, size);
+        return d;
+    }
+
     static Drawable moon(final int size, final int color) {
         Drawable d = new Base() {
             @Override public void draw(Canvas c) {

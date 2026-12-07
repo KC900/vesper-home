@@ -70,6 +70,11 @@ final class U {
     static final String P_TMDB_LANG = "tmdb_lang";
     static final String P_TMDB_REGION = "tmdb_region";
     static final String P_CW_HIDDEN = "cw_hidden_v1";
+    static final String P_FY_ON = "fy_on";
+    static final String P_FY_CACHE = "fy_cache_v1";
+    static final String P_FY_HIDDEN = "fy_hidden_v1";
+    /** The Watchlist shelf shows For you instead of saved titles (flipped by the switch tile). */
+    static final String P_WL_FY = "wl_fy";
     static final String P_SPOT_TYPE = "spot_type";
     static final String P_SPOT_MIN_RATING = "spot_min_rating";
     static final String P_SPOT_REFRESH = "spot_refresh_min";

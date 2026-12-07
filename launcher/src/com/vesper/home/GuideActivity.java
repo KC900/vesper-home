@@ -66,7 +66,7 @@ public class GuideActivity extends Activity {
     static final String P_SRC = "guide_src", P_FAV = "guide_fav", P_LAST = "guide_last", P_CAT = "guide_cat", P_LANG = "guide_lang", P_CC = "guide_cc", P_SRC_F = "guide_srcf";
     static final Map<String, String> SOURCES = new LinkedHashMap<>();
     static {
-        String[] l = {"samsung","Samsung TV Plus","pluto","Pluto TV","roku","Roku Channel","freetv","Free-TV",
+        String[] l = {Playlist.SRC, Playlist.NAME, "samsung","Samsung TV Plus","pluto","Pluto TV","roku","Roku Channel","freetv","Free-TV",
                 "validated","Validated list","online","Health-checked list","iptv","iptv-org"};
         for (int i = 0; i < l.length; i += 2) SOURCES.put(l[i], l[i + 1]);
     }
@@ -163,9 +163,11 @@ public class GuideActivity extends Activity {
     static LiveNow loadOnNow(Context c) {
         try {
             SharedPreferences p = U.prefs(c);
+            // the guide was last on your playlist: what's on there (nothing when it has no guide)
+            if (Playlist.CC.equals(p.getString(P_CC, null)) && Playlist.configured(c)) return playlistOnNow(c, p);
             String cc = firstCountry(c);
             if (TextUtils.isEmpty(cc)) cc = p.getString(P_CC, null);
-            if (TextUtils.isEmpty(cc)) cc = "in";
+            if (TextUtils.isEmpty(cc) || Playlist.CC.equals(cc)) cc = "in";
             File fc = new File(c.getCacheDir(), "guide_c_" + cc + ".json");
             File fn = new File(c.getCacheDir(), "guide_now_" + cc + ".json");
             long nowMs = System.currentTimeMillis();
@@ -261,6 +263,55 @@ public class GuideActivity extends Activity {
         }
     }
 
+    /** "On now" from your playlist and its guide; null (Home shows the plain Live TV tile) when nothing has a listing. */
+    private static LiveNow playlistOnNow(Context c, SharedPreferences p) {
+        PlaylistParser.Result r;
+        try { r = Playlist.channels(c, true); } catch (Playlist.Failure f) { return null; }
+        Map<String, List<PlaylistParser.Prog>> g = Playlist.guide(c, r, false, false, true);
+        Playlist.refreshGuideLater(c, r); // a big guide downloads on its own thread; Home picks it up next time
+        if (g.isEmpty()) return null;
+        String lastKey = p.getString(P_LAST, null);
+        Set<String> favSet = p.getStringSet(P_FAV, Collections.emptySet());
+        long nowSec = System.currentTimeMillis() / 1000;
+        PlaylistParser.Entry best = null;
+        String bestName = null;
+        PlaylistParser.Prog bestCur = null, bestNext = null;
+        int bestRank = -1;
+        Map<String, String> logos = new HashMap<>();
+        List<String> favOthers = new ArrayList<>(), guideOthers = new ArrayList<>();
+        for (PlaylistParser.Entry e : r.channels) {
+            List<PlaylistParser.Prog> l = g.get(PlaylistParser.guideKey(e));
+            if (l == null || e.streams.isEmpty()) continue;
+            PlaylistParser.Prog cur = null, next = null;
+            for (PlaylistParser.Prog pr : l) {
+                if (pr.s <= nowSec && pr.e > nowSec) cur = pr;
+                else if (pr.s > nowSec && next == null) next = pr;
+            }
+            if (cur == null || TextUtils.isEmpty(cur.t)) continue;
+            String name = clean(e.name);
+            if (TextUtils.isEmpty(name)) name = e.name;
+            String key = Playlist.CC + ":" + e.id;
+            boolean isFav = favSet.contains(key);
+            int rank = key.equals(lastKey) ? 2 : (isFav ? 1 : 0);
+            if (rank > bestRank) { bestRank = rank; best = e; bestName = name; bestCur = cur; bestNext = next; }
+            if (!TextUtils.isEmpty(e.logo)) logos.put(name, e.logo);
+            if (isFav) favOthers.add(name);
+            else if (guideOthers.size() < 4) guideOthers.add(name);
+        }
+        if (best == null) return null;
+        List<String> others = new ArrayList<>();
+        for (String n : favOthers) if (!n.equals(bestName) && !others.contains(n) && others.size() < 3) others.add(n);
+        for (String n : guideOthers) if (!n.equals(bestName) && !others.contains(n) && others.size() < 3) others.add(n);
+        LiveNow ln = new LiveNow(bestName, bestCur.t, bestCur.cat, bestNext != null ? bestNext.t : null,
+                others.isEmpty() ? null : TextUtils.join(", ", others), bestCur.s, bestCur.e);
+        ln.chKey = Playlist.CC + ":" + best.id;
+        JSONArray streams = new JSONArray();
+        for (PlaylistParser.Stream s : best.streams) streams.put(streamJson(s));
+        ln.streams = streams;
+        for (String n : others) ln.others.add(new String[] {n, logos.get(n)});
+        return ln;
+    }
+
     // ------------------------------------------------------------------ data
 
     static final class Prog {
@@ -273,6 +324,7 @@ public class GuideActivity extends Activity {
         JSONArray streams; boolean guide; int num;
         List<Prog> progs = new ArrayList<>();
         boolean full; // full schedule (with descriptions) loaded
+        String epgKey; // My playlist: where its programmes are in the playlist's guide
         String key() { return cc + ":" + id; }
     }
 
@@ -336,10 +388,14 @@ public class GuideActivity extends Activity {
         if (!prefs.getBoolean("guide_home_v1", false)) {
             // First run of this version: start on the first country of your Live TV addon (not the kit's India default).
             String cc0 = firstCountry(this);
-            if (!TextUtils.isEmpty(cc0)) prefs.edit().putString(P_CC, cc0).remove(P_CAT + "_" + cc0).remove(P_LANG + "_" + cc0).apply();
+            if (!TextUtils.isEmpty(cc0) && !Playlist.CC.equals(prefs.getString(P_CC, null))) prefs.edit().putString(P_CC, cc0).remove(P_CAT + "_" + cc0).remove(P_LANG + "_" + cc0).apply();
             prefs.edit().putBoolean("guide_home_v1", true).apply();
         }
         country = prefs.getString(P_CC, "in");
+        if (Playlist.CC.equals(country) && !Playlist.configured(this)) {
+            String cc0 = firstCountry(this);
+            country = TextUtils.isEmpty(cc0) ? "in" : cc0;
+        }
         srcF = prefs.getString(P_SRC_F, "working");
         loadFilters();
         build();
@@ -611,6 +667,12 @@ public class GuideActivity extends Activity {
     private File cacheFile(String name) { return new File(getCacheDir(), "guide_" + name + ".json"); }
 
     private void loadFilters() {
+        if (Playlist.CC.equals(country)) {
+            // your playlist's groups are its categories; playlists rarely say which language a channel is in
+            cat = prefs.getString(P_CAT + "_" + country, "all");
+            lang = "all";
+            return;
+        }
         String defLang = "in".equals(country) ? "hin" : ("us".equals(country) || "uk".equals(country) || "ca".equals(country) || "au".equals(country) ? "eng" : "all");
         cat = prefs.getString(P_CAT + "_" + country, "in".equals(country) ? "news" : "all");
         lang = prefs.getString(P_LANG + "_" + country, defLang);
@@ -620,55 +682,179 @@ public class GuideActivity extends Activity {
         final String cc = country;
         final int token = ++loadToken;
         U.IO.execute(() -> {
-            File fc = cacheFile("c_" + cc), fn = cacheFile("now_" + cc);
-            try {
-                if (fc.exists()) {
-                    final String c1 = new String(Files.readAllBytes(fc.toPath()), StandardCharsets.UTF_8);
-                    final String n1 = fn.exists() ? new String(Files.readAllBytes(fn.toPath()), StandardCharsets.UTF_8) : null;
-                    U.MAIN.post(() -> { if (token == loadToken) apply(cc, c1, n1); });
-                }
-            } catch (Exception ignored) {}
-            try {
-                final String c2 = Http.get(RAW + "c/" + cc + ".json");
-                final String n2 = Http.get(RAW + "now/" + cc + ".json");
-                write(fc, c2); write(fn, n2);
-                U.MAIN.post(() -> { if (token == loadToken) apply(cc, c2, n2); });
-            } catch (Exception e) {
-                Log.w(TAG, "load failed", e);
-                U.MAIN.post(() -> { if (token == loadToken && all.isEmpty()) iTitle.setText("Couldn't load channels. Check the internet connection."); });
-            }
-            if (countries.isEmpty()) {
-                try {
-                    JSONObject o = new JSONObject(Http.get(RAW + "countries.json"));
-                    final Map<String, String[]> m = new LinkedHashMap<>();
-                    List<String> keys = new ArrayList<>();
-                    for (java.util.Iterator<String> it = o.keys(); it.hasNext(); ) keys.add(it.next());
-                    final List<String> favCc = configuredCountries(getApplicationContext());
-                    Collections.sort(keys, (x, y) -> {
-                        int ix = favCc.indexOf(x), iy = favCc.indexOf(y);
-                        if (ix >= 0 || iy >= 0) {
-                            if (ix < 0) return 1;
-                            if (iy < 0) return -1;
-                            return ix - iy;
-                        }
-                        return o.optJSONObject(y).optInt("channels") - o.optJSONObject(x).optInt("channels");
-                    });
-                    for (String k : keys) {
-                        JSONObject c = o.optJSONObject(k);
-                        m.put(k, new String[] {c.optString("flag"), c.optString("name"), String.valueOf(c.optInt("channels")), String.valueOf(c.optInt("guide"))});
-                    }
-                    U.MAIN.post(() -> { countries.putAll(m); updateChips(); });
-                } catch (Exception ignored) {}
-            }
-            if (catNames.isEmpty()) {
-                try {
-                    JSONObject cats = new JSONObject(Http.get(RAW + "categories.json"));
-                    final Map<String, String> m = new HashMap<>();
-                    for (java.util.Iterator<String> it = cats.keys(); it.hasNext(); ) { String k = it.next(); m.put(k, cats.optString(k)); }
-                    U.MAIN.post(() -> { catNames.putAll(m); updateChips(); });
-                } catch (Exception ignored) {}
-            }
+            if (Playlist.CC.equals(cc)) loadPlaylist(cc, token);
+            else loadCountry(cc, token);
+            loadMeta();
         });
+    }
+
+    private void loadCountry(final String cc, final int token) {
+        File fc = cacheFile("c_" + cc), fn = cacheFile("now_" + cc);
+        try {
+            if (fc.exists()) {
+                final String c1 = new String(Files.readAllBytes(fc.toPath()), StandardCharsets.UTF_8);
+                final String n1 = fn.exists() ? new String(Files.readAllBytes(fn.toPath()), StandardCharsets.UTF_8) : null;
+                U.MAIN.post(() -> { if (token == loadToken) apply(cc, c1, n1); });
+            }
+        } catch (Exception ignored) {}
+        try {
+            final String c2 = Http.get(RAW + "c/" + cc + ".json");
+            final String n2 = Http.get(RAW + "now/" + cc + ".json");
+            write(fc, c2); write(fn, n2);
+            U.MAIN.post(() -> { if (token == loadToken) apply(cc, c2, n2); });
+        } catch (Exception e) {
+            Log.w(TAG, "load failed", e);
+            U.MAIN.post(() -> { if (token == loadToken && all.isEmpty()) iTitle.setText("Couldn't load channels. Check the internet connection."); });
+        }
+    }
+
+    /** Countries and category names for the chips (once per screen). */
+    private void loadMeta() {
+        if (countries.isEmpty()) {
+            try {
+                JSONObject o = new JSONObject(Http.get(RAW + "countries.json"));
+                final Map<String, String[]> m = new LinkedHashMap<>();
+                List<String> keys = new ArrayList<>();
+                for (java.util.Iterator<String> it = o.keys(); it.hasNext(); ) keys.add(it.next());
+                final List<String> favCc = configuredCountries(getApplicationContext());
+                Collections.sort(keys, (x, y) -> {
+                    int ix = favCc.indexOf(x), iy = favCc.indexOf(y);
+                    if (ix >= 0 || iy >= 0) {
+                        if (ix < 0) return 1;
+                        if (iy < 0) return -1;
+                        return ix - iy;
+                    }
+                    return o.optJSONObject(y).optInt("channels") - o.optJSONObject(x).optInt("channels");
+                });
+                for (String k : keys) {
+                    JSONObject c = o.optJSONObject(k);
+                    m.put(k, new String[] {c.optString("flag"), c.optString("name"), String.valueOf(c.optInt("channels")), String.valueOf(c.optInt("guide"))});
+                }
+                U.MAIN.post(() -> { countries.putAll(m); updateChips(); });
+            } catch (Exception ignored) {}
+        }
+        if (catNames.isEmpty()) {
+            try {
+                JSONObject cats = new JSONObject(Http.get(RAW + "categories.json"));
+                final Map<String, String> m = new HashMap<>();
+                for (java.util.Iterator<String> it = cats.keys(); it.hasNext(); ) { String k = it.next(); m.put(k, cats.optString(k)); }
+                U.MAIN.post(() -> { catNames.putAll(m); updateChips(); });
+            } catch (Exception ignored) {}
+        }
+    }
+
+    // ------------------------------------------------------------------ my playlist
+
+    private boolean plGuideLoading;
+    private int plGuideCount;
+
+    /** Your own playlist: channels straight away (cached daily), its guide when that has been read (background thread). */
+    private void loadPlaylist(final String cc, final int token) {
+        final Context app = getApplicationContext();
+        final PlaylistParser.Result r;
+        try {
+            r = Playlist.channels(app, true);
+        } catch (Playlist.Failure f) {
+            final String why = f.getMessage(); // never contains the link
+            U.MAIN.post(() -> {
+                if (token != loadToken || !all.isEmpty()) return;
+                iTitle.setText("Couldn't load your playlist");
+                iMeta.setText(why + ". Check it in Settings \u2192 Device & Live TV, or pick another country at the top.");
+            });
+            return;
+        }
+        final List<Ch> list = playlistChannels(r);
+        U.MAIN.post(() -> {
+            if (token != loadToken) return;
+            plGuideLoading = true;
+            plGuideCount = 0;
+            setChannels(cc, list);
+        });
+        Playlist.BG.execute(() -> {
+            final Map<String, List<PlaylistParser.Prog>> g = Playlist.guide(app, r, true, true, false);
+            U.MAIN.post(() -> { if (token == loadToken) applyPlaylistGuide(g); });
+        });
+    }
+
+    private static List<Ch> playlistChannels(PlaylistParser.Result r) {
+        List<Ch> list = new ArrayList<>();
+        for (PlaylistParser.Entry e : r.channels) {
+            Ch c = new Ch();
+            c.cc = Playlist.CC;
+            c.id = e.id;
+            String n = clean(e.name);
+            c.name = n.isEmpty() ? e.name : n;
+            c.logo = e.logo;
+            c.cats = groupCats(e.group);
+            c.srcs = new String[] {Playlist.SRC};
+            c.works = true;   // your own list: no health check to go by
+            c.full = true;    // the playlist's guide already has descriptions
+            c.epgKey = PlaylistParser.guideKey(e);
+            JSONArray a = new JSONArray();
+            for (PlaylistParser.Stream s : e.streams) a.put(streamJson(s));
+            c.streams = a;
+            c.num = list.size() + 1;
+            list.add(c);
+        }
+        return list;
+    }
+
+    /** A playlist's group-title as categories; "News;Sports" (iptv-org style) counts in both. */
+    static String[] groupCats(String group) {
+        List<String> out = new ArrayList<>();
+        for (String part : group.split(";")) {
+            String g = part.trim();
+            if (!g.isEmpty() && !out.contains("g:" + g)) out.add("g:" + g);
+        }
+        return out.toArray(new String[0]);
+    }
+
+    static JSONObject streamJson(PlaylistParser.Stream s) {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("u", s.url);
+            if (s.ua != null) o.put("a", s.ua);
+            if (s.ref != null) o.put("r", s.ref);
+            if (!s.extra.isEmpty()) o.put("h", new JSONObject(s.extra));
+        } catch (Exception ignored) {}
+        return o;
+    }
+
+    private void applyPlaylistGuide(Map<String, List<PlaylistParser.Prog>> g) {
+        plGuideLoading = false;
+        int n = 0;
+        for (Ch c : all) {
+            if (!Playlist.CC.equals(c.cc)) continue;
+            c.progs = toProgs(c.epgKey == null ? null : g.get(c.epgKey));
+            c.guide = !c.progs.isEmpty();
+            if (c.guide) n++;
+        }
+        plGuideCount = n;
+        updateCount();
+        updateChips();
+        grid.invalidate();
+        updateInfo();
+    }
+
+    private static List<Prog> toProgs(List<PlaylistParser.Prog> l) {
+        List<Prog> out = new ArrayList<>();
+        if (l == null) return out;
+        for (PlaylistParser.Prog q : l) {
+            Prog p = new Prog();
+            p.s = q.s; p.e = q.e; p.t = q.t; p.sub = q.sub; p.desc = q.desc; p.cat = q.cat; p.img = q.icon;
+            out.add(p);
+        }
+        return out;
+    }
+
+    /** The country chip's choices: your playlist first (when set), then the countries. */
+    private Map<String, String[]> countryOptions() {
+        if (!Playlist.configured(this)) return countries;
+        Map<String, String[]> m = new LinkedHashMap<>();
+        int n = Playlist.CC.equals(country) && !all.isEmpty() ? all.size() : Playlist.count(this);
+        m.put(Playlist.CC, new String[] {"\uD83D\uDCFA", Playlist.NAME, String.valueOf(n), String.valueOf(plGuideCount)});
+        m.putAll(countries);
+        return m;
     }
 
     private static void write(File f, String s) {
@@ -678,7 +864,6 @@ public class GuideActivity extends Activity {
     private void apply(String cc, String chJson, String nowJson) {
         try {
             if (!cc.equals(country)) return;
-            Ch keepFocus = grid.sel();
             Map<String, Ch> old = new HashMap<>();
             for (Ch c : all) old.put(c.key(), c);
             JSONArray a = new JSONArray(chJson);
@@ -710,22 +895,29 @@ public class GuideActivity extends Activity {
             Collections.sort(list, (x, y) -> x.works != y.works ? (x.works ? -1 : 1)
                     : x.guide != y.guide ? (x.guide ? -1 : 1) : x.name.compareToIgnoreCase(y.name));
             for (int i = 0; i < list.size(); i++) list.get(i).num = i + 1;
-            all.clear();
-            all.addAll(list);
-            if (pendingCh == null && keepFocus != null) pendingCh = keepFocus.key();
-            if (pendingCh == null) { pendingCh = prefs.getString(P_LAST, null); softPending = true; }
-            // start from the saved choices (an earlier empty view may have widened them)
-            srcF = prefs.getString(P_SRC_F, "working");
-            loadFilters();
-            applyGroup();
-            focusPending();
+            setChannels(cc, list);
         } catch (Exception e) {
             Log.w(TAG, "apply", e);
         }
     }
 
-    private static String clean(String n) {
-        return n.replaceAll("\\s*(\\((\\d{3,4}p|geo-?blocked|not 24/7)[^)]*\\)|\\[(geo-?blocked|not 24/7)[^\\]]*\\])", "").trim();
+    private void setChannels(String cc, List<Ch> list) {
+        if (!cc.equals(country)) return;
+        Ch keepFocus = grid.sel();
+        all.clear();
+        all.addAll(list);
+        if (pendingCh == null && keepFocus != null) pendingCh = keepFocus.key();
+        if (pendingCh == null) { pendingCh = prefs.getString(P_LAST, null); softPending = true; }
+        // start from the saved choices (an earlier empty view may have widened them)
+        srcF = prefs.getString(P_SRC_F, "working");
+        loadFilters();
+        applyGroup();
+        focusPending();
+    }
+
+    /** Drops iptv-org style tags such as "(1080p)", "[Not 24/7]" and "[Geo-blocked]" from channel names. */
+    static String clean(String n) {
+        return n.replaceAll("(?i)\\s*(\\((\\d{3,4}p|geo-?blocked|not 24/7)[^)]*\\)|\\[(geo-?blocked|not 24/7)[^\\]]*\\])", "").trim();
     }
 
     private static List<Prog> parseProgs(JSONArray a) {
@@ -809,9 +1001,7 @@ public class GuideActivity extends Activity {
             if (!"all".equals(cat)) { cat = "all"; applyGroup(); return; }
         }
         updateChips();
-        int g = 0;
-        for (Ch c : rows) if (c.guide) g++;
-        chipCount.setText(rows.size() + " channels  ·  " + g + " with guide");
+        updateCount();
         grid.setRows(rows);
         if (rows.isEmpty() && !all.isEmpty()) {
             iTitle.setText("No channels for this choice");
@@ -821,8 +1011,16 @@ public class GuideActivity extends Activity {
         }
     }
 
+    private void updateCount() {
+        int g = 0;
+        for (Ch c : rows) if (c.guide) g++;
+        String s = rows.size() + " channels  ·  " + g + " with guide";
+        if (plGuideLoading && Playlist.CC.equals(country)) s = rows.size() + " channels  ·  loading guide…";
+        chipCount.setText(s);
+    }
+
     private void updateChips() {
-        String[] c = countries.get(country);
+        String[] c = countryOptions().get(country);
         chipCc.setText((c != null ? c[0] + "  " + c[1] : country.toUpperCase(Locale.ROOT)) + "  ▾");
         chipCat.setText(catName(cat) + "  ▾");
         chipLang.setText(langName(lang) + "  ▾");
@@ -839,6 +1037,7 @@ public class GuideActivity extends Activity {
     private String catName(String k) {
         if ("all".equals(k)) return "All categories";
         if ("fav".equals(k)) return "★ Favourites";
+        if (k.startsWith("g:")) return k.length() > 2 ? k.substring(2) : "Other"; // a group from your playlist
         String n = catNames.get(k);
         return n != null ? n : Character.toUpperCase(k.charAt(0)) + k.substring(1);
     }
@@ -956,7 +1155,8 @@ public class GuideActivity extends Activity {
     private void openCountries() {
         drop.removeAllViews();
         View focusMe = null;
-        for (final Map.Entry<String, String[]> e : countries.entrySet()) {
+        final Map<String, String[]> opts = countryOptions();
+        for (final Map.Entry<String, String[]> e : opts.entrySet()) {
             final String[] c = e.getValue();
             final LinearLayout r = new LinearLayout(this);
             r.setGravity(Gravity.CENTER_VERTICAL);
@@ -983,8 +1183,8 @@ public class GuideActivity extends Activity {
             drop.addView(r, new LinearLayout.LayoutParams(-1, -2));
             if (on) focusMe = r;
         }
-        if (countries.isEmpty()) return;
-        showDrop(chipCc, countries.size(), focusMe);
+        if (opts.isEmpty()) return;
+        showDrop(chipCc, opts.size(), focusMe);
     }
 
     private void closeDrop() {
@@ -1015,7 +1215,7 @@ public class GuideActivity extends Activity {
             grid.invalidate();
         });
         menuItem("▶  Watch full screen", () -> watch(c));
-        menuItem("◆  Open in Nuvio", () -> openInNuvio(c));
+        if (!Playlist.CC.equals(c.cc)) menuItem("◆  Open in Nuvio", () -> openInNuvio(c));
         menuItem("☰  Category", () -> { focusChips(); openDrop(chipCat); });
         menuItem("文  Language", () -> { focusChips(); chipLang.requestFocus(); openDrop(chipLang); });
         if (c.streams != null && c.streams.length() > 1)
@@ -1067,17 +1267,18 @@ public class GuideActivity extends Activity {
         playing = c; streamIdx = idx;
         JSONObject s = c.streams.optJSONObject(idx);
         if (s == null) { nextStream(); return; }
-        final Map<String, String> h = new HashMap<>();
-        if (s.has("a")) h.put("User-Agent", s.optString("a"));
-        if (s.has("r")) h.put("Referer", s.optString("r"));
+        final Map<String, String> h = headers(s);
         final String url = s.optString("u");
         final int token = ++playToken;
         status.setText("Tuning " + c.name + "…");
         try { video.stopPlayback(); } catch (Exception ignored) {}
         // Android's built-in player starts HLS on the lowest quality and rarely steps up,
         // so pick the sharpest variant (up to 1080p) ourselves and play that directly.
+        // Your playlist's other links (.ts, Xtream /live/ ...) go straight to the player: paid lists often allow
+        // one connection at a time or hand out one-time redirect tokens, so an extra look first could break them.
+        final boolean probe = shouldProbe(c.cc, url);
         U.IO.execute(() -> {
-            String[] best = bestVariant(url, h);
+            String[] best = probe ? bestVariant(url, h) : new String[] {url, null};
             U.MAIN.post(() -> {
                 if (token != playToken || isFinishing()) return;
                 playingQuality = best[1];
@@ -1089,6 +1290,22 @@ public class GuideActivity extends Activity {
             });
         });
         if (mode == PLAYER) showBanner();
+    }
+
+    /** Request headers for a stream link: "a" user agent, "r" referrer, "h" any others (from your playlist). */
+    static Map<String, String> headers(JSONObject s) {
+        Map<String, String> h = new HashMap<>();
+        if (s == null) return h;
+        JSONObject x = s.optJSONObject("h");
+        if (x != null) for (java.util.Iterator<String> it = x.keys(); it.hasNext(); ) { String k = it.next(); h.put(k, x.optString(k)); }
+        if (s.has("a")) h.put("User-Agent", s.optString("a"));
+        if (s.has("r")) h.put("Referer", s.optString("r"));
+        return h;
+    }
+
+    /** Whether to look inside a link for HLS variants first: always for the free lists, only HLS links for your playlist. */
+    static boolean shouldProbe(String cc, String url) {
+        return !Playlist.CC.equals(cc) || PlaylistParser.looksHls(url);
     }
 
     /** {url to play, quality label}; falls back to the original link. */
@@ -1109,11 +1326,20 @@ public class GuideActivity extends Activity {
             int code = conn.getResponseCode();
             String finalUrl = conn.getURL().toString();
             if (code >= 400) return new String[] {url, null};
+            // A video stream rather than a playlist: hand the original link to the player at once (not the
+            // redirected one, whose token this look may already have used up).
+            String ct = conn.getContentType();
+            ct = ct == null ? "" : ct.toLowerCase(Locale.ROOT);
+            if ((ct.startsWith("video/") || ct.startsWith("audio/")) && !ct.contains("mpegurl")) return new String[] {url, null};
             java.io.InputStream in = conn.getInputStream();
             byte[] buf = new byte[131072];
             int n = 0, r;
+            while (n < 16 && (r = in.read(buf, n, 16 - n)) > 0) n += r;
+            int lead = 0;
+            while (lead < n && (buf[lead] == (byte) 0xEF || buf[lead] == (byte) 0xBB || buf[lead] == (byte) 0xBF || buf[lead] <= ' ')) lead++;
+            if (!new String(buf, lead, n - lead, StandardCharsets.ISO_8859_1).startsWith("#EXTM3U")) return new String[] {url, null};
             while (n < buf.length && (r = in.read(buf, n, buf.length - n)) > 0) n += r;
-            String text = new String(buf, 0, n, StandardCharsets.UTF_8);
+            String text = new String(buf, lead, n - lead, StandardCharsets.UTF_8);
             if (!text.startsWith("#EXTM3U") || !text.contains("#EXT-X-STREAM-INF")) return new String[] {finalUrl, null};
             // separate audio tracks only work through the master playlist
             if (text.contains("TYPE=AUDIO") && text.contains("URI=")) return new String[] {finalUrl, null};

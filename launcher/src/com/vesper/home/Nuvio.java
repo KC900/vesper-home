@@ -33,6 +33,7 @@ final class Nuvio {
         float vote;
         String spot;           // spotlight label: the TMDB list this title came from
         boolean watchNext;
+        int watchNextType = -1; // TvContract.WatchNextPrograms.COLUMN_WATCH_NEXT_TYPE
         boolean kids;          // set by Streaming.classify
         boolean directed;      // set by Streaming.tmdbPerson for directing/creator credits
         long matchId;          // TMDB id found by title
@@ -67,6 +68,29 @@ final class Nuvio {
         int nuvioPicks, nuvioContinue, otherPicks;
         String error;
         final Set<String> channels = new HashSet<>();
+    }
+
+    /** Pure Watch Next resume routing & button-label helpers (host-JVM testable). */
+    static final class Resume {
+        static final int CONTINUE = 0, NEXT = 1, NEW = 2, WATCHLIST = 3;
+
+        private Resume() {}
+
+        static String label(int type, long positionMs, String appLabel) {
+            if (positionMs > 0 || type == CONTINUE) return "Continue watching";
+            if (type == NEXT) return "Play next episode";
+            if (type == NEW) return "Watch new episode";
+            String app = appLabel == null || appLabel.trim().isEmpty() ? "app" : appLabel.trim();
+            return "Open in " + app;
+        }
+
+        static boolean useOwnLink(boolean watchNext, long positionMs, String intentUri) {
+            return intentUri != null && !intentUri.isEmpty() && (watchNext || positionMs > 0);
+        }
+
+        static boolean mayUsePlayerLink(String pkg, boolean pkgIsNuvio, boolean pkgIsStremio) {
+            return pkg == null || pkg.isEmpty() || pkgIsNuvio || pkgIsStremio;
+        }
     }
 
     private Nuvio() {}
@@ -167,6 +191,7 @@ final class Nuvio {
     private static Item read(Cursor c, boolean watchNext) {
         Item it = new Item();
         it.watchNext = watchNext;
+        if (watchNext) it.watchNextType = getInt(c, "watch_next_type", -1);
         it.pkg = get(c, "package_name");
         it.title = get(c, "title");
         if (TextUtils.isEmpty(it.title)) return null;
@@ -224,6 +249,12 @@ final class Nuvio {
         try { return c.getString(i); } catch (Throwable t) { return null; }
     }
 
+    private static int getInt(Cursor c, String col, int def) {
+        int i = c.getColumnIndex(col);
+        if (i < 0) return def;
+        try { return c.isNull(i) ? def : c.getInt(i); } catch (Throwable t) { return def; }
+    }
+
     private static long getLong(Cursor c, String col) {
         int i = c.getColumnIndex(col);
         if (i < 0) return 0;
@@ -236,30 +267,39 @@ final class Nuvio {
         return (m / 60) + "h " + (m % 60) + "m";
     }
 
-    /** Open the title in its app (Nuvio), falling back to just opening the app. */
+    /** Opens a title via its publishing app's own resume link first, never hijacking other apps into Nuvio/Stremio. */
     static boolean open(Context c, Item it) {
-        if (it != null && it.imdbId != null) return Streaming.open(c, it);
-        if (it != null && !TextUtils.isEmpty(it.intentUri)) {
-            try {
-                Intent i = Intent.parseUri(it.intentUri, Intent.URI_INTENT_SCHEME);
-                if (i.getPackage() == null && i.getComponent() == null && it.pkg != null) {
-                    // Keep plain links inside the app that published them.
-                    Intent probe = new Intent(i).setPackage(it.pkg);
-                    if (!c.getPackageManager().queryIntentActivities(probe, 0).isEmpty()) i = probe;
-                }
-                if (Apps.start(c, i)) {
-                    Apps.noteLaunch(c, it.pkg);
-                    return true;
-                }
-            } catch (Throwable t) {
-                Log.w(TAG, "open", t);
-            }
-            try {
-                Intent v = new Intent(Intent.ACTION_VIEW, Uri.parse(it.intentUri));
-                if (it.pkg != null) v.setPackage(it.pkg);
-                if (Apps.start(c, v)) return true;
-            } catch (Throwable ignored) {}
+        if (it == null) return false;
+        if (!TextUtils.isEmpty(it.intentUri) && openOwnLink(c, it)) return true;
+        if (it.imdbId != null && Resume.mayUsePlayerLink(it.pkg, U.isNuvioPkg(it.pkg), U.isStremioPkg(it.pkg))) {
+            return Streaming.open(c, it);
         }
-        return Apps.launchPackage(c, it != null && it.pkg != null ? it.pkg : U.nuvioPkg(c));
+        return Apps.launchPackage(c, !TextUtils.isEmpty(it.pkg) ? it.pkg : U.playerPkg(c));
+    }
+
+    private static boolean openOwnLink(Context c, Item it) {
+        try {
+            Intent i = Intent.parseUri(it.intentUri, Intent.URI_INTENT_SCHEME);
+            if (i.getPackage() == null && i.getComponent() == null && it.pkg != null) {
+                // Keep plain links inside the app that published them.
+                Intent probe = new Intent(i).setPackage(it.pkg);
+                if (!c.getPackageManager().queryIntentActivities(probe, 0).isEmpty()) i = probe;
+            }
+            if (Apps.start(c, i)) {
+                Apps.noteLaunch(c, it.pkg);
+                return true;
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "open", t);
+        }
+        try {
+            Intent v = new Intent(Intent.ACTION_VIEW, Uri.parse(it.intentUri));
+            if (it.pkg != null) v.setPackage(it.pkg);
+            if (Apps.start(c, v)) {
+                Apps.noteLaunch(c, it.pkg);
+                return true;
+            }
+        } catch (Throwable ignored) {}
+        return false;
     }
 }

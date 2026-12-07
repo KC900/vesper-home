@@ -37,7 +37,7 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Temporary local-Wi-Fi web server for phone-based setup (TMDB key, Weather city, Live TV URL,
- * NextDNS, and custom app icons). Runs only while the Setup from phone dialog is open, gated by a
+ * your own playlist, NextDNS, and custom app icons). Runs only while the Setup from phone dialog is open, gated by a
  * per-session random URL token, and never exposes keys outside your home network.
  */
 final class PhoneSetup {
@@ -310,7 +310,7 @@ final class PhoneSetup {
         List<String> cleared = new ArrayList<>();
         List<String> errors = new ArrayList<>();
         String extraNote = "";
-        boolean tmdbSaved = false;
+        boolean tmdbSaved = false, playlistSaved = false, guideSaved = false;
 
         if (o.has("tmdb")) {
             String v = cleanTmdbKey(o.optString("tmdb", ""));
@@ -342,6 +342,46 @@ final class PhoneSetup {
                     ed.putString(GuideActivity.P_SRC, norm);
                     if (norm.isEmpty()) cleared.add("Live TV URL");
                     else updated.add("Live TV URL");
+                }
+            }
+        }
+        // Your own playlist. Blank keeps the saved one (it's never sent back to the page); remove it on the TV.
+        if (o.has("playlist")) {
+            String raw = o.optString("playlist", "").trim();
+            if (!raw.isEmpty()) {
+                String norm = PlaylistParser.normalizeUrl(raw);
+                if (norm == null || norm.isEmpty()) {
+                    errors.add("The playlist link must be an http:// or https:// address.");
+                } else {
+                    try {
+                        int n = Playlist.save(app, norm);
+                        updated.add(String.format(Locale.getDefault(), "My playlist (%,d channels)", n));
+                        playlistSaved = true;
+                    } catch (Playlist.Failure f) {
+                        if (f.temporary) {
+                            Playlist.saveUnchecked(app, norm);
+                            updated.add("My playlist");
+                            playlistSaved = true;
+                            extraNote += " (the TV couldn't open the playlist right now; it tries again when you open Live TV)";
+                        } else {
+                            errors.add("Playlist not saved: " + f.getMessage() + ".");
+                        }
+                    }
+                }
+            }
+        }
+        if (o.has("xmltv")) {
+            String raw = o.optString("xmltv", "").trim();
+            if (!raw.isEmpty()) {
+                String norm = PlaylistParser.normalizeUrl(raw);
+                if (norm == null || norm.isEmpty()) {
+                    errors.add("The guide (XMLTV) link must be an http:// or https:// address.");
+                } else if (!Playlist.configured(app) && !playlistSaved) {
+                    errors.add("Add a playlist link first; the guide link goes with it.");
+                } else {
+                    if (!norm.equals(Playlist.guideUrl(app))) Playlist.setGuideUrl(app, norm);
+                    updated.add("Guide link");
+                    guideSaved = true;
                 }
             }
         }
@@ -402,6 +442,8 @@ final class PhoneSetup {
                     .put("ok", false)
                     .put("saved", changeCount)
                     .put("tmdb_saved", tmdbSaved)
+                    .put("pl_saved", playlistSaved)
+                    .put("xmltv_saved", guideSaved)
                     .put("error", errMsg.toString());
             sendJson(out, 400, resp.toString());
             return;
@@ -410,7 +452,9 @@ final class PhoneSetup {
         JSONObject resp = new JSONObject()
                 .put("ok", true)
                 .put("saved", changeCount)
-                .put("tmdb_saved", tmdbSaved);
+                .put("tmdb_saved", tmdbSaved)
+                .put("pl_saved", playlistSaved)
+                .put("xmltv_saved", guideSaved);
         if (!summary.isEmpty()) {
             resp.put("note", summary + extraNote
                     + "! Press Done on your TV, or customize app icons below.");
@@ -565,7 +609,11 @@ final class PhoneSetup {
         String liveTv = escHtml(p.getString(GuideActivity.P_SRC, ""));
         String nextId = escHtml(p.getString("nextdns_id", ""));
         String weatherCity = p.getBoolean("wx_manual", false) ? escHtml(p.getString("wx_city", "")) : "";
-        boolean advOpen = !liveTv.isEmpty() || !nextId.isEmpty();
+        // Playlist and guide links often hold a login: never put them back into the page, only say they're saved.
+        boolean plSet = Playlist.configured(app);
+        String plHint = plSet ? "Saved (" + Playlist.label(app) + ") \u2014 paste a new link to replace" : "http://\u2026 or https://\u2026/playlist.m3u";
+        String guideHint = !Playlist.guideUrl(app).isEmpty() ? "Saved \u2014 paste a new link to replace" : "Optional \u2014 .xml or .xml.gz";
+        boolean advOpen = !liveTv.isEmpty() || !nextId.isEmpty() || plSet;
         String base = "/" + token;
         return "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
                 + "<title>Vesper Home Setup</title><style>"
@@ -608,15 +656,23 @@ final class PhoneSetup {
                 + "</ol></details>"
                 + "<label>Weather city (optional — leave blank for automatic)</label>"
                 + "<input id=wcity type=text autocomplete=off autocorrect=off spellcheck=false value='" + weatherCity + "' placeholder='e.g. Ghent, Belgium or Austin, TX'>"
-                + "<details" + (advOpen ? " open" : "") + " style='margin-top:14px'><summary>Advanced (Live TV add-on &amp; NextDNS)</summary>"
+                + "<details" + (advOpen ? " open" : "") + " style='margin-top:14px'><summary>Advanced (Live TV &amp; NextDNS)</summary>"
                 + "<label>Live TV add-on URL (optional)</label>"
                 + "<input id=livetv type=text autocomplete=off autocapitalize=none autocorrect=off spellcheck=false value='" + liveTv + "' placeholder='your-worker.workers.dev'>"
                 + "<div class=hint>Only needed if you self-host the Live TV Cloudflare add-on (<a href='https://github.com/KC900/vesper-home#live-tv-optional' target=_blank>setup guide</a>). The built-in TV guide works without this.</div>"
+                + "<label>My playlist (M3U / M3U8 link, optional)</label>"
+                + "<input id=pl type=text autocomplete=off autocapitalize=none autocorrect=off spellcheck=false placeholder='" + escHtml(plHint) + "'>"
+                + "<div class=hint>Your own IPTV list. Its channels show up in Live TV as <b>My playlist</b>, next to the free channels. "
+                + "The link stays on this TV only and isn't shown again after saving (these links often contain your login). "
+                + "Vesper doesn't come with any lists. To remove it: TV Settings &rarr; Device &amp; Live TV.</div>"
+                + "<label>Guide (XMLTV) link (optional)</label>"
+                + "<input id=xmltv type=text autocomplete=off autocapitalize=none autocorrect=off spellcheck=false placeholder='" + escHtml(guideHint) + "'>"
+                + "<div class=hint>Leave blank to use the guide named inside your playlist (if it has one).</div>"
                 + "<label>NextDNS Profile ID (optional)</label>"
                 + "<input id=ndid type=text autocomplete=off autocapitalize=none autocorrect=off spellcheck=false value='" + nextId + "' placeholder='6-character ID'>"
                 + "<div class=hint>Find your ID at <a href='https://my.nextdns.io' target=_blank>my.nextdns.io</a>, then switch on <b>Ad &amp; tracker blocking</b> in TV Settings &rarr; Device &amp; Live TV (requires Network debugging; not available on Google TV).</div>"
                 + "</details>"
-                + "<div style='margin-top:14px'><button onclick='saveCfg()'>Save settings</button></div>"
+                + "<div style='margin-top:14px'><button id=savebtn onclick='saveCfg()'>Save settings</button></div>"
                 + "<div id=cmsg class=msg></div></div>"
                 + "<div class=card><h2>Custom App Icons</h2>"
                 + "<p class=sub style='margin-bottom:10px'>Pick any PNG, JPG, or WebP from your phone. Square images look best (max 5 MB). Your Cinema Dock apps are listed first.</p>"
@@ -624,12 +680,18 @@ final class PhoneSetup {
                 + "</div><script>"
                 + "const B='" + base + "';"
                 + "async function saveCfg(){"
-                + "const m=document.getElementById('cmsg');m.className='msg';m.textContent='Saving…';"
-                + "const body={tmdb:tmdb.value,weather_city:wcity.value,livetv:livetv.value,nextdns_id:ndid.value};"
+                + "const m=document.getElementById('cmsg'),btn=document.getElementById('savebtn');"
+                + "if(btn.disabled)return;btn.disabled=true;btn.style.opacity='.6';"
+                + "m.className='msg';m.textContent='Saving…';"
+                + "const body={tmdb:tmdb.value,weather_city:wcity.value,livetv:livetv.value,playlist:pl.value,xmltv:xmltv.value,nextdns_id:ndid.value};"
+                + "if(pl.value.trim())m.textContent='Checking your playlist on the TV\u2026';"
                 + "try{const r=await fetch(B+'/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});"
                 + "const d=await r.json();if(d.tmdb_saved)tmdb.value='';"
+                + "if(d.pl_saved){pl.value='';pl.placeholder='Saved \u2014 paste a new link to replace';}"
+                + "if(d.xmltv_saved){xmltv.value='';xmltv.placeholder='Saved \u2014 paste a new link to replace';}"
                 + "if(!r.ok){m.className='msg err';m.textContent=d.error||'Failed';return;}"
-                + "m.textContent=d.note||'Saved! Press Done on your TV.';}catch(e){m.className='msg err';m.textContent='Could not reach TV';}}"
+                + "m.textContent=d.note||'Saved! Press Done on your TV.';}catch(e){m.className='msg err';m.textContent='Could not reach TV';}"
+                + "finally{btn.disabled=false;btn.style.opacity='';}}"
                 + "async function loadApps(){"
                 + "const box=document.getElementById('apps');try{const list=await (await fetch(B+'/apps')).json();box.innerHTML='';"
                 + "list.forEach(a=>{const row=document.createElement('div');row.className='app';"

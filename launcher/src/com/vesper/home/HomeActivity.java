@@ -112,6 +112,10 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     // rows & Cinema Dock
     private LinearLayout cwBlock, cwRow, wlBlock, wlRow, svcRow, appsRow;
+    /** The Watchlist shelf's heading, and whether it is showing For you right now (the switch tile flips it). */
+    private TextView wlTitle, wlExtra;
+    private boolean wlOnFy;
+    private String fyKeys;
     private LinearLayout dockArea, dockRow, shelvesBox;
     private TextView dockCaption;
     private boolean cinemaDock, shelvesOpen;
@@ -127,6 +131,10 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     private Nuvio.Result nuvio;
     private long nuvioAt;
     private final List<Nuvio.Item> cwItems = new ArrayList<>();
+    private final List<Nuvio.Item> fyItems = new ArrayList<>();
+    private List<Nuvio.Item> fyPending;
+    private boolean fyInFlight, fyReloadQueued;
+    private long fyDayIndex = -1;
 
     // state
     private boolean ambient, started, swallowUp, receiversOn, hasStartedOnce;
@@ -184,6 +192,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             if (!ambient && mins > 0 && System.currentTimeMillis() - lastInput > mins * 60000L) enterAmbient();
             if (weatherDue()) loadWeather();
             if (!ambient && needsTrendBatch()) loadTrending();
+            if (!ambient && prefs.getBoolean(U.P_FY_ON, true) && fyDayIndex >= 0 && ForYou.currentDayIndex() != fyDayIndex) loadForYou();
             U.MAIN.postDelayed(this, 10000);
         }
     };
@@ -244,6 +253,10 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         }
         applyIntentExtras(getIntent());
         prefs.registerOnSharedPreferenceChangeListener(this);
+        ForYou.Result cachedFy = ForYou.loadCached(this);
+        fyItems.addAll(cachedFy.items);
+        fyKeys = keysOf(fyItems);
+        if (cachedFy.dayIndex > 0) fyDayIndex = cachedFy.dayIndex;
         root = new FrameLayout(this);
         root.setBackgroundColor(V.BG);
         setContentView(root);
@@ -287,6 +300,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     @Override protected void onResume() {
         super.onResume();
+        HomeButtonService.noteHomeInFront(this, true);
         lastInput = System.currentTimeMillis();
         updateAtmospherePause();
         if (hasStartedOnce && nuvioAt > 0 && System.currentTimeMillis() - nuvioAt > 45000) {
@@ -301,6 +315,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     @Override protected void onPause() {
         super.onPause();
+        HomeButtonService.noteHomeInFront(this, false);
         stopLivePreview();
         stopDockMove(); // leaving Home ends moving an app
         if (searchSheet != null) searchSheet.stopVoiceListening();
@@ -439,17 +454,22 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
                         }
                     }
                 } else {
-                    LinearLayout topShelf = cwBlock.getVisibility() == View.VISIBLE && cwRow.getChildCount() > 0 ? cwRow
-                            : (wlBlock != null && wlBlock.getVisibility() == View.VISIBLE && wlRow.getChildCount() > 0 ? wlRow : svcRow);
+                    List<LinearLayout> shelves = visibleShelves();
+                    LinearLayout topShelf = shelves.isEmpty() ? null : shelves.get(0);
                     if (code == KeyEvent.KEYCODE_DPAD_UP && f != null && f.getParent() == topShelf) {
                         setShelvesOpen(false, true);
                         return true;
                     }
+                    if (code == KeyEvent.KEYCODE_DPAD_DOWN && f != null && f.getParent() == cwRow && f == cwRow.getChildAt(0)
+                            && shelfShown(wlBlock, wlRow) && wlRow.getChildCount() > 1 && WL_SWITCH.equals(wlRow.getChildAt(0).getTag())) {
+                        wlRow.getChildAt(1).requestFocus();
+                        return true;
+                    }
                 }
             } else if (code == KeyEvent.KEYCODE_DPAD_UP && spotReady()) {
+                List<LinearLayout> shelves = visibleShelves();
                 LinearLayout topRow = prefs.getBoolean(U.P_APPS_FIRST, true) ? appsRow : svcRow;
-                LinearLayout first = cwBlock.getVisibility() == View.VISIBLE && cwRow.getChildCount() > 0 ? cwRow
-                        : (wlBlock != null && wlBlock.getVisibility() == View.VISIBLE && wlRow.getChildCount() > 0 ? wlRow : topRow);
+                LinearLayout first = !shelves.isEmpty() && shelves.get(0) != svcRow ? shelves.get(0) : topRow;
                 if (f != null && f.getParent() == first) {
                     spotRow.setVisibility(View.VISIBLE);
                     spotBtn.requestFocus();
@@ -506,7 +526,20 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             trendFailAt = 0;
             if (trendInFlight) trendReloadQueued = true;
             else loadTrending();
+            if (U.P_TMDB_LANG.equals(key)) loadForYou();
             fillRows();
+        } else if (U.P_FY_ON.equals(key)) {
+            if (!prefs.getBoolean(U.P_FY_ON, true)) {
+                fyItems.clear();
+                fyPending = null;
+                fyKeys = null;
+                fillWatchlist();
+                if (wlRow != null) V.unclip(wlRow);
+            } else {
+                loadForYou();
+            }
+        } else if (U.P_FY_HIDDEN.equals(key)) {
+            loadForYou();
         } else if (U.P_PLAYER_PKG.equals(key)) {
             U.clearNuvioCache();
         } else if (U.P_CW_HIDDEN.equals(key)) {
@@ -529,10 +562,12 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             loadNuvio();
             if (trendInFlight) trendReloadQueued = true;
             else loadTrending();
+            if ("tmdb_key".equals(key)) loadForYou();
             fillRows();
         } else if (Watchlist.PREF_KEY.equals(key)) {
             fillWatchlist();
             if (wlRow != null) V.unclip(wlRow);
+            loadForYou();
         } else if (U.P_DOCK_ORDER.equals(key)) {
             fillApps();
         } else if (U.P_ICON_REV.equals(key)) {
@@ -647,10 +682,10 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
         ui = new FrameLayout(this);
         root.addView(ui, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
-        // Let the frosted cards carry contrast; preserve Home's artwork lightness behind the shelves.
+        // Clear over the top half, then darkening under the hero and shelves so their text stays readable.
         shelvesScrim = new View(this);
         shelvesScrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[] {0x0006080C, 0x0006080C, 0x0806080C, 0x1A06080C}));
+                new int[] {0x0006080C, 0x0006080C, 0x0006080C, 0x5C06080C, 0x8006080C, 0x9406080C}));
         shelvesScrim.setAlpha(0f);
         ui.addView(shelvesScrim, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
         Glass.clearHosts();
@@ -1089,6 +1124,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         if (key != null && key.equals(heroKey)) {
             if (pendingHero != null) U.MAIN.removeCallbacks(pendingHero);
             pendingHeroKey = null;
+            syncHeroEyebrow(key);
             return;
         }
         if (pendingHero != null) U.MAIN.removeCallbacks(pendingHero);
@@ -1128,6 +1164,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             displayedHeroKey = key;
             displayedTrendItem = renderTrendItem;
             heroLabel.setText(label);
+            syncHeroEyebrow(key);
             heroLabel.setTextColor(V.cinemaAccent());
             int tLen = title == null ? 0 : title.length();
             float tSp = shelvesOpen ? (tLen > 24 ? 22f : 28f) : (tLen > 30 ? 32f : (tLen > 22 ? 36f : 42f));
@@ -1311,9 +1348,16 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         cwBlock.setVisibility(View.GONE);
     }
 
+    /** One shelf for the Watchlist and For you; a switch tile at its start flips between them. */
     private void buildWatchlist(LinearLayout col) {
         wlBlock = U.col(this);
-        header(wlBlock, "Watchlist").setText("saved");
+        wlExtra = header(wlBlock, "Watchlist");
+        wlExtra.setText("saved");
+        // One line, so a long "because you liked …" can't make the shelf jump.
+        wlExtra.setSingleLine(true);
+        wlExtra.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout h = (LinearLayout) wlBlock.getChildAt(wlBlock.getChildCount() - 1);
+        wlTitle = (TextView) h.getChildAt(0);
         wlRow = row(wlBlock, 8);
         wlBlock.addView(space(6));
         col.addView(wlBlock, new LinearLayout.LayoutParams(U.MATCH, U.WRAP));
@@ -1322,7 +1366,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     private void buildServices(LinearLayout col) {
         LinearLayout block = U.col(this);
-        header(block, "Streaming services").setText("on Nuvio");
+        header(block, "Streaming services").setText("on " + U.playerLabel(this, U.playerPkg(this)));
         svcRow = row(block, 8);
         col.addView(block, new LinearLayout.LayoutParams(U.MATCH, U.WRAP));
     }
@@ -1420,11 +1464,27 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         col.addView(area, new LinearLayout.LayoutParams(U.MATCH, U.WRAP));
     }
 
+    private static boolean shelfShown(LinearLayout block, LinearLayout row) {
+        return block != null && block.getVisibility() == View.VISIBLE && row != null && row.getChildCount() > 0;
+    }
+
+    /** Visible shelves top-to-bottom so focus transitions and dock caption always stay in sync. */
+    private List<LinearLayout> visibleShelves() {
+        List<LinearLayout> out = new ArrayList<>();
+        if (shelfShown(cwBlock, cwRow)) out.add(cwRow);
+        if (shelfShown(wlBlock, wlRow)) out.add(wlRow);
+        if (svcRow != null && svcRow.getChildCount() > 0) out.add(svcRow);
+        return out;
+    }
+
     private View firstShelfItem() {
-        if (cwBlock != null && cwBlock.getVisibility() == View.VISIBLE && cwRow != null && cwRow.getChildCount() > 0) return cwRow.getChildAt(0);
-        if (wlBlock != null && wlBlock.getVisibility() == View.VISIBLE && wlRow != null && wlRow.getChildCount() > 0) return wlRow.getChildAt(0);
-        if (svcRow != null && svcRow.getChildCount() > 0) return svcRow.getChildAt(0);
-        return null;
+        List<LinearLayout> shelves = visibleShelves();
+        if (shelves.isEmpty()) return null;
+        LinearLayout top = shelves.get(0);
+        if (top == wlRow && top.getChildCount() > 1 && WL_SWITCH.equals(top.getChildAt(0).getTag())) {
+            return top.getChildAt(1);
+        }
+        return top.getChildAt(0);
     }
 
     /** Restores Spotlight hero & backdrop whenever returning from Live TV or Shelves to the Cinema Dock. */
@@ -1448,6 +1508,19 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             heroGap.requestLayout();
         }
         if (heroLogo != null) heroLogo.setMaxHeight(V.dp(compact ? 50 : 86));
+        // Opening hides the eyebrow at once; closing leaves it to the spotlight that fades in next,
+        // so the old card's label doesn't flash above it.
+        if (compact) syncHeroEyebrow(displayedHeroKey);
+    }
+
+    /**
+     * With the shelves open the row a card sits in already says what it is, so the hero drops its eyebrow
+     * line. Live TV keeps it: "On now" isn't shown anywhere else.
+     */
+    private void syncHeroEyebrow(Object key) {
+        if (heroLabel == null) return;
+        boolean hide = cinemaDock && shelvesOpen && !"svc:live".equals(key);
+        heroLabel.setVisibility(hide ? View.GONE : View.VISIBLE);
     }
 
     private void setShelvesOpen(boolean open, boolean animate) {
@@ -1501,6 +1574,10 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
                 dockArea.setTranslationY(0f);
             }
             restoreSpotlightIfNeeded();
+            // No hero change on the way (already on the spotlight, or none to show): bring the eyebrow back now.
+            if (pendingHeroKey == null && java.util.Objects.equals(heroKey, displayedHeroKey)) {
+                syncHeroEyebrow(displayedHeroKey);
+            }
             final View target = dockRow != null && dockRow.getChildCount() > 0 ? dockRow.getChildAt(0) : spotBtn;
             if (target != null) target.post(target::requestFocus);
         }
@@ -1515,14 +1592,15 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         }
         if (livePlaying && LIVE_LABEL.equals(focusedName)) focusedName = "OK to watch";
         boolean has = !TextUtils.isEmpty(focusedName);
-        boolean hasCw = cwBlock != null && cwBlock.getVisibility() == View.VISIBLE;
-        boolean hasWl = wlBlock != null && wlBlock.getVisibility() == View.VISIBLE;
-        String destination = hasCw ? "Continue watching" : hasWl ? "Watchlist" : "Streaming services";
+        List<String> names = new ArrayList<>();
+        if (shelfShown(cwBlock, cwRow)) names.add("Continue watching");
+        if (shelfShown(wlBlock, wlRow)) names.add(wlOnFy ? "For you" : "Watchlist");
+        names.add("Services");
+        String first = names.get(0);
         dockCaption.setTextColor(U.alpha(V.TEXT, has ? 0.90f : 0.78f));
         dockCaption.setText(has
-                ? focusedName + "  \u00b7  \u2193 " + destination
-                : "\u2193  " + destination + (hasCw && hasWl ? " \u00b7 Watchlist" : "")
-                        + (hasCw || hasWl ? " \u00b7 Services" : ""));
+                ? focusedName + "  \u00b7  \u2193 " + first
+                : "\u2193  " + TextUtils.join(" \u00b7 ", names));
     }
 
     private void refreshDockCaption() {
@@ -1553,9 +1631,10 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             defaultFocusId = spotReady() ? spotBtn.getId()
                     : (dockRow != null && dockRow.getChildCount() > 0 ? dockRow.getChildAt(0).getId() : View.NO_ID);
         } else {
-            defaultFocusId = spotReady() ? spotBtn.getId() : cwRow.getChildCount() > 0 ? cwRow.getChildAt(0).getId()
-                    : svcRow.getChildCount() > 0 ? svcRow.getChildAt(0).getId()
-                    : appsRow.getChildCount() > 0 ? appsRow.getChildAt(0).getId() : View.NO_ID;
+            View topShelf = firstShelfItem();
+            defaultFocusId = spotReady() ? spotBtn.getId()
+                    : (topShelf != null ? topShelf.getId()
+                    : (appsRow.getChildCount() > 0 ? appsRow.getChildAt(0).getId() : View.NO_ID));
         }
         if (!hadFocus || (!firstFocusDone && !apps.isEmpty())) {
             focusDefault();
@@ -1587,11 +1666,15 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             final Nuvio.Item it = cwItems.get(i);
             final int idx = i;
             if (it.kids && grownSeen && !kidsLabel) {
-                TextView kl = V.caps(this, "Kids", 9, U.alpha(V.TEXT, 0.55f));
-                kl.setGravity(Gravity.CENTER_VERTICAL);
-                kl.setPadding(V.dp(6), 0, V.dp(2), 0);
-                kl.setLayoutParams(new LinearLayout.LayoutParams(U.WRAP, V.dp(54)));
-                addToRow(cwRow, kl);
+                // A small dark chip, so the divider stays readable over bright artwork.
+                FrameLayout kids = new FrameLayout(this);
+                TextView kl = V.caps(this, "Kids", 9, U.alpha(V.TEXT, 0.78f));
+                kl.setGravity(Gravity.CENTER);
+                kl.setPadding(V.dp(8), 0, V.dp(8), 0);
+                kl.setBackground(V.shape(CW_GLASS, 9.5f, V.LINE));
+                kids.addView(kl, U.flp(U.WRAP, V.dp(19), Gravity.CENTER_VERTICAL));
+                kids.setLayoutParams(new LinearLayout.LayoutParams(U.WRAP, V.dp(54)));
+                addToRow(cwRow, kids);
                 kidsLabel = true;
             }
             if (!it.kids) grownSeen = true;
@@ -1624,9 +1707,11 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             p.addView(thumb, new LinearLayout.LayoutParams(V.dp(66), V.dp(42)));
             LinearLayout tx = U.col(this);
             TextView t = V.text(this, it.title, 12, 700, V.TEXT);
+            t.setShadowLayer(V.dpf(4), 0, V.dpf(1), 0xB3000000);
             V.ellipsize(t);
             String sub = !TextUtils.isEmpty(it.episode) ? it.episode : remainingLine(it);
-            TextView s = V.dim(V.text(this, sub == null ? "Movie" : sub, 9.5f, 500, V.TEXT), 0.72f);
+            TextView s = V.dim(V.text(this, sub == null ? "Movie" : sub, 9.5f, 500, V.TEXT), 0.85f);
+            s.setShadowLayer(V.dpf(4), 0, V.dpf(1), 0xB3000000);
             V.ellipsize(s);
             // Equal-width cards keep the shelf calm while long titles still ellipsize safely.
             int tw = cardWidth - V.dp(94);
@@ -1652,114 +1737,376 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         refreshDockCaption();
     }
 
-    /** Original frosted fill with Cinema Glass's equal widths and neutral focus edge. */
+    /** Dark grey-blue glass behind Continue watching cards: keeps the text readable over bright artwork. */
+    private static final int CW_GLASS = 0xB81A1F2B, CW_GLASS_FOCUS = 0xD12E3444;
+
+    /** Dark glass fill with Cinema Glass's equal widths and neutral focus edge. */
     private void styleCw(LinearLayout p, boolean focused) {
-        GradientDrawable surface = V.shape(focused ? 0x2EFFFFFF : V.GLASS, 14, 0);
+        GradientDrawable surface = V.shape(focused ? CW_GLASS_FOCUS : CW_GLASS, 14, 0);
         surface.setStroke(Math.max(1, V.dp(focused ? 1.5f : 1f)), focused ? V.FOCUS : V.LINE);
         p.setBackground(surface);
         p.animate().scaleX(focused ? 1.03f : 1f).scaleY(focused ? 1.03f : 1f)
                 .setDuration(V.FOCUS_MS).setInterpolator(new DecelerateInterpolator()).start();
     }
 
+    /** Shared 112x63 dp landscape poster card used by Watchlist and For you shelves. */
+    private FrameLayout makeTitleCard(final Nuvio.Item it, final String heroLabel, float progress,
+                                      final Runnable onLongPress, final Runnable onBlur) {
+        int th = V.dp(63), tw = V.dp(112), pad = V.dp(3);
+        final FrameLayout wrap = new FrameLayout(this);
+        wrap.setFocusable(true);
+        wrap.setFocusableInTouchMode(true);
+        wrap.setClipChildren(false);
+        wrap.setClipToPadding(false);
+        wrap.setLayoutParams(new LinearLayout.LayoutParams(tw + pad * 2, th + pad * 2));
+
+        final FrameLayout t = new FrameLayout(this);
+        V.round(t, 11);
+        t.setBackground(V.shape(0xFF151822, 11, 0));
+        final ImageView iv = V.image(this, ImageView.ScaleType.CENTER_CROP);
+        t.addView(iv, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+        final int lblMode = prefs.getInt(U.P_POSTER_LABELS, 1);
+        final View scrim = new View(this);
+        scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[] {0xCC06080E, 0x0006080E}));
+        t.addView(scrim, U.flp(U.MATCH, V.dp(30), Gravity.BOTTOM));
+        String cap = !TextUtils.isEmpty(it.year) ? it.title + " \u00b7 " + it.year : it.title;
+        final TextView name = V.text(this, cap, 9.5f, 700, V.TEXT);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        name.setShadowLayer(V.dpf(4), 0, V.dpf(1), 0xB3000000);
+        t.addView(name, U.flp(U.MATCH, U.WRAP, Gravity.BOTTOM, 7, 0, 7, progress > 0 ? 8 : 5));
+        if (lblMode == 0) {
+            scrim.setVisibility(View.GONE);
+            name.setVisibility(View.GONE);
+        } else if (lblMode == 1) {
+            scrim.setAlpha(0f);
+            name.setAlpha(0f);
+        }
+        if (progress > 0) {
+            FrameLayout bar = new FrameLayout(this);
+            bar.setBackground(V.shape(0x59FFFFFF, 1.5f, 0));
+            View fill = new View(this);
+            fill.setBackground(V.shape(V.accent(), 1.5f, 0));
+            fill.setPivotX(0);
+            fill.setScaleX(progress);
+            bar.addView(fill, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+            t.addView(bar, U.flp(U.MATCH, V.dp(2.5f), Gravity.BOTTOM, 7, 0, 7, 3));
+        }
+        String art = !TextUtils.isEmpty(it.thumb) ? it.thumb : (!TextUtils.isEmpty(it.poster) ? Img.sized(it.poster, "w300") : it.posterTall);
+        if (!TextUtils.isEmpty(art)) Img.load(this, art, tw, bm -> { if (bm != null) iv.setImageBitmap(bm); });
+        wrap.addView(t, new FrameLayout.LayoutParams(tw, th, Gravity.CENTER));
+
+        final View ring = new View(this);
+        GradientDrawable rg = V.shape(0, 14, 0);
+        rg.setStroke(V.dp(1.5f), V.FOCUS);
+        ring.setBackground(rg);
+        ring.setAlpha(0f);
+        wrap.addView(ring, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+
+        wrap.setContentDescription(it.title);
+        wrap.setOnFocusChangeListener((v, has) -> {
+            wrap.animate().scaleX(has ? 1.07f : 1f).scaleY(has ? 1.07f : 1f)
+                    .setDuration(160).setInterpolator(new DecelerateInterpolator()).start();
+            ring.animate().alpha(has ? 1f : 0f).setDuration(140).start();
+            if (lblMode == 1) {
+                scrim.animate().alpha(has ? 1f : 0f).setDuration(140).start();
+                name.animate().alpha(has ? 1f : 0f).setDuration(140).start();
+            }
+            if (has) {
+                stopGif();
+                showItem(it, heroLabel);
+            } else if (onBlur != null) {
+                onBlur.run();
+            }
+        });
+        wrap.setOnClickListener(v -> openDetails(it));
+        wrap.setOnLongClickListener(v -> {
+            if (onLongPress != null) onLongPress.run();
+            return true;
+        });
+        return wrap;
+    }
+
+    private static final String WL_SWITCH = "wl:switch";
+    private static final String FY_EXTRA = "picked from what you save and watch";
+
+    /** "Because you liked Dune" reads as "because you liked Dune" after the FOR YOU heading; null = no reason. */
+    static String fyReasonPhrase(String channel) {
+        if (TextUtils.isEmpty(channel) || "For you".equals(channel)) return null;
+        return channel.startsWith("Because ") ? "b" + channel.substring(1) : channel;
+    }
+
+    /** Puts the focused pick's reason next to the For you heading, or the usual line when none is focused. */
+    private void showFyReason(String why) {
+        if (wlExtra == null || !wlOnFy) return;
+        boolean has = !TextUtils.isEmpty(why);
+        wlExtra.setText(has ? why : FY_EXTRA);
+        wlExtra.setTextColor(U.alpha(V.TEXT, has ? 0.7f : 0.45f));
+    }
+
+    /**
+     * Fills the shared Watchlist / For you shelf. When both lists have titles, a switch tile leads the row.
+     * A refill while the row has focus keeps it on the same title (or the nearest one, or the switch).
+     */
     private void fillWatchlist() {
         if (wlRow == null || wlBlock == null) return;
+        View cur = getCurrentFocus();
+        final boolean hadFocus = cur != null && cur.getParent() == wlRow;
+        final Object focusTag = hadFocus ? cur.getTag() : null;
+        final int focusIdx = hadFocus ? wlRow.indexOfChild(cur) : -1;
+        final AnchoredRow scroll = wlRow.getParent() instanceof AnchoredRow ? (AnchoredRow) wlRow.getParent() : null;
+        final int scrollX = scroll != null ? scroll.getScrollX() : 0;
+        final boolean wasOnFy = wlOnFy;
         wlRow.removeAllViews();
         List<Nuvio.Item> saved = Watchlist.load(this);
-        wlBlock.setVisibility(saved.isEmpty() ? View.GONE : View.VISIBLE);
-        int th = V.dp(63), tw = V.dp(112), pad = V.dp(3);
-        for (final Nuvio.Item it : saved) {
-            final FrameLayout wrap = new FrameLayout(this);
-            wrap.setFocusable(true);
-            wrap.setFocusableInTouchMode(true);
-            wrap.setClipChildren(false);
-            wrap.setClipToPadding(false);
-            wrap.setLayoutParams(new LinearLayout.LayoutParams(tw + pad * 2, th + pad * 2));
-
-            final FrameLayout t = new FrameLayout(this);
-            V.round(t, 11);
-            t.setBackground(V.shape(0xFF151822, 11, 0));
-            final ImageView iv = V.image(this, ImageView.ScaleType.CENTER_CROP);
-            t.addView(iv, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
-            final int lblMode = prefs.getInt(U.P_POSTER_LABELS, 1);
-            final Nuvio.Item cwInit = findInContinue(it);
-            final float cwProg = cwInit != null ? cwInit.progress() : 0f;
-            final View scrim = new View(this);
-            scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[] {0xCC06080E, 0x0006080E}));
-            t.addView(scrim, U.flp(U.MATCH, V.dp(30), Gravity.BOTTOM));
-            String wlCap = !TextUtils.isEmpty(it.year) ? it.title + " \u00b7 " + it.year : it.title;
-            final TextView name = V.text(this, wlCap, 9.5f, 700, V.TEXT);
-            name.setSingleLine(true);
-            name.setEllipsize(TextUtils.TruncateAt.END);
-            name.setShadowLayer(V.dpf(4), 0, V.dpf(1), 0xB3000000);
-            t.addView(name, U.flp(U.MATCH, U.WRAP, Gravity.BOTTOM, 7, 0, 7, cwProg > 0 ? 8 : 5));
-            if (lblMode == 0) {
-                scrim.setVisibility(View.GONE);
-                name.setVisibility(View.GONE);
-            } else if (lblMode == 1) {
-                scrim.setAlpha(0f);
-                name.setAlpha(0f);
+        boolean hasFy = prefs.getBoolean(U.P_FY_ON, true) && !fyItems.isEmpty();
+        if (saved.isEmpty() && !hasFy) {
+            wlOnFy = false;
+            wlBlock.setVisibility(View.GONE);
+            refreshDockCaption();
+            if (hadFocus) {
+                View next = firstShelfItem();
+                if (next != null) next.post(next::requestFocus);
             }
-            if (cwProg > 0) {
-                FrameLayout bar = new FrameLayout(this);
-                bar.setBackground(V.shape(0x59FFFFFF, 1.5f, 0));
-                View fill = new View(this);
-                fill.setBackground(V.shape(V.accent(), 1.5f, 0));
-                fill.setPivotX(0);
-                fill.setScaleX(cwProg);
-                bar.addView(fill, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
-                t.addView(bar, U.flp(U.MATCH, V.dp(2.5f), Gravity.BOTTOM, 7, 0, 7, 3));
+            return;
+        }
+        // Keep the side the viewer is on while they are in the row (e.g. adding a For you title to the Watchlist).
+        boolean want = hadFocus ? wasOnFy : prefs.getBoolean(U.P_WL_FY, false);
+        wlOnFy = hasFy && (saved.isEmpty() || want);
+        wlBlock.setVisibility(View.VISIBLE);
+        if (wlTitle != null) wlTitle.setText(wlOnFy ? "For you" : "Watchlist");
+        if (wlExtra != null) {
+            wlExtra.setText(wlOnFy ? FY_EXTRA : "saved");
+            wlExtra.setTextColor(U.alpha(V.TEXT, 0.45f));
+        }
+        if (!saved.isEmpty() && hasFy) addToRow(wlRow, makeShelfSwitch(!wlOnFy));
+        if (wlOnFy) {
+            for (final Nuvio.Item it : fyItems) {
+                final String reason = TextUtils.isEmpty(it.channel) ? "For you" : it.channel;
+                FrameLayout wrap = makeTitleCard(it, reason, 0f, () -> showForYouMenu(it), this::applyFyPendingOnLeave);
+                wrap.setTag("fy:" + ForYou.itemKey(it));
+                if (cinemaDock) {
+                    // The hero drops its eyebrow while the shelves are open, so the heading carries the reason.
+                    final View.OnFocusChangeListener base = wrap.getOnFocusChangeListener();
+                    final String why = fyReasonPhrase(it.channel);
+                    wrap.setOnFocusChangeListener((v, has) -> {
+                        base.onFocusChange(v, has);
+                        showFyReason(has ? why : null);
+                    });
+                }
+                addToRow(wlRow, wrap);
             }
-            String art = !TextUtils.isEmpty(it.thumb) ? it.thumb : (!TextUtils.isEmpty(it.poster) ? Img.sized(it.poster, "w300") : it.posterTall);
-            if (!TextUtils.isEmpty(art)) Img.load(this, art, tw, bm -> { if (bm != null) iv.setImageBitmap(bm); });
-            wrap.addView(t, new FrameLayout.LayoutParams(tw, th, Gravity.CENTER));
-
-            final View ring = new View(this);
-            GradientDrawable rg = V.shape(0, 14, 0);
-            rg.setStroke(V.dp(1.5f), V.FOCUS);
-            ring.setBackground(rg);
-            ring.setAlpha(0f);
-            wrap.addView(ring, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
-
-            wrap.setContentDescription(it.title);
-            wrap.setOnFocusChangeListener((v, has) -> {
-                wrap.animate().scaleX(has ? 1.07f : 1f).scaleY(has ? 1.07f : 1f)
-                        .setDuration(160).setInterpolator(new DecelerateInterpolator()).start();
-                ring.animate().alpha(has ? 1f : 0f).setDuration(140).start();
-                if (lblMode == 1) {
-                    scrim.animate().alpha(has ? 1f : 0f).setDuration(140).start();
-                    name.animate().alpha(has ? 1f : 0f).setDuration(140).start();
-                }
-                if (has) {
-                    stopGif();
-                    showItem(it, "Watchlist");
-                }
-            });
-            wrap.setOnClickListener(v -> openDetails(it));
-            wrap.setOnLongClickListener(v -> {
-                final Nuvio.Item cwMatch = findInContinue(it);
-                final List<String> players = U.installedPlayerPkgs(this);
-                final boolean multi = players.size() > 1;
-                final String openLbl = cwMatch != null ? "Continue watching" : "Open in " + U.playerLabel(this, U.playerPkg(this));
-                String[] opts = multi
-                        ? new String[] {"Details", openLbl, "Open with\u2026", "Remove from Watchlist"}
-                        : new String[] {"Details", openLbl, "Remove from Watchlist"};
-                glassMenu.show(it.title, opts, which -> {
-                    if (which == 0) {
-                        openDetails(cwMatch != null ? cwMatch : it);
-                    } else if (which == 1) {
-                        if (cwMatch != null) Nuvio.open(this, cwMatch);
-                        else Streaming.open(this, it);
-                    } else if (multi && which == 2) {
-                        showOpenWithMenu(cwMatch != null ? cwMatch : it, players);
-                    } else {
-                        Watchlist.remove(this, it);
-                    }
-                });
-                return true;
-            });
-            addToRow(wlRow, wrap);
+        } else {
+            for (final Nuvio.Item it : saved) {
+                final Nuvio.Item cwInit = findInContinue(it);
+                final float cwProg = cwInit != null ? cwInit.progress() : 0f;
+                FrameLayout wrap = makeTitleCard(it, "Watchlist", cwProg, () -> showWatchlistMenu(it), this::applyFyPendingOnLeave);
+                wrap.setTag("wl:" + ForYou.itemKey(it));
+                addToRow(wlRow, wrap);
+            }
         }
         refreshDockCaption();
+        if (hadFocus) {
+            View target = null;
+            if (focusTag != null) {
+                for (int i = 0; i < wlRow.getChildCount() && target == null; i++) {
+                    if (focusTag.equals(wlRow.getChildAt(i).getTag())) target = wlRow.getChildAt(i);
+                }
+            }
+            if (target == null && wlRow.getChildCount() > 0) {
+                target = wlRow.getChildAt(Math.max(0, Math.min(focusIdx, wlRow.getChildCount() - 1)));
+            }
+            if (target != null && scroll != null) {
+                final int restoreInput = inputVersion;
+                scroll.restoreFocusAfterRefresh(target, WL_SWITCH.equals(focusTag) ? 0 : scrollX,
+                        () -> inputVersion == restoreInput && started && (!cinemaDock || shelvesOpen));
+            } else if (target != null) {
+                target.post(target::requestFocus);
+            }
+        }
+    }
+
+    /** Switch tile at the start of the Watchlist shelf: shows which list OK flips to. */
+    private FrameLayout makeShelfSwitch(final boolean toFy) {
+        int th = V.dp(63), tw = V.dp(70), pad = V.dp(3);
+        final FrameLayout wrap = new FrameLayout(this);
+        wrap.setFocusable(true);
+        wrap.setFocusableInTouchMode(true);
+        wrap.setClipChildren(false);
+        wrap.setClipToPadding(false);
+        wrap.setTag(WL_SWITCH);
+        wrap.setLayoutParams(new LinearLayout.LayoutParams(tw + pad * 2, th + pad * 2));
+
+        LinearLayout t = U.col(this);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(V.shape(0x24FFFFFF, 11, 0x26FFFFFF));
+        int ic = V.dp(15);
+        ImageView icon = new ImageView(this);
+        icon.setImageDrawable(toFy ? Glyphs.sparkle(ic, V.accent()) : Glyphs.bookmark(ic, V.accent()));
+        t.addView(icon, new LinearLayout.LayoutParams(U.WRAP, ic));
+        TextView label = V.text(this, toFy ? "For you" : "Watchlist", 9.5f, 700, V.TEXT);
+        label.setSingleLine(true);
+        t.addView(label, lp(U.WRAP, U.WRAP, 0, 6, 0, 0));
+        TextView hint = V.text(this, "OK to switch", 7.5f, 500, U.alpha(V.TEXT, 0.5f));
+        hint.setSingleLine(true);
+        t.addView(hint, lp(U.WRAP, U.WRAP, 0, 2, 0, 0));
+        wrap.addView(t, new FrameLayout.LayoutParams(tw, th, Gravity.CENTER));
+
+        final View ring = new View(this);
+        GradientDrawable rg = V.shape(0, 14, 0);
+        rg.setStroke(V.dp(1.5f), V.FOCUS);
+        ring.setBackground(rg);
+        ring.setAlpha(0f);
+        wrap.addView(ring, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+
+        wrap.setContentDescription(toFy ? "Show For you" : "Show Watchlist");
+        wrap.setOnFocusChangeListener((v, has) -> {
+            wrap.animate().scaleX(has ? 1.07f : 1f).scaleY(has ? 1.07f : 1f)
+                    .setDuration(160).setInterpolator(new DecelerateInterpolator()).start();
+            ring.animate().alpha(has ? 1f : 0f).setDuration(140).start();
+            if (!has) applyFyPendingOnLeave();
+        });
+        wrap.setOnClickListener(v -> {
+            prefs.edit().putBoolean(U.P_WL_FY, toFy).apply();
+            wlOnFy = toFy;
+            if (fyPending != null) {
+                fyItems.clear();
+                fyItems.addAll(fyPending);
+                fyKeys = keysOf(fyPending);
+                fyPending = null;
+            }
+            fillWatchlist();
+            V.unclip(wlRow);
+            wlRow.setAlpha(0.35f);
+            wlRow.animate().alpha(1f).setDuration(200).start();
+        });
+        return wrap;
+    }
+
+    private void showWatchlistMenu(final Nuvio.Item it) {
+        if (it == null || glassMenu == null) return;
+        final Nuvio.Item cwMatch = findInContinue(it);
+        final List<String> players = U.installedPlayerPkgs(this);
+        final boolean multi = players.size() > 1;
+        final String openLbl = cwMatch != null
+                ? Nuvio.Resume.label(cwMatch.watchNextType, cwMatch.positionMs, U.nuvioLabel(this, cwMatch.pkg))
+                : "Open in " + U.playerLabel(this, U.playerPkg(this));
+        String[] opts = multi
+                ? new String[] {"Details", openLbl, "Open with\u2026", "Remove from Watchlist"}
+                : new String[] {"Details", openLbl, "Remove from Watchlist"};
+        glassMenu.show(it.title, opts, which -> {
+            if (which == 0) {
+                openDetails(cwMatch != null ? cwMatch : it);
+            } else if (which == 1) {
+                if (cwMatch != null) Nuvio.open(this, cwMatch);
+                else Streaming.open(this, it);
+            } else if (multi && which == 2) {
+                showOpenWithMenu(cwMatch != null ? cwMatch : it, players);
+            } else {
+                Watchlist.remove(this, it);
+            }
+        });
+    }
+
+    /** New For you picks wait while the viewer is in the shelf, then land once focus leaves it. */
+    private void applyFyPendingOnLeave() {
+        if (fyPending == null) return;
+        U.MAIN.post(() -> {
+            View cur = getCurrentFocus();
+            if (fyPending != null && wlRow != null && (cur == null || cur.getParent() != wlRow)) {
+                List<Nuvio.Item> next = fyPending;
+                fyPending = null;
+                fyItems.clear();
+                fyItems.addAll(next);
+                fyKeys = keysOf(next);
+                fillWatchlist();
+                V.unclip(wlRow);
+            }
+        });
+    }
+
+    /** What the For you cards show (not just which titles), so a language change or new reason still redraws. */
+    private static String keysOf(List<Nuvio.Item> items) {
+        StringBuilder sb = new StringBuilder();
+        for (Nuvio.Item it : items) {
+            sb.append(ForYou.itemKey(it)).append('|').append(it.title).append('|')
+                    .append(it.channel).append('|').append(it.thumb).append(';');
+        }
+        return sb.toString();
+    }
+
+    private void showForYouMenu(final Nuvio.Item it) {
+        if (it == null || glassMenu == null) return;
+        final List<String> players = U.installedPlayerPkgs(this);
+        final boolean multi = players.size() > 1;
+        final String openLbl = "Open in " + U.playerLabel(this, U.playerPkg(this));
+        final boolean saved = Watchlist.contains(this, it);
+        final String wlLbl = saved ? "Remove from Watchlist" : "+ Add to Watchlist";
+        String[] opts = multi
+                ? new String[] {"Details", openLbl, "Open with\u2026", wlLbl, "Not interested"}
+                : new String[] {"Details", openLbl, wlLbl, "Not interested"};
+        glassMenu.show(it.title, opts, which -> {
+            if (which == 0) {
+                openDetails(it);
+            } else if (which == 1) {
+                Streaming.open(this, it);
+            } else if (multi && which == 2) {
+                showOpenWithMenu(it, players);
+            } else if ((!multi && which == 2) || (multi && which == 3)) {
+                Watchlist.toggle(this, it);
+            } else {
+                ForYou.hide(this, it);
+                String rk = ForYou.itemKey(it);
+                for (int i = fyItems.size() - 1; i >= 0; i--) {
+                    if (rk.equals(ForYou.itemKey(fyItems.get(i)))) fyItems.remove(i);
+                }
+                fyKeys = keysOf(fyItems);
+                fyPending = null;
+                fillWatchlist();
+                if (wlRow != null) V.unclip(wlRow);
+                Toast.makeText(this, "Got it \u2014 fewer like this", Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private void loadForYou() {
+        if (prefs == null || !prefs.getBoolean(U.P_FY_ON, true)) return;
+        if (fyInFlight) { fyReloadQueued = true; return; }
+        fyInFlight = true;
+        fyReloadQueued = false;
+        final Context app = getApplicationContext();
+        final List<Nuvio.Item> cwSnap = new ArrayList<>(cwItems);
+        final List<Nuvio.Item> wlSnap = Watchlist.load(app);
+        U.IO.execute(() -> {
+            final ForYou.Result res = ForYou.build(app, cwSnap, wlSnap);
+            U.MAIN.post(() -> {
+                fyInFlight = false;
+                if (isDestroyed()) return;
+                if (fyReloadQueued) {
+                    fyReloadQueued = false;
+                    loadForYou();
+                    return;
+                }
+                if (!prefs.getBoolean(U.P_FY_ON, true)) return;
+                fyDayIndex = res.dayIndex > 0 ? res.dayIndex : ForYou.currentDayIndex();
+                String nextKeys = keysOf(res.items);
+                if (nextKeys.equals(fyKeys)) {
+                    fyPending = null; // the newest picks are already on screen; drop any older queued list
+                    return;
+                }
+                View cur = getCurrentFocus();
+                if (wlRow != null && cur != null && cur.getParent() == wlRow) {
+                    fyPending = new ArrayList<>(res.items);
+                    return;
+                }
+                fyPending = null;
+                fyItems.clear();
+                fyItems.addAll(res.items);
+                fyKeys = nextKeys;
+                fillWatchlist();
+                if (wlRow != null) V.unclip(wlRow);
+            });
+        });
     }
 
     private void showOpenWithMenu(final Nuvio.Item it, final List<String> players) {
@@ -1773,7 +2120,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         if (it == null || glassMenu == null) return;
         final List<String> players = U.installedPlayerPkgs(this);
         final boolean multi = players.size() > 1;
-        final String openLbl = it.positionMs > 0 ? "Continue watching" : "Open in " + U.playerLabel(this, U.playerPkg(this));
+        final String openLbl = Nuvio.Resume.label(it.watchNextType, it.positionMs, U.nuvioLabel(this, it.pkg));
         String[] opts = multi
                 ? new String[] {"Details", openLbl, "Open with\u2026", "Hide from Continue watching"}
                 : new String[] {"Details", openLbl, "Hide from Continue watching"};
@@ -2135,13 +2482,13 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         if (st == null) return;
         final String url = st.optString("u");
         if (TextUtils.isEmpty(url)) return;
-        final java.util.Map<String, String> h = new java.util.HashMap<>();
-        if (st.has("a")) h.put("User-Agent", st.optString("a"));
-        if (st.has("r")) h.put("Referer", st.optString("r"));
+        final java.util.Map<String, String> h = GuideActivity.headers(st);
         final int token = ++liveToken;
         U.IO.execute(() -> {
-            // A 720p variant is plenty behind the Home text and keeps the Shield light.
-            final String[] best = GuideActivity.bestVariant(url, h, 720);
+            // A 720p variant is plenty behind the Home text and keeps the Shield light. Links from your own playlist
+            // are only looked into when they're HLS (one-connection and one-time-token providers).
+            String cc = ln.chKey != null && ln.chKey.indexOf(':') > 0 ? ln.chKey.substring(0, ln.chKey.indexOf(':')) : "";
+            final String[] best = GuideActivity.shouldProbe(cc, url) ? GuideActivity.bestVariant(url, h, 720) : new String[] {url, null};
             U.MAIN.post(() -> {
                 if (token != liveToken || !started || liveFocusView == null || !liveFocusView.hasFocus()) return;
                 ensureLiveVideo();
@@ -2771,6 +3118,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             fillWatchlist();
             if (wlRow != null) V.unclip(wlRow);
         }
+        loadForYou();
         if (cinemaDock) {
             defaultFocusId = spotReady() ? spotBtn.getId()
                     : (dockRow != null && dockRow.getChildCount() > 0 ? dockRow.getChildAt(0).getId() : defaultFocusId);
@@ -3564,6 +3912,14 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             if (getChildCount() == 0) return 0;
             int max = Math.max(0, getChildAt(0).getWidth() - getWidth());
             int target = Math.max(0, Math.min(max, r.left - V.dp(EDGE)));
+            // Keep the Watchlist / For you switch whole on screen while the first title has focus.
+            if (getChildAt(0) instanceof ViewGroup) {
+                ViewGroup cards = (ViewGroup) getChildAt(0);
+                if (cards.getChildCount() > 1 && WL_SWITCH.equals(cards.getChildAt(0).getTag())
+                        && r.left <= cards.getChildAt(1).getLeft()) {
+                    target = 0;
+                }
+            }
             return target - getScrollX();
         }
     }

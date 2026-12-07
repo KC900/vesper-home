@@ -5,6 +5,19 @@ Every release is published under the permanent [`latest`](https://github.com/KC9
 
 ---
 
+## v1.3.0 — 2026-12-07
+- **Bring your own playlist (Live TV):** add your own M3U/M3U8 link, and optionally an XMLTV guide link, under **Phone setup (QR) → Advanced → My playlist**. Its live channels appear in the TV guide as **📺 My playlist** next to the free sources, with your playlist's groups as categories, `tvg-logo` logos, favourites, zapping, the overlay guide and the Home tile's "On now" preview. Films and series in provider lists are left out.
+  - Honours `#EXTVLCOPT:http-user-agent` / `http-referrer` and Kodi-style `link|Header=…`; duplicate entries of a channel become **Try another link**. Tags such as `(1080p)`, `[Not 24/7]` and `[Geo-blocked]` are dropped from channel names.
+  - Non-HLS playlist links (`.ts`, Xtream `/live/…`) open straight in the player with no extra connection first (safe for one-connection subscriptions and one-time links); the variant check for the free channels now stops after a few bytes on video streams.
+  - The guide (`url-tvg` / `x-tvg-url` from the playlist when no guide link is given; `.xml` or `.xml.gz`) is streamed once a day, keeping only your channels for the next ~30 hours. Channels match on `tvg-id`, else on name.
+  - Playlist links often contain a login: they stay on the TV, are never logged and are masked after saving (only the channel count is shown). **Settings → Device & Live TV → My playlist** reloads it now or removes it from the TV.
+- **Personalized "For you" picks (shared Watchlist shelf):** on-device TMDB recommendations built from your Watchlist ("liked") and Continue watching ("watched") titles — ranked by multi-seed agreement, quality, recency, and a subtle daily shuffle, filtered for quality/release date/kids, cached for 24 h, with long-press **Not interested** and a **Settings → Home & Discovery → For you picks** toggle. Built right into the Watchlist shelf with a leading **For you / Watchlist** switch tile so shelves stay a clean 3 rows.
+- **Easier-to-read shelves:** Continue watching cards are now dark glass with shadowed text, the Kids divider is a small chip, and the background darkens behind the shelves. While the shelves are open the hero drops its top label (Live TV keeps "On now"), and the **For you** heading shows why the focused pick is there ("because you liked …").
+- **Continue watching opens in the app it came from:** fixed a bug where opening Details on a Jellyfin / Wholphin / Moonfin / YouTube / Nuvio Arc Continue watching card caused resuming it afterward to jump to Nuvio/Stremio instead of its publishing app. Vesper now always uses the source app's own resume link first and never hijacks other apps' cards.
+- **Smart Watch Next button labels:** reads Android TV's `watch_next_type` so Details and long-press menus show **Continue watching**, **Play next episode**, **Watch new episode**, or **Open in \<App\>** accurately.
+- **Continue watching access (setup checklist):** step 4 is now **Continue watching access** and marks complete as soon as the TV listings permission is granted (counts Nuvio + Jellyfin + other TV apps, so non-Nuvio users are no longer stuck at 3/4).
+- **Back on Vesper after an update:** updating Vesper while its Home is on screen (adb, `update-vesper.bat`, rollback) no longer leaves the TV on the stock Android TV home screen. Takes effect from the update after this one.
+
 ## v1.2.1 — 2026-12-07
 - **Fix sideload / Downloader launch entry:** opening Vesper Home from Downloader or the Android TV apps row now launches straight into the **Vesper Home** launcher (`HomeActivity`) instead of only opening the Settings drawer.
 

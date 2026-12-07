@@ -116,7 +116,20 @@ public final class RefreshRegression {
         v11Checks();
         v112Checks();
         v12Checks();
+        v13Checks();
+        playlistChecks();
+        homeAfterUpdateChecks();
         System.out.println("PASS: " + checks + " refresh regression checks");
+    }
+
+    /** Updating Vesper while Home is on screen used to leave the TV on the stock Android TV home. */
+    private static void homeAfterUpdateChecks() {
+        final long now = 1_000_000_000L;
+        truth(HomeButtonService.reopenAfterUpdate(true, now - 2_000, now), "updated 2 s ago while Home was on screen: back to Home");
+        truth(!HomeButtonService.reopenAfterUpdate(false, now - 2_000, now), "updated while another app was in front: leave it there");
+        truth(!HomeButtonService.reopenAfterUpdate(true, now - HomeButtonService.REOPEN_WINDOW_MS, now), "service back only after the window: not the update");
+        truth(!HomeButtonService.reopenAfterUpdate(true, now - 3_600_000, now), "an old update (e.g. service restarted later) never pulls Home forward");
+        truth(!HomeButtonService.reopenAfterUpdate(true, now + 5_000, now), "update time in the future (clock change) is ignored");
     }
 
     private static Nuvio.Item item(String type, long id, String title) {
@@ -478,6 +491,366 @@ public final class RefreshRegression {
         equal(dune, cwList.get(0), "remaining CW item preserved");
         bear.engaged = 2_000_000L;
         truth(!HomeActivity.isCwHidden(bear, reloaded), "re-watching hidden item later makes it reappear automatically");
+    }
+
+    private static void v13Checks() {
+        // Part A: Nuvio.Resume labels & routing rules
+        equal("Continue watching", Nuvio.Resume.label(Nuvio.Resume.CONTINUE, 0, "Wholphin"), "CONTINUE type label");
+        equal("Play next episode", Nuvio.Resume.label(Nuvio.Resume.NEXT, 0, "Wholphin"), "NEXT type with position 0");
+        equal("Watch new episode", Nuvio.Resume.label(Nuvio.Resume.NEW, 0, "Wholphin"), "NEW type label");
+        equal("Open in Wholphin", Nuvio.Resume.label(Nuvio.Resume.WATCHLIST, 0, "Wholphin"), "WATCHLIST uses app name");
+        equal("Continue watching", Nuvio.Resume.label(-1, 60_000L, "Wholphin"), "unknown type with progress says Continue watching");
+
+        truth(Nuvio.Resume.useOwnLink(true, 0, "wholphin://play/123"), "watchNext with link uses own link even at pos 0");
+        truth(Nuvio.Resume.useOwnLink(false, 120_000L, "nuvio://play/1"), "positive progress with link uses own link");
+        truth(!Nuvio.Resume.useOwnLink(true, 120_000L, ""), "empty intentUri cannot use own link");
+        truth(!Nuvio.Resume.useOwnLink(false, 0, "https://example.com"), "plain TMDB item does not use own link");
+
+        truth(Nuvio.Resume.mayUsePlayerLink(null, false, false), "null pkg may use player link");
+        truth(Nuvio.Resume.mayUsePlayerLink("com.nuvio.tv.test", true, false), "Nuvio pkg may use player link");
+        truth(Nuvio.Resume.mayUsePlayerLink("com.stremio.one", false, true), "Stremio pkg may use player link");
+        truth(!Nuvio.Resume.mayUsePlayerLink("org.jellyfin.androidtv", false, false), "Jellyfin pkg never hijacked to Nuvio");
+        truth(!Nuvio.Resume.mayUsePlayerLink("com.github.damontecres.wholphin", false, false), "Wholphin pkg never hijacked to Nuvio");
+        truth(!Nuvio.Resume.mayUsePlayerLink("com.google.android.youtube.tv", false, false), "YouTube pkg never hijacked to Nuvio");
+
+        // Part B: ForYou.Rank scoring, filtering, diversity, hidden storage, signature
+        List<ForYou.Seed> seeds = Arrays.asList(
+                new ForYou.Seed("series", 95396, "Severance", true, false),
+                new ForYou.Seed("series", 136315, "The Bear", false, false));
+
+        // 2 seeds at rank 5 outrank 1 seed at rank 0 (equal votes)
+        ForYou.Cand agreed = fyCand("series", 1, "Agreed Show", "Agreed Show", 7.8, 300, "2023-05-01", new int[] {18});
+        agreed.seedIdx.add(0); agreed.seedRank.add(5);
+        agreed.seedIdx.add(1); agreed.seedRank.add(5);
+        ForYou.Cand singleTop = fyCand("series", 2, "Single Top", "Single Top", 7.8, 300, "2023-05-01", new int[] {18});
+        singleTop.seedIdx.add(0); singleTop.seedRank.add(0);
+
+        // Liked seed outweighs watched seed at same rank
+        ForYou.Cand fromLiked = fyCand("series", 3, "From Liked", "From Liked", 7.5, 200, "2022-01-01", new int[] {18});
+        fromLiked.seedIdx.add(0); fromLiked.seedRank.add(2);
+        ForYou.Cand fromWatched = fyCand("series", 4, "From Watched", "From Watched", 7.5, 200, "2022-01-01", new int[] {18});
+        fromWatched.seedIdx.add(1); fromWatched.seedRank.add(2);
+
+        // Filtered-out candidates
+        ForYou.Cand lowVotes = fyCand("movie", 10, "Low Votes", "Low Votes", 8.5, 20, "2024-01-01", new int[] {18});
+        lowVotes.seedIdx.add(0); lowVotes.seedRank.add(0);
+        ForYou.Cand lowScore = fyCand("movie", 11, "Low Score", "Low Score", 5.5, 500, "2024-01-01", new int[] {18});
+        lowScore.seedIdx.add(0); lowScore.seedRank.add(0);
+        ForYou.Cand future = fyCand("movie", 12, "Future Film", "Future Film", 8.0, 500, "2027-06-01", new int[] {18});
+        future.seedIdx.add(0); future.seedRank.add(0);
+        ForYou.Cand noArt = fyCand("movie", 13, "No Art", "No Art", 8.0, 500, "2024-01-01", new int[] {18});
+        noArt.poster = ""; noArt.seedIdx.add(0); noArt.seedRank.add(0);
+        ForYou.Cand kidsCand = fyCand("movie", 14, "Kids Movie", "Kids Movie", 8.0, 500, "2024-01-01", new int[] {16, 10751});
+        kidsCand.seedIdx.add(0); kidsCand.seedRank.add(0);
+        ForYou.Cand localizedDup = fyCand("series", 15, "L'Ours", "The Bear", 8.2, 500, "2024-01-01", new int[] {18});
+        localizedDup.seedIdx.add(0); localizedDup.seedRank.add(0);
+        ForYou.Cand hiddenCand = fyCand("movie", 16, "Hidden Film", "Hidden Film", 8.2, 500, "2024-01-01", new int[] {18});
+        hiddenCand.seedIdx.add(0); hiddenCand.seedRank.add(0);
+
+        java.util.Set<String> exKeys = new java.util.HashSet<>(Arrays.asList("movie:16"));
+        java.util.Set<String> exTitles = new java.util.HashSet<>(Arrays.asList("the bear"));
+        List<ForYou.Cand> ranked = ForYou.Rank.select(seeds,
+                Arrays.asList(singleTop, agreed, fromWatched, fromLiked, lowVotes, lowScore, future, noArt, kidsCand, localizedDup, hiddenCand),
+                exKeys, exTitles, 20000L, "2026-12-07", 2026);
+
+        equal(4, ranked.size(), "filters drop low votes, low score, future, no art, kids, origTitle dup, hidden");
+        equal("series:1", ranked.get(0).key, "2-seed consensus outranks single rank-0 candidate");
+        truth(ranked.indexOf(fromLiked) < ranked.indexOf(fromWatched), "liked seed outranks watched seed at equal rank");
+        equal("Because you liked Severance", fromLiked.reason, "liked seed reason uses 'Because you liked'");
+        equal("Because you watched The Bear", fromWatched.reason, "watched seed reason uses 'Because you watched'");
+
+        // Kids filter allowed when >= half of seeds are kids
+        List<ForYou.Seed> kidsSeeds = Arrays.asList(
+                new ForYou.Seed("movie", 100, "Toy Story", true, true),
+                new ForYou.Seed("movie", 101, "Inside Out", true, true),
+                new ForYou.Seed("movie", 102, "Dune", true, false));
+        List<ForYou.Cand> kidsOk = ForYou.Rank.select(kidsSeeds, Arrays.asList(kidsCand),
+                new java.util.HashSet<>(), new java.util.HashSet<>(), 20000L, "2026-12-07", 2026);
+        equal(1, kidsOk.size(), "kids candidate allowed when majority of seeds are kids");
+
+        // Diversity cap: max 3 per seed before overflow
+        List<ForYou.Cand> divCands = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            ForYou.Cand c = fyCand("movie", 200 + i, "S0-" + i, "S0-" + i, 8.5 - i * 0.1, 400, "2024-01-01", new int[] {18});
+            c.seedIdx.add(0); c.seedRank.add(i);
+            divCands.add(c);
+        }
+        ForYou.Cand s1 = fyCand("movie", 300, "S1-0", "S1-0", 7.0, 200, "2020-01-01", new int[] {18});
+        s1.seedIdx.add(1); s1.seedRank.add(8);
+        divCands.add(s1);
+        List<ForYou.Cand> divRanked = ForYou.Rank.select(seeds, divCands,
+                new java.util.HashSet<>(), new java.util.HashSet<>(), 20000L, "2026-12-07", 2026);
+        equal("movie:300", divRanked.get(3).key, "diversity caps 3 per seed before 4th from same seed");
+
+        // Jitter deterministic within day, changes across days, bounded [0, 0.08)
+        double j1 = ForYou.Rank.dailyJitter("movie:603", 20000L);
+        double j2 = ForYou.Rank.dailyJitter("movie:603", 20000L);
+        double j3 = ForYou.Rank.dailyJitter("movie:603", 20001L);
+        truth(j1 == j2 && j1 >= 0.0 && j1 < 0.08, "daily jitter stable within day and < 0.08");
+        truth(j1 != j3, "daily jitter shifts on next day");
+
+        // Signature sensitivity
+        String sig1 = ForYou.Rank.signature(seeds, "en-US", "", 20000L);
+        truth(!sig1.equals(ForYou.Rank.signature(seeds, "fr-FR", "", 20000L)), "signature changes with language");
+        truth(!sig1.equals(ForYou.Rank.signature(seeds, "en-US", "movie:16=100|Hidden", 20000L)), "signature changes with hidden list");
+        truth(!sig1.equals(ForYou.Rank.signature(seeds, "en-US", "", 20001L)), "signature changes with dayIndex");
+
+        // Hidden storage round-trip preserves title for future Gemini negative examples
+        java.util.Map<String, ForYou.HiddenEntry> hm = new java.util.LinkedHashMap<>();
+        hm.put("series:99", new ForYou.HiddenEntry("series:99", 55555L, "Emily in Paris"));
+        java.util.Map<String, ForYou.HiddenEntry> hm2 = ForYou.Rank.parseHidden(ForYou.Rank.formatHidden(hm));
+        truth(hm2.containsKey("series:99") && "Emily in Paris".equals(hm2.get("series:99").title) && hm2.get("series:99").at == 55555L,
+                "ForYou hidden entry round-trips timestamp and title");
+    }
+
+    /** "My playlist": M3U parsing, the compact cache, XMLTV matching/windowing and the guide cache (no device). */
+    private static void playlistChecks() throws Exception {
+        String m3u = "﻿#EXTM3U x-tvg-url=\"https://guide.example/epg.xml.gz,https://other.example/e.xml\"\r\n"
+                + "#EXTINF:-1 tvg-id=\"One.be@SD\" tvg-name=\"One\" tvg-logo=\"https://logo.example/one.png\" group-title=\"News, Weather\",One (1080p)\r\n"
+                + "#EXTVLCOPT:http-user-agent=TestAgent/1.0\r\n"
+                + "#EXTVLCOPT:http-referrer=https://ref.example/\r\n"
+                + "https://cdn.example/one/master.m3u8\r\n"
+                + "#EXTINF:-1 tvg-id=\"One.be@SD\" tvg-name=\"One\" group-title=\"News, Weather\",One (1080p)\r\n"
+                + "https://backup.example/one.m3u8\r\n"
+                + "\r\n"
+                + "#EXTINF:0,Second Channel\r\n"
+                + "#EXTGRP:Sports\r\n"
+                + "http://iptv.example:8080/live/u/p/2.ts|User-Agent=Pipe%20Agent&Referer=https%3A%2F%2Fp.example%2F&Origin=https%3A%2F%2Fo.example\r\n"
+                + "#EXTINF:-1 tvg-id=\"\" group-title='Kids' tvg-logo=\"\" http-user-agent=\"AttrAgent\",Cartoons\r\n"
+                + "https://cdn.example/kids.m3u8\r\n"
+                + "#EXTINF:-1 group-title=\"Films\",Some Film (2020)\r\n"
+                + "http://iptv.example:8080/movie/u/p/99.mkv\r\n"
+                + "#EXTINF:-1 group-title=\"Series\",Some Show S01E01\r\n"
+                + "http://iptv.example:8080/series/u/p/100.mkv\r\n"
+                + "#EXTINF:-1 tvg-id=\"Other.uk\",One (1080p)\r\n"
+                + "https://cdn.example/other-one.m3u8\r\n"
+                + "#EXTINF:-1,Multicast\r\n"
+                + "udp://239.0.0.1:1234\r\n"
+                + "https://cdn.example/bare.m3u8\r\n";
+        PlaylistParser.Result r = PlaylistParser.parseM3u(reader(m3u));
+        equal("https://guide.example/epg.xml.gz", r.tvgUrl, "x-tvg-url header gives the first guide link");
+        equal(5, r.channels.size(), "live channels kept, duplicates merged");
+        equal(2, r.skippedVod, "films and series left out");
+        equal(1, r.skippedOther, "unplayable scheme left out");
+        truth(!r.notPlaylist && !r.hlsStream && !r.truncated, "a normal list isn't flagged");
+        PlaylistParser.Entry one = r.channels.get(0);
+        equal("One (1080p)", one.id, "first channel id is its name");
+        equal("One.be@SD", one.tvgId, "tvg-id read");
+        equal("One", one.tvgName, "tvg-name read");
+        equal("https://logo.example/one.png", one.logo, "tvg-logo read");
+        equal("News, Weather", one.group, "quoted comma stays inside group-title");
+        equal(2, one.streams.size(), "same channel twice becomes two links");
+        equal("TestAgent/1.0", one.streams.get(0).ua, "#EXTVLCOPT user agent");
+        equal("https://ref.example/", one.streams.get(0).ref, "#EXTVLCOPT referrer");
+        equal(null, one.streams.get(1).ua, "options don't leak into the next entry");
+        PlaylistParser.Entry second = r.channels.get(1);
+        equal("Sports", second.group, "#EXTGRP is the group when group-title is missing");
+        equal("http://iptv.example:8080/live/u/p/2.ts", second.streams.get(0).url, "pipe headers are cut off the link");
+        equal("Pipe Agent", second.streams.get(0).ua, "pipe User-Agent decoded");
+        equal("https://p.example/", second.streams.get(0).ref, "pipe Referer decoded");
+        equal("https://o.example", second.streams.get(0).extra.get("Origin"), "other pipe headers kept");
+        PlaylistParser.Entry kids = r.channels.get(2);
+        equal("Kids", kids.group, "single-quoted attribute");
+        equal(null, kids.logo, "empty logo is no logo");
+        equal("AttrAgent", kids.streams.get(0).ua, "http-user-agent attribute");
+        equal("One (1080p) #2", r.channels.get(3).id, "same name, different tvg-id stays a separate channel");
+        equal("Channel 5", r.channels.get(4).name, "a bare link gets a name");
+        equal(Arrays.asList("g:General", "g:Music"), Arrays.asList(GuideActivity.groupCats("General;Music; ;Music")), "iptv-org style groups split into categories");
+        equal(0, GuideActivity.groupCats("").length, "no group, no category");
+        equal("L1 TV", GuideActivity.clean("L1 TV (720p) [Not 24/7]"), "playlist names lose iptv-org tags whatever their case");
+        equal("NPO 1 HD", GuideActivity.clean("NPO 1 HD (720p) [Geo-blocked]"), "geo-blocked tag is dropped");
+
+        // compact cache round trip
+        java.io.StringWriter sw = new java.io.StringWriter();
+        PlaylistParser.writeM3u(r, sw);
+        PlaylistParser.Result back = PlaylistParser.parseM3u(reader(sw.toString()));
+        equal(r.tvgUrl, back.tvgUrl, "cache keeps the guide link");
+        equal(r.channels.size(), back.channels.size(), "cache keeps every channel");
+        for (int i = 0; i < r.channels.size(); i++) {
+            PlaylistParser.Entry a = r.channels.get(i), b = back.channels.get(i);
+            equal(a.id, b.id, "cache keeps channel id " + i);
+            equal(a.group, b.group, "cache keeps group " + i);
+            equal(a.logo, b.logo, "cache keeps logo " + i);
+            equal(PlaylistParser.guideKey(a), PlaylistParser.guideKey(b), "cache keeps guide key " + i);
+            equal(a.streams.size(), b.streams.size(), "cache keeps links " + i);
+            for (int k = 0; k < a.streams.size(); k++) {
+                equal(a.streams.get(k).url, b.streams.get(k).url, "cache keeps link " + i + "/" + k);
+                equal(a.streams.get(k).ua, b.streams.get(k).ua, "cache keeps user agent " + i + "/" + k);
+                equal(a.streams.get(k).ref, b.streams.get(k).ref, "cache keeps referrer " + i + "/" + k);
+                equal(a.streams.get(k).extra, b.streams.get(k).extra, "cache keeps headers " + i + "/" + k);
+            }
+        }
+
+        // not a channel list
+        truth(PlaylistParser.parseM3u(reader("<!DOCTYPE html><html><body>Login</body></html>")).notPlaylist, "an HTML page isn't a playlist");
+        truth(PlaylistParser.parseM3u(reader("{\"user_info\":{}}")).notPlaylist, "JSON isn't a playlist");
+        truth(PlaylistParser.parseM3u(reader("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlow.m3u8\n")).hlsStream, "an HLS master is a single stream");
+        truth(PlaylistParser.parseM3u(reader("#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nseg1.ts\n")).hlsStream, "an HLS media playlist is a single stream");
+        equal(0, PlaylistParser.parseM3u(reader("#EXTM3U\n")).channels.size(), "an empty list has no channels");
+        java.util.Map<String, String> at = new java.util.HashMap<>();
+        equal("Name, with comma", PlaylistParser.parseExtinf("#EXTINF:-1 tvg-name=\"A, B\",Name, with comma", at), "name keeps its own commas");
+        equal("A, B", at.get("tvg-name"), "quoted value keeps its comma");
+        truth(PlaylistParser.isVod("http://h:8080/series/u/p/1.mp4") && PlaylistParser.isVod("http://h:8080/movie/u/p/2.ts")
+                && PlaylistParser.isVod("https://h/x/film.mkv?token=1"), "VOD links recognised");
+        truth(!PlaylistParser.isVod("http://h:8080/live/u/p/1.ts") && !PlaylistParser.isVod("http://h:8080/u/p/123"), "live links aren't VOD");
+        truth(!PlaylistParser.isVod("https://cdn.example/play/live_a.flv") && !PlaylistParser.isVod("https://h.example:4433/c7827.mp4"),
+                "live HTTP-FLV and live MP4 channels aren't VOD");
+
+        // stream probing: free lists always, your playlist only for HLS manifests (one-connection / one-time-token providers)
+        truth(PlaylistParser.looksHls("https://cdn.example/one/master.m3u8?token=abc") && PlaylistParser.looksHls("http://h:8080/live/u/p/1.M3U8"),
+                "HLS manifest links recognised");
+        truth(!PlaylistParser.looksHls("http://h:8080/live/u/p/1.ts") && !PlaylistParser.looksHls("http://h:8080/u/p/123")
+                && !PlaylistParser.looksHls("https://h/x.mp4?f=.m3u8") && !PlaylistParser.looksHls(null), "raw video and Xtream links aren't HLS");
+        truth(GuideActivity.shouldProbe("nl", "http://h/x.ts"), "free-list links are still checked for variants");
+        truth(!GuideActivity.shouldProbe(Playlist.CC, "http://h:8080/live/u/p/1.ts"), "playlist .ts links go straight to the player");
+        truth(!GuideActivity.shouldProbe(Playlist.CC, "http://h:8080/u/p/123"), "playlist Xtream links go straight to the player");
+        truth(GuideActivity.shouldProbe(Playlist.CC, "https://cdn.example/one/master.m3u8"), "playlist HLS links still get the sharpest variant");
+
+        // gzip and size cap
+        java.io.ByteArrayOutputStream gz = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.GZIPOutputStream z = new java.util.zip.GZIPOutputStream(gz)) { z.write(m3u.getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
+        java.io.InputStream un = PlaylistParser.maybeGunzip(new java.io.ByteArrayInputStream(gz.toByteArray()));
+        equal(5, PlaylistParser.parseM3u(new java.io.BufferedReader(new java.io.InputStreamReader(un, java.nio.charset.StandardCharsets.UTF_8))).channels.size(), "gzipped playlist unwrapped");
+        java.io.InputStream plain = PlaylistParser.maybeGunzip(new java.io.ByteArrayInputStream("#EXTM3U\n".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        equal('#', (char) plain.read(), "plain text passes through");
+        boolean capped = false;
+        try (java.io.InputStream cs = new PlaylistParser.Capped(new java.io.ByteArrayInputStream(new byte[100]), 10)) {
+            byte[] buf = new byte[64];
+            while (cs.read(buf, 0, buf.length) > 0) { /* drain */ }
+        } catch (java.io.IOException e) { capped = "too large".equals(e.getMessage()); }
+        truth(capped, "endless or huge downloads stop at the cap");
+
+        // links
+        equal("", PlaylistParser.normalizeUrl("  "), "blank link stays blank");
+        equal("https://example.com/list.m3u", PlaylistParser.normalizeUrl("example.com/list.m3u"), "bare host gets https");
+        equal("http://h.example:8080/get.php?u=a&p=b&type=m3u_plus", PlaylistParser.normalizeUrl(" http://h.example:8080/get.php?u=a&p=b&type=m3u_plus "), "http kept for IPTV providers");
+        equal(null, PlaylistParser.normalizeUrl("ftp://h.example/x.m3u"), "other schemes refused");
+        equal(null, PlaylistParser.normalizeUrl("javascript:alert(1)"), "script links refused");
+        equal(null, PlaylistParser.normalizeUrl("http://h.example/a b.m3u"), "spaces refused");
+        equal(16, PlaylistParser.fingerprint("http://h/x?p=secret").length(), "fingerprint is short");
+        truth(!PlaylistParser.fingerprint("http://h/x?p=secret").contains("secret"), "fingerprint doesn't contain the link");
+        truth(!PlaylistParser.fingerprint("a").equals(PlaylistParser.fingerprint("b")), "fingerprints differ per link");
+
+        // XMLTV times
+        equal(java.time.OffsetDateTime.of(2026, 12, 7, 18, 30, 0, 0, java.time.ZoneOffset.ofHours(1)).toEpochSecond(),
+                PlaylistParser.xmltvTime("20261207183000 +0100"), "XMLTV time with offset");
+        equal(java.time.OffsetDateTime.of(2026, 12, 7, 18, 30, 0, 0, java.time.ZoneOffset.ofHours(-5)).toEpochSecond(),
+                PlaylistParser.xmltvTime("202612071830 -05:00"), "XMLTV time without seconds, colon offset");
+        equal(java.time.OffsetDateTime.of(2026, 2, 28, 23, 59, 59, 0, java.time.ZoneOffset.UTC).toEpochSecond(),
+                PlaylistParser.xmltvTime("20260228235959"), "XMLTV time without zone is UTC");
+        equal(-1L, PlaylistParser.xmltvTime("20261307000000 +0000"), "bad month refused");
+        equal(-1L, PlaylistParser.xmltvTime("soon"), "garbage refused");
+        equal("vrt1", PlaylistParser.normName("BE: VRT 1 HD (1080p)"), "name match ignores prefix, quality and tags");
+        equal("een", PlaylistParser.normName("Één"), "name match ignores accents");
+
+        // XMLTV streaming: id match (with @feed), name match, window, filled stop, other channels dropped
+        long from = java.time.OffsetDateTime.of(2026, 12, 7, 18, 0, 0, 0, java.time.ZoneOffset.UTC).toEpochSecond();
+        long to = from + 30 * 3600;
+        StringBuilder longDesc = new StringBuilder();
+        for (int i = 0; i < 50; i++) longDesc.append("long words ");
+        String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE tv SYSTEM \"xmltv.dtd\">\n<tv>"
+                + "<channel id=\"One.be\"><display-name>One</display-name></channel>"
+                + "<channel id=\"one.dup\"><display-name>One</display-name></channel>"
+                + "<channel id=\"cartoons.xx\"><display-name lang=\"en\">Cartoons HD</display-name></channel>"
+                + "<channel id=\"unrelated\"><display-name>Nope</display-name></channel>"
+                + "<programme start=\"20261207160000 +0000\" stop=\"20261207170000 +0000\" channel=\"One.be\"><title>Old</title></programme>"
+                + "<programme start=\"20261207183000 +0100\" stop=\"20261207193000 +0100\" channel=\"One.be\"><title lang=\"en\">News at Six &amp; More</title>"
+                + "<title lang=\"fr\">Infos</title><sub-title>Part 1</sub-title><desc><![CDATA[Today's <b>news</b>.]]></desc><category>News</category>"
+                + "<icon src=\"https://img.example/n.jpg\"/></programme>"
+                + "<programme start=\"20261207183000 +0000\" stop=\"20261207190000 +0000\" channel=\"One.be\"><title>Next</title><desc>" + longDesc + "</desc></programme>"
+                + "<programme start=\"20261207183000 +0000\" stop=\"20261207184500 +0000\" channel=\"one.dup\"><title>Dup</title></programme>"
+                + "<programme start=\"20261209010000 +0000\" stop=\"20261209020000 +0000\" channel=\"One.be\"><title>Too far</title></programme>"
+                + "<programme start=\"20261207170000 +0000\" channel=\"cartoons.xx\"><title>Toons A</title></programme>"
+                + "<programme start=\"20261207181500 +0000\" stop=\"20261207190000 +0000\" channel=\"cartoons.xx\"><title>Toons B</title></programme>"
+                + "<programme start=\"20261207180000 +0000\" stop=\"20261207190000 +0000\" channel=\"unrelated\"><title>Nope</title></programme>"
+                + "</tv>";
+        java.util.Map<String, List<PlaylistParser.Prog>> g = PlaylistParser.parseXmltv(stax(xml), PlaylistParser.want(r.channels), from, to);
+        List<PlaylistParser.Prog> ones = g.get(PlaylistParser.guideKey(one));
+        truth(ones != null, "tvg-id with @feed matches the guide's plain id");
+        equal(2, ones.size(), "ended, too-far and duplicate-feed programmes dropped");
+        equal("News at Six & More", ones.get(0).t, "entities decoded, first title kept");
+        equal(from - 1800, ones.get(0).s, "start converted from +0100");
+        equal("Part 1", ones.get(0).sub, "sub-title kept");
+        equal("Today's <b>news</b>.", ones.get(0).desc, "CDATA description kept");
+        equal("News", ones.get(0).cat, "category kept");
+        equal("https://img.example/n.jpg", ones.get(0).icon, "icon kept");
+        equal("Next", ones.get(1).t, "next programme kept");
+        equal(PlaylistParser.MAX_DESC, ones.get(1).desc.length(), "long description shortened");
+        List<PlaylistParser.Prog> toons = g.get(PlaylistParser.guideKey(kids));
+        truth(toons != null && toons.size() == 2, "channel without tvg-id matches on display name");
+        equal(toons.get(1).s, toons.get(0).e, "missing stop time filled from the next programme");
+        equal(2, g.size(), "channels outside the playlist are dropped");
+        equal(null, g.get(PlaylistParser.guideKey(r.channels.get(3))), "a different tvg-id doesn't borrow a name match");
+
+        // guide cache round trip, now-only reading and expiry
+        java.io.StringWriter gw = new java.io.StringWriter();
+        PlaylistParser.writeGuide(g, gw);
+        java.util.Map<String, List<PlaylistParser.Prog>> gb = PlaylistParser.readGuide(reader(gw.toString()), from, false);
+        equal(2, gb.size(), "guide cache keeps channels");
+        equal(ones.get(0).t, gb.get(PlaylistParser.guideKey(one)).get(0).t, "guide cache keeps titles");
+        equal(ones.get(0).desc, gb.get(PlaylistParser.guideKey(one)).get(0).desc, "guide cache keeps descriptions");
+        equal(ones.get(1).e, gb.get(PlaylistParser.guideKey(one)).get(1).e, "guide cache keeps times");
+        equal(1, PlaylistParser.readGuide(reader(gw.toString()), ones.get(0).e, false).get(PlaylistParser.guideKey(one)).size(), "ended programmes drop out of the cache");
+        PlaylistParser.Prog tab = new PlaylistParser.Prog();
+        tab.s = 1; tab.e = to; tab.t = "A\tB\nC";
+        java.util.Map<String, List<PlaylistParser.Prog>> tg = new java.util.HashMap<>();
+        tg.put("i:x", new ArrayList<>(Arrays.asList(tab, tab, tab)));
+        java.io.StringWriter tw = new java.io.StringWriter();
+        PlaylistParser.writeGuide(tg, tw);
+        java.util.Map<String, List<PlaylistParser.Prog>> tb = PlaylistParser.readGuide(reader(tw.toString()), 0, true);
+        equal("A B C", tb.get("i:x").get(0).t, "tabs and newlines can't break the cache");
+        equal(2, tb.get("i:x").size(), "home screen reads only now and next");
+        equal(0, PlaylistParser.readGuide(reader("not a guide\n"), 0, false).size(), "foreign file ignored");
+    }
+
+    private static java.io.BufferedReader reader(String s) {
+        return new java.io.BufferedReader(new java.io.StringReader(s));
+    }
+
+    /** The JDK's StAX parser behind the XmlPullParser interface, standing in for Android's parser on the host. */
+    private static org.xmlpull.v1.XmlPullParser stax(String xml) throws Exception {
+        javax.xml.stream.XMLInputFactory f = javax.xml.stream.XMLInputFactory.newInstance();
+        f.setProperty(javax.xml.stream.XMLInputFactory.SUPPORT_DTD, false);
+        f.setProperty(javax.xml.stream.XMLInputFactory.IS_COALESCING, true);
+        final javax.xml.stream.XMLStreamReader x = f.createXMLStreamReader(new java.io.StringReader(xml));
+        final int[] ev = {org.xmlpull.v1.XmlPullParser.START_DOCUMENT};
+        return (org.xmlpull.v1.XmlPullParser) java.lang.reflect.Proxy.newProxyInstance(RefreshRegression.class.getClassLoader(),
+                new Class<?>[] {org.xmlpull.v1.XmlPullParser.class}, (proxy, m, args) -> {
+                    switch (m.getName()) {
+                        case "getEventType": return ev[0];
+                        case "getName": return x.getLocalName();
+                        case "getText": return x.getText();
+                        case "getAttributeValue": return x.getAttributeValue(null, (String) args[1]);
+                        case "next":
+                            while (true) {
+                                if (!x.hasNext()) return ev[0] = org.xmlpull.v1.XmlPullParser.END_DOCUMENT;
+                                switch (x.next()) {
+                                    case javax.xml.stream.XMLStreamConstants.START_ELEMENT: return ev[0] = org.xmlpull.v1.XmlPullParser.START_TAG;
+                                    case javax.xml.stream.XMLStreamConstants.END_ELEMENT: return ev[0] = org.xmlpull.v1.XmlPullParser.END_TAG;
+                                    case javax.xml.stream.XMLStreamConstants.CHARACTERS:
+                                    case javax.xml.stream.XMLStreamConstants.CDATA:
+                                    case javax.xml.stream.XMLStreamConstants.SPACE: return ev[0] = org.xmlpull.v1.XmlPullParser.TEXT;
+                                    case javax.xml.stream.XMLStreamConstants.END_DOCUMENT: return ev[0] = org.xmlpull.v1.XmlPullParser.END_DOCUMENT;
+                                    default: break;
+                                }
+                            }
+                        default: throw new UnsupportedOperationException(m.getName());
+                    }
+                });
+    }
+
+    private static ForYou.Cand fyCand(String type, long id, String title, String orig, double vote, int votes, String date, int[] genres) {
+        ForYou.Cand c = new ForYou.Cand(type, id);
+        c.title = title;
+        c.origTitle = orig;
+        c.poster = "https://image.tmdb.org/t/p/original/test.jpg";
+        c.thumb = "https://image.tmdb.org/t/p/w780/test.jpg";
+        c.vote = vote;
+        c.voteCount = votes;
+        c.date = date;
+        c.year = date.substring(0, 4);
+        c.genres = genres;
+        return c;
     }
 
     private static void selected(HomeActivity home, Nuvio.Item expected, String message) throws Exception {

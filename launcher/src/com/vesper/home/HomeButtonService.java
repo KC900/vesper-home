@@ -2,6 +2,7 @@ package com.vesper.home;
 
 import android.accessibilityservice.AccessibilityService;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Handler;
@@ -19,7 +20,8 @@ import android.view.accessibility.AccessibilityEvent;
  *
  * Home button: opens Vesper. Two quick presses open recent apps and holding it opens All apps, as on the
  * stock home screen (Android only does that itself when it gets the key, and here it never does). If the
- * stock home screen still comes up some other way (a system dialog, an update), Vesper is put back in front.
+ * stock home screen still comes up some other way (a system dialog), Vesper is put back in front. An update
+ * of Vesper itself is caught when this service starts again (see onServiceConnected).
  *
  * Netflix button: NVIDIA's system handles it before any app sees it. It starts Netflix, or, when Netflix
  * is switched off (Settings > Device & Live TV > Disable Netflix button, or mac/netflix-off.command), opens
@@ -56,8 +58,37 @@ public class HomeButtonService extends AccessibilityService {
         openVesper(true);
     };
 
+    /** Where Home notes whether it is on screen (its own small file, so Home's settings listener never sees it). */
+    private static final String STATE = "home_state", K_IN_FRONT = "home_in_front";
+    /** How soon after an update this service must be back for it to count as "the update just stopped Home". */
+    static final long REOPEN_WINDOW_MS = 30_000;
+
+    /** Called by Home from onResume (true) and onPause (false). An update stops Vesper without an onPause. */
+    static void noteHomeInFront(Context c, boolean inFront) {
+        c.getSharedPreferences(STATE, Context.MODE_PRIVATE).edit().putBoolean(K_IN_FRONT, inFront).apply();
+    }
+
+    /** Home was on screen when Vesper was updated, and that update was just now. */
+    static boolean reopenAfterUpdate(boolean homeWasInFront, long updatedAtMs, long nowMs) {
+        long since = nowMs - updatedAtMs;
+        return homeWasInFront && since >= 0 && since < REOPEN_WINDOW_MS;
+    }
+
     @Override protected void onServiceConnected() {
         android.util.Log.i(TAG, "connected");
+        // An update stops Vesper, and Android puts its own home screen in front about a second before this
+        // service is running again, so the "stock home came up" event below is missed and the TV stays there.
+        // If Home was on screen when the update came, put it back.
+        try {
+            boolean wasInFront = getSharedPreferences(STATE, MODE_PRIVATE).getBoolean(K_IN_FRONT, false);
+            long updatedAt = getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime;
+            if (reopenAfterUpdate(wasInFront, updatedAt, System.currentTimeMillis())) {
+                android.util.Log.i(TAG, "updated while Home was on screen: back to Home");
+                openVesper();
+            }
+        } catch (Throwable ignored) {
+            // Never take the service down over this; the next Home press still brings Vesper.
+        }
     }
 
     @Override public void onDestroy() {
