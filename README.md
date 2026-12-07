@@ -10,7 +10,7 @@ Full-screen artwork, frosted-glass controls, a small dock for your own apps, and
 ![Android TV 8+](https://img.shields.io/badge/Android_TV-8%2B-3a7d44)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-4a4f5a)](LICENSE)
 
-[What's new in v1.3.1](CHANGELOG.md) · [Install](#install) · [Screenshots](#screenshots) · [Privacy](#privacy)
+[What's new in v1.3.2](CHANGELOG.md) · [Install](#install) · [Screenshots](#screenshots) · [Privacy](#privacy)
 
 <img src="screenshots/v4-home.png" alt="Vesper Home: the full-screen spotlight with the dock" width="100%">
 

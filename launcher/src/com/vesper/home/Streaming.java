@@ -1116,6 +1116,8 @@ final class Streaming {
     static boolean openIn(Context c, Nuvio.Item it, String pkg) {
         if (it == null) return false;
         final String target = TextUtils.isEmpty(pkg) ? U.playerPkg(c) : pkg;
+        // Populate discovered Nuvio/Stremio sets on cold start if a saved custom fork package isn't a known prefix.
+        if (!U.isNuvioPkg(target) && !U.isStremioPkg(target)) U.installedPlayerPkgs(c);
         if (U.isStremioPkg(target)) {
             if (!TextUtils.isEmpty(it.imdbId) && it.imdbId.startsWith("tt")) {
                 return launchStremio(c, target, it.type, it.imdbId);

@@ -127,6 +127,11 @@ final class U {
         static boolean isStremio(String pkg) {
             return pkg != null && (pkg.equals("com.stremio.one") || pkg.equals("com.stremio.android") || pkg.startsWith("com.stremio."));
         }
+        /** True when a stremio:// intent handler is actually Stremio (Nuvio also handles stremio:// for addon installs). */
+        static boolean acceptStremioHandler(String pkg, Set<String> nuvioPkgs) {
+            if (pkg == null || pkg.isEmpty() || "com.vesper.home".equals(pkg)) return false;
+            return !matches(pkg) && (nuvioPkgs == null || !nuvioPkgs.contains(pkg));
+        }
         static String fallbackLabel(String pkg) {
             if ("com.nuvio.tv.test".equals(pkg)) return "Nuvio Arc";
             if ("com.nuvio.tv.ke".equals(pkg)) return "Nuvio KE";
@@ -196,8 +201,10 @@ final class U {
 
     static void clearNuvioCache() { resolvedNuvio = null; resolvedPlayer = null; }
 
-    /** Every installed Stremio app / fork (known packages and any stremio:// intent handler). */
+    /** Every installed Stremio app / fork (known packages and any stremio:// intent handler, excluding Nuvio). */
     static List<String> installedStremioPkgs(Context c) {
+        // Nuvio registers stremio:// for addon installs; discover Nuvio first so no Nuvio build is misclassified as Stremio.
+        if (discoveredNuvio.isEmpty()) installedNuvioPkgs(c);
         PackageManager pm = c.getPackageManager();
         LinkedHashSet<String> found = new LinkedHashSet<>();
         for (String pkg : KNOWN_STREMIO) if (isInstalled(pm, pkg)) found.add(pkg);
@@ -206,7 +213,7 @@ final class U {
             for (ResolveInfo ri : pm.queryIntentActivities(probe, 0)) {
                 if (ri.activityInfo != null && ri.activityInfo.packageName != null) {
                     String p = ri.activityInfo.packageName;
-                    if (!"com.vesper.home".equals(p)) found.add(p);
+                    if (Forks.acceptStremioHandler(p, discoveredNuvio)) found.add(p);
                 }
             }
         } catch (Throwable ignored) {}
@@ -223,7 +230,8 @@ final class U {
     }
 
     static boolean isStremioPkg(String pkg) {
-        return Forks.isStremio(pkg) || (pkg != null && discoveredStremio.contains(pkg));
+        if (pkg == null || isNuvioPkg(pkg)) return false;
+        return Forks.isStremio(pkg) || discoveredStremio.contains(pkg);
     }
 
     /** Preferred playback app for "Open in …": respects user override, else first installed Nuvio or Stremio. */

@@ -7,6 +7,7 @@ What changed in each release of **Vesper Home** (`com.vesper.home`).
 
 | Version | Date | In short |
 |---|---|---|
+| [v1.3.2](#v132) | 7 Dec 2026 | Fix tapping Open sending Nuvio to its home screen instead of the title page |
 | [v1.3.1](#v131) | 7 Dec 2026 | A tidier Home, an easier-to-read TV guide, a more reliable My playlist |
 | [v1.3.0](#v130) | 7 Dec 2026 | Bring your own playlist, For you picks |
 | [v1.2.1](#v121) | 7 Dec 2026 | The app icon opens Home |
@@ -18,6 +19,12 @@ What changed in each release of **Vesper Home** (`com.vesper.home`).
 | [v1.0.0](#v100) | 3 Dec 2026 | First release |
 
 ---
+
+## v1.3.2
+
+*7 December 2026*
+
+- **Open goes straight to the title page in Nuvio again:** Nuvio registers the `stremio://` scheme for installing Stremio add-ons, which caused Vesper's player detection (added in v1.2.0) to misclassify Nuvio and Nuvio Arc as Stremio and send `stremio:///detail/…` links instead of `nuvio://tmdb/…` links. Nuvio builds are now excluded from Stremio detection, and saved custom Nuvio forks are discovered reliably after a cold start.
 
 ## v1.3.1
 

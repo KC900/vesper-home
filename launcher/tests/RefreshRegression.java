@@ -120,7 +120,20 @@ public final class RefreshRegression {
         playlistChecks();
         homeAfterUpdateChecks();
         logoFitChecks();
+        nuvioDeepLinkChecks();
         System.out.println("PASS: " + checks + " refresh regression checks");
+    }
+
+    /** Nuvio registers stremio:// for addon installs; it must never be misclassified as Stremio. */
+    private static void nuvioDeepLinkChecks() {
+        java.util.Set<String> nuvios = new java.util.HashSet<>(Arrays.asList("com.nuvio.tv.test", "com.nuvio.app", "org.example.customnuvio"));
+        truth(!U.Forks.acceptStremioHandler("com.nuvio.tv.test", nuvios), "Nuvio Arc is never classified as Stremio");
+        truth(!U.Forks.acceptStremioHandler("com.nuvio.app", nuvios), "Official Nuvio (com.nuvio.app) is never classified as Stremio");
+        truth(!U.Forks.acceptStremioHandler("com.nuvio.tv", nuvios), "com.nuvio.tv is never classified as Stremio");
+        truth(!U.Forks.acceptStremioHandler("org.example.customnuvio", nuvios), "custom nuvio:// fork is never classified as Stremio");
+        truth(!U.Forks.acceptStremioHandler("com.vesper.home", nuvios), "Vesper itself is excluded");
+        truth(U.Forks.acceptStremioHandler("com.stremio.one", nuvios), "Stremio is still accepted as Stremio");
+        truth(U.Forks.acceptStremioHandler("org.example.stremiofork", nuvios), "non-Nuvio stremio:// fork is still accepted");
     }
 
     /** Updating Vesper while Home is on screen used to leave the TV on the stock Android TV home. */
