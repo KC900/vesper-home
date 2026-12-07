@@ -5,6 +5,9 @@ Every release is published under the permanent [`latest`](https://github.com/KC9
 
 ---
 
+## v1.2.1 — 2026-12-07
+- **Fix sideload / Downloader launch entry:** opening Vesper Home from Downloader or the Android TV apps row now launches straight into the **Vesper Home** launcher (`HomeActivity`) instead of only opening the Settings drawer.
+
 ## v1.2.0 — 2026-12-06
 - **Content region** (**Settings → Home & Discovery → Content region**): pick `Auto` (from TV locale) or a country preset so streaming service catalogs and releases match your region. Services unavailable locally (e.g. Hulu, Peacock, Starz, Tubi) automatically fall back to their home catalog with a subtle badge on the service page.
 - **Content language** (**Settings → Home & Discovery → Content language**): localizes TMDB titles, descriptions, logos, trailers, and search across English, French, Spanish (ES/LATAM), Portuguese (BR/PT), Dutch, German, and Italian, with automatic English fallbacks when a translation is missing.

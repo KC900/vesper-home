@@ -216,7 +216,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
      *  Home next to the real one: hand over to the home screen and close, so only one Home ever runs. */
     private boolean strayCopy() {
         Intent i = getIntent();
-        if (i == null || i.hasCategory(Intent.CATEGORY_HOME) || i.hasCategory(Intent.CATEGORY_LAUNCHER)) return false;
+        if (i == null || i.hasCategory(Intent.CATEGORY_HOME) || i.hasCategory(Intent.CATEGORY_LAUNCHER)
+                || i.hasCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)) return false;
         try {
             Intent home = homeIntent(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             if (i.getExtras() != null) home.putExtras(i.getExtras());
