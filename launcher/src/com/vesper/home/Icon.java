@@ -11,7 +11,7 @@ import android.view.View;
 final class Icon extends View {
     static final int WIFI = 1, WIFI_OFF = 2, ETHERNET = 3, HDMI = 4, GEAR = 5, SLIDERS = 6, WALL = 7,
             SEARCH = 8, PLAY = 9, INFO = 10, PREV = 11, NEXT = 12, EYE = 13, APPS = 14, CHECK = 15, NUVIO = 16,
-            SUN = 17, MOON = 18, CLOUD = 19, RAIN = 20, SHIELD = 21, SHIELD_OFF = 22, CHEVRON_DOWN = 23, GRID4 = 24, ORBIT = 25, MIC = 26, CLOSE = 27;
+            SUN = 17, MOON = 18, CLOUD = 19, RAIN = 20, SHIELD = 21, SHIELD_OFF = 22, CHEVRON_DOWN = 23, ORBIT = 25, MIC = 26, CLOSE = 27, GRID9 = 28;
 
     private int type;
     private int level = 4;
@@ -185,9 +185,8 @@ final class Icon extends View {
                 path.reset(); path.moveTo(6, 9); path.lineTo(12, 15); path.lineTo(18, 9);
                 c.drawPath(path, p);
                 break;
-            case GRID4:
-                c.drawCircle(7, 7, 2.2f, fill); c.drawCircle(17, 7, 2.2f, fill);
-                c.drawCircle(7, 17, 2.2f, fill); c.drawCircle(17, 17, 2.2f, fill);
+            case GRID9: // All apps: a 3x3 grid reads as "apps"; 2x2 looked like "::"
+                for (int gy = 0; gy < 3; gy++) for (int gx = 0; gx < 3; gx++) c.drawCircle(5 + gx * 7, 5 + gy * 7, 1.9f, fill);
                 break;
             case ORBIT:
                 c.drawCircle(12, 12, 4.2f, fill);

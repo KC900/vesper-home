@@ -104,6 +104,8 @@ public class GuideActivity extends Activity {
         final long startSec, endSec;
         /** "cc:id" of the channel on now, its stream links, and up to three other live channels as {name, logo}. */
         String chKey;
+        /** For a channel from your playlist: {@link Playlist#id} of that playlist, so Home can tell it was removed. */
+        String plId;
         JSONArray streams;
         final List<String[]> others = new ArrayList<>();
 
@@ -263,12 +265,16 @@ public class GuideActivity extends Activity {
         }
     }
 
-    /** "On now" from your playlist and its guide; null (Home shows the plain Live TV tile) when nothing has a listing. */
+    /**
+     * "On now" from your playlist and its guide; null (Home shows the plain Live TV tile) when nothing has a listing.
+     * Reads only what's saved: a day-old list or guide is downloaded on the playlist thread, for next time.
+     */
     private static LiveNow playlistOnNow(Context c, SharedPreferences p) {
-        PlaylistParser.Result r;
-        try { r = Playlist.channels(c, true); } catch (Playlist.Failure f) { return null; }
+        String plId = Playlist.id(c);
+        PlaylistParser.Result r = Playlist.cached(c);
+        Playlist.refreshLater(c);
+        if (r == null) return null;
         Map<String, List<PlaylistParser.Prog>> g = Playlist.guide(c, r, false, false, true);
-        Playlist.refreshGuideLater(c, r); // a big guide downloads on its own thread; Home picks it up next time
         if (g.isEmpty()) return null;
         String lastKey = p.getString(P_LAST, null);
         Set<String> favSet = p.getStringSet(P_FAV, Collections.emptySet());
@@ -305,11 +311,70 @@ public class GuideActivity extends Activity {
         LiveNow ln = new LiveNow(bestName, bestCur.t, bestCur.cat, bestNext != null ? bestNext.t : null,
                 others.isEmpty() ? null : TextUtils.join(", ", others), bestCur.s, bestCur.e);
         ln.chKey = Playlist.CC + ":" + best.id;
+        ln.plId = plId;
         JSONArray streams = new JSONArray();
         for (PlaylistParser.Stream s : best.streams) streams.put(streamJson(s));
         ln.streams = streams;
         for (String n : others) ln.others.add(new String[] {n, logos.get(n)});
         return ln;
+    }
+
+    // ------------------------------------------------------------------ logos
+
+    private static final Map<Bitmap, Boolean> DARK_LOGOS = new java.util.WeakHashMap<>();
+
+    /**
+     * A dark logo on a see-through background (a black wordmark, say), which would vanish on the guide's dark
+     * tiles. Colourful logos and logos on their own solid badge keep their colours.
+     */
+    static boolean darkLogo(Bitmap b) {
+        if (b == null) return false;
+        synchronized (DARK_LOGOS) {
+            Boolean k = DARK_LOGOS.get(b);
+            if (k != null) return k;
+        }
+        boolean dark = false;
+        try {
+            if (b.hasAlpha() && b.getWidth() >= 4 && b.getHeight() >= 4) {
+                int w = b.getWidth() - 1, h = b.getHeight() - 1, clear = 0, total = 0, n = 0;
+                long lum = 0;
+                for (int y = 0; y < 16; y++)
+                    for (int x = 0; x < 24; x++, total++) {
+                        int px = b.getPixel(x * w / 23, y * h / 15), a = px >>> 24;
+                        if (a <= 24) { clear++; continue; }
+                        if (a < 140) continue;
+                        lum += (((px >> 16) & 255) * 299 + ((px >> 8) & 255) * 587 + (px & 255) * 114) / 1000;
+                        n++;
+                    }
+                dark = clear >= total * 0.25f && n > 0 && lum / n < 72;
+            }
+        } catch (RuntimeException ignored) {
+            // a hardware bitmap can't be read: draw it as it is
+        }
+        synchronized (DARK_LOGOS) { DARK_LOGOS.put(b, dark); }
+        return dark;
+    }
+
+    /** Sets a logo on an image view, as a white silhouette when it is dark on a see-through background. */
+    static void showLogo(ImageView v, Bitmap b) {
+        v.setImageBitmap(b);
+        if (darkLogo(b)) v.setColorFilter(0xEBFFFFFF, android.graphics.PorterDuff.Mode.SRC_IN);
+        else v.clearColorFilter();
+    }
+
+    /** "Omroep Brabant" -> "OB", "Cartoons" -> "CA": stands in for a missing logo. */
+    static String monogram(String name) {
+        StringBuilder sb = new StringBuilder();
+        for (String w : (name == null ? "" : name).split("[^\\p{L}\\p{N}]+")) {
+            if (w.isEmpty()) continue;
+            sb.appendCodePoint(w.codePointAt(0));
+            if (sb.length() >= 2) break;
+        }
+        if (sb.length() == 1 && name != null) {
+            String w = name.replaceAll("[^\\p{L}\\p{N}]+", "");
+            if (w.length() > 1) sb.appendCodePoint(w.codePointAt(w.offsetByCodePoints(0, 1)));
+        }
+        return sb.toString().toUpperCase(Locale.getDefault());
     }
 
     // ------------------------------------------------------------------ data
@@ -365,6 +430,21 @@ public class GuideActivity extends Activity {
     private View bFill;
 
     private Ch playing; private int streamIdx;
+    private LinearLayout cover;
+    private View coverIcon;
+    private TextView statusSub;
+    /** The current link has shown its first frame. */
+    private boolean rendered;
+    private static final int COVER_NONE = 0, COVER_TUNING = 1, COVER_BUFFERING = 2, COVER_ERROR = 3, COVER_AUDIO = 4;
+    private MediaPlayer preparedMp;
+    private final Runnable audioCheck = () -> {
+        int h = -1;
+        try { if (preparedMp != null) h = preparedMp.getVideoHeight(); } catch (RuntimeException ignored) {}
+        if (rendered || playing == null || !video.isPlaying()) return;
+        if (h == 0) showCover(COVER_AUDIO, playing.name, "Audio only");
+        // a stream that never reports its first frame but plays with a picture: don't keep it covered
+        else if (h > 0) { rendered = true; showCover(COVER_NONE, null, null); }
+    };
     private String pendingCh;
     private boolean softPending; // last-watched channel: focus it only if the filters already show it
     private boolean pendingWatch; // Home's live preview: carry on full screen on that channel
@@ -396,7 +476,7 @@ public class GuideActivity extends Activity {
             String cc0 = firstCountry(this);
             country = TextUtils.isEmpty(cc0) ? "in" : cc0;
         }
-        srcF = prefs.getString(P_SRC_F, "working");
+        srcF = savedSrcF();
         loadFilters();
         build();
         handle(getIntent());
@@ -406,8 +486,33 @@ public class GuideActivity extends Activity {
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
+        if (playlistChanged()) reloadAfterPlaylistChange();
         handle(i);
         if (!all.isEmpty()) { applyGroup(); focusPending(); }
+    }
+
+    /** This screen stays alive in the background: the playlist it shows may have been removed or replaced since. */
+    private boolean playlistChanged() {
+        return Playlist.CC.equals(country) && !Playlist.id(this).equals(shownPlId);
+    }
+
+    private void reloadAfterPlaylistChange() {
+        stopVideo();
+        playing = null;
+        favs = new HashSet<>(prefs.getStringSet(P_FAV, new HashSet<>()));
+        if (!Playlist.configured(this)) {
+            // removed: back to the country it replaced (Remove put that back), else your Live TV addon's first one
+            String cc = prefs.getString(P_CC, null);
+            if (TextUtils.isEmpty(cc) || Playlist.CC.equals(cc)) cc = firstCountry(this);
+            country = TextUtils.isEmpty(cc) ? "in" : cc;
+        }
+        srcF = savedSrcF();
+        loadFilters();
+        all.clear(); rows.clear(); grid.setRows(rows);
+        iTitle.setText("Loading channels…"); iMeta.setText(""); iDesc.setText(""); iNext.setText(""); iChan.setText("");
+        iLogo.setImageDrawable(null);
+        updateChips();
+        load();
     }
 
     private void handle(Intent i) {
@@ -419,6 +524,8 @@ public class GuideActivity extends Activity {
             all.clear();
         }
         String cc = d.getQueryParameter("cc"), ch = d.getQueryParameter("ch");
+        // a channel from a playlist that was removed or replaced since Home picked it
+        if (Playlist.CC.equals(cc) && !Playlist.configured(this)) cc = null;
         if (cc != null && ch != null) {
             pendingCh = cc + ":" + ch; softPending = false;
             pendingWatch = "1".equals(d.getQueryParameter("play"));
@@ -434,13 +541,16 @@ public class GuideActivity extends Activity {
     protected void onStop() {
         super.onStop();
         stopVideo();
-        if (playing != null) prefs.edit().putString(P_LAST, playing.key()).apply();
+        boolean gone = playing != null && Playlist.CC.equals(playing.cc) && !Playlist.id(this).equals(shownPlId);
+        if (playing != null && !gone) prefs.edit().putString(P_LAST, playing.key()).apply();
     }
 
     @Override
     protected void onRestart() {
         super.onRestart();
         if (mode != GRID) setMode(GRID);
+        if (playlistChanged()) { reloadAfterPlaylistChange(); return; }
+        favs = new HashSet<>(prefs.getStringSet(P_FAV, new HashSet<>()));
         schedulePreview(600);
     }
 
@@ -451,6 +561,7 @@ public class GuideActivity extends Activity {
         U.MAIN.removeCallbacks(infoTask);
         U.MAIN.removeCallbacks(hideBanner);
         U.MAIN.removeCallbacks(tick);
+        U.MAIN.removeCallbacks(audioCheck);
     }
 
     // ------------------------------------------------------------------ layout
@@ -465,16 +576,37 @@ public class GuideActivity extends Activity {
         videoBox.setBackgroundColor(0xFF000000);
         video = new VideoView(this);
         videoBox.addView(video, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        // over the picture: black while tuning (so the last channel's frame doesn't linger), and the error state
+        cover = new LinearLayout(this);
+        cover.setOrientation(LinearLayout.VERTICAL);
+        cover.setGravity(Gravity.CENTER);
+        cover.setPadding(V.dp(24), V.dp(16), V.dp(24), V.dp(16));
+        coverIcon = new NoSignal(this);
+        cover.addView(coverIcon, lp(V.dp(46), V.dp(46), 0, 0, 0, 10));
         status = V.text(this, "", 13, 600, 0xCCFFFFFF);
         status.setGravity(Gravity.CENTER);
-        videoBox.addView(status, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+        cover.addView(status, new LinearLayout.LayoutParams(-2, -2));
+        statusSub = V.text(this, "", 11, 500, 0xA6FFFFFF);
+        statusSub.setGravity(Gravity.CENTER);
+        statusSub.setLineSpacing(V.dpf(2), 1f);
+        statusSub.setMaxWidth(V.dp(360));
+        cover.addView(statusSub, lp(-2, -2, 0, 6, 0, 0));
+        videoBox.addView(cover, new FrameLayout.LayoutParams(-1, -1));
+        cover.setVisibility(View.GONE);
         root.addView(videoBox, new FrameLayout.LayoutParams(1, 1));
-        video.setOnPreparedListener(mp -> { status.setText(""); mp.setLooping(false); });
+        video.setOnPreparedListener(mp -> {
+            mp.setLooping(false);
+            // radio and other audio-only links never show a first frame: say so instead of a black box
+            preparedMp = mp;
+            U.MAIN.removeCallbacks(audioCheck);
+            U.MAIN.postDelayed(audioCheck, 3000);
+        });
         video.setOnErrorListener((mp, what, extra) -> { nextStream(); return true; });
         video.setOnCompletionListener(mp -> { if (playing != null) play(playing, streamIdx); });
         video.setOnInfoListener((mp, what, extra) -> {
-            if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START) status.setText("Buffering…");
-            else if (what == MediaPlayer.MEDIA_INFO_BUFFERING_END || what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) status.setText("");
+            if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) { rendered = true; showCover(COVER_NONE, null, null); }
+            else if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START) showCover(rendered ? COVER_BUFFERING : COVER_TUNING, "Buffering…", null);
+            else if (what == MediaPlayer.MEDIA_INFO_BUFFERING_END && rendered) showCover(COVER_NONE, null, null);
             return false;
         });
 
@@ -681,6 +813,7 @@ public class GuideActivity extends Activity {
     private void load() {
         final String cc = country;
         final int token = ++loadToken;
+        if (Playlist.CC.equals(cc)) shownPlId = Playlist.id(this);
         U.IO.execute(() -> {
             if (Playlist.CC.equals(cc)) loadPlaylist(cc, token);
             else loadCountry(cc, token);
@@ -747,30 +880,50 @@ public class GuideActivity extends Activity {
 
     private boolean plGuideLoading;
     private int plGuideCount;
+    /** {@link Playlist#id} of the playlist on screen, to notice a Remove or a new list while this screen waited. */
+    private String shownPlId;
 
-    /** Your own playlist: channels straight away (cached daily), its guide when that has been read (background thread). */
+    /**
+     * Your own playlist: the saved channels and guide at once, then (on the playlist thread, so the shared pool
+     * isn't held up by a big download) a fresh copy when they're a day old.
+     */
     private void loadPlaylist(final String cc, final int token) {
         final Context app = getApplicationContext();
-        final PlaylistParser.Result r;
-        try {
-            r = Playlist.channels(app, true);
-        } catch (Playlist.Failure f) {
-            final String why = f.getMessage(); // never contains the link
+        final PlaylistParser.Result saved = Playlist.cached(app);
+        if (saved != null) {
+            final List<Ch> list = playlistChannels(saved);
+            final Map<String, List<PlaylistParser.Prog>> g0 = Playlist.guide(app, saved, false, false, false);
             U.MAIN.post(() -> {
-                if (token != loadToken || !all.isEmpty()) return;
-                iTitle.setText("Couldn't load your playlist");
-                iMeta.setText(why + ". Check it in Settings \u2192 Device & Live TV, or pick another country at the top.");
+                if (token != loadToken) return;
+                plGuideLoading = true;
+                setChannels(cc, list);
+                if (!g0.isEmpty()) applyPlaylistGuide(g0); // the saved guide; a fresh one may follow
             });
-            return;
         }
-        final List<Ch> list = playlistChannels(r);
-        U.MAIN.post(() -> {
-            if (token != loadToken) return;
-            plGuideLoading = true;
-            plGuideCount = 0;
-            setChannels(cc, list);
-        });
         Playlist.BG.execute(() -> {
+            final PlaylistParser.Result r;
+            try {
+                r = Playlist.channels(app, true);
+            } catch (Playlist.Failure f) {
+                final String why = f.getMessage(); // never contains the link
+                U.MAIN.post(() -> {
+                    if (token != loadToken) return;
+                    plGuideLoading = false;
+                    updateCount();
+                    if (!all.isEmpty()) return;
+                    iTitle.setText("Couldn't load your playlist");
+                    iMeta.setText(why + ". Check it in Settings \u2192 Device & Live TV, or pick another country at the top.");
+                });
+                return;
+            }
+            if (r != saved) {
+                final List<Ch> list = playlistChannels(r);
+                U.MAIN.post(() -> {
+                    if (token != loadToken) return;
+                    plGuideLoading = true;
+                    setChannels(cc, list);
+                });
+            }
             final Map<String, List<PlaylistParser.Prog>> g = Playlist.guide(app, r, true, true, false);
             U.MAIN.post(() -> { if (token == loadToken) applyPlaylistGuide(g); });
         });
@@ -799,15 +952,23 @@ public class GuideActivity extends Activity {
         return list;
     }
 
-    /** A playlist's group-title as categories; "News;Sports" (iptv-org style) counts in both. */
+    /**
+     * A playlist's group-title as categories; "News;Sports" (iptv-org style) counts in both. No group, "Undefined"
+     * and "Other" all become {@link #OTHER}, shown as "Other" at the end of the list.
+     */
     static String[] groupCats(String group) {
         List<String> out = new ArrayList<>();
         for (String part : group.split(";")) {
             String g = part.trim();
-            if (!g.isEmpty() && !out.contains("g:" + g)) out.add("g:" + g);
+            if (g.isEmpty()) continue;
+            String k = g.equalsIgnoreCase("undefined") || g.equalsIgnoreCase("other") ? OTHER : "g:" + g;
+            if (!out.contains(k)) out.add(k);
         }
+        if (out.isEmpty()) out.add(OTHER);
         return out.toArray(new String[0]);
     }
+
+    static final String OTHER = "g:";
 
     static JSONObject streamJson(PlaylistParser.Stream s) {
         JSONObject o = new JSONObject();
@@ -852,7 +1013,8 @@ public class GuideActivity extends Activity {
         if (!Playlist.configured(this)) return countries;
         Map<String, String[]> m = new LinkedHashMap<>();
         int n = Playlist.CC.equals(country) && !all.isEmpty() ? all.size() : Playlist.count(this);
-        m.put(Playlist.CC, new String[] {"\uD83D\uDCFA", Playlist.NAME, String.valueOf(n), String.valueOf(plGuideCount)});
+        int g = Playlist.CC.equals(country) && !all.isEmpty() ? plGuideCount : Playlist.guideCount(this);
+        m.put(Playlist.CC, new String[] {"\uD83D\uDCFA", Playlist.NAME, String.valueOf(n), String.valueOf(g)});
         m.putAll(countries);
         return m;
     }
@@ -906,10 +1068,15 @@ public class GuideActivity extends Activity {
         Ch keepFocus = grid.sel();
         all.clear();
         all.addAll(list);
+        // a refreshed copy of the same list: keep the preview running instead of tuning it again
+        if (playing != null) {
+            String pk = playing.key();
+            for (Ch c : list) if (c.key().equals(pk)) { playing = c; break; }
+        }
         if (pendingCh == null && keepFocus != null) pendingCh = keepFocus.key();
         if (pendingCh == null) { pendingCh = prefs.getString(P_LAST, null); softPending = true; }
         // start from the saved choices (an earlier empty view may have widened them)
-        srcF = prefs.getString(P_SRC_F, "working");
+        srcF = savedSrcF();
         loadFilters();
         applyGroup();
         focusPending();
@@ -1015,7 +1182,11 @@ public class GuideActivity extends Activity {
         int g = 0;
         for (Ch c : rows) if (c.guide) g++;
         String s = rows.size() + " channels  ·  " + g + " with guide";
-        if (plGuideLoading && Playlist.CC.equals(country)) s = rows.size() + " channels  ·  loading guide…";
+        if (Playlist.CC.equals(country)) {
+            if (plGuideLoading) s = rows.size() + " channels  ·  loading guide…";
+            long at = Playlist.updatedAt(this);
+            if (at > 0) s += "  ·  updated " + (sameDay(at / 1000, System.currentTimeMillis() / 1000) ? fmt(at / 1000) : DAY.format(at));
+        }
         chipCount.setText(s);
     }
 
@@ -1025,6 +1196,20 @@ public class GuideActivity extends Activity {
         chipCat.setText(catName(cat) + "  ▾");
         chipLang.setText(langName(lang) + "  ▾");
         chipSrc.setText(srcName(srcF) + "  ▾");
+        // a playlist rarely says which language a channel is in, and has no health check to filter on
+        int v = Playlist.CC.equals(country) ? View.GONE : View.VISIBLE;
+        chipLang.setVisibility(v);
+        chipSrc.setVisibility(v);
+    }
+
+    /**
+     * The source filter to start from: "all" on your playlist (it has one source and no health check, and isn't
+     * saved, so the free countries keep theirs), else what you picked for the free channels.
+     */
+    private String savedSrcF() {
+        if (Playlist.CC.equals(country)) return "all";
+        String s = prefs.getString(P_SRC_F, "working");
+        return Playlist.SRC.equals(s) ? "working" : s;
     }
 
     private String srcName(String k) {
@@ -1037,7 +1222,7 @@ public class GuideActivity extends Activity {
     private String catName(String k) {
         if ("all".equals(k)) return "All categories";
         if ("fav".equals(k)) return "★ Favourites";
-        if (k.startsWith("g:")) return k.length() > 2 ? k.substring(2) : "Other"; // a group from your playlist
+        if (k.startsWith("g:")) return k.length() > 2 ? k.substring(2) : "Other"; // a group from your playlist (OTHER: none)
         String n = catNames.get(k);
         return n != null ? n : Character.toUpperCase(k.charAt(0)) + k.substring(1);
     }
@@ -1068,7 +1253,9 @@ public class GuideActivity extends Activity {
         if (isCat) { opts.put("fav", fav); opts.put("all", total); }
         else opts.put("all", total);
         List<Map.Entry<String, Integer>> l = new ArrayList<>(cnt.entrySet());
-        Collections.sort(l, (a, b) -> b.getValue() - a.getValue());
+        // biggest first; "Other" (no group) always last
+        Collections.sort(l, (a, b) -> OTHER.equals(a.getKey()) != OTHER.equals(b.getKey()) ? (OTHER.equals(a.getKey()) ? 1 : -1)
+                : b.getValue() - a.getValue());
         for (Map.Entry<String, Integer> e : l) opts.put(e.getKey(), e.getValue());
         final String cur = isCat ? cat : lang;
         View focusMe = null;
@@ -1139,7 +1326,7 @@ public class GuideActivity extends Activity {
             r.setOnFocusChangeListener((v, has) -> v.setBackground(has ? V.shape(0x29FFFFFF, 10, 0) : null));
             r.setOnClickListener(v -> {
                 srcF = e.getKey();
-                prefs.edit().putString(P_SRC_F, srcF).apply();
+                if (!Playlist.CC.equals(country)) prefs.edit().putString(P_SRC_F, srcF).apply();
                 Ch keep = grid.sel();
                 applyGroup();
                 if (keep != null) grid.focus(keep);
@@ -1174,6 +1361,7 @@ public class GuideActivity extends Activity {
                 if (e.getKey().equals(country)) return;
                 country = e.getKey();
                 prefs.edit().putString(P_CC, country).apply();
+                srcF = savedSrcF();
                 loadFilters();
                 all.clear(); rows.clear(); grid.setRows(rows);
                 iTitle.setText("Loading " + c[1] + "…"); iMeta.setText(""); iDesc.setText(""); iNext.setText(""); iChan.setText("");
@@ -1217,7 +1405,7 @@ public class GuideActivity extends Activity {
         menuItem("▶  Watch full screen", () -> watch(c));
         if (!Playlist.CC.equals(c.cc)) menuItem("◆  Open in Nuvio", () -> openInNuvio(c));
         menuItem("☰  Category", () -> { focusChips(); openDrop(chipCat); });
-        menuItem("文  Language", () -> { focusChips(); chipLang.requestFocus(); openDrop(chipLang); });
+        if (!Playlist.CC.equals(c.cc)) menuItem("文  Language", () -> { focusChips(); chipLang.requestFocus(); openDrop(chipLang); });
         if (c.streams != null && c.streams.length() > 1)
             menuItem("⇄  Try another link (" + c.streams.length() + ")", () -> { if (playing == c) nextStream(); else play(c, 1); });
         menu.setVisibility(View.VISIBLE);
@@ -1260,8 +1448,13 @@ public class GuideActivity extends Activity {
 
     private void play(Ch c, int idx) {
         if (c.streams == null || idx >= c.streams.length()) {
-            status.setText(c.streams == null || c.streams.length() == 0 ? "No link for this channel" : "This channel isn't working right now");
+            U.MAIN.removeCallbacks(audioCheck);
             video.stopPlayback();
+            int links = c.streams == null ? 0 : c.streams.length();
+            if (links == 0) { showCover(COVER_ERROR, "No link for this channel", null); return; }
+            String tip = mode == GRID ? " Press OK to try again." : " Press \u25B2 or \u25BC for another channel.";
+            showCover(COVER_ERROR, "This channel isn't working right now",
+                    (links > 1 ? "None of its " + links + " links answered. " : "") + "It may be off air or not available where you are." + tip);
             return;
         }
         playing = c; streamIdx = idx;
@@ -1270,15 +1463,18 @@ public class GuideActivity extends Activity {
         final Map<String, String> h = headers(s);
         final String url = s.optString("u");
         final int token = ++playToken;
-        status.setText("Tuning " + c.name + "…");
+        rendered = false;
+        U.MAIN.removeCallbacks(audioCheck);
+        showCover(COVER_TUNING, "Tuning " + c.name + "…", null);
         try { video.stopPlayback(); } catch (Exception ignored) {}
         // Android's built-in player starts HLS on the lowest quality and rarely steps up,
         // so pick the sharpest variant (up to 1080p) ourselves and play that directly.
         // Your playlist's other links (.ts, Xtream /live/ ...) go straight to the player: paid lists often allow
         // one connection at a time or hand out one-time redirect tokens, so an extra look first could break them.
         final boolean probe = shouldProbe(c.cc, url);
+        final boolean own = Playlist.CC.equals(c.cc);
         U.IO.execute(() -> {
-            String[] best = probe ? bestVariant(url, h) : new String[] {url, null};
+            String[] best = probe ? bestVariant(url, h, Math.max(1088, U.H + 32), own) : new String[] {url, null};
             U.MAIN.post(() -> {
                 if (token != playToken || isFinishing()) return;
                 playingQuality = best[1];
@@ -1308,13 +1504,16 @@ public class GuideActivity extends Activity {
         return !Playlist.CC.equals(cc) || PlaylistParser.looksHls(url);
     }
 
-    /** {url to play, quality label}; falls back to the original link. */
-    private static String[] bestVariant(String url, Map<String, String> headers) {
-        return bestVariant(url, headers, Math.max(1088, U.H + 32)); // respect the display's actual resolution (allows 4K on 4K TVs)
-    }
-
     /** {url to play, quality label} for the sharpest variant no taller than maxH; falls back to the original link. */
     static String[] bestVariant(String url, Map<String, String> headers, int maxH) {
+        return bestVariant(url, headers, maxH, false);
+    }
+
+    /**
+     * As above. {@code keepOriginal} (your playlist): when no variant is picked, play the link as given rather
+     * than where it redirected to, whose one-time token this look may already have used.
+     */
+    static String[] bestVariant(String url, Map<String, String> headers, int maxH, boolean keepOriginal) {
         java.net.HttpURLConnection conn = null;
         try {
             conn = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
@@ -1340,9 +1539,10 @@ public class GuideActivity extends Activity {
             if (!new String(buf, lead, n - lead, StandardCharsets.ISO_8859_1).startsWith("#EXTM3U")) return new String[] {url, null};
             while (n < buf.length && (r = in.read(buf, n, buf.length - n)) > 0) n += r;
             String text = new String(buf, lead, n - lead, StandardCharsets.UTF_8);
-            if (!text.startsWith("#EXTM3U") || !text.contains("#EXT-X-STREAM-INF")) return new String[] {finalUrl, null};
+            String asIs = keepOriginal ? url : finalUrl;
+            if (!text.startsWith("#EXTM3U") || !text.contains("#EXT-X-STREAM-INF")) return new String[] {asIs, null};
             // separate audio tracks only work through the master playlist
-            if (text.contains("TYPE=AUDIO") && text.contains("URI=")) return new String[] {finalUrl, null};
+            if (text.contains("TYPE=AUDIO") && text.contains("URI=")) return new String[] {asIs, null};
             String[] lines = text.split("\r?\n");
             String bestUri = null; int bestH = -1; long bestBw = -1;
             for (int i = 0; i < lines.length; i++) {
@@ -1363,7 +1563,7 @@ public class GuideActivity extends Activity {
                 int capH = hgt > maxH ? 0 : hgt;
                 if (capH > bestH || (capH == bestH && bw > bestBw)) { bestH = capH; bestBw = bw; bestUri = uri; }
             }
-            if (bestUri == null) return new String[] {finalUrl, null};
+            if (bestUri == null) return new String[] {asIs, null};
             String abs = new java.net.URL(new java.net.URL(finalUrl), bestUri).toString();
             return new String[] {abs, bestH > 0 ? bestH + "p" : null};
         } catch (Exception e) {
@@ -1378,9 +1578,51 @@ public class GuideActivity extends Activity {
         play(playing, streamIdx + 1);
     }
 
+    /** What covers the picture: nothing, a black tuning screen, "Buffering…" over the picture, an error or "Audio only". */
+    private void showCover(int kind, String title, String sub) {
+        if (kind == COVER_NONE) { cover.setVisibility(View.GONE); return; }
+        boolean big = kind == COVER_ERROR || kind == COVER_AUDIO;
+        cover.setBackgroundColor(kind == COVER_BUFFERING ? 0x00000000 : kind == COVER_ERROR ? 0xFF07080B : 0xFF000000);
+        coverIcon.setVisibility(kind == COVER_ERROR ? View.VISIBLE : View.GONE);
+        status.setText(title == null ? "" : title);
+        status.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, V.dpf(big ? 15 : 13));
+        status.setTypeface(V.font(this, big ? 800 : 600));
+        status.setTextColor(big ? V.TEXT : 0xCCFFFFFF);
+        statusSub.setText(sub == null ? "" : sub);
+        statusSub.setVisibility(TextUtils.isEmpty(sub) ? View.GONE : View.VISIBLE);
+        cover.setVisibility(View.VISIBLE);
+    }
+
+    /** A small "no signal" mark for the error state: three arcs with a line through them, on a faint disc. */
+    static final class NoSignal extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF o = new RectF();
+        NoSignal(Context c) { super(c); p.setStrokeCap(Paint.Cap.ROUND); }
+        @Override protected void onDraw(Canvas cv) {
+            float cx = getWidth() / 2f, cy = getHeight() / 2f, r = Math.min(getWidth(), getHeight()) / 2f;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0x14FFFFFF);
+            cv.drawCircle(cx, cy, r, p);
+            p.setColor(0xFFF4F5F7);
+            float base = cy + r * 0.3f;
+            cv.drawCircle(cx, base, r * 0.06f, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(r * 0.08f);
+            for (int i = 1; i <= 3; i++) {
+                float rr = r * 0.19f * i;
+                o.set(cx - rr, base - rr, cx + rr, base + rr);
+                cv.drawArc(o, 225, 90, false, p);
+            }
+            cv.drawLine(cx - r * 0.42f, cy - r * 0.46f, cx + r * 0.42f, cy + r * 0.38f, p);
+        }
+    }
+
     private void stopVideo() {
         U.MAIN.removeCallbacks(previewTask);
+        U.MAIN.removeCallbacks(audioCheck);
         try { video.stopPlayback(); } catch (Exception ignored) {}
+        // the last frame would otherwise show when you come back, before the preview restarts
+        if (cover != null) showCover(COVER_TUNING, "", null);
     }
 
     private void zap(int dir) {
@@ -1404,7 +1646,7 @@ public class GuideActivity extends Activity {
         bNext.setText(cn[1] != null ? "Next  " + fmt(cn[1].s) + "  " + cn[1].t : "");
         setFill(bFill, V.dp(260), cn[0]);
         bLogo.setImageDrawable(null);
-        if (c.logo != null) Img.load(this, c.logo, V.dp(140), b -> { if (b != null && playing == c) bLogo.setImageBitmap(b); });
+        if (c.logo != null) Img.load(this, c.logo, V.dp(140), b -> { if (b != null && playing == c) showLogo(bLogo, b); });
         banner.animate().cancel();
         banner.setAlpha(1f);
         U.MAIN.removeCallbacks(hideBanner);
@@ -1454,14 +1696,19 @@ public class GuideActivity extends Activity {
         if (c == null) return;
         Prog p = grid.selProg();
         long t = System.currentTimeMillis() / 1000;
-        iChan.setText(c.num + "  ·  " + c.name + (favs.contains(c.key()) ? "  ★" : ""));
         if (p == null) {
+            // the name is the title here, so the line above says where it's from instead of repeating it
+            String cat1 = c.cats.length > 0 ? catName(c.cats[0]) : null;
+            iChan.setText(c.num + (cat1 != null && !"Other".equals(cat1) ? "  ·  " + cat1 : "") + (favs.contains(c.key()) ? "  ★" : ""));
             iTitle.setText(c.name);
-            iMeta.setText(c.guide ? "No listing for this time" : "No TV guide for this channel");
+            boolean loadingGuide = plGuideLoading && Playlist.CC.equals(c.cc) && !c.guide;
+            iMeta.setText(loadingGuide ? "Loading the guide…" : c.guide ? "No listing for this time" : "No TV guide for this channel");
             iDesc.setText("");
-            iNext.setText("");
+            int links = c.streams == null ? 0 : c.streams.length();
+            iNext.setText(links > 1 ? links + " links  ·  hold OK to try another" : "");
             iBar.setVisibility(View.INVISIBLE);
         } else {
+            iChan.setText(c.num + "  ·  " + c.name + (favs.contains(c.key()) ? "  ★" : ""));
             iTitle.setText(p.t);
             String when = p.s <= t && p.e > t ? "On now  ·  " + Math.max(1, (p.e - t) / 60) + " min left"
                     : (p.s > t ? (sameDay(p.s, t) ? "Today" : DAY.format(p.s * 1000)) + "  ·  " + fmt(p.s) : "Ended");
@@ -1477,8 +1724,8 @@ public class GuideActivity extends Activity {
         if (c.logo != null) {
             final Ch target = c;
             Bitmap b = Img.cached(c.logo, V.dp(64));
-            if (b != null) iLogo.setImageBitmap(b);
-            else Img.load(this, c.logo, V.dp(64), bm -> { if (bm != null && grid.sel() == target) iLogo.setImageBitmap(bm); });
+            if (b != null) showLogo(iLogo, b);
+            else Img.load(this, c.logo, V.dp(64), bm -> { if (bm != null && grid.sel() == target) showLogo(iLogo, bm); });
         }
     }
 
@@ -1596,8 +1843,11 @@ public class GuideActivity extends Activity {
         private final float rowH = V.dpf(44), headH = V.dpf(28), chanW = V.dpf(196), pxMin = V.dpf(4.2f);
         private final float padX = V.dpf(V.edge(GuideActivity.this) * 0.75f);
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final TextPaint txt = new TextPaint(Paint.ANTI_ALIAS_FLAG), small = new TextPaint(Paint.ANTI_ALIAS_FLAG), num = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        private final TextPaint txt = new TextPaint(Paint.ANTI_ALIAS_FLAG), small = new TextPaint(Paint.ANTI_ALIAS_FLAG), num = new TextPaint(Paint.ANTI_ALIAS_FLAG),
+                mono = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         private final RectF r = new RectF();
+        /** Draws a dark logo as a white silhouette (the treatment Home's "Also live" chips use). */
+        private final Paint silhouette = new Paint(Paint.FILTER_BITMAP_FLAG);
         private LinearGradient bottomFade;
 
         Grid(Context c) {
@@ -1605,6 +1855,8 @@ public class GuideActivity extends Activity {
             txt.setTypeface(V.font(c, 700)); txt.setTextSize(V.dpf(12.5f)); txt.setColor(V.TEXT);
             small.setTypeface(V.font(c, 600)); small.setTextSize(V.dpf(10.5f)); small.setColor(0x99FFFFFF);
             num.setTypeface(V.font(c, 700)); num.setTextSize(V.dpf(10.5f)); num.setColor(0x80FFFFFF);
+            mono.setTypeface(V.font(c, 800)); mono.setTextSize(V.dpf(10)); mono.setTextAlign(Paint.Align.CENTER);
+            silhouette.setColorFilter(new android.graphics.PorterDuffColorFilter(0xEBFFFFFF, android.graphics.PorterDuff.Mode.SRC_IN));
             toNowEdge();
         }
 
@@ -1728,6 +1980,15 @@ public class GuideActivity extends Activity {
             }
             if (sel() != null && !sameDay(t0, n)) cv.drawText(DAY.format(t0 * 1000), padX, headH - V.dpf(10), small);
 
+            // now line, behind the rows so it never runs through a title (the dot on top marks it)
+            float nx = gx + (n - t0) / 60f * pxMin;
+            boolean nowShown = nx >= gx && nx <= W - padX;
+            if (nowShown) {
+                fill.setColor(0x73FF5A5A);
+                cv.drawRect(nx - V.dpf(1), headH, nx + V.dpf(1), H, fill);
+            }
+            boolean plLoading = plGuideLoading && Playlist.CC.equals(country);
+
             int vis = (int) Math.ceil((H - headH) / rowH);
             for (int i = 0; i < vis && top + i < list.size(); i++) {
                 Ch c = list.get(top + i);
@@ -1740,22 +2001,30 @@ public class GuideActivity extends Activity {
                 num.setColor(c == playing ? accent : 0x80FFFFFF);
                 cv.drawText(String.valueOf(c.num), padX + V.dpf(8), y + rowH / 2 + V.dpf(4), num);
                 float lx = padX + V.dpf(34);
-                if (c.logo != null) {
-                    Bitmap b = Img.cached(c.logo, V.dp(64));
-                    if (b != null) {
-                        float bh = rowH - V.dpf(16), bw = Math.min(V.dpf(44), bh * b.getWidth() / Math.max(1f, b.getHeight()));
-                        r.set(lx, y + (rowH - bh) / 2, lx + bw, y + (rowH + bh) / 2);
-                        cv.drawBitmap(b, null, r, null);
-                    } else if (!loading.contains(c.logo)) {
+                Bitmap b = c.logo == null || failed.contains(c.logo) ? null : Img.cached(c.logo, V.dp(64));
+                if (b != null) {
+                    float bh = rowH - V.dpf(16), bw = Math.min(V.dpf(44), bh * b.getWidth() / Math.max(1f, b.getHeight()));
+                    float bx = lx + (V.dpf(44) - bw) / 2;
+                    r.set(bx, y + (rowH - bh) / 2, bx + bw, y + (rowH + bh) / 2);
+                    cv.drawBitmap(b, null, r, darkLogo(b) ? silhouette : null);
+                } else {
+                    if (c.logo != null && !failed.contains(c.logo) && !loading.contains(c.logo)) {
                         final String u = c.logo;
                         loading.add(u);
-                        Img.load(GuideActivity.this, u, V.dp(64), bm -> { loading.remove(u); if (bm != null) invalidate(); });
+                        Img.load(GuideActivity.this, u, V.dp(64), bm -> { loading.remove(u); if (bm == null) failed.add(u); invalidate(); });
+                    }
+                    if (c.logo == null || failed.contains(c.logo)) {
+                        // no logo (or a broken one): the channel's initials on a small tile
+                        float side = rowH - V.dpf(16);
+                        float mx = lx + (V.dpf(44) - side) / 2;
+                        r.set(mx, y + (rowH - side) / 2, mx + side, y + (rowH + side) / 2);
+                        fill.setColor(0x1AFFFFFF);
+                        cv.drawRoundRect(r, V.dpf(6), V.dpf(6), fill);
+                        mono.setColor(isSel ? V.TEXT : 0xCCFFFFFF);
+                        cv.drawText(monogram(c.name), r.centerX(), r.centerY() + V.dpf(3.5f), mono);
                     }
                 }
-                txt.setColor(isSel ? V.TEXT : 0xD9FFFFFF);
-                String nm = (favs.contains(c.key()) ? "★ " : "") + c.name;
-                cv.drawText(TextUtils.ellipsize(nm, txt, chanW - V.dpf(98), TextUtils.TruncateAt.END).toString(),
-                        lx + V.dpf(50), y + rowH / 2 + V.dpf(4.5f), txt);
+                drawName(cv, (favs.contains(c.key()) ? "★ " : "") + c.name, lx + V.dpf(52), y, chanW - V.dpf(100), isSel);
 
                 // programmes
                 cv.save();
@@ -1770,29 +2039,42 @@ public class GuideActivity extends Activity {
                     r.set(Math.max(x1, gx - V.dpf(8)) + V.dpf(2), y + V.dpf(2), x2 - V.dpf(2), y + rowH - V.dpf(2));
                     fill.setColor(focused ? accent : live ? (overlay ? 0x29FFFFFF : 0x1FFFFFFF) : (overlay ? 0x14FFFFFF : 0x0DFFFFFF));
                     cv.drawRoundRect(r, V.dpf(8), V.dpf(8), fill);
+                    if (live && !focused && nx > r.left) {
+                        // the part already shown, a shade lighter (the now line itself stays behind the text)
+                        cv.save();
+                        cv.clipRect(r.left, r.top, Math.min(nx, r.right), r.bottom);
+                        fill.setColor(0x0FFFFFFF);
+                        cv.drawRoundRect(r, V.dpf(8), V.dpf(8), fill);
+                        cv.restore();
+                    }
                     float tx = Math.max(x1, gx) + V.dpf(10), avail = x2 - V.dpf(10) - tx;
-                    if (avail > V.dpf(14)) {
+                    // too narrow for a readable title ("S…"): leave the cell empty, the info panel names it
+                    if (avail >= V.dpf(34)) {
                         txt.setColor(focused ? V.INK : (p.e <= n ? 0x73FFFFFF : 0xE6FFFFFF));
                         cv.drawText(TextUtils.ellipsize(p.t, txt, avail, TextUtils.TruncateAt.END).toString(), tx, y + rowH / 2 - V.dpf(1), txt);
-                        small.setColor(focused ? 0xB3000000 : 0x80FFFFFF);
-                        cv.drawText(TextUtils.ellipsize(fmt(p.s) + " – " + fmt(p.e), small, avail, TextUtils.TruncateAt.END).toString(), tx, y + rowH / 2 + V.dpf(13), small);
+                        String when = fmt(p.s) + " – " + fmt(p.e);
+                        if (small.measureText(when) <= avail) {
+                            small.setColor(focused ? 0xB3000000 : 0x80FFFFFF);
+                            cv.drawText(when, tx, y + rowH / 2 + V.dpf(13), small);
+                        }
                     }
                 }
                 if (!any) {
+                    // no programmes: say why, quietly (the name is already in the channel cell)
                     r.set(gx + V.dpf(2), y + V.dpf(2), W - padX - V.dpf(2), y + rowH - V.dpf(2));
                     fill.setColor(isSel ? accent : (overlay ? 0x14FFFFFF : 0x0DFFFFFF));
                     cv.drawRoundRect(r, V.dpf(8), V.dpf(8), fill);
-                    txt.setColor(isSel ? V.INK : 0x99FFFFFF);
-                    cv.drawText(c.guide ? c.name : c.name + "  ·  no TV guide", gx + V.dpf(12), y + rowH / 2 + V.dpf(4.5f), txt);
+                    String why = plLoading && Playlist.CC.equals(c.cc) && !c.guide ? "Loading guide…" : c.guide ? "No listing for this time" : "No TV guide";
+                    txt.setColor(isSel ? V.INK : 0x66FFFFFF);
+                    cv.drawText(why, gx + V.dpf(12), y + rowH / 2 + V.dpf(4.5f), txt);
                 }
                 cv.restore();
             }
 
-            // now line
-            float nx = gx + (n - t0) / 60f * pxMin;
-            if (nx >= gx && nx <= W - padX) {
+            // the now line's head, on top
+            if (nowShown) {
                 fill.setColor(0xFFFF5A5A);
-                cv.drawRect(nx - V.dpf(1), headH - V.dpf(4), nx + V.dpf(1), H, fill);
+                cv.drawRect(nx - V.dpf(1), headH - V.dpf(4), nx + V.dpf(1), headH + V.dpf(2), fill);
                 cv.drawCircle(nx, headH - V.dpf(4), V.dpf(3.5f), fill);
             }
             // fade the bottom edge
@@ -1803,6 +2085,28 @@ public class GuideActivity extends Activity {
             }
         }
 
-        private final Set<String> loading = new HashSet<>();
+        private final Set<String> loading = new HashSet<>(), failed = new HashSet<>();
+
+        /** A channel name on one line, or on two smaller ones when it doesn't fit (so "Omroep Braba…" names differ). */
+        private void drawName(Canvas cv, String nm, float x, float y, float w, boolean isSel) {
+            txt.setColor(isSel ? V.TEXT : 0xD9FFFFFF);
+            if (txt.measureText(nm) <= w) {
+                cv.drawText(nm, x, y + rowH / 2 + V.dpf(4.5f), txt);
+                return;
+            }
+            float size = txt.getTextSize();
+            txt.setTextSize(V.dpf(11.5f));
+            int fit = Math.max(1, txt.breakText(nm, true, w, null));
+            int cut = fit;
+            if (fit < nm.length()) {
+                int sp = nm.lastIndexOf(' ', fit);
+                if (sp > 0) cut = sp;
+            }
+            String a = nm.substring(0, cut).trim(), b = nm.substring(cut).trim();
+            cv.drawText(a, x, y + rowH / 2 - V.dpf(2), txt);
+            txt.setColor(isSel ? 0xD9FFFFFF : 0xA6FFFFFF);
+            cv.drawText(TextUtils.ellipsize(b, txt, w, TextUtils.TruncateAt.END).toString(), x, y + rowH / 2 + V.dpf(12), txt);
+            txt.setTextSize(size);
+        }
     }
 }

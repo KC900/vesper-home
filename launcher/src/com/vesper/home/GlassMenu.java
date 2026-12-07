@@ -45,20 +45,34 @@ final class GlassMenu {
     boolean isOpen() { return overlay != null; }
 
     void show(String title, String[] options, final Pick pick) {
-        showInternal(title, null, options, 0, pick);
+        showInternal(title, null, options, 0, -1, pick);
     }
 
     void show(String title, String[] options, int initialFocus, final Pick pick) {
-        showInternal(title, null, options, initialFocus, pick);
+        showInternal(title, null, options, initialFocus, -1, pick);
+    }
+
+    /** A menu with a short status line under its title; {@code danger} (or -1) is the option shown in red. */
+    void show(String title, String message, String[] options, int danger, final Pick pick) {
+        showInternal(title, message, options, 0, danger, pick);
     }
 
     void confirm(String title, String message, String yesLabel, final Runnable onYes) {
-        showInternal(title, message, new String[] {yesLabel, "Cancel"}, 0, which -> {
+        showInternal(title, message, new String[] {yesLabel, "Cancel"}, 0, -1, which -> {
             if (which == 0 && onYes != null) onYes.run();
         });
     }
 
-    private void showInternal(String title, String message, String[] options, int initialFocus, final Pick pick) {
+    /** For something that can't be undone: Cancel comes first and has focus, the action is red. */
+    void confirmDanger(String title, String message, String yesLabel, final Runnable onYes) {
+        showInternal(title, message, new String[] {"Cancel", yesLabel}, 0, 1, which -> {
+            if (which == 1 && onYes != null) onYes.run();
+        });
+    }
+
+    private static final int DANGER = 0xFFFF7A72;
+
+    private void showInternal(String title, String message, String[] options, int initialFocus, final int danger, final Pick pick) {
         dismissImmediate(false);
         returnFocus = act.getCurrentFocus();
 
@@ -76,7 +90,7 @@ final class GlassMenu {
         }
 
         final FrameLayout ov = new FrameLayout(act);
-        ov.setBackgroundColor(0xA605070C);
+        ov.setBackgroundColor(0xD605070C); // dark enough that video, subtitles and rows behind don't compete
         ov.setClickable(true);
         ov.setOnClickListener(v -> dismiss(true));
 
@@ -85,7 +99,7 @@ final class GlassMenu {
         card.setClipChildren(false);
         card.setClipToPadding(false);
         GradientDrawable cardBg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[] {0xEE161B28, 0xEE0C0F18});
+                new int[] {0xF8161B28, 0xF80C0F18});
         cardBg.setCornerRadius(V.dpf(20));
         cardBg.setStroke(Math.max(1, V.dp(1)), 0x45FFFFFF);
         card.setBackground(cardBg);
@@ -118,12 +132,14 @@ final class GlassMenu {
         int wantFocus = Math.max(0, Math.min(options.length - 1, initialFocus));
         for (int i = 0; i < options.length; i++) {
             final int idx = i;
-            final TextView row = V.text(act, options[i], 12.5f, 600, U.alpha(V.TEXT, 0.86f));
+            final boolean red = i == danger;
+            final int ink = red ? DANGER : U.alpha(V.TEXT, 0.86f);
+            final TextView row = V.text(act, options[i], 12.5f, red ? 700 : 600, ink);
             row.setPadding(V.dp(14), V.dp(10), V.dp(14), V.dp(10));
             row.setFocusable(true);
             row.setFocusableInTouchMode(true);
-            final GradientDrawable idle = V.shape(0x14FFFFFF, 12, 0);
-            idle.setStroke(Math.max(1, V.dp(0.8f)), 0x24FFFFFF);
+            final GradientDrawable idle = V.shape(red ? 0x1AFF5A5A : 0x14FFFFFF, 12, 0);
+            idle.setStroke(Math.max(1, V.dp(0.8f)), red ? 0x59FF6B6B : 0x24FFFFFF);
             row.setBackground(idle);
             row.setOnFocusChangeListener((v, has) -> {
                 if (has) {
@@ -132,10 +148,10 @@ final class GlassMenu {
                     foc.setCornerRadius(V.dpf(12));
                     foc.setStroke(Math.max(1, V.dp(1.5f)), V.FOCUS);
                     row.setBackground(foc);
-                    row.setTextColor(V.TEXT);
+                    row.setTextColor(red ? DANGER : V.TEXT);
                 } else {
                     row.setBackground(idle);
-                    row.setTextColor(U.alpha(V.TEXT, 0.86f));
+                    row.setTextColor(ink);
                 }
                 row.animate().scaleX(has ? 1.025f : 1f).scaleY(has ? 1.025f : 1f).setDuration(V.FOCUS_MS).start();
             });

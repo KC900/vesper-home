@@ -33,8 +33,15 @@ final class V {
     static final int GLASS = 0x14FFFFFF;
     static final int GLASS_STRONG = 0x1FFFFFFF;
     static final int LINE = 0x29FFFFFF;
+    /** Hairline edges, faintest to brightest: glass tiles, then {@link #LINE} (cards, buttons), then badges/chips. */
+    static final int HAIRLINE = 0x1AFFFFFF;
+    static final int EDGE_LIGHT = 0x3DFFFFFF;
     static final int FOCUS = 0xE6F7F8FA;
     static final int FOCUS_MS = 160;
+    /** One focus zoom for every card, tile and button on Home (it used to range from 3% to 7%). */
+    static final float FOCUS_ZOOM = 1.06f;
+    /** Pictures that arrive after their card is on screen fade in over this long (cached ones show at once). */
+    static final int FADE_MS = 250;
 
     /** Themes: id, name, background, accent. "ember" is the Mars-orange house theme. */
     static final String[][] THEMES = {
@@ -44,7 +51,7 @@ final class V {
             {"haze", "Haze", "#17131F", "#C9B8FF"},
             {"glacier", "Glacier", "#0F1820", "#8FD3FF"},
             {"bloom", "Bloom", "#1D1217", "#FF8FB1"},
-            {"mono", "Mono", "#121212", "#F4F5F7"},
+            {"mono", "Mono", "#121212", "#B9BEC7"}, // a dimmer white: the text and focus ring are already white
             {"gilded", "Gilded", "#0F1116", "#F2C94C"},
     };
 
@@ -200,8 +207,21 @@ final class V {
         t.setEllipsize(TextUtils.TruncateAt.END);
     }
 
-    /** Round glass icon button (30 dp), white when focused. */
-    /** Shrinks the whole page a little so edges and focus rings stay on the physical screen (projector overscan). */
+    /**
+     * Scrolls a cut-off line (set up with {@link #ellipsize}) while {@code on}, Android TV's marquee; back to "…"
+     * when off. For text inside a focusable card: call it from the card's focus listener. Text that fits doesn't move.
+     */
+    static void marquee(TextView t, boolean on) {
+        if (on) {
+            t.setMarqueeRepeatLimit(-1);
+            t.setEllipsize(TextUtils.TruncateAt.MARQUEE);
+            t.setSelected(true); // starts it (only while the ellipsize is MARQUEE)
+        } else {
+            t.setSelected(false); // stops it first, or it keeps ticking behind the "…"
+            t.setEllipsize(TextUtils.TruncateAt.END);
+        }
+    }
+
     /**
      * Focused items grow a little and their outline sits on their edge, so no container may cut them off:
      * every container stops clipping at its padding, and non-scrolling containers stop clipping children.

@@ -5,6 +5,31 @@ Every release is published under the permanent [`latest`](https://github.com/KC9
 
 ---
 
+## v1.3.1 — 2026-12-07
+- **My playlist fixes:**
+  - **Remove** now also reaches a TV guide or Home tile that is already open: neither keeps showing or playing the removed list, and a guide download still running for it stops. Its favourites go too.
+  - A new playlist link replaces the old guide link. **Use the playlist's own guide** (Settings menu and phone page) drops just the guide link.
+  - **Reload now** says when the download failed (an expired subscription, say), right in the Settings row, instead of quietly showing the saved copy.
+  - A typo in the address, a certificate problem or an HTTP 4xx error is reported straight away instead of being saved and retried every 30 minutes (a connection that drops mid-download is still retried). A bare home-network address (`192.168.x.x:port/…`, `nas:34400/…`) gets `http://`.
+  - The guide opens with the saved channels at once and refreshes them in the background, without restarting the channel you're watching. Changing the guide link while a guide download is running no longer leaves you without a guide for half an hour.
+  - Plain (not gzipped) guides over 200 MB are no longer cut off; a guide that breaks off is tried again in a few hours instead of a day (once: if it breaks off again, the next try is the next day). Fewer programmes are held in memory, and a guide too big for the TV no longer crashes it.
+  - Guide matching: a guide's `One.be` fills both `One.be@HD` and `One.be@SD`; a space-separated `url-tvg` list works; `#EXTVLCOPT` / `#EXTGRP` lines before `#EXTINF` count; channel ids stay unique; a programme without a stop time no longer hides the next one.
+  - HLS links from your playlist play the link as given when no quality variant is picked; logo links are no longer written to the log; clearer phone page messages ("Saved ✓ · 155 channels", partial saves in amber, the guide field waits for a playlist).
+- **Guide look:** the now line sits behind the titles, cells too narrow for a title stay empty, channels without a guide say "No TV guide" (or "Loading guide…") instead of repeating their name, long names wrap to two lines, dark logos turn white and missing logos show initials. A channel that fails shows a clear message on a dark screen instead of the last channel's frozen picture, and radio says "Audio only". On My playlist the Language and Working filters are hidden, "Undefined" is shown as **Other** at the end, and the count says when the list was updated.
+- **Menus:** darker backdrop behind menus and dialogs; **Remove your playlist?** has Cancel focused and Remove in red.
+- **Home look:**
+  - Every shelf now fits the screen the same way: whole cards from the left margin to the right one, the same gap between all cards, then a small peek of the next card. Posters and service tiles line up with the row headings, and the Watchlist / For you switch takes a full column, so For you and the services line up column for column.
+  - Kids' titles in Continue watching carry a small **KIDS** badge on the thumbnail instead of a chip between the cards (which pushed the last card off screen).
+  - Easier to read: bigger, lighter text next to row headings ("on Nuvio", "because you liked …", "OK to switch"), darker glass behind the clock and the Search / Settings buttons, bigger spotlight page dots, and a bigger "● LIVE" on the dock's Live TV tile.
+  - Dock: the same gap between all tiles, a thin divider before Live TV and All apps, and a 3×3 All apps icon.
+  - Right on the last card of a shelf (or Left on the first) keeps focus there with a small nudge, instead of jumping to the Settings button. The dock's ends nudge too.
+  - A focused streaming service keeps its logo (lighter tile and focus ring) instead of playing a brand animation that looked soft on 4K TVs and ended on a smaller logo.
+  - Streaming service logos are the same visual size: each logo is trimmed to its own outline and given the same area, so Apple TV+, AMC+ and Disney+ no longer look twice as big as Netflix, and Crave is no longer a speck. Crave, Hayu and MagellanTV keep their own background colour on the tile.
+  - Every card, tile and button on Home zooms by the same small amount when focused (it used to range from 3% to 7%).
+  - Posters, Continue watching thumbnails and service logos fade in when they arrive instead of popping in; pictures that are already loaded show at once.
+  - A Continue watching title or episode name that doesn't fit scrolls while its card is focused.
+  - **Mono** theme: the accent is a softer grey-white, so progress bars and highlights stand out from the white text and focus ring.
+
 ## v1.3.0 — 2026-12-07
 - **Bring your own playlist (Live TV):** add your own M3U/M3U8 link, and optionally an XMLTV guide link, under **Phone setup (QR) → Advanced → My playlist**. Its live channels appear in the TV guide as **📺 My playlist** next to the free sources, with your playlist's groups as categories, `tvg-logo` logos, favourites, zapping, the overlay guide and the Home tile's "On now" preview. Films and series in provider lists are left out.
   - Honours `#EXTVLCOPT:http-user-agent` / `http-referrer` and Kodi-style `link|Header=…`; duplicate entries of a channel become **Try another link**. Tags such as `(1080p)`, `[Not 24/7]` and `[Geo-blocked]` are dropped from channel names.

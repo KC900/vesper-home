@@ -406,8 +406,12 @@ public class SettingsActivity extends Activity {
         section("LIVE TV");
         action("Open TV guide", "Channels and listings from your playlist or Live TV addon", () -> "\u203a", () -> startActivity(new Intent(this, GuideActivity.class)));
         // never shows the link itself: playlist links usually contain a login
-        action("My playlist", "Your own M3U list as a source in the TV guide. Add or change it with Phone setup (QR)",
-                () -> Playlist.configured(this) ? Playlist.label(this) + "  \u203a" : "Add \u203a", this::playlistMenu);
+        final LinearLayout plRow = action("My playlist", playlistHelp(), this::playlistValue, this::playlistMenu);
+        refreshers.add(() -> {
+            String h = playlistHelp();
+            rowHelp.put(plRow, h);
+            if (plRow.hasFocus()) helpText.setText(h);
+        });
         action("Install Live TV in Nuvio", "Adds the addon with the TV GUIDE link to the Nuvio profile in use", () -> "\u203a", this::installLiveTv);
 
         section("GENERAL");
@@ -635,35 +639,104 @@ public class SettingsActivity extends Activity {
         if (first != null) first.requestFocus();
     }
 
-    private void playlistMenu() {
-        if (!Playlist.configured(this)) { showPhoneSetup(); return; }
-        glassMenu.show(Playlist.NAME + "  \u00b7  " + Playlist.label(this),
-                new String[] {"Reload now", "Change link (phone setup)", "Remove from this TV"}, which -> {
-                    if (which == 0) reloadPlaylist();
-                    else if (which == 1) showPhoneSetup();
-                    else if (which == 2) glassMenu.confirm("Remove your playlist?",
-                            "Deletes the playlist link, its guide link and the saved channels from this TV. The free channels stay.",
-                            "Remove", () -> {
-                                Playlist.clear(getApplicationContext());
-                                Toast.makeText(this, "Your playlist was removed", Toast.LENGTH_SHORT).show();
-                                for (Runnable r : refreshers) r.run();
-                            });
-                });
+    /** "Reload now" is running on the playlist thread. */
+    private boolean plReloading;
+    /** What the last "Reload now" on this screen came to, shown under the row until you leave Settings. */
+    private String plNote;
+
+    /** The playlist row's value: its size, "Reloading…", or a reload that failed (never any part of the link). */
+    private CharSequence playlistValue() {
+        if (!Playlist.configured(this)) return "Add \u203a";
+        if (plReloading) return "Reloading\u2026";
+        if (!Playlist.lastError(this).isEmpty()) {
+            android.text.SpannableString sp = new android.text.SpannableString("Couldn't reload  \u203a");
+            sp.setSpan(new android.text.style.ForegroundColorSpan(0xFFFFB25C), 0, sp.length(), 0);
+            return sp;
+        }
+        String sum = Playlist.summary(this);
+        return (sum.isEmpty() ? "Not loaded yet" : sum) + "  \u203a";
     }
 
+    /** The help line under the playlist row: when it was updated, or why the last reload didn't work. */
+    private String playlistHelp() {
+        if (!Playlist.configured(this)) return "Your own M3U list as a source in the TV guide. Add it with Phone setup (QR)";
+        if (plReloading) return "Reloading your playlist and its guide\u2026";
+        String err = Playlist.lastError(this), gErr = Playlist.lastGuideError(this);
+        StringBuilder sb = new StringBuilder();
+        if (plNote != null) sb.append(plNote).append(". ");
+        if (!err.isEmpty()) sb.append("Couldn't reload: ").append(err).append(". The saved channels keep working. ");
+        else if (plNote == null) {
+            long at = Playlist.updatedAt(this);
+            sb.append(at > 0 ? "Updated " + when(at) + ". " : "Loads when you open Live TV. ");
+        }
+        if (!gErr.isEmpty() && plNote == null) sb.append("Guide: ").append(gErr).append(". ");
+        sb.append("Change the link with Phone setup (QR).");
+        return sb.toString();
+    }
+
+    /** "today 14:02" or "6 Dec 14:02", in the clock style you picked. */
+    private String when(long ms) {
+        boolean h24 = prefs.getBoolean(U.P_CLOCK_24H, true);
+        java.text.SimpleDateFormat t = new java.text.SimpleDateFormat(h24 ? "HH:mm" : "h:mm a", java.util.Locale.getDefault());
+        java.util.Calendar a = java.util.Calendar.getInstance(), b = java.util.Calendar.getInstance();
+        a.setTimeInMillis(ms);
+        boolean today = a.get(java.util.Calendar.YEAR) == b.get(java.util.Calendar.YEAR) && a.get(java.util.Calendar.DAY_OF_YEAR) == b.get(java.util.Calendar.DAY_OF_YEAR);
+        return (today ? "today " : new java.text.SimpleDateFormat("d MMM ", java.util.Locale.getDefault()).format(ms)) + t.format(ms);
+    }
+
+    private void playlistMenu() {
+        if (!Playlist.configured(this)) { showPhoneSetup(); return; }
+        final boolean ownGuide = !Playlist.guideUrl(this).isEmpty();
+        final List<String> opts = new ArrayList<>();
+        opts.add("Reload now");
+        opts.add("Change link on your phone");
+        if (ownGuide) opts.add("Use the playlist's own guide");
+        opts.add("Remove from this TV");
+        String sum = Playlist.summary(this);
+        long at = Playlist.updatedAt(this);
+        String sub = Playlist.lastError(this).isEmpty()
+                ? (sum.isEmpty() ? "Not loaded yet" : sum) + (at > 0 ? "  \u00b7  updated " + when(at) : "")
+                : "Couldn't reload: " + Playlist.lastError(this);
+        glassMenu.show(Playlist.NAME, sub, opts.toArray(new String[0]), opts.size() - 1, which -> {
+            String o = opts.get(which);
+            final android.content.Context app = getApplicationContext();
+            if (o.equals("Reload now")) reloadPlaylist();
+            else if (o.equals("Change link on your phone")) showPhoneSetup();
+            else if (o.startsWith("Use the playlist")) {
+                // drops just the separate guide link; the guide named inside the playlist loads in the background
+                Playlist.setGuideUrl(app, "");
+                Playlist.refreshLater(app);
+                plNote = "Now using the guide named in your playlist";
+                for (Runnable r : refreshers) r.run();
+            } else glassMenu.confirmDanger("Remove your playlist?",
+                    "Removes the playlist link, its guide link, the saved channels and your favourites from it on this TV. The free channels stay.",
+                    "Remove", () -> {
+                        Playlist.clear(app);
+                        plNote = null;
+                        Toast.makeText(this, "Your playlist was removed", Toast.LENGTH_SHORT).show();
+                        for (Runnable r : refreshers) r.run();
+                    });
+        });
+    }
+
+    /** Reloads on the playlist thread; the row says "Reloading…" and then what came of it. */
     private void reloadPlaylist() {
-        Toast.makeText(this, "Reloading your playlist\u2026", Toast.LENGTH_SHORT).show();
+        if (plReloading) return;
+        plReloading = true;
+        plNote = null;
+        for (Runnable r : refreshers) r.run();
         final android.content.Context app = getApplicationContext();
         Playlist.BG.execute(() -> {
             String msg;
             try {
-                msg = Playlist.NAME + ": " + Playlist.reload(app);
+                msg = "Reloaded just now: " + Playlist.reload(app);
             } catch (Playlist.Failure f) {
-                msg = "Couldn't reload your playlist: " + f.getMessage(); // never contains the link
+                msg = Playlist.lastError(app).isEmpty() ? "Couldn't reload: " + f.getMessage() : null; // never contains the link
             }
             final String m = msg;
             U.MAIN.post(() -> {
-                Toast.makeText(app, m, Toast.LENGTH_LONG).show();
+                plReloading = false;
+                plNote = m;
                 if (!isFinishing() && !isDestroyed()) for (Runnable r : refreshers) r.run();
             });
         });

@@ -310,7 +310,8 @@ final class PhoneSetup {
         List<String> cleared = new ArrayList<>();
         List<String> errors = new ArrayList<>();
         String extraNote = "";
-        boolean tmdbSaved = false, playlistSaved = false, guideSaved = false;
+        List<String> notes = new ArrayList<>();
+        boolean tmdbSaved = false, playlistSaved = false, playlistFailed = false, guideSaved = false;
 
         if (o.has("tmdb")) {
             String v = cleanTmdbKey(o.optString("tmdb", ""));
@@ -352,23 +353,32 @@ final class PhoneSetup {
                 String norm = PlaylistParser.normalizeUrl(raw);
                 if (norm == null || norm.isEmpty()) {
                     errors.add("The playlist link must be an http:// or https:// address.");
+                    playlistFailed = true;
                 } else {
                     try {
                         int n = Playlist.save(app, norm);
                         updated.add(String.format(Locale.getDefault(), "My playlist (%,d channels)", n));
                         playlistSaved = true;
                     } catch (Playlist.Failure f) {
+                        // never contains the link
                         if (f.temporary) {
                             Playlist.saveUnchecked(app, norm);
                             updated.add("My playlist");
                             playlistSaved = true;
-                            extraNote += " (the TV couldn't open the playlist right now; it tries again when you open Live TV)";
+                            notes.add("The TV couldn't open the playlist right now (" + lowerFirst(f.getMessage())
+                                    + "); it tries again when you open Live TV.");
                         } else {
-                            errors.add("Playlist not saved: " + f.getMessage() + ".");
+                            errors.add("Playlist not saved: " + lowerFirst(f.getMessage()) + ".");
+                            playlistFailed = true;
                         }
                     }
                 }
             }
+        }
+        // "Use the playlist's own guide": drops just the separate guide link
+        if (o.optBoolean("xmltv_clear", false) && !Playlist.guideUrl(app).isEmpty()) {
+            Playlist.setGuideUrl(app, "");
+            cleared.add("Guide link");
         }
         if (o.has("xmltv")) {
             String raw = o.optString("xmltv", "").trim();
@@ -376,6 +386,9 @@ final class PhoneSetup {
                 String norm = PlaylistParser.normalizeUrl(raw);
                 if (norm == null || norm.isEmpty()) {
                     errors.add("The guide (XMLTV) link must be an http:// or https:// address.");
+                } else if (playlistFailed) {
+                    // it goes with the new playlist, not with the one that's still saved
+                    errors.add("The guide link wasn't saved either, as it goes with the new playlist.");
                 } else if (!Playlist.configured(app) && !playlistSaved) {
                     errors.add("Add a playlist link first; the guide link goes with it.");
                 } else {
@@ -434,34 +447,50 @@ final class PhoneSetup {
         if (!summary.isEmpty()) emit(summary);
         int changeCount = updated.size() + cleared.size();
 
-        if (!errors.isEmpty()) {
-            StringBuilder errMsg = new StringBuilder();
-            if (!summary.isEmpty()) errMsg.append(summary).append(" — but ");
-            errMsg.append(TextUtils.join(" ", errors));
-            JSONObject resp = new JSONObject()
+        String plNotes = TextUtils.join(" ", notes);
+        if (!errors.isEmpty() && changeCount == 0) {
+            JSONObject resp = playlistState(new JSONObject()
                     .put("ok", false)
-                    .put("saved", changeCount)
+                    .put("saved", 0)
                     .put("tmdb_saved", tmdbSaved)
                     .put("pl_saved", playlistSaved)
                     .put("xmltv_saved", guideSaved)
-                    .put("error", errMsg.toString());
+                    .put("error", TextUtils.join(" ", errors)));
             sendJson(out, 400, resp.toString());
             return;
         }
 
-        JSONObject resp = new JSONObject()
+        JSONObject resp = playlistState(new JSONObject()
                 .put("ok", true)
                 .put("saved", changeCount)
                 .put("tmdb_saved", tmdbSaved)
                 .put("pl_saved", playlistSaved)
-                .put("xmltv_saved", guideSaved);
-        if (!summary.isEmpty()) {
-            resp.put("note", summary + extraNote
-                    + "! Press Done on your TV, or customize app icons below.");
+                .put("xmltv_saved", guideSaved));
+        if (!errors.isEmpty()) {
+            // some fields saved, some not: one calm note instead of a red error that hides what did save
+            resp.put("partial", true);
+            resp.put("warn", summary + extraNote + ". " + TextUtils.join(" ", errors)
+                    + (plNotes.isEmpty() ? "" : " " + plNotes));
+        } else if (!summary.isEmpty()) {
+            resp.put("note", summary + extraNote + "!" + (plNotes.isEmpty() ? "" : " " + plNotes)
+                    + " Press Done on your TV, or customize app icons below.");
         } else {
             resp.put("note", "No changes to save. Press Done on your TV, or customize app icons below.");
         }
         sendJson(out, 200, resp.toString());
+    }
+
+    /** What the page shows about the playlist after a save: whether one and a guide link are set, and its size. */
+    private JSONObject playlistState(JSONObject o) throws org.json.JSONException {
+        return o.put("pl_set", Playlist.configured(app))
+                .put("pl_label", Playlist.label(app))
+                .put("xmltv_set", !Playlist.guideUrl(app).isEmpty());
+    }
+
+    /** "That link isn't…" -> "that link isn't…", for a reason that follows a colon. */
+    private static String lowerFirst(String s) {
+        if (s == null || s.length() < 2 || !Character.isUpperCase(s.charAt(0)) || Character.isUpperCase(s.charAt(1))) return s;
+        return Character.toLowerCase(s.charAt(0)) + s.substring(1);
     }
 
     static String formatChangeSummary(List<String> saved, List<String> cleared) {
@@ -610,9 +639,10 @@ final class PhoneSetup {
         String nextId = escHtml(p.getString("nextdns_id", ""));
         String weatherCity = p.getBoolean("wx_manual", false) ? escHtml(p.getString("wx_city", "")) : "";
         // Playlist and guide links often hold a login: never put them back into the page, only say they're saved.
-        boolean plSet = Playlist.configured(app);
-        String plHint = plSet ? "Saved (" + Playlist.label(app) + ") \u2014 paste a new link to replace" : "http://\u2026 or https://\u2026/playlist.m3u";
-        String guideHint = !Playlist.guideUrl(app).isEmpty() ? "Saved \u2014 paste a new link to replace" : "Optional \u2014 .xml or .xml.gz";
+        boolean plSet = Playlist.configured(app), guideSet = !Playlist.guideUrl(app).isEmpty();
+        String plLabel = Playlist.label(app);
+        String plHint = plSet ? "Paste a new link to replace" : "http://\u2026 or https://\u2026/playlist.m3u";
+        String guideHint = guideSet ? "Paste a new link to replace" : plSet ? ".xml or .xml.gz" : "Add a playlist first";
         boolean advOpen = !liveTv.isEmpty() || !nextId.isEmpty() || plSet;
         String base = "/" + token;
         return "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
@@ -635,6 +665,9 @@ final class PhoneSetup {
                 + "button{background:#ffb36b;color:#111520;border:0;border-radius:10px;padding:11px 16px;font-weight:700;font-size:14px;cursor:pointer}"
                 + "button.ghost{background:rgba(255,255,255,.1);color:#eef2fa;font-weight:600;padding:7px 11px;font-size:12px}"
                 + ".msg{margin-top:10px;font-size:13px;color:#8be29b;min-height:18px;line-height:1.4}.err{color:#ff8686}"
+                + ".msg.warn{color:#ffcf8a;background:rgba(255,179,107,.10);border:1px solid rgba(255,179,107,.28);border-radius:10px;padding:10px 12px}"
+                + ".ok{display:inline-block;font-size:11px;font-weight:700;padding:2px 7px;border-radius:6px;background:rgba(139,226,155,.16);color:#8be29b;margin-left:8px;vertical-align:1px}"
+                + "input:disabled{opacity:.5;border-style:dashed}"
                 + ".rmsg{font-size:12px;color:#8be29b;margin-top:2px;line-height:1.35}.rmsg.err{color:#ff8686}"
                 + ".app{display:flex;align-items:center;gap:12px;padding:9px 0;border-top:1px solid rgba(255,255,255,.08)}"
                 + ".app:first-child{border-top:0}.app img{width:42px;height:42px;border-radius:10px;background:#161c2a;object-fit:contain}"
@@ -660,14 +693,17 @@ final class PhoneSetup {
                 + "<label>Live TV add-on URL (optional)</label>"
                 + "<input id=livetv type=text autocomplete=off autocapitalize=none autocorrect=off spellcheck=false value='" + liveTv + "' placeholder='your-worker.workers.dev'>"
                 + "<div class=hint>Only needed if you self-host the Live TV Cloudflare add-on (<a href='https://github.com/KC900/vesper-home#live-tv-optional' target=_blank>setup guide</a>). The built-in TV guide works without this.</div>"
-                + "<label>My playlist (M3U / M3U8 link, optional)</label>"
+                + "<label>My playlist (M3U / M3U8 link)<span id=plb class=ok" + (plSet ? "" : " style='display:none'") + ">"
+                + escHtml(plSet ? "\u2713 Saved" + (plLabel.isEmpty() ? "" : " \u00b7 " + plLabel) : "") + "</span></label>"
                 + "<input id=pl type=text autocomplete=off autocapitalize=none autocorrect=off spellcheck=false placeholder='" + escHtml(plHint) + "'>"
-                + "<div class=hint>Your own IPTV list. Its channels show up in Live TV as <b>My playlist</b>, next to the free channels. "
-                + "The link stays on this TV only and isn't shown again after saving (these links often contain your login). "
-                + "Vesper doesn't come with any lists. To remove it: TV Settings &rarr; Device &amp; Live TV.</div>"
-                + "<label>Guide (XMLTV) link (optional)</label>"
-                + "<input id=xmltv type=text autocomplete=off autocapitalize=none autocorrect=off spellcheck=false placeholder='" + escHtml(guideHint) + "'>"
-                + "<div class=hint>Leave blank to use the guide named inside your playlist (if it has one).</div>"
+                + "<div class=hint>Its channels show up in Live TV next to the free ones. The link stays on this TV and isn't shown again, "
+                + "as it often holds your login. Vesper comes with no lists.</div>"
+                + "<label>Guide (XMLTV) link<span id=xb class=ok" + (guideSet ? "" : " style='display:none'") + ">\u2713 Saved</span></label>"
+                + "<input id=xmltv type=text autocomplete=off autocapitalize=none autocorrect=off spellcheck=false placeholder='" + escHtml(guideHint) + "'"
+                + (plSet ? "" : " disabled") + ">"
+                + "<div class=hint>Optional. Without it, the guide named inside your playlist is used.</div>"
+                + "<div id=xcw style='margin-top:8px" + (guideSet ? "" : ";display:none") + "'>"
+                + "<button class=ghost type=button onclick='clearGuide()'>Use the playlist\u2019s own guide</button></div>"
                 + "<label>NextDNS Profile ID (optional)</label>"
                 + "<input id=ndid type=text autocomplete=off autocapitalize=none autocorrect=off spellcheck=false value='" + nextId + "' placeholder='6-character ID'>"
                 + "<div class=hint>Find your ID at <a href='https://my.nextdns.io' target=_blank>my.nextdns.io</a>, then switch on <b>Ad &amp; tracker blocking</b> in TV Settings &rarr; Device &amp; Live TV (requires Network debugging; not available on Google TV).</div>"
@@ -679,6 +715,20 @@ final class PhoneSetup {
                 + "<div id=apps>Loading apps…</div></div>"
                 + "</div><script>"
                 + "const B='" + base + "';"
+                + "let plSet=" + plSet + ";"
+                + "function plState(d){if(d.pl_set===undefined)return;plSet=d.pl_set;"
+                + "plb.textContent=d.pl_set?'\u2713 Saved'+(d.pl_label?' \u00b7 '+d.pl_label:''):'';plb.style.display=d.pl_set?'':'none';"
+                + "pl.placeholder=d.pl_set?'Paste a new link to replace':'http://\u2026 or https://\u2026/playlist.m3u';"
+                + "xb.style.display=d.xmltv_set?'':'none';xcw.style.display=d.xmltv_set?'':'none';guideField();"
+                + "if(d.xmltv_set)xmltv.placeholder='Paste a new link to replace';}"
+                // the guide link goes with a playlist: usable once one is saved or being pasted
+                + "function guideField(){xmltv.disabled=!plSet&&!pl.value.trim();"
+                + "if(xb.style.display==='none')xmltv.placeholder=xmltv.disabled?'Add a playlist first':'.xml or .xml.gz';}"
+                + "async function clearGuide(){const m=document.getElementById('cmsg');m.className='msg';m.textContent='Saving\u2026';"
+                + "try{const r=await fetch(B+'/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({xmltv_clear:true})});"
+                + "const d=await r.json();plState(d);if(!r.ok){m.className='msg err';m.textContent=d.error||'Failed';return;}"
+                + "m.textContent='Now using the guide named inside your playlist. Press Done on your TV.';}"
+                + "catch(e){m.className='msg err';m.textContent='Could not reach TV';}}"
                 + "async function saveCfg(){"
                 + "const m=document.getElementById('cmsg'),btn=document.getElementById('savebtn');"
                 + "if(btn.disabled)return;btn.disabled=true;btn.style.opacity='.6';"
@@ -687,9 +737,9 @@ final class PhoneSetup {
                 + "if(pl.value.trim())m.textContent='Checking your playlist on the TV\u2026';"
                 + "try{const r=await fetch(B+'/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});"
                 + "const d=await r.json();if(d.tmdb_saved)tmdb.value='';"
-                + "if(d.pl_saved){pl.value='';pl.placeholder='Saved \u2014 paste a new link to replace';}"
-                + "if(d.xmltv_saved){xmltv.value='';xmltv.placeholder='Saved \u2014 paste a new link to replace';}"
+                + "if(d.pl_saved)pl.value='';if(d.xmltv_saved)xmltv.value='';plState(d);"
                 + "if(!r.ok){m.className='msg err';m.textContent=d.error||'Failed';return;}"
+                + "if(d.partial){m.className='msg warn';m.textContent=d.warn;return;}"
                 + "m.textContent=d.note||'Saved! Press Done on your TV.';}catch(e){m.className='msg err';m.textContent='Could not reach TV';}"
                 + "finally{btn.disabled=false;btn.style.opacity='';}}"
                 + "async function loadApps(){"
@@ -719,7 +769,7 @@ final class PhoneSetup {
                 + "try{const r=await fetch(B+'/reset-icon?pkg='+encodeURIComponent(pkg),{method:'POST'});"
                 + "if(r.ok){img.src=B+'/icon?pkg='+encodeURIComponent(pkg)+'&t='+Date.now();rst.style.display='none';rmsg.textContent='Restored default';}}"
                 + "catch(e){rmsg.className='rmsg err';rmsg.textContent='Reset failed';}}"
-                + "loadApps();</script></body></html>";
+                + "pl.addEventListener('input',guideField);loadApps();</script></body></html>";
     }
 
     /** True for VPN / tunnel / cellular virtual interfaces that phones on LAN cannot reach. */

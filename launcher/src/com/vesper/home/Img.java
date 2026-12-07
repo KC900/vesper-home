@@ -39,7 +39,11 @@ final class Img {
         return uri.substring(0, start) + size + uri.substring(end);
     }
 
-    static void clear() { mem.evictAll(); }
+    /** Hands back the cached pictures, the fitted service logos included. */
+    static void clear() {
+        mem.evictAll();
+        LogoFit.clear();
+    }
 
     static Bitmap cached(String uri, int reqW) {
         return uri == null ? null : mem.get(uri + "@" + reqW);
@@ -88,7 +92,7 @@ final class Img {
             else f.delete();
             return b;
         } catch (Throwable t) {
-            Log.w(TAG, "load " + uri, t);
+            Log.w(TAG, "image load failed: " + t.getClass().getSimpleName()); // never the link: it can carry a login
             return null;
         }
     }

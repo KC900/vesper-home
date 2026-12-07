@@ -119,10 +119,84 @@ public final class RefreshRegression {
         v13Checks();
         playlistChecks();
         homeAfterUpdateChecks();
+        logoFitChecks();
         System.out.println("PASS: " + checks + " refresh regression checks");
     }
 
     /** Updating Vesper while Home is on screen used to leave the TV on the stock Android TV home. */
+    /** Service logos: trimmed to their ink, flat covers keep their colour, pictures are left alone. */
+    private static void logoFitChecks() {
+        int w = 40, h = 20;
+        int[] clear = new int[w * h];
+        paint(clear, w, 10, 6, 8, 4, 0xFFFFFFFF);
+        LogoFit.Fit f = LogoFit.measure(clear, w, h);
+        truth(!f.picture, "transparent logo canvas is trimmed");
+        equal(9, f.x, "ink box starts one pixel before the ink");
+        equal(5, f.y, "ink box top has one pixel of room");
+        equal(10, f.w, "ink box width covers the ink plus a pixel each side");
+        equal(6, f.h, "ink box height covers the ink plus a pixel each side");
+        equal(0, f.bg, "transparent canvas keeps the glass tile");
+
+        int[] faint = new int[w * h];
+        paint(faint, w, 2, 2, 3, 3, 0x10FFFFFF); // below MIN_ALPHA: a shadow, not ink
+        paint(faint, w, 20, 10, 4, 2, 0xFF000000);
+        f = LogoFit.measure(faint, w, h);
+        equal(19, f.x, "faint pixels are not ink");
+
+        int[] cover = new int[w * h];
+        paint(cover, w, 0, 0, w, h, 0xFF04071D);
+        paint(cover, w, 15, 8, 10, 3, 0xFF26B5FF);
+        f = LogoFit.measure(cover, w, h);
+        truth(!f.picture, "flat cover with a wordmark is trimmed");
+        equal(0xFF04071D, f.bg, "flat cover keeps its background colour");
+        equal(12, f.w, "cover ink box is the wordmark");
+
+        int[] noisy = new int[w * h];
+        paint(noisy, w, 0, 0, w, h, 0xFF04071D);
+        paint(noisy, w, 15, 8, 10, 3, 0xFF0A0F25); // within MIN_DIFF of the background
+        truth(LogoFit.measure(noisy, w, h).picture, "a cover with nothing standing out is left alone");
+
+        int[] photo = new int[w * h];
+        paint(photo, w, 0, 0, w, h, 0xFF203040);
+        paint(photo, w, w - 5, h - 5, 5, 5, 0xFFE0C080);
+        truth(LogoFit.measure(photo, w, h).picture, "corners that disagree mean a picture");
+
+        int[] busy = new int[w * h];
+        paint(busy, w, 0, 0, w, h, 0xFF101010);
+        paint(busy, w, 1, 1, w - 2, h - 2, 0xFFF0F0F0);
+        truth(LogoFit.measure(busy, w, h).picture, "ink over most of a flat picture means a picture");
+
+        int[] clearRgb = new int[w * h];
+        clearRgb[w - 1] = 0x00FF0000; // transparent corners may carry any colour
+        paint(clearRgb, w, 10, 6, 8, 4, 0xFFFFFFFF);
+        truth(!LogoFit.measure(clearRgb, w, h).picture, "transparent corners with different RGB still trim");
+
+        truth(LogoFit.measure(new int[w * h], w, h).picture, "an empty canvas is left as it is");
+        truth(LogoFit.measure(new int[3], w, h).picture, "a short pixel array is left as it is");
+
+        int boxW = 152, boxH = 74;
+        int[] wide = LogoFit.size(400, 50, boxW, boxH), tall = LogoFit.size(60, 60, boxW, boxH);
+        truth(wide[0] <= boxW && wide[1] <= boxH, "a wide wordmark stays inside the box");
+        truth(tall[0] <= boxW && tall[1] <= boxH, "a square mark stays inside the box");
+        double target = LogoFit.AREA_SHARE * boxW * boxH;
+        equal(boxH, tall[1], "a square mark is as tall as the short box allows");
+        int[] compact = LogoFit.size(120, 60, boxW, boxH);
+        truth(Math.abs(compact[0] * compact[1] - target) / target < 0.03, "a compact mark gets the shared area");
+        int[] medium = LogoFit.size(200, 60, boxW, boxH);
+        truth(Math.abs(medium[0] * medium[1] - target) / target < 0.03, "a medium wordmark gets the same area");
+        truth(Math.abs(medium[0] / (double) medium[1] - 200 / 60.0) < 0.05, "sizing keeps the logo's shape");
+        equal(Math.round(wide[0] / (float) wide[1]), 8, "a too-wide wordmark shrinks without stretching");
+        truth(wide[0] == boxW, "a too-wide wordmark fills the box width");
+
+        equal(0xFF04071D, LogoFit.lighten(0xFF04071D, 0f), "lighten 0 keeps the colour");
+        equal(0xFFFFFFFF, LogoFit.lighten(0xFF04071D, 1f), "lighten 1 is white");
+        equal(0xFF808080, LogoFit.lighten(0x00000000, 128 / 255f), "lighten makes the colour opaque");
+    }
+
+    private static void paint(int[] px, int w, int x, int y, int pw, int ph, int color) {
+        for (int yy = y; yy < y + ph; yy++) for (int xx = x; xx < x + pw; xx++) px[yy * w + xx] = color;
+    }
+
     private static void homeAfterUpdateChecks() {
         final long now = 1_000_000_000L;
         truth(HomeButtonService.reopenAfterUpdate(true, now - 2_000, now), "updated 2 s ago while Home was on screen: back to Home");
@@ -656,7 +730,11 @@ public final class RefreshRegression {
         equal("One (1080p) #2", r.channels.get(3).id, "same name, different tvg-id stays a separate channel");
         equal("Channel 5", r.channels.get(4).name, "a bare link gets a name");
         equal(Arrays.asList("g:General", "g:Music"), Arrays.asList(GuideActivity.groupCats("General;Music; ;Music")), "iptv-org style groups split into categories");
-        equal(0, GuideActivity.groupCats("").length, "no group, no category");
+        equal(Arrays.asList(GuideActivity.OTHER), Arrays.asList(GuideActivity.groupCats("")), "no group counts as Other");
+        equal(Arrays.asList(GuideActivity.OTHER, "g:News"), Arrays.asList(GuideActivity.groupCats("Undefined;News;other")), "Undefined and Other are one Other group");
+        equal("OB", GuideActivity.monogram("Omroep Brabant"), "monogram from two words");
+        equal("CA", GuideActivity.monogram("Cartoons"), "monogram from one word");
+        equal("N3", GuideActivity.monogram("NPO 3 HD"), "monogram keeps digits");
         equal("L1 TV", GuideActivity.clean("L1 TV (720p) [Not 24/7]"), "playlist names lose iptv-org tags whatever their case");
         equal("NPO 1 HD", GuideActivity.clean("NPO 1 HD (720p) [Geo-blocked]"), "geo-blocked tag is dropped");
 
@@ -727,6 +805,17 @@ public final class RefreshRegression {
         equal(null, PlaylistParser.normalizeUrl("ftp://h.example/x.m3u"), "other schemes refused");
         equal(null, PlaylistParser.normalizeUrl("javascript:alert(1)"), "script links refused");
         equal(null, PlaylistParser.normalizeUrl("http://h.example/a b.m3u"), "spaces refused");
+        equal(null, PlaylistParser.normalizeUrl("http://h.example/a\r\nb.m3u"), "line breaks inside a link refused");
+        equal(null, PlaylistParser.normalizeUrl("http://h.example/a\u00A0b.m3u"), "no-break space inside a link refused");
+        equal("http://h.example/x.m3u", PlaylistParser.normalizeUrl("\u00A0http://h.example/x.m3u\u200B\r\n"), "pasted no-break and zero-width spaces trimmed");
+        equal("http://192.168.1.10:34400/playlist.m3u", PlaylistParser.normalizeUrl("192.168.1.10:34400/playlist.m3u"), "a bare home-network address gets http");
+        equal("http://10.0.0.5/x.m3u", PlaylistParser.normalizeUrl("10.0.0.5/x.m3u"), "10.x is a home network");
+        equal("http://172.20.1.1/x.m3u", PlaylistParser.normalizeUrl("172.20.1.1/x.m3u"), "172.16-31.x is a home network");
+        equal("https://172.40.1.1/x.m3u", PlaylistParser.normalizeUrl("172.40.1.1/x.m3u"), "172.40.x is not");
+        equal("http://nas:8080/playlist.m3u", PlaylistParser.normalizeUrl("nas:8080/playlist.m3u"), "a one-word host with a port gets http");
+        equal("http://tvheadend.local:9981/playlist", PlaylistParser.normalizeUrl("tvheadend.local:9981/playlist"), ".local gets http");
+        equal("http://localhost/x.m3u", PlaylistParser.normalizeUrl("localhost/x.m3u"), "localhost gets http");
+        equal(null, PlaylistParser.normalizeUrl("playlist"), "a single word isn't a link");
         equal(16, PlaylistParser.fingerprint("http://h/x?p=secret").length(), "fingerprint is short");
         truth(!PlaylistParser.fingerprint("http://h/x?p=secret").contains("secret"), "fingerprint doesn't contain the link");
         truth(!PlaylistParser.fingerprint("a").equals(PlaylistParser.fingerprint("b")), "fingerprints differ per link");
@@ -781,6 +870,54 @@ public final class RefreshRegression {
         equal(toons.get(1).s, toons.get(0).e, "missing stop time filled from the next programme");
         equal(2, g.size(), "channels outside the playlist are dropped");
         equal(null, g.get(PlaylistParser.guideKey(r.channels.get(3))), "a different tvg-id doesn't borrow a name match");
+
+        // options before #EXTINF, unique ids, a space-separated guide list
+        PlaylistParser.Result opt = PlaylistParser.parseM3u(reader("#EXTM3U url-tvg=\"https://a.example/1.xml https://b.example/2.xml\"\n"
+                + "#EXTVLCOPT:http-user-agent=Before/1\n#EXTGRP:Early\n#EXTINF:-1,Opt First\nhttp://x.example/1.ts\n"
+                + "#EXTINF:-1,Plain\nhttp://x.example/2.ts\n"
+                + "#EXTINF:-1,A #2\nhttp://x.example/a2.ts\n#EXTINF:-1 tvg-id=\"a1\",A\nhttp://x.example/a.ts\n#EXTINF:-1 tvg-id=\"a2\",A\nhttp://x.example/b.ts\n"));
+        equal("https://a.example/1.xml", opt.tvgUrl, "space-separated url-tvg gives the first guide link");
+        equal("Before/1", opt.channels.get(0).streams.get(0).ua, "#EXTVLCOPT before #EXTINF still applies");
+        equal("Early", opt.channels.get(0).group, "#EXTGRP before #EXTINF still applies");
+        equal(null, opt.channels.get(1).streams.get(0).ua, "early options don't leak into the next entry");
+        equal("", opt.channels.get(1).group, "early group doesn't leak into the next entry");
+        java.util.Set<String> optIds = new java.util.HashSet<>();
+        for (PlaylistParser.Entry e : opt.channels) optIds.add(e.id.toLowerCase(java.util.Locale.ROOT));
+        equal(opt.channels.size(), optIds.size(), "channel ids stay unique next to a channel called \"A #2\"");
+        equal("A #3", opt.channels.get(4).id, "the second A skips the taken \"A #2\"");
+
+        // one guide id fills both feeds; a missing stop ends at the next later start; a cut-off guide is flagged
+        PlaylistParser.Result feeds = PlaylistParser.parseM3u(reader("#EXTM3U\n#EXTINF:-1 tvg-id=\"One.be@HD\",One HD\nhttp://x.example/hd.ts\n"
+                + "#EXTINF:-1 tvg-id=\"One.be@SD\",One SD\nhttp://x.example/sd.ts\n"));
+        String fx = "<tv><channel id=\"One.be\"><display-name>One</display-name></channel>"
+                + "<programme start=\"20261207180000 +0000\" channel=\"One.be\"><title>A</title></programme>"
+                + "<programme start=\"20261207180000 +0000\" stop=\"20261207190000 +0000\" channel=\"One.be\"><title>A again</title></programme>"
+                + "<programme start=\"20261207183000 +0000\" stop=\"20261207190000 +0000\" channel=\"One.be\"><title>B</title></programme>"
+                + "</tv>";
+        String[] cut = {null};
+        java.util.Map<String, List<PlaylistParser.Prog>> fg = PlaylistParser.parseXmltv(stax(fx), PlaylistParser.want(feeds.channels), from, to, cut);
+        List<PlaylistParser.Prog> hd = fg.get(PlaylistParser.guideKey(feeds.channels.get(0))), sd = fg.get(PlaylistParser.guideKey(feeds.channels.get(1)));
+        truth(hd != null && sd != null, "a guide's plain id fills both @HD and @SD channels");
+        equal(2, hd.size(), "same-start duplicate dropped, the later programme kept");
+        equal(from + 1800, hd.get(0).e, "missing stop ends at the next programme that starts later");
+        equal("B", hd.get(1).t, "the overlap rule keeps the real next programme");
+        truth(cut[0] == null, "a complete guide isn't flagged as cut off");
+        String broken = fx.substring(0, fx.indexOf("<programme start=\"20261207183000"));
+        broken += "<programme start=\"20261207183000 +0000\" stop=\"20261207190000 +0000\" channel=\"One.be\"><title>B</ti";
+        java.util.Map<String, List<PlaylistParser.Prog>> bg = PlaylistParser.parseXmltv(stax(broken), PlaylistParser.want(feeds.channels), from, to, cut);
+        equal("cut", cut[0], "a guide that breaks off is flagged");
+        truth(bg.get(PlaylistParser.guideKey(feeds.channels.get(0))) != null, "what was read before the break is kept");
+        equal(40000, PlaylistParser.MAX_PROGS, "programme cap sized for the TV's memory");
+
+        // TLS errors: a dropped connection may pass, a certificate or plain-HTTP server won't
+        truth(Playlist.dropped(new javax.net.ssl.SSLException("Read error: ssl=0x7: I/O error during system call, Connection reset by peer")),
+                "a reset mid-download is temporary");
+        truth(Playlist.dropped(new javax.net.ssl.SSLHandshakeException("Connection closed by peer")), "a hang-up in the handshake is temporary");
+        truth(!Playlist.dropped(new javax.net.ssl.SSLHandshakeException("SSL handshake aborted: ssl=0x7: Failure in SSL library, usually a protocol error\n"
+                + "error:100000f7:SSL routines:OPENSSL_internal:WRONG_VERSION_NUMBER")), "https to a plain-HTTP server is permanent");
+        javax.net.ssl.SSLHandshakeException certBad = new javax.net.ssl.SSLHandshakeException("Trust anchor for certification path not found.");
+        certBad.initCause(new java.security.cert.CertificateException("untrusted"));
+        truth(!Playlist.dropped(certBad), "a certificate problem is permanent");
 
         // guide cache round trip, now-only reading and expiry
         java.io.StringWriter gw = new java.io.StringWriter();

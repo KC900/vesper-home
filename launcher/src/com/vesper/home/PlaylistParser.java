@@ -37,7 +37,7 @@ final class PlaylistParser {
      * Programmes kept per channel and in total (shared fairly between the matched channels, so a big list keeps
      * fewer hours each rather than none for the channels late in the file), and the longest description kept.
      */
-    static final int MAX_PER_CHANNEL = 80, MIN_PER_CHANNEL = 6, MAX_PROGS = 100000, MAX_DESC = 300;
+    static final int MAX_PER_CHANNEL = 80, MIN_PER_CHANNEL = 6, MAX_PROGS = 40000, MAX_DESC = 300;
 
     static final class Stream {
         String url, ua, ref;
@@ -62,6 +62,8 @@ final class PlaylistParser {
         boolean hlsStream;
         /** The text didn't look like an M3U playlist at all. */
         boolean notPlaylist;
+        /** Fingerprint of the link this list came from (set by Playlist), so stale work can tell it was replaced. */
+        String srcFp;
     }
 
     static final class Prog {
@@ -72,22 +74,51 @@ final class PlaylistParser {
     // ------------------------------------------------------------------ links
 
     /**
-     * A playlist or guide link as typed: blank stays blank, a bare host gets https://, http:// and https:// are
-     * kept (many IPTV providers only serve plain HTTP). Returns null for spaces or any other scheme.
+     * A playlist or guide link as typed: blank stays blank, http:// and https:// are kept (many IPTV providers only
+     * serve plain HTTP), a bare internet host gets https:// and a bare home-network host (192.168.x.x, nas:34400,
+     * tvheadend.local ...) gets http://, as servers on your own network rarely have a certificate. Returns null for
+     * spaces, line breaks or any other scheme.
      */
     static String normalizeUrl(String raw) {
         if (raw == null) return "";
-        String v = raw.trim();
+        String v = stripBlank(raw);
         if (v.isEmpty()) return "";
-        if (v.matches(".*\\s.*")) return null;
+        for (int i = 0; i < v.length(); i++) if (blank(v.charAt(i)) || Character.isISOControl(v.charAt(i))) return null;
         String low = v.toLowerCase(Locale.ROOT);
         if (low.startsWith("https://")) return v.length() > 8 ? v : null;
         if (low.startsWith("http://")) return v.length() > 7 ? v : null;
         if (v.contains("://")) return null;
         int slash = v.indexOf('/');
         String host = slash < 0 ? v : v.substring(0, slash);
-        if (!host.matches("[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+(:\\d{1,5})?")) return null;
-        return "https://" + v;
+        if (!host.matches("[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*(:\\d{1,5})?")) return null;
+        String name = host.replaceFirst(":\\d+$", "").toLowerCase(Locale.ROOT);
+        boolean port = name.length() != host.length();
+        if (name.indexOf('.') < 0 && !port && !name.equals("localhost")) return null; // one word with no port isn't a link
+        return (lanHost(name) ? "http://" : "https://") + v;
+    }
+
+    /** A host on your own network: a private or loopback IPv4 address, localhost, a .local/.lan/.home name, or one word. */
+    static boolean lanHost(String name) {
+        if (name.indexOf('.') < 0) return true;
+        if (name.equals("localhost") || name.endsWith(".local") || name.endsWith(".lan") || name.endsWith(".home")
+                || name.endsWith(".home.arpa") || name.endsWith(".internal") || name.endsWith(".localdomain")) return true;
+        if (!name.matches("\\d{1,3}(\\.\\d{1,3}){3}")) return false;
+        String[] o = name.split("\\.");
+        int a = Integer.parseInt(o[0]), b = Integer.parseInt(o[1]);
+        return a == 10 || a == 127 || (a == 192 && b == 168) || (a == 172 && b >= 16 && b <= 31) || (a == 169 && b == 254)
+                || (a == 100 && b >= 64 && b <= 127);
+    }
+
+    /** Spaces, no-break spaces and zero-width characters, which pasted links sometimes carry. */
+    private static boolean blank(char c) {
+        return Character.isWhitespace(c) || Character.isSpaceChar(c) || c == '\u200B' || c == '\u200C' || c == '\u200D' || c == '\uFEFF';
+    }
+
+    private static String stripBlank(String s) {
+        int a = 0, b = s.length();
+        while (a < b && (blank(s.charAt(a)) || Character.isISOControl(s.charAt(a)))) a++;
+        while (b > a && (blank(s.charAt(b - 1)) || Character.isISOControl(s.charAt(b - 1)))) b--;
+        return s.substring(a, b);
     }
 
     /** Short one-way fingerprint of a link, so caches can tell when it changed without storing it twice. */
@@ -107,7 +138,7 @@ final class PlaylistParser {
     static Result parseM3u(BufferedReader r) throws IOException {
         Result res = new Result();
         Map<String, Entry> byKey = new HashMap<>();
-        Map<String, Integer> nameUse = new HashMap<>();
+        java.util.Set<String> ids = new java.util.HashSet<>();
         Map<String, String> attrs = null;
         String extinfName = null, grp = null, ua = null, ref = null;
         Map<String, String> extra = null;
@@ -134,9 +165,10 @@ final class PlaylistParser {
                         res.tvgUrl = firstHttp(h.get("url-tvg"), h.get("x-tvg-url"), h.get("tvg-url"));
                     }
                 } else if (up.startsWith("#EXTINF")) {
+                    // options may come before or after #EXTINF; only an #EXTINF that never got a link drops them
+                    if (attrs != null) { grp = null; ua = null; ref = null; extra = null; }
                     attrs = new HashMap<>();
                     extinfName = parseExtinf(line, attrs);
-                    grp = null; ua = null; ref = null; extra = null;
                 } else if (up.startsWith("#EXTGRP:")) {
                     grp = line.substring(8).trim();
                 } else if (up.startsWith("#EXTVLCOPT:")) {
@@ -187,11 +219,10 @@ final class PlaylistParser {
                 e.tvgName = tvgName;
                 e.logo = emptyToNull(firstNonEmpty(a.get("tvg-logo"), a.get("logo")));
                 e.group = nz(group);
-                String low = name.toLowerCase(Locale.ROOT);
-                Integer n = nameUse.get(low);
-                n = n == null ? 1 : n + 1;
-                nameUse.put(low, n);
-                e.id = n == 1 ? name : name + " #" + n;
+                // unique even when a channel is literally called "A #2" and two others are called "A"
+                String id = name;
+                for (int n = 2; !ids.add(id.toLowerCase(Locale.ROOT)); n++) id = name + " #" + n;
+                e.id = id;
                 byKey.put(key, e);
                 res.channels.add(e);
             }
@@ -331,10 +362,19 @@ final class PlaylistParser {
         return "n:" + normName(!e.tvgName.isEmpty() ? e.tvgName : e.name);
     }
 
-    /** What a guide may be matched against: tvg-ids (with and without an "@feed" suffix) and normalised names. */
+    /**
+     * What a guide may be matched against: tvg-ids (with and without an "@feed" suffix, so a guide's plain "One.be"
+     * fills both One.be@HD and One.be@SD) and normalised names (first channel wins).
+     */
     static final class Want {
-        final Map<String, String> ids = new HashMap<>(), names = new HashMap<>();
+        final Map<String, List<String>> ids = new HashMap<>();
+        final Map<String, String> names = new HashMap<>();
         boolean isEmpty() { return ids.isEmpty() && names.isEmpty(); }
+        private void addId(String id, String key) {
+            List<String> l = ids.get(id);
+            if (l == null) { l = new ArrayList<>(2); ids.put(id, l); }
+            if (!l.contains(key)) l.add(key);
+        }
     }
 
     static Want want(List<Entry> channels) {
@@ -343,9 +383,9 @@ final class PlaylistParser {
             String key = guideKey(e);
             if (!e.tvgId.isEmpty()) {
                 String id = e.tvgId.toLowerCase(Locale.ROOT);
-                if (!w.ids.containsKey(id)) w.ids.put(id, key);
+                w.addId(id, key);
                 int at = id.indexOf('@');
-                if (at > 0 && !w.ids.containsKey(id.substring(0, at))) w.ids.put(id.substring(0, at), key);
+                if (at > 0) w.addId(id.substring(0, at), key);
             }
             for (String nm : new String[] {e.tvgName, e.name}) {
                 String nn = normName(nm);
@@ -408,14 +448,22 @@ final class PlaylistParser {
      * first and on their display names otherwise.
      */
     static Map<String, List<Prog>> parseXmltv(XmlPullParser p, Want want, long from, long to) throws Exception {
+        return parseXmltv(p, want, from, to, null);
+    }
+
+    /**
+     * As above; when the guide stops early, what was read so far is returned and {@code cut[0]} says why: "big"
+     * over the size cap, else "cut" (the connection dropped or the XML broke off).
+     */
+    static Map<String, List<Prog>> parseXmltv(XmlPullParser p, Want want, long from, long to, String[] cut) throws Exception {
         Map<String, List<Prog>> out = new HashMap<>();
-        Map<String, String> chan = new HashMap<>();   // guide channel id -> key
+        Map<String, List<String>> chan = new HashMap<>();   // guide channel id -> keys
         Map<String, Boolean> byId = new HashMap<>();  // key -> claimed through an id match
         int total = 0, budget = -1;
         String chId = null;
         List<String> names = null;
         Prog cur = null;
-        String curKey = null;
+        List<String> curKeys = null;
         int field = 0; // 1 display-name, 2 title, 3 sub-title, 4 desc, 5 category
         StringBuilder text = new StringBuilder();
         int ev = p.getEventType();
@@ -428,11 +476,11 @@ final class PlaylistParser {
                 } else if ("programme".equals(n)) {
                     cur = null;
                     // channels come before programmes in XMLTV, so by now we know how many matched
-                    if (budget < 0) budget = Math.max(MIN_PER_CHANNEL, Math.min(MAX_PER_CHANNEL, MAX_PROGS / Math.max(1, chan.size())));
+                    if (budget < 0) budget = Math.max(MIN_PER_CHANNEL, Math.min(MAX_PER_CHANNEL, MAX_PROGS / Math.max(1, byId.size())));
                     String id = p.getAttributeValue(null, "channel");
-                    curKey = id == null ? null : chan.get(id);
-                    if (curKey == null && id != null) curKey = idKey(want, id);
-                    if (curKey != null && total < MAX_PROGS) {
+                    curKeys = id == null ? null : chan.get(id);
+                    if (curKeys == null && id != null) curKeys = idKeys(want, id);
+                    if (curKeys != null && total < MAX_PROGS) {
                         long s = xmltvTime(p.getAttributeValue(null, "start"));
                         long e = xmltvTime(p.getAttributeValue(null, "stop"));
                         if (s > 0 && s < to && (e <= 0 ? s > from - 6 * 3600 : e > from && e > s)) {
@@ -471,16 +519,22 @@ final class PlaylistParser {
                     }
                     field = 0;
                 } else if ("channel".equals(n) && chId != null) {
-                    String key = idKey(want, chId);
-                    boolean viaId = key != null;
-                    if (key == null && names != null) {
-                        for (String dn : names) { key = want.names.get(normName(dn)); if (key != null) break; }
+                    List<String> keys = idKeys(want, chId);
+                    boolean viaId = keys != null;
+                    if (keys == null && names != null) {
+                        for (String dn : names) {
+                            String k = want.names.get(normName(dn));
+                            if (k != null) { keys = Collections.singletonList(k); break; }
+                        }
                     }
-                    if (key != null) {
-                        Boolean had = byId.get(key);
-                        if (had == null || (viaId && !had)) {
-                            if (had != null) chan.values().remove(key);
-                            chan.put(chId, key);
+                    if (keys != null) {
+                        for (String key : keys) {
+                            Boolean had = byId.get(key);
+                            if (had != null && (!viaId || had)) continue; // an id match beats a name match; else first wins
+                            if (had != null) for (List<String> l : chan.values()) l.remove(key);
+                            List<String> mine = chan.get(chId);
+                            if (mine == null) { mine = new ArrayList<>(2); chan.put(chId, mine); }
+                            mine.add(key);
                             byId.put(key, viaId);
                         }
                     }
@@ -488,12 +542,15 @@ final class PlaylistParser {
                     names = null;
                 } else if ("programme".equals(n)) {
                     if (cur != null && cur.t != null) {
-                        List<Prog> l = out.get(curKey);
-                        if (l == null) { l = new ArrayList<>(); out.put(curKey, l); }
-                        if (l.size() < budget) { l.add(cur); total++; }
+                        for (String key : curKeys) {
+                            if (total >= MAX_PROGS) break;
+                            List<Prog> l = out.get(key);
+                            if (l == null) { l = new ArrayList<>(); out.put(key, l); }
+                            if (l.size() < budget) { l.add(cur); total++; }
+                        }
                     }
                     cur = null;
-                    curKey = null;
+                    curKeys = null;
                 }
                 text.setLength(0);
             }
@@ -502,6 +559,7 @@ final class PlaylistParser {
             } catch (Exception broken) {
                 // a guide that breaks off (or goes malformed) late still gives what was read so far
                 if (out.isEmpty()) throw broken;
+                if (cut != null) cut[0] = "too large".equals(broken.getMessage()) ? "big" : "cut";
                 break;
             }
         }
@@ -512,7 +570,12 @@ final class PlaylistParser {
             List<Prog> keep = new ArrayList<>();
             for (int i = 0; i < l.size(); i++) {
                 Prog pr = l.get(i);
-                if (pr.e <= 0) pr.e = i + 1 < l.size() && l.get(i + 1).s > pr.s ? l.get(i + 1).s : pr.s + 3600;
+                if (pr.e <= 0) {
+                    // up to the next programme that starts later (a duplicate with the same start doesn't count)
+                    int j = i + 1;
+                    while (j < l.size() && l.get(j).s <= pr.s) j++;
+                    pr.e = j < l.size() ? l.get(j).s : pr.s + 3600;
+                }
                 if (!keep.isEmpty() && pr.s < keep.get(keep.size() - 1).e) continue;
                 if (pr.e > from && keep.size() < MAX_PER_CHANNEL) keep.add(pr);
             }
@@ -522,9 +585,9 @@ final class PlaylistParser {
         return out;
     }
 
-    private static String idKey(Want w, String id) {
+    private static List<String> idKeys(Want w, String id) {
         String low = id.toLowerCase(Locale.ROOT);
-        String k = w.ids.get(low);
+        List<String> k = w.ids.get(low);
         if (k == null) {
             int at = low.indexOf('@');
             if (at > 0) k = w.ids.get(low.substring(0, at));
@@ -610,7 +673,7 @@ final class PlaylistParser {
     private static String firstHttp(String... v) {
         for (String s : v) {
             if (s == null) continue;
-            for (String part : s.split(",")) {
+            for (String part : s.split("[,\\s]+")) {
                 String t = part.trim();
                 String low = t.toLowerCase(Locale.ROOT);
                 if (low.startsWith("http://") || low.startsWith("https://")) return t;
