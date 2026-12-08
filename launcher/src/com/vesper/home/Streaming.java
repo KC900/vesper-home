@@ -67,7 +67,8 @@ final class Streaming {
             new Service("crunchyroll", "Crunchyroll", "cru", 0xFFF47521, K + "129a4038.webp", "https://upload.wikimedia.org/wikipedia/commons/thumb/d/de/Crunchyroll_logo_2024.png/960px-Crunchyroll_logo_2024.png", P + "providers/283-crunchyroll" + BD, "283", "US", 8679744),
             new Service("curiosity", "Curiosity Stream", "cts", 0xFFF2B33D, A + "curiosity-stream/curiosity-stream-cover.png", "https://upload.wikimedia.org/wikipedia/commons/thumb/3/37/CuriosityStream.svg/960px-CuriosityStream.svg.png", K + "dce3256c.webp", "190", "US", 0),
             new Service("discovery", "Discovery+", "dpe", 0xFF2175D9, K + "dbed63f2.webp", K + "4676e4ff.webp", K + "8815e841.webp", "520|524", "US", 8679745),
-            new Service("disney", "Disney+", "dnp", 0xFF1A3DBE, K + "b8c0d25b.webp", P + "networks/2739-disney/logos/color/2739_color_4.png", P + "providers/337-disney-plus" + BD, "337", "US", 8679746),
+            // 2336 is JioHotstar, how Disney+ streams in India; 122 is TMDB's other "Disney+" entry. An id with no offers in a region changes nothing there.
+            new Service("disney", "Disney+", "dnp", 0xFF1A3DBE, K + "b8c0d25b.webp", P + "networks/2739-disney/logos/color/2739_color_4.png", P + "providers/337-disney-plus" + BD, "337|122|2336", "US", 8679746),
             new Service("hayu", "Hayu", "hay", 0xFFFF2D6F, A + "hayu/hayu-cover.png", null, A + "hayu/hayu-backdrop.jpg", "223", "CA", 0),
             new Service("max", "HBO Max", "hbm", 0xFF2B3DF5, K + "b59babf1.webp", K + "6e4c10d3.webp", P + "providers/1899-hbo-max" + BD, "1899|1825|384", "US", 8679740),
             new Service("magellan", "MagellanTV", "mgl", 0xFF35C2E8, A + "magellan/magellan-cover.png", null, A + "magellan/magellan-backdrop.jpg", "551", "US", 0),
@@ -168,6 +169,48 @@ final class Streaming {
             if (imdbId == null || !imdbId.startsWith("tt")) return null;
             return "stremio:///detail/" + ("series".equals(type) ? "series" : "movie") + "/" + imdbId;
         }
+
+        /** True for every valid region except the US: the US lists are the default, so only other regions get local picks. */
+        static boolean wantsLocal(String region) {
+            return region != null && region.matches("[A-Z]{2}") && !"US".equals(region);
+        }
+
+        /** English country name for a region code ("IN" -> "India"), or the code itself when unknown. */
+        static String countryName(String region) {
+            String r = region == null ? "" : region.trim().toUpperCase(java.util.Locale.ROOT);
+            for (int i = 1; i < REGION_VALUES.length; i++) if (REGION_VALUES[i].equals(r)) return REGION_LABELS[i];
+            if (r.matches("[A-Z]{2}")) {
+                try {
+                    String n = new java.util.Locale.Builder().setRegion(r).build().getDisplayCountry(java.util.Locale.ENGLISH);
+                    if (n != null && !n.isEmpty() && !n.equalsIgnoreCase(r)) return n;
+                } catch (RuntimeException ignored) {}
+            }
+            return r;
+        }
+
+        /** The country as it reads after "from": "India", "the Netherlands", "the United Kingdom". */
+        static String countryPhrase(String region) {
+            String n = countryName(region);
+            if (n.startsWith("United ") || n.endsWith(" Republic") || n.endsWith(" Islands") || n.endsWith(" Emirates")
+                    || n.equals("Netherlands") || n.equals("Philippines") || n.equals("Bahamas") || n.equals("Maldives")
+                    || n.equals("Gambia")) {
+                return "the " + n;
+            }
+            return n;
+        }
+
+        /** Spotlight label for titles made in the region, e.g. "From India". */
+        static String fromLabel(String region) {
+            return "From " + countryPhrase(region);
+        }
+
+        /** A service page shows a made-in-the-region row only with at least this many titles. */
+        static final int MADE_HERE_MIN = 4;
+
+        /** Service page row title: "Series from India", "Movies from the Netherlands". */
+        static String madeHereTitle(String type, String region) {
+            return ("series".equals(type) ? "Series" : "Movies") + " from " + countryPhrase(region);
+        }
     }
 
     static String contentLanguage(Context c) {
@@ -179,6 +222,16 @@ final class Streaming {
     static String contentRegion(Context c) {
         String pref = c == null ? "" : U.prefs(c).getString(U.P_TMDB_REGION, "");
         return LocaleCfg.resolveRegion(pref, java.util.Locale.getDefault().getCountry());
+    }
+
+    /**
+     * The country ("India") when its content region can't apply because there's no TMDB key, else null. Without a
+     * key, service pages use the public catalogs, which don't know the user's country.
+     */
+    static String regionNeedsKey(Context c) {
+        if (c == null || !TextUtils.isEmpty(tmdbKey(c))) return null;
+        String r = contentRegion(c);
+        return LocaleCfg.wantsLocal(r) ? LocaleCfg.countryPhrase(r) : null;
     }
 
     /** Non-null (e.g. "US") when this service fell back from the user's region to its home catalog. */
@@ -261,11 +314,12 @@ final class Streaming {
     private static List<Row> tmdbRows(Context c, Service s, String k, String[] fbRegion) {
         String lang = contentLanguage(c);
         String userRegion = contentRegion(c);
-        List<Row> local = fetchRegionRows(c, s, k, userRegion, lang);
+        List<Row> madeHere = LocaleCfg.wantsLocal(userRegion) ? new ArrayList<>() : null;
+        List<Row> local = fetchRegionRows(c, s, k, userRegion, lang, madeHere);
         boolean fellBack = false;
         if (local.size() < 2 && !userRegion.equals(s.region)) {
             // Services like Hulu, Peacock, Starz or Tubi don't exist in every country: fall back cleanly to their home catalog.
-            List<Row> fallback = fetchRegionRows(c, s, k, s.region, lang);
+            List<Row> fallback = fetchRegionRows(c, s, k, s.region, lang, null);
             if (fallback.size() > local.size()) {
                 local = fallback;
                 fellBack = true;
@@ -273,6 +327,8 @@ final class Streaming {
         }
         if (fellBack) fbRegion[0] = s.region;
         List<Row> rows = new ArrayList<>();
+        // Outside the US, titles made in the region come first: popularity is worldwide, so they'd sit far down.
+        if (!fellBack && madeHere != null) rows.addAll(madeHere);
         if (s.tmdbList > 0 && (userRegion.equals(s.region) || fellBack)) {
             add(rows, "Top 10 Movies", parseTmdb(cachedGet(c,
                     "https://api.themoviedb.org/3/list/" + s.tmdbList + "?api_key=" + k + "&language=" + lang, "items"), "movie", s));
@@ -281,17 +337,30 @@ final class Streaming {
         return rows;
     }
 
-    private static List<Row> fetchRegionRows(Context c, Service s, String k, String region, String lang) {
+    /**
+     * The service's rows in one region. When madeHere isn't null, it also fetches the series and films made in that
+     * region and puts those rows there (only rows with enough titles to look like a row).
+     */
+    private static List<Row> fetchRegionRows(Context c, Service s, String k, String region, String lang, List<Row> madeHere) {
         String base = "https://api.themoviedb.org/3";
         String prov = "&with_watch_providers=" + Uri.encode(s.providers) + "&watch_region=" + region + "&language=" + lang;
+        String origin = "&with_origin_country=" + region;
         String[] urls = new String[] {
                 base + "/discover/tv?api_key=" + k + prov + "&sort_by=popularity.desc&vote_count.gte=25",
                 base + "/discover/movie?api_key=" + k + prov + "&sort_by=popularity.desc&vote_count.gte=25",
                 base + "/discover/tv?api_key=" + k + prov + "&sort_by=first_air_date.desc&vote_count.gte=5",
                 base + "/discover/movie?api_key=" + k + prov + "&sort_by=primary_release_date.desc&vote_count.gte=5&without_genres=99",
-                base + "/discover/movie?api_key=" + k + prov + "&sort_by=vote_average.desc&vote_count.gte=300"
+                base + "/discover/movie?api_key=" + k + prov + "&sort_by=vote_average.desc&vote_count.gte=300",
+                madeHere == null ? null : base + "/discover/tv?api_key=" + k + prov + origin + "&sort_by=popularity.desc&vote_count.gte=5",
+                madeHere == null ? null : base + "/discover/movie?api_key=" + k + prov + origin
+                        + "&sort_by=popularity.desc&vote_count.gte=5&without_genres=99"
         };
         JSONArray[] res = cachedGetAll(c, urls, "results");
+        if (madeHere != null) {
+            List<Nuvio.Item> tv = parseTmdb(res[5], "series", s), films = parseTmdb(res[6], "movie", s);
+            if (tv.size() >= LocaleCfg.MADE_HERE_MIN) madeHere.add(new Row(LocaleCfg.madeHereTitle("series", region), tv));
+            if (films.size() >= LocaleCfg.MADE_HERE_MIN) madeHere.add(new Row(LocaleCfg.madeHereTitle("movie", region), films));
+        }
         List<Row> rows = new ArrayList<>();
         add(rows, "Popular Series", parseTmdb(res[0], "series", s));
         add(rows, "Popular Movies", parseTmdb(res[1], "movie", s));
@@ -511,13 +580,92 @@ final class Streaming {
             }
             return sb.toString();
         }
+
+        /** Talk shows, soaps, news and reality fill TMDB's TV charts but make poor spotlight titles. */
+        static final String TV_SKIP = "&without_genres=10763,10764,10766,10767";
+        /** Titles included in a subscription, free, or free with ads in the watch_region (not only to rent or buy). */
+        static final String STREAMS = "&with_watch_monetization_types=flatrate%7Cfree%7Cads";
+
+        /**
+         * The spotlight's TMDB lists: 0-2 trending (worldwide: TMDB has no per-country trending), 3 new films,
+         * 4 new series, 5 popular films, 6 popular series, 7 films made in the region, 8 series made there.
+         * A null entry is skipped. The US keeps the lists it always had. Other regions get films by their release
+         * date in that country, films and series that stream there, and titles made there.
+         */
+        static String[] urls(String api, String k, String lang, String region, int typeMode,
+                             String from, String to, String aired, String localFrom) {
+            boolean films = typeMode != 2, series = typeMode != 1;
+            String seg = typeMode == 1 ? "movie" : (typeMode == 2 ? "tv" : "all");
+            String lp = "&language=" + lang;
+            String[] u = new String[9];
+            u[0] = api + "trending/" + seg + "/week?api_key=" + k + lp;
+            u[1] = api + "trending/" + seg + "/week?api_key=" + k + "&page=2" + lp;
+            u[2] = api + "trending/" + seg + "/day?api_key=" + k + lp;
+            if (!LocaleCfg.wantsLocal(region)) {
+                u[3] = films ? api + "discover/movie?api_key=" + k + lp + "&region=" + region + "&primary_release_date.gte=" + from
+                        + "&primary_release_date.lte=" + to + "&sort_by=popularity.desc&vote_count.gte=25&without_genres=99" : null;
+                u[4] = series ? api + "discover/tv?api_key=" + k + lp + "&first_air_date.gte=" + from
+                        + "&first_air_date.lte=" + to + "&sort_by=popularity.desc&vote_count.gte=25" + TV_SKIP : null;
+                u[5] = films ? api + "movie/popular?api_key=" + k + lp + "&region=" + region : null;
+                u[6] = series ? api + "discover/tv?api_key=" + k + lp + "&air_date.gte=" + aired
+                        + "&sort_by=popularity.desc&vote_count.gte=200" + TV_SKIP : null;
+                return u;
+            }
+            String streams = "&watch_region=" + region + STREAMS;
+            // With region set, release_date uses that country's release dates (2 limited, 3 cinemas, 4 online).
+            u[3] = films ? api + "discover/movie?api_key=" + k + lp + "&region=" + region + "&release_date.gte=" + from
+                    + "&release_date.lte=" + to + "&with_release_type=2%7C3%7C4&sort_by=popularity.desc&vote_count.gte=10"
+                    + "&without_genres=99" : null;
+            u[4] = series ? api + "discover/tv?api_key=" + k + lp + streams + "&first_air_date.gte=" + from
+                    + "&first_air_date.lte=" + to + "&sort_by=popularity.desc&vote_count.gte=10" + TV_SKIP : null;
+            u[5] = films ? api + "discover/movie?api_key=" + k + lp + streams
+                    + "&sort_by=popularity.desc&vote_count.gte=100&without_genres=99" : null;
+            u[6] = series ? api + "discover/tv?api_key=" + k + lp + streams + "&air_date.gte=" + aired
+                    + "&sort_by=popularity.desc&vote_count.gte=50" + TV_SKIP : null;
+            u[7] = films ? api + "discover/movie?api_key=" + k + lp + "&with_origin_country=" + region
+                    + "&primary_release_date.gte=" + localFrom + "&sort_by=popularity.desc&vote_count.gte=10&without_genres=99" : null;
+            u[8] = series ? api + "discover/tv?api_key=" + k + lp + "&with_origin_country=" + region + "&air_date.gte=" + aired
+                    + "&sort_by=popularity.desc&vote_count.gte=10" + TV_SKIP : null;
+            return u;
+        }
+
+        /** Trending, new, trending, popular. With titles made in the region: trending, local, new, trending, local, popular. */
+        static final int[] CYCLE = {0, 1, 0, 2}, CYCLE_LOCAL = {0, 3, 1, 0, 3, 2};
+
+        /**
+         * Up to max titles, taken from the lists in the order the cycle names them (0 = the first list). When a list
+         * runs out, the next one fills its turn. A title is never picked twice.
+         */
+        static List<Nuvio.Item> mix(List<List<Nuvio.Item>> lists, int[] cycle, int max) {
+            List<Nuvio.Item> out = new ArrayList<>();
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            int n = lists.size();
+            int[] pos = new int[n];
+            for (int slot = 0; out.size() < max; slot++) {
+                boolean left = false;
+                for (int i = 0; i < n && !left; i++) left = pos[i] < lists.get(i).size();
+                if (!left) break;
+                int want = cycle[slot % cycle.length];
+                Nuvio.Item pick = null;
+                for (int tries = 0; tries < n && pick == null; tries++, want = (want + 1) % n) {
+                    List<Nuvio.Item> src = lists.get(want);
+                    while (pick == null && pos[want] < src.size()) {
+                        Nuvio.Item it = src.get(pos[want]++);
+                        if (seen.add(itemKey(it))) pick = it;
+                    }
+                }
+                if (pick != null) out.add(pick);
+            }
+            return out;
+        }
     }
 
     /**
      * The Home spotlight: TMDB's trending films and series (week pages 1-2 + day), with titles released
      * in the last two months and the most popular ones mixed in (trending, new, trending, popular, ...).
-     * Batches follow the user's "New titles every" setting, deterministically shuffled per batch with
-     * the previous batch's opening titles pushed to the back.
+     * Outside the US, new and popular follow the content region, and titles made there take turns with
+     * trending (see {@link Spot#urls}). Batches follow the user's "New titles every" setting,
+     * deterministically shuffled per batch with the previous batch's opening titles pushed to the back.
      */
     static List<Nuvio.Item> trending(Context c) {
         String k = tmdbKey(c);
@@ -530,32 +678,18 @@ final class Streaming {
         long batch = Spot.currentBatch(refreshMin);
         long maxAgeMs = Math.min(6 * 3600_000L, refreshMin * 60_000L);
         boolean films = typeMode != 2, series = typeMode != 1;
-        String seg = typeMode == 1 ? "movie" : (typeMode == 2 ? "tv" : "all");
         String fallback = typeMode == 2 ? "series" : "movie";
         String api = "https://api.themoviedb.org/3/";
         String lang = contentLanguage(c);
         String region = contentRegion(c);
-        String lp = "&language=" + lang;
-        // Talk shows, soaps, news and reality fill TMDB's TV charts but make poor spotlight titles.
-        String tvSkip = "&without_genres=10763,10764,10766,10767";
 
         java.text.SimpleDateFormat day = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT);
         long now = System.currentTimeMillis();
         String to = day.format(new java.util.Date(now)), from = day.format(new java.util.Date(now - 60L * 86_400_000L));
         String aired = day.format(new java.util.Date(now - 365L * 86_400_000L));
+        String localFrom = day.format(new java.util.Date(now - 730L * 86_400_000L));
 
-        String[] urls = new String[] {
-                api + "trending/" + seg + "/week?api_key=" + k + lp,
-                api + "trending/" + seg + "/week?api_key=" + k + "&page=2" + lp,
-                api + "trending/" + seg + "/day?api_key=" + k + lp,
-                films ? api + "discover/movie?api_key=" + k + lp + "&region=" + region + "&primary_release_date.gte=" + from
-                        + "&primary_release_date.lte=" + to + "&sort_by=popularity.desc&vote_count.gte=25&without_genres=99" : null,
-                series ? api + "discover/tv?api_key=" + k + lp + "&first_air_date.gte=" + from
-                        + "&first_air_date.lte=" + to + "&sort_by=popularity.desc&vote_count.gte=25" + tvSkip : null,
-                films ? api + "movie/popular?api_key=" + k + lp + "&region=" + region : null,
-                series ? api + "discover/tv?api_key=" + k + lp + "&air_date.gte=" + aired
-                        + "&sort_by=popularity.desc&vote_count.gte=200" + tvSkip : null
-        };
+        String[] urls = Spot.urls(api, k, lang, region, typeMode, from, to, aired, localFrom);
         JSONArray[] res = cachedGetAll(c, urls, "results", maxAgeMs);
 
         List<Nuvio.Item> none = new ArrayList<>();
@@ -574,6 +708,11 @@ final class Streaming {
         List<Nuvio.Item> popularBase = alternate(
                 films ? spotList(parseTmdb(res[5], "movie", null), SPOT_POPULAR, minTenths) : none,
                 series ? spotList(parseTmdb(res[6], "series", null), SPOT_POPULAR, minTenths) : none);
+        // Titles made in the content region (none for the US), films and series taking turns.
+        String fromLabel = LocaleCfg.fromLabel(region);
+        List<Nuvio.Item> localBase = alternate(
+                films ? spotList(parseTmdb(res[7], "movie", null), fromLabel, minTenths) : none,
+                series ? spotList(parseTmdb(res[8], "series", null), fromLabel, minTenths) : none);
 
         synchronized (SPOT_LOCK) {
             String batchKey = refreshMin + ":" + batch;
@@ -591,22 +730,16 @@ final class Streaming {
             List<Nuvio.Item> trend = Spot.shuffle(trendBase, baseSeed, prevKeys);
             List<Nuvio.Item> fresh = Spot.shuffle(freshBase, baseSeed + 17L, prevKeys);
             List<Nuvio.Item> popular = Spot.shuffle(popularBase, baseSeed + 31L, prevKeys);
+            List<Nuvio.Item> local = Spot.shuffle(localBase, baseSeed + 47L, prevKeys);
 
-            // Mostly trending, with a new and a popular title taking turns in between; no title twice.
-            java.util.Set<String> seen = new java.util.HashSet<>();
-            int t = 0, n = 0, q = 0;
-            for (int slot = 0; out.size() < 24 && (t < trend.size() || n < fresh.size() || q < popular.size()); slot++) {
-                int want = slot % 2 == 0 ? 0 : (slot % 4 == 1 ? 1 : 2);
-                Nuvio.Item pick = null;
-                for (int tries = 0; tries < 3 && pick == null; tries++, want = (want + 1) % 3) {
-                    List<Nuvio.Item> src = want == 0 ? trend : want == 1 ? fresh : popular;
-                    while (pick == null && (want == 0 ? t : want == 1 ? n : q) < src.size()) {
-                        Nuvio.Item it = src.get(want == 0 ? t++ : want == 1 ? n++ : q++);
-                        if (seen.add(Spot.itemKey(it))) pick = it;
-                    }
-                }
-                if (pick != null) out.add(pick);
-            }
+            // Mostly trending, with a new and a popular title taking turns in between (and titles made in the
+            // region, when there are any); no title twice.
+            List<List<Nuvio.Item>> lists = new ArrayList<>();
+            lists.add(trend);
+            lists.add(fresh);
+            lists.add(popular);
+            lists.add(local);
+            out.addAll(Spot.mix(lists, local.isEmpty() ? Spot.CYCLE : Spot.CYCLE_LOCAL, 24));
 
             if (!out.isEmpty() && !sameBatch) {
                 p.edit()

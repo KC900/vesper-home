@@ -7,6 +7,7 @@ What changed in each release of **Vesper Home** (`com.vesper.home`).
 
 | Version | Date | In short |
 |---|---|---|
+| [v1.3.4](#v134) | 8 Dec 2026 | Content region now changes the spotlight and service pages |
 | [v1.3.3](#v133) | 8 Dec 2026 | 1-click in-app updates, stability & cache fixes |
 | [v1.3.2](#v132) | 7 Dec 2026 | Fix tapping Open sending Nuvio to its home screen instead of the title page |
 | [v1.3.1](#v131) | 7 Dec 2026 | A tidier Home, an easier-to-read TV guide, a more reliable My playlist |
@@ -18,6 +19,20 @@ What changed in each release of **Vesper Home** (`com.vesper.home`).
 | [v1.1.1](#v111) | 5 Dec 2026 | Custom icons for Vesper's tiles, safe uninstall, setup checklist, update check |
 | [v1.1.0](#v110) | 5 Dec 2026 | Phone setup (QR), °C / °F, Nuvio forks |
 | [v1.0.0](#v100) | 3 Dec 2026 | First release |
+
+---
+
+## v1.3.4
+
+*8 December 2026*
+
+**In short:** Content region now changes what you see. Outside the US, the spotlight and the service pages show local releases, what streams in your country and titles made there.
+
+### Content region
+- **The spotlight follows your region:** outside the US, *New* films are the ones released in your country (in cinemas or online). *New* and *Popular* series and *Popular* films are ones you can stream there. Titles made in your country take turns with trending, labelled *From India*, *From Belgium* and so on. Trending itself stays worldwide, because TMDB has no trending list per country. With the region set to the United States, nothing changes.
+- **Service pages open with local titles:** outside the US, a service page starts with *Series from India* and *Movies from India* (when the service has at least 4 of each). TMDB sorts by worldwide popularity, so these titles used to sit far down the page.
+- **Disney+ in India:** the Disney+ page shows what streams on JioHotstar, which is how Disney+ is sold in India, instead of falling back to the US catalog.
+- **Says when a TMDB key is missing:** Content region and Content language only change what TMDB sends, so without a TMDB key they now say *Needs TMDB key* and offer to add one. A service page says *TMDB key needed for India* instead of quietly showing the same lists as everywhere else.
 
 ---
 

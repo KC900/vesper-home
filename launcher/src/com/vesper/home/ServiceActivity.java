@@ -185,7 +185,9 @@ public class ServiceActivity extends Activity {
             }
             status.setVisibility(View.GONE);
             String fb = Streaming.fallbackRegion(svc.key);
+            String noKey = Streaming.regionNeedsKey(this);
             if (!TextUtils.isEmpty(fb)) badgeSub.setText(fb + " catalog");
+            else if (noKey != null) badgeSub.setText("TMDB key needed for " + noKey);
             buildGrid();
         });
     }
