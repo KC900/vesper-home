@@ -577,7 +577,7 @@ public class SettingsActivity extends Activity {
     private String aboutSubtitle() {
         if (updateDownloadStatus != null) return updateDownloadStatus + " (your settings stay intact)";
         if (hasUpdate()) {
-            return "Update v" + latestRelease() + " is ready! Press OK to download and install right here (or enter 4975548 in Downloader).";
+            return "Update v" + latestRelease() + " is ready! Press OK to download and install it here. Android asks you to confirm the install; your settings stay (or enter 4975548 in Downloader).";
         }
         return "Ad-free home for " + U.deviceLabel() + ". Open source (MIT). Click to check for updates. "
                 + "Film and series data and images come from TMDB: this product uses the TMDB API but is not endorsed or certified by TMDB.";
@@ -590,7 +590,7 @@ public class SettingsActivity extends Activity {
         }
         if (hasUpdate()) {
             final String ver = latestRelease();
-            glassMenu.show("Vesper Home v" + ver, "Download and install v" + ver + " on this TV? Your settings stay intact.",
+            glassMenu.show("Vesper Home v" + ver, "Download and install v" + ver + " on this TV? Android will ask you to confirm the install. Your settings stay intact.",
                     new String[] {"Install v" + ver + " now", "Check again"}, -1, which -> {
                         if (which == 0) startInAppUpdate();
                         else checkForUpdates(true);
@@ -654,7 +654,7 @@ public class SettingsActivity extends Activity {
                 } else if (hasNew) {
                     if (!isFinishing() && !isDestroyed()) {
                         glassMenu.confirm("Update v" + ver + " available",
-                                "Download and install Vesper Home v" + ver + " right here? Your settings stay intact.",
+                                "Download and install Vesper Home v" + ver + " right here? Android will ask you to confirm the install. Your settings stay intact.",
                                 "Install now", this::startInAppUpdate);
                     } else {
                         Toast.makeText(getApplicationContext(), "Update v" + ver + " available", Toast.LENGTH_LONG).show();

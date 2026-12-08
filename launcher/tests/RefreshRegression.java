@@ -122,6 +122,7 @@ public final class RefreshRegression {
         logoFitChecks();
         nuvioDeepLinkChecks();
         v133Checks();
+        installCheckChecks();
         System.out.println("PASS: " + checks + " refresh regression checks");
     }
 
@@ -176,6 +177,27 @@ public final class RefreshRegression {
         equal("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", multi.sha256,
                 "parseRelease selects VesperHome.apk sha256 digest, not checksums.txt digest");
         equal(432100L, multi.size, "parseRelease selects VesperHome.apk size, not checksums.txt size");
+    }
+
+    /** 1-click update: only Vesper, signed with the installed app's key, at a higher version code, is handed to Android. */
+    private static void installCheckChecks() {
+        java.util.Set<String> mine = new java.util.HashSet<>(Arrays.asList("aa11"));
+        java.util.Set<String> same = new java.util.HashSet<>(Arrays.asList("aa11"));
+        java.util.Set<String> other = new java.util.HashSet<>(Arrays.asList("bb22"));
+        java.util.Set<String> rotated = new java.util.HashSet<>(Arrays.asList("aa11", "cc33"));
+        java.util.Set<String> none = new java.util.HashSet<>();
+        String pkg = "com.vesper.home";
+        equal(null, Updater.Meta.installVerdict(pkg, 10303, mine, pkg, 10304, same), "same key, higher version code: install");
+        truth(Updater.Meta.installVerdict(pkg, 10303, mine, pkg, 10304, other) != null, "different signing key: never installed");
+        equal(null, Updater.Meta.installVerdict(pkg, 10303, mine, pkg, 10304, rotated), "rotated key whose history has ours: install");
+        truth(Updater.Meta.installVerdict(pkg, 10303, mine, pkg, 10303, same) != null, "same version code (title newer than APK): not reinstalled");
+        truth(Updater.Meta.installVerdict(pkg, 10303, mine, pkg, 10302, same) != null, "older version code: no downgrade");
+        truth(Updater.Meta.installVerdict(pkg, 10303, mine, "com.example.other", 10304, same) != null, "another app's APK: never installed");
+        truth(Updater.Meta.installVerdict(pkg, 10303, mine, null, 10304, same) != null, "unreadable APK: never installed");
+        truth(Updater.Meta.installVerdict(pkg, 10303, mine, pkg, 10304, none) != null, "APK signers unreadable: fails closed");
+        truth(Updater.Meta.installVerdict(pkg, 10303, none, pkg, 10304, same) != null, "installed signers unreadable: fails closed");
+        truth(Updater.Meta.isAllowedDownloadUrl("https://release-assets.githubusercontent.com/github-production-release-asset/1/x"),
+                "GitHub's current release-asset host is allowed (where the latest/VesperHome.apk link redirects)");
     }
 
     /** Nuvio registers stremio:// for addon installs; it must never be misclassified as Stremio. */
@@ -271,6 +293,13 @@ public final class RefreshRegression {
         truth(!HomeButtonService.reopenAfterUpdate(true, now - HomeButtonService.REOPEN_WINDOW_MS, now), "service back only after the window: not the update");
         truth(!HomeButtonService.reopenAfterUpdate(true, now - 3_600_000, now), "an old update (e.g. service restarted later) never pulls Home forward");
         truth(!HomeButtonService.reopenAfterUpdate(true, now + 5_000, now), "update time in the future (clock change) is ignored");
+        truth(HomeButtonService.reopenAfterUpdate(false, now - 60_000, now - 2_000, now), "Install now from Settings a minute before the update: back to Home");
+        truth(!HomeButtonService.reopenAfterUpdate(false, 0L, now - 2_000, now), "update from Downloader while another app was in front: leave it there");
+        truth(!HomeButtonService.reopenAfterUpdate(false, now - 2_000 - HomeButtonService.SELF_UPDATE_WINDOW_MS, now - 2_000, now),
+                "an old, cancelled Install now doesn't count for a later update");
+        truth(!HomeButtonService.reopenAfterUpdate(false, now - 1_000, now - 2_000, now), "Install now after the update happened doesn't count");
+        truth(!HomeButtonService.reopenAfterUpdate(false, now - 60_000, now - HomeButtonService.REOPEN_WINDOW_MS, now),
+                "service back only after the window: not the update, even after Install now");
     }
 
     private static Nuvio.Item item(String type, long id, String title) {

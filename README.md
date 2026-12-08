@@ -79,7 +79,14 @@ You need an **Android TV 8+ or Google TV** device and a free **[TMDB API key](ht
    - **Home button:** switch on **Vesper Home button** in Accessibility. *(On Android 13+ Google TV, first allow "restricted settings" in Vesper's App info.)*
    - **Continue watching access:** lets Vesper read Continue watching from Nuvio, Jellyfin apps, Stremio and other TV apps.
 
-That's it. Updating works right inside Vesper (**Settings → Device & Live TV → About** — 1-click download & install, with a subtle dot on the Settings icon when a new version is out), or via Downloader code `4975548` — either way, your settings stay. To remove Vesper cleanly, use **Settings → Device & Live TV → Uninstall Vesper**: it restores Google's home screen first.
+That's it. To remove Vesper cleanly, use **Settings → Device & Live TV → Uninstall Vesper**: it restores Google's home screen first.
+
+### Updating
+
+- **From Vesper (1.3.3 and later):** when a new version is out, a small dot appears on the Settings icon. Go to **Settings → Device & Live TV → About** and choose **Install now**. Vesper downloads the update, checks it, and hands it to Android. Android asks you to confirm the install. The first time, it also asks you to allow **Install unknown apps** for Vesper Home.
+- **With Downloader:** enter code **`4975548`** again and install. This always works, and it's how you get to 1.3.3 from an older version.
+
+Either way, your settings stay.
 
 > [!NOTE]
 > A few device tweaks (Disable Netflix button, NextDNS, faster animations, clear all caches) need **Network debugging**. Shield TV and most Android TV boxes have it; Google TV devices with only Wireless debugging don't.

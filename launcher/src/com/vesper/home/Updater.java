@@ -4,6 +4,10 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.content.pm.SigningInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.text.TextUtils;
@@ -15,14 +19,17 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
  * Quiet once-a-day update checker and 1-click in-app updater (downloads VesperHome.apk from GitHub's
- * latest release, verifies ZIP magic + SHA-256 digest when published, and launches Android's native
- * package installer — no Downloader app required).
+ * latest release, verifies ZIP magic + SHA-256 digest when published, checks that the APK is Vesper,
+ * signed with the installed app's key and a higher version, and launches Android's native package
+ * installer — no Downloader app required).
  */
 final class Updater {
     static final String RELEASE_API = "https://api.github.com/repos/KC900/vesper-home/releases/tags/latest";
@@ -276,6 +283,26 @@ final class Updater {
             return b != null && b.length >= 4 && b[0] == 'P' && b[1] == 'K' && b[2] == 3 && b[3] == 4;
         }
 
+        /**
+         * May the downloaded APK replace the installed app? {@code null} when it may, otherwise the reason to show.
+         * Signers are SHA-256 digests of the signing certificates. {@code apkSigners} may include the APK's
+         * signing-key history (key rotation): like Android itself, it must contain every current signer of the
+         * installed app. Fails closed when either side's signers can't be read.
+         */
+        static String installVerdict(String installedPkg, long installedCode, Set<String> installedSigners,
+                                     String apkPkg, long apkCode, Set<String> apkSigners) {
+            if (apkPkg == null || apkPkg.isEmpty()) return "Download wasn't a valid APK";
+            if (!apkPkg.equals(installedPkg)) return "That download isn't Vesper Home, so it wasn't installed";
+            if (installedSigners == null || installedSigners.isEmpty() || apkSigners == null || apkSigners.isEmpty()) {
+                return "Couldn't check who signed the update. Use Downloader code 4975548";
+            }
+            if (!apkSigners.containsAll(installedSigners)) {
+                return "The update isn't signed like your Vesper Home, so it wasn't installed";
+            }
+            if (apkCode <= installedCode) return "This TV already has this version or newer";
+            return null;
+        }
+
         private static int parseIntSafe(String s) {
             try { return Integer.parseInt(s.replaceAll("[^0-9]", "")); } catch (Throwable e) { return 0; }
         }
@@ -426,6 +453,11 @@ final class Updater {
                 }
                 if (out.exists()) out.delete();
                 if (!tmp.renameTo(out)) throw new IOException("Couldn't save update on TV");
+                String verdict = checkApk(app, out);
+                if (verdict != null) {
+                    out.delete();
+                    throw new IOException(verdict);
+                }
             } catch (Throwable t) {
                 tmp.delete();
                 err = t.getMessage();
@@ -460,7 +492,50 @@ final class Updater {
         Intent i = new Intent(Intent.ACTION_VIEW);
         i.setDataAndType(ApkProvider.APK_URI, "application/vnd.android.package-archive");
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-        return Apps.start(act, i);
+        boolean started = Apps.start(act, i);
+        // The update stops Vesper while Settings is in front; this tells the Home button service to bring Home back.
+        if (started) HomeButtonService.noteSelfUpdate(act);
+        return started;
+    }
+
+    /** Compares the downloaded APK with the installed app; {@code null} when it may be installed (see Meta.installVerdict). */
+    private static String checkApk(Context c, File apk) {
+        try {
+            PackageManager pm = c.getPackageManager();
+            int flags = Build.VERSION.SDK_INT >= 28
+                    ? PackageManager.GET_SIGNING_CERTIFICATES | PackageManager.GET_SIGNATURES
+                    : PackageManager.GET_SIGNATURES;
+            PackageInfo mine = pm.getPackageInfo(c.getPackageName(), flags);
+            PackageInfo theirs = pm.getPackageArchiveInfo(apk.getPath(), flags);
+            if (theirs == null) return "Download wasn't a valid APK";
+            return Meta.installVerdict(mine.packageName, versionCode(mine), signers(mine, false),
+                    theirs.packageName, versionCode(theirs), signers(theirs, true));
+        } catch (Throwable t) {
+            return "Couldn't check the update. Use Downloader code 4975548";
+        }
+    }
+
+    private static long versionCode(PackageInfo pi) {
+        return Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
+    }
+
+    /** SHA-256 digests of the signing certificates; with {@code history}, also the keys this one replaced. */
+    private static Set<String> signers(PackageInfo pi, boolean history) {
+        Signature[] sigs = null;
+        if (Build.VERSION.SDK_INT >= 28 && pi.signingInfo != null) {
+            SigningInfo si = pi.signingInfo;
+            sigs = si.hasMultipleSigners() || !history ? si.getApkContentsSigners() : si.getSigningCertificateHistory();
+        }
+        if (sigs == null || sigs.length == 0) sigs = pi.signatures;
+        Set<String> out = new HashSet<>();
+        if (sigs == null) return out;
+        for (Signature s : sigs) {
+            if (s == null) continue;
+            try {
+                out.add(hex(MessageDigest.getInstance("SHA-256").digest(s.toByteArray())));
+            } catch (Exception ignored) {}
+        }
+        return out;
     }
 
     private static HttpURLConnection openGitHub(String url) throws IOException {

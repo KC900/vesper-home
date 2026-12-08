@@ -28,7 +28,9 @@ What changed in each release of **Vesper Home** (`com.vesper.home`).
 **In short:** 1-click in-app updates right from Settings (no Downloader needed), plus 10 stability fixes across streaming catalogs, Live TV, image caching, and setup scripts.
 
 ### Updates
-- **1-click in-app updates:** when a newer Vesper version is out, a subtle dot appears on the top-right Settings icon and **Settings → Device & Live TV → About** lets you download, SHA-256 verify, and install the APK directly via Android's package installer (Downloader code `4975548` still works too).
+- **1-click in-app updates:** when a newer Vesper version is out, a subtle dot appears on the top-right Settings icon and **Settings → Device & Live TV → About** lets you download, SHA-256 verify, and install the APK directly via Android's package installer (Downloader code `4975548` still works too). Android asks you to confirm the install, and Settings says so.
+- **Only real Vesper updates are installed:** before handing an update to Android, Vesper checks that the download is Vesper Home, signed with the same key as the installed app, and a higher version. Anything else is refused with a clear message instead of Android's "App not installed". If the release title and the APK ever disagree, you get "This TV already has this version or newer" instead of reinstalling the same version.
+- **Back to Home after a 1-click update:** an update started from **Settings → About → Install now** lands on Vesper's Home (with the Home button turned on), not Google's home screen. This applies to updates installed from 1.3.3 onwards.
 - **Check for updates toggle:** turn automatic once-a-day update checks on or off anytime under **Settings → Device & Live TV → Check for updates**.
 
 ### Stability & bug fixes

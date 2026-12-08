@@ -68,22 +68,46 @@ public class HomeButtonService extends AccessibilityService {
         c.getSharedPreferences(STATE, Context.MODE_PRIVATE).edit().putBoolean(K_IN_FRONT, inFront).apply();
     }
 
+    /** When Settings handed an update to Android's installer (1-click update), so Home comes back after it. */
+    private static final String K_SELF_UPDATE_AT = "self_update_at";
+    /** How long after "Install now" the update may land and still count as that one (time to confirm Android's dialog). */
+    static final long SELF_UPDATE_WINDOW_MS = 15 * 60_000L;
+
+    static void noteSelfUpdate(Context c) {
+        c.getSharedPreferences(STATE, Context.MODE_PRIVATE).edit().putLong(K_SELF_UPDATE_AT, System.currentTimeMillis()).apply();
+    }
+
     /** Home was on screen when Vesper was updated, and that update was just now. */
     static boolean reopenAfterUpdate(boolean homeWasInFront, long updatedAtMs, long nowMs) {
+        return reopenAfterUpdate(homeWasInFront, 0L, updatedAtMs, nowMs);
+    }
+
+    /**
+     * The update was just now, and either Home was on screen or the update is the one Vesper's own
+     * "Install now" started (from Settings, so Home wasn't on screen, but that's where you want to land).
+     */
+    static boolean reopenAfterUpdate(boolean homeWasInFront, long selfUpdateAtMs, long updatedAtMs, long nowMs) {
         long since = nowMs - updatedAtMs;
-        return homeWasInFront && since >= 0 && since < REOPEN_WINDOW_MS;
+        if (since < 0 || since >= REOPEN_WINDOW_MS) return false;
+        if (homeWasInFront) return true;
+        long asked = updatedAtMs - selfUpdateAtMs;
+        return selfUpdateAtMs > 0 && asked >= 0 && asked < SELF_UPDATE_WINDOW_MS;
     }
 
     @Override protected void onServiceConnected() {
         android.util.Log.i(TAG, "connected");
         // An update stops Vesper, and Android puts its own home screen in front about a second before this
         // service is running again, so the "stock home came up" event below is missed and the TV stays there.
-        // If Home was on screen when the update came, put it back.
+        // If Home was on screen when the update came, or Vesper's own "Install now" started it, put Home back.
         try {
-            boolean wasInFront = getSharedPreferences(STATE, MODE_PRIVATE).getBoolean(K_IN_FRONT, false);
+            android.content.SharedPreferences st = getSharedPreferences(STATE, MODE_PRIVATE);
+            boolean wasInFront = st.getBoolean(K_IN_FRONT, false);
+            long selfUpdateAt = st.getLong(K_SELF_UPDATE_AT, 0L);
+            if (selfUpdateAt != 0L) st.edit().remove(K_SELF_UPDATE_AT).apply(); // counts for one update only
             long updatedAt = getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime;
-            if (reopenAfterUpdate(wasInFront, updatedAt, System.currentTimeMillis())) {
-                android.util.Log.i(TAG, "updated while Home was on screen: back to Home");
+            if (reopenAfterUpdate(wasInFront, selfUpdateAt, updatedAt, System.currentTimeMillis())) {
+                android.util.Log.i(TAG, wasInFront ? "updated while Home was on screen: back to Home"
+                        : "updated from Vesper's Install now: back to Home");
                 openVesper();
             }
         } catch (Throwable ignored) {
