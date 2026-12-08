@@ -7,7 +7,7 @@ What changed in each release of **Vesper Home** (`com.vesper.home`).
 
 | Version | Date | In short |
 |---|---|---|
-| [v1.3.3](#v133) | 8 Dec 2026 | 1-click in-app updates, stability & cache fixes |
+| [v1.3.3](#v133) | 8 Dec 2026 | 1-click in-app updates, regional spotlight & catalogs, stability fixes |
 | [v1.3.2](#v132) | 7 Dec 2026 | Fix tapping Open sending Nuvio to its home screen instead of the title page |
 | [v1.3.1](#v131) | 7 Dec 2026 | A tidier Home, an easier-to-read TV guide, a more reliable My playlist |
 | [v1.3.0](#v130) | 7 Dec 2026 | Bring your own playlist, For you picks |
@@ -25,7 +25,7 @@ What changed in each release of **Vesper Home** (`com.vesper.home`).
 
 *8 December 2026*
 
-**In short:** 1-click in-app updates right from Settings (no Downloader needed), plus 10 stability fixes across streaming catalogs, Live TV, image caching, and setup scripts.
+**In short:** 1-click in-app updates right from Settings (no Downloader needed), Content region that actually shapes your spotlight and streaming catalogs, plus stability & navigation fixes.
 
 ### Updates
 - **1-click in-app updates:** when a newer Vesper version is out, a subtle dot appears on the top-right Settings icon and **Settings → Device & Live TV → About** lets you download, SHA-256 verify, and install the APK directly via Android's package installer (Downloader code `4975548` still works too). Android asks you to confirm the install, and Settings says so.
@@ -33,9 +33,17 @@ What changed in each release of **Vesper Home** (`com.vesper.home`).
 - **Back to Home after a 1-click update:** an update started from **Settings → About → Install now** lands on Vesper's Home (with the Home button turned on), not Google's home screen. This applies to updates installed from 1.3.3 onwards.
 - **Check for updates toggle:** turn automatic once-a-day update checks on or off anytime under **Settings → Device & Live TV → Check for updates**.
 
+### Content region
+- **The spotlight follows your region:** outside the US, *New* films are the ones released in your country (in cinemas or online), *New* and *Popular* series and *Popular* films are ones you can stream there, and released titles made in your country take turns with trending, labelled *From India*, *From Belgium*, and so on. Trending itself stays worldwide (TMDB has no per-country trending). With the region set to the United States, nothing changes.
+- **Service pages open with local titles:** outside the US, a service page starts with *Series from \<country\>* and *Movies from \<country\>* when the service has at least 4 qualifying full-length titles (filtering out short films and low-vote filler).
+- **Disney+ in India:** the Disney+ page shows what streams on JioHotstar (TMDB provider `2336`), which is how Disney+ is sold in India, instead of falling back to the US catalog.
+- **Says when a TMDB key is missing:** Content region and Content language only change what TMDB sends, so without a TMDB key they now say *Needs TMDB key* and offer to add one, and service pages say *TMDB key needed for \<country\>*.
+
 ### Stability & bug fixes
 - **Settings never stalls during catalog loads:** streaming service network requests now run unlocked in `Streaming.loadSync`, so switching Content language/region in Settings or opening a service page never waits on background downloads (with a cache-generation guard so stale loads can't overwrite a fresh switch).
-- **Live TV playback & listings:** leaving Live TV mid-tune now cancels pending `bestVariant()` playback so audio can't start behind Home, and returning to Live TV after 15+ minutes automatically refreshes expired listings.
+- **Service page navigation:** pressing **Down** on the last row no longer scrolls it up under the header, and pressing **Right** at the end of a row stays on the last poster instead of jumping into the next row.
+- **Settings Home screen status:** **Settings → Device & Live TV → Home screen** now displays *Vesper (Home button)* when Vesper's Home-button accessibility service is active while Google TV remains Android's fallback launcher.
+- **Live TV playback & listings:** leaving Live TV mid-tune now cancels pending `bestVariant()` playback so audio can't start behind Home, and returning to Live TV after 15+ minutes automatically refreshes expired listings (including full channel schedules).
 - **Image cache cleanup:** `Img.trim()` now skips active downloads and only removes stale `.part` files older than 5 minutes, preventing missing artwork on startup.
 - **Phone setup:** apostrophes in weather city names (e.g. *O'Fallon*) are now HTML-escaped cleanly, and pasting a full Live TV add-on link ending in `/manifest.json` now normalizes identically across Phone setup and ADB config.
 - **Live TV worker & scripts:** exported M3U playlists in `livetv-addon` now respect the selected stream source filter, web config presets rebuild language and category-row chips in place, `mac/health-check.command` recognizes all supported Nuvio forks and Stremio, and `windows/update-vesper.bat` stops with an error if `adb install` fails.

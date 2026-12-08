@@ -123,7 +123,117 @@ public final class RefreshRegression {
         nuvioDeepLinkChecks();
         v133Checks();
         installCheckChecks();
+        regionChecks();
         System.out.println("PASS: " + checks + " refresh regression checks");
+    }
+
+    /** v1.3.4: the content region changes the spotlight and service pages; the US keeps its lists. */
+    private static void regionChecks() {
+        String api = "https://api.themoviedb.org/3/";
+        String from = "2026-10-09", to = "2026-12-08", aired = "2025-12-08", localFrom = "2024-12-08";
+        String lp = "&language=en-US", skip = "&without_genres=10763,10764,10766,10767";
+        String[] us = Streaming.Spot.urls(api, "KEY", "en-US", "US", 0, from, to, aired, localFrom);
+        String[] legacy = {
+                api + "trending/all/week?api_key=KEY" + lp,
+                api + "trending/all/week?api_key=KEY&page=2" + lp,
+                api + "trending/all/day?api_key=KEY" + lp,
+                api + "discover/movie?api_key=KEY" + lp + "&region=US&primary_release_date.gte=" + from
+                        + "&primary_release_date.lte=" + to + "&sort_by=popularity.desc&vote_count.gte=25&without_genres=99",
+                api + "discover/tv?api_key=KEY" + lp + "&first_air_date.gte=" + from
+                        + "&first_air_date.lte=" + to + "&sort_by=popularity.desc&vote_count.gte=25" + skip,
+                api + "movie/popular?api_key=KEY" + lp + "&region=US",
+                api + "discover/tv?api_key=KEY" + lp + "&air_date.gte=" + aired
+                        + "&sort_by=popularity.desc&vote_count.gte=200" + skip,
+                null, null};
+        equal(Arrays.asList(legacy), Arrays.asList(us), "US spotlight keeps the 1.3.3 TMDB lists");
+
+        String[] in = Streaming.Spot.urls(api, "KEY", "en-US", "IN", 0, from, to, aired, localFrom);
+        equal(us[0], in[0], "trending stays worldwide: TMDB has no per-country trending");
+        equal(us[2], in[2], "trending today stays worldwide");
+        truth(in[3].contains("&region=IN&release_date.gte=" + from) && in[3].contains("&release_date.lte=" + to)
+                && in[3].contains("&with_release_type=2%7C3%7C4") && !in[3].contains("primary_release_date"),
+                "new films use India's own release dates (cinemas or online)");
+        truth(in[4].startsWith(api + "discover/tv?") && in[4].contains("&watch_region=IN&with_watch_monetization_types=flatrate%7Cfree%7Cads")
+                && in[4].contains("&first_air_date.gte=" + from), "new series are ones that stream in India");
+        truth(in[5].startsWith(api + "discover/movie?") && in[5].contains("&watch_region=IN") && !in[5].contains("movie/popular"),
+                "popular films are ones that stream in India");
+        truth(in[6].contains("&watch_region=IN") && in[6].contains("&air_date.gte=" + aired) && in[6].contains(skip),
+                "popular series stream in India and aired in the last year");
+        truth(in[7].startsWith(api + "discover/movie?") && in[7].contains("&with_origin_country=IN")
+                && in[7].contains("&primary_release_date.gte=" + localFrom)
+                && in[7].contains("&primary_release_date.lte=" + to), "films made in India, already released in last two years");
+        truth(in[8].startsWith(api + "discover/tv?") && in[8].contains("&with_origin_country=IN")
+                && in[8].contains("&air_date.lte=" + to) && in[8].contains(skip),
+                "series made in India, already aired, without talk shows or soaps");
+        for (String u : in) truth(u == null || !u.contains("|"), "no raw pipe in a TMDB URL: " + u);
+        String[] inFilms = Streaming.Spot.urls(api, "KEY", "en-US", "IN", 1, from, to, aired, localFrom);
+        truth(inFilms[0].contains("trending/movie/week") && inFilms[3] != null && inFilms[4] == null && inFilms[5] != null
+                && inFilms[6] == null && inFilms[7] != null && inFilms[8] == null, "films-only spotlight skips the series lists");
+        String[] inSeries = Streaming.Spot.urls(api, "KEY", "en-US", "IN", 2, from, to, aired, localFrom);
+        truth(inSeries[0].contains("trending/tv/week") && inSeries[3] == null && inSeries[4] != null && inSeries[5] == null
+                && inSeries[6] != null && inSeries[7] == null && inSeries[8] != null, "series-only spotlight skips the film lists");
+
+        truth(!Streaming.LocaleCfg.wantsLocal("US"), "US has no extra local lists");
+        truth(Streaming.LocaleCfg.wantsLocal("IN") && Streaming.LocaleCfg.wantsLocal("BE"), "other regions get local lists");
+        truth(!Streaming.LocaleCfg.wantsLocal("") && !Streaming.LocaleCfg.wantsLocal(null) && !Streaming.LocaleCfg.wantsLocal("419"),
+                "no local lists without a valid region");
+        equal("India", Streaming.LocaleCfg.countryName("IN"), "country name from the region list");
+        equal("South Africa", Streaming.LocaleCfg.countryName("ZA"), "country name for an Auto region outside the list");
+        equal("From India", Streaming.LocaleCfg.fromLabel("IN"), "spotlight label for titles made in India");
+        equal("From the Netherlands", Streaming.LocaleCfg.fromLabel("NL"), "the Netherlands reads with 'the'");
+        equal("the Philippines", Streaming.LocaleCfg.countryPhrase("PH"), "the Philippines reads with 'the'");
+        equal("Series from the United Kingdom", Streaming.LocaleCfg.madeHereTitle("series", "GB"), "service row title for UK series");
+        equal("Movies from Belgium", Streaming.LocaleCfg.madeHereTitle("movie", "BE"), "service row title for Belgian films");
+
+        // Spot.mix with the US cycle must pick exactly what the 1.3.3 loop picked.
+        java.util.Random rnd = new java.util.Random(7);
+        for (int run = 0; run < 200; run++) {
+            List<Nuvio.Item> t = randomItems(rnd), f = randomItems(rnd), p = randomItems(rnd);
+            List<List<Nuvio.Item>> lists = Arrays.asList(t, f, p, new ArrayList<Nuvio.Item>());
+            equal(Streaming.Spot.joinKeys(legacyMix(t, f, p), 99),
+                    Streaming.Spot.joinKeys(Streaming.Spot.mix(lists, Streaming.Spot.CYCLE, 24), 99),
+                    "US spotlight order unchanged (run " + run + ")");
+        }
+        List<Nuvio.Item> tr = Arrays.asList(item("movie", 1, "T1"), item("movie", 2, "T2"), item("movie", 3, "T3"));
+        List<Nuvio.Item> fr = Arrays.asList(item("movie", 11, "F1"), item("movie", 12, "F2"));
+        List<Nuvio.Item> po = Arrays.asList(item("movie", 21, "P1"), item("movie", 22, "P2"));
+        List<Nuvio.Item> lo = Arrays.asList(item("movie", 31, "L1"), item("series", 1, "L2"), item("movie", 2, "same as T2"));
+        List<Nuvio.Item> mixed = Streaming.Spot.mix(Arrays.asList(tr, fr, po, lo), Streaming.Spot.CYCLE_LOCAL, 24);
+        equal("movie:1,movie:31,movie:11,movie:2,series:1,movie:21", Streaming.Spot.joinKeys(mixed, 6),
+                "with local titles: trending, local, new, trending, local, popular");
+        equal(9, mixed.size(), "every title once: the local copy of T2 is skipped");
+        List<Nuvio.Item> empty = new ArrayList<>();
+        mixed = Streaming.Spot.mix(Arrays.asList(empty, Arrays.asList(item("movie", 11, "F1")), Arrays.asList(item("movie", 21, "P1")),
+                Arrays.asList(item("movie", 31, "L1"), item("movie", 32, "L2"))), Streaming.Spot.CYCLE_LOCAL, 24);
+        equal("movie:11,movie:31,movie:21,movie:32", Streaming.Spot.joinKeys(mixed, 9), "an empty list's turn goes to the next one");
+        equal(2, Streaming.Spot.mix(Arrays.asList(tr, fr, po, lo), Streaming.Spot.CYCLE_LOCAL, 2).size(), "mix stops at max");
+    }
+
+    private static List<Nuvio.Item> randomItems(java.util.Random rnd) {
+        List<Nuvio.Item> out = new ArrayList<>();
+        int n = rnd.nextInt(12);
+        for (int i = 0; i < n; i++) out.add(item(rnd.nextBoolean() ? "movie" : "series", rnd.nextInt(15), "x"));
+        return out;
+    }
+
+    /** The 1.3.3 spotlight loop, copied, so Spot.mix can be checked against it. */
+    private static List<Nuvio.Item> legacyMix(List<Nuvio.Item> trend, List<Nuvio.Item> fresh, List<Nuvio.Item> popular) {
+        List<Nuvio.Item> out = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        int t = 0, n = 0, q = 0;
+        for (int slot = 0; out.size() < 24 && (t < trend.size() || n < fresh.size() || q < popular.size()); slot++) {
+            int want = slot % 2 == 0 ? 0 : (slot % 4 == 1 ? 1 : 2);
+            Nuvio.Item pick = null;
+            for (int tries = 0; tries < 3 && pick == null; tries++, want = (want + 1) % 3) {
+                List<Nuvio.Item> src = want == 0 ? trend : want == 1 ? fresh : popular;
+                while (pick == null && (want == 0 ? t : want == 1 ? n : q) < src.size()) {
+                    Nuvio.Item it = src.get(want == 0 ? t++ : want == 1 ? n++ : q++);
+                    if (seen.add(Streaming.Spot.itemKey(it))) pick = it;
+                }
+            }
+            if (pick != null) out.add(pick);
+        }
+        return out;
     }
 
     /** v1.3.3 stability fixes + in-app updater metadata & security checks. */

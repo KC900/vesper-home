@@ -225,7 +225,7 @@ public class SettingsActivity extends Activity {
                     new int[] {60, 180, 360, 720, 1440}, new String[] {"1 hour", "3 hours", "6 hours", "12 hours", "Daily"});
             action("Content language", "Language for TMDB titles, descriptions, logos and search (falls back to English if unavailable)",
                     this::contentLangLabel, this::pickContentLang);
-            action("Content region", "Local streaming service catalogs and releases (falls back to US for US-only services)",
+            action("Content region", "Local releases, titles made there and what streams there, in the spotlight and service pages (needs a TMDB key)",
                     this::contentRegionLabel, this::pickContentRegion);
             toggle("For you picks", "Show personalized TMDB recommendations alongside your Watchlist (built on your TV)", U.P_FY_ON, true);
             action("Apps & sources", () -> Glyphs.with(Glyphs.appIcon(this, U.playerPkg(this), U.s(15)),
@@ -374,7 +374,12 @@ public class SettingsActivity extends Activity {
                     () -> on ? !enabled(TVREC) : enabled(TVREC),
                     null);
         });
-        action("Home screen", () -> vesperIsHome() ? "Vesper" : "Google TV", () -> {
+        action("Home screen", () -> {
+            if (vesperIsHome()) return "Vesper";
+            String pkg = getPackageName();
+            return hasAccessibilityService(currentA11y(), pkg, pkg + ".HomeButtonService") && a11yEnabled()
+                    ? "Vesper (Home button)" : "Google TV";
+        }, () -> {
             final String pkg = getPackageName();
             final String cls = pkg + ".HomeButtonService";
             if (vesperIsHome()) {
@@ -857,7 +862,23 @@ public class SettingsActivity extends Activity {
         });
     }
 
+    private boolean hasTmdbKey() {
+        return !TextUtils.isEmpty(prefs.getString("tmdb_key", ""));
+    }
+
+    /** Content language and region only change TMDB answers: without a key, say so and offer to add one. */
+    private boolean explainTmdbNeeded(String title, String message, final Runnable chooseAnyway) {
+        if (hasTmdbKey()) return false;
+        glassMenu.show(title, message,
+                new String[] {"Add a TMDB key", "Choose anyway"}, -1, which -> {
+                    if (which == 0) showPhoneSetup();
+                    else chooseAnyway.run();
+                });
+        return true;
+    }
+
     private String contentLangLabel() {
+        if (!hasTmdbKey()) return "Needs TMDB key";
         String pref = prefs.getString(U.P_TMDB_LANG, "");
         if (TextUtils.isEmpty(pref)) {
             return "Auto (" + Streaming.LocaleCfg.languageDisplayName(Streaming.contentLanguage(this)) + ")";
@@ -866,6 +887,11 @@ public class SettingsActivity extends Activity {
     }
 
     private void pickContentLang() {
+        if (!explainTmdbNeeded("Content language",
+                "Titles and descriptions in your language come from TMDB, so this needs a free TMDB key.", this::showContentLangPicker)) showContentLangPicker();
+    }
+
+    private void showContentLangPicker() {
         final String[] vals = Streaming.LocaleCfg.LANG_VALUES;
         final String[] rawLabels = Streaming.LocaleCfg.LANG_LABELS;
         String cur = prefs.getString(U.P_TMDB_LANG, "");
@@ -886,6 +912,7 @@ public class SettingsActivity extends Activity {
     }
 
     private String contentRegionLabel() {
+        if (!hasTmdbKey()) return "Needs TMDB key";
         String pref = prefs.getString(U.P_TMDB_REGION, "");
         if (TextUtils.isEmpty(pref)) return "Auto (" + Streaming.contentRegion(this) + ")";
         String[] vals = Streaming.LocaleCfg.REGION_VALUES;
@@ -895,6 +922,11 @@ public class SettingsActivity extends Activity {
     }
 
     private void pickContentRegion() {
+        if (!explainTmdbNeeded("Content region",
+                "Local releases and titles made in your country come from TMDB, so this needs a free TMDB key.", this::showContentRegionPicker)) showContentRegionPicker();
+    }
+
+    private void showContentRegionPicker() {
         final String[] vals = Streaming.LocaleCfg.REGION_VALUES;
         final String[] rawLabels = Streaming.LocaleCfg.REGION_LABELS;
         String cur = prefs.getString(U.P_TMDB_REGION, "");

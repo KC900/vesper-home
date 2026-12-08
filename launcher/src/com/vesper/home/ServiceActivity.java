@@ -185,7 +185,9 @@ public class ServiceActivity extends Activity {
             }
             status.setVisibility(View.GONE);
             String fb = Streaming.fallbackRegion(svc.key);
+            String noKey = Streaming.regionNeedsKey(this);
             if (!TextUtils.isEmpty(fb)) badgeSub.setText(fb + " catalog");
+            else if (noKey != null) badgeSub.setText("TMDB key needed for " + noKey);
             buildGrid();
         });
     }
@@ -260,7 +262,7 @@ public class ServiceActivity extends Activity {
 
         final int lblMode = U.prefs(this).getInt(U.P_POSTER_LABELS, 1);
         int ph = V.dp(130), pw = Math.round(ph * 2f / 3f), pad = V.dp(3);
-        View first = null;
+        View first = null, last = null;
         for (int k = 0; k < idx.size(); k++) {
             final int i = idx.get(k);
             final Nuvio.Item it = items.get(i);
@@ -311,6 +313,15 @@ public class ServiceActivity extends Activity {
                 row.addView(col, cp);
             }
             if (first == null) first = card;
+            last = card;
+        }
+        if (first != null) {
+            first.setId(View.generateViewId());
+            first.setNextFocusLeftId(first.getId());
+        }
+        if (last != null) {
+            if (last != first) last.setId(View.generateViewId());
+            last.setNextFocusRightId(last.getId());
         }
         return first;
     }
@@ -445,6 +456,13 @@ public class ServiceActivity extends Activity {
     /** Vertical scroller that keeps the focused row's title at the top of the rows area. */
     static final class AnchoredScroll extends ScrollView {
         AnchoredScroll(Context c) { super(c); }
+        @Override public boolean arrowScroll(int direction) {
+            if ((direction == FOCUS_DOWN || direction == FOCUS_UP)
+                    && android.view.FocusFinder.getInstance().findNextFocus(this, findFocus(), direction) == null) {
+                return false;
+            }
+            return super.arrowScroll(direction);
+        }
         @Override protected int computeScrollDeltaToGetChildRectOnScreen(Rect r) {
             if (getChildCount() == 0) return 0;
             int max = Math.max(0, getChildAt(0).getHeight() - getHeight());

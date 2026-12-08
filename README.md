@@ -23,7 +23,7 @@ Vesper uses [TMDB](https://www.themoviedb.org) for artwork and details, and pair
 ## What you get
 
 **Home**
-- **Spotlight:** trending, new and popular films and series full screen, with official title logos and "Because you watched…" picks.
+- **Spotlight:** trending, new and popular films and series full screen, with official title logos and "Because you watched…" picks. Set a content region and it also shows local releases and titles made in your country.
 - **Cinema Dock:** up to 6 of your apps, a Live TV tile and All apps. Long-press an app to move, remove or hide it.
 - **Shelves** (press Down from the dock):
   - **Continue watching** from Nuvio, Jellyfin apps (Wholphin, Moonfin, Zerk Play) and other Watch Next apps. It resumes in the app each card came from and shows the time left. Long-press a card to hide it.
