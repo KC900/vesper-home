@@ -46,9 +46,9 @@ public class ConfigReceiver extends BroadcastReceiver {
         }
         String lt = intent.getStringExtra("livetv");
         if (lt != null) {
-            lt = lt.trim().replaceAll("/manifest\\.json$", "");
-            if (lt.isEmpty() || lt.startsWith("https://")) {
-                ed.putString(GuideActivity.P_SRC, lt);
+            String norm = PhoneSetup.normalizeLiveTvUrl(lt);
+            if (norm != null) {
+                ed.putString(GuideActivity.P_SRC, norm);
                 changed = true;
             } else {
                 Log.w(TAG, "Ignored non-HTTPS livetv URL");

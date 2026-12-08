@@ -10,7 +10,7 @@ Full-screen artwork, frosted-glass controls, a small dock for your own apps, and
 ![Android TV 8+](https://img.shields.io/badge/Android_TV-8%2B-3a7d44)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-4a4f5a)](LICENSE)
 
-[What's new in v1.3.2](CHANGELOG.md) · [Install](#install) · [Screenshots](#screenshots) · [Privacy](#privacy)
+[What's new in v1.3.3](CHANGELOG.md) · [Install](#install) · [Screenshots](#screenshots) · [Privacy](#privacy)
 
 <img src="screenshots/v4-home.png" alt="Vesper Home: the full-screen spotlight with the dock" width="100%">
 
@@ -79,7 +79,7 @@ You need an **Android TV 8+ or Google TV** device and a free **[TMDB API key](ht
    - **Home button:** switch on **Vesper Home button** in Accessibility. *(On Android 13+ Google TV, first allow "restricted settings" in Vesper's App info.)*
    - **Continue watching access:** lets Vesper read Continue watching from Nuvio, Jellyfin apps, Stremio and other TV apps.
 
-That's it. Updating works the same way: Downloader code `4975548` always installs the newest release and keeps your settings. To remove Vesper cleanly, use **Settings → Device & Live TV → Uninstall Vesper**: it restores Google's home screen first.
+That's it. Updating works right inside Vesper (**Settings → Device & Live TV → About** — 1-click download & install, with a subtle dot on the Settings icon when a new version is out), or via Downloader code `4975548` — either way, your settings stay. To remove Vesper cleanly, use **Settings → Device & Live TV → Uninstall Vesper**: it restores Google's home screen first.
 
 > [!NOTE]
 > A few device tweaks (Disable Netflix button, NextDNS, faster animations, clear all caches) need **Network debugging**. Shield TV and most Android TV boxes have it; Google TV devices with only Wireless debugging don't.
@@ -172,7 +172,7 @@ No accounts, no analytics, no crash reports. These are the network requests Vesp
 | Android speech recognition | When you use voice search | Your TV's speech provider (Google on Shield) may send the audio to its servers |
 | GitHub and Wikimedia | Showing service tiles | Service logos and covers |
 | YouTube or SmartTube | When you open a trailer | The trailer |
-| GitHub Releases API | At most once a day, when you open Settings or About | Checking for a newer version |
+| GitHub Releases API | At most once a day while **Check for updates** is on (toggleable in **Settings → Device & Live TV**), or when you tap **About** | Checking for a newer version (and downloading the verified APK when you tap **Install now**) |
 | Your Live TV worker (and its channel data on GitHub), NextDNS | Only if you set them up | Free channels and guides; DNS ad blocking |
 | Your playlist and guide links | Only if you add a playlist: daily, 30 minutes after a failed download, and on **Reload now**; streams and logos when you watch or preview | Your channels |
 

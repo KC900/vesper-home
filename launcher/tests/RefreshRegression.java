@@ -121,7 +121,61 @@ public final class RefreshRegression {
         homeAfterUpdateChecks();
         logoFitChecks();
         nuvioDeepLinkChecks();
+        v133Checks();
         System.out.println("PASS: " + checks + " refresh regression checks");
+    }
+
+    /** v1.3.3 stability fixes + in-app updater metadata & security checks. */
+    private static void v133Checks() {
+        // PhoneSetup HTML escaping (single-quoted attributes)
+        equal("O&#39;Fallon", PhoneSetup.escHtml("O'Fallon"), "escHtml escapes apostrophes for single-quoted HTML attributes");
+        equal("St. John&#39;s &amp; &quot;Test&quot;", PhoneSetup.escHtml("St. John's & \"Test\""), "escHtml escapes all special HTML chars");
+
+        // PhoneSetup Live TV URL normalization strips /manifest.json like ConfigReceiver
+        equal("https://my-worker.workers.dev/abc123", PhoneSetup.normalizeLiveTvUrl("https://my-worker.workers.dev/abc123/manifest.json"),
+                "normalizeLiveTvUrl strips trailing /manifest.json");
+        equal("https://my-worker.workers.dev/abc123", PhoneSetup.normalizeLiveTvUrl("my-worker.workers.dev/abc123/manifest.json/"),
+                "normalizeLiveTvUrl strips trailing slash and /manifest.json on bare host");
+
+        // Updater.Meta parsing, version comparison, and download URL allowlist
+        String sampleRelease = "{\"tag_name\":\"latest\",\"name\":\"Vesper Home v1.3.3\",\"assets\":[{\"name\":\"VesperHome.apk\","
+                + "\"size\":415000,\"digest\":\"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\","
+                + "\"browser_download_url\":\"https://github.com/KC900/vesper-home/releases/download/latest/VesperHome.apk\"}]}";
+        Updater.Meta.Release rel = Updater.Meta.parseRelease(sampleRelease);
+        truth(rel != null, "parseRelease parses valid GitHub release JSON");
+        equal("1.3.3", rel.version, "parseRelease extracts dotted version");
+        equal("https://github.com/KC900/vesper-home/releases/download/latest/VesperHome.apk", rel.apkUrl, "parseRelease extracts APK URL");
+        equal("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", rel.sha256, "parseRelease extracts sha256 digest");
+        equal(415000L, rel.size, "parseRelease extracts asset size");
+        truth(Updater.Meta.isNewerVersion("1.3.2", "1.3.3"), "1.3.3 is newer than 1.3.2");
+        truth(!Updater.Meta.isNewerVersion("1.3.3", "1.3.3"), "same version is not newer");
+        truth(!Updater.Meta.isNewerVersion("1.3.3", "1.3.2"), "older version is not newer");
+        truth(Updater.Meta.isAllowedDownloadUrl("https://github.com/KC900/vesper-home/releases/download/latest/VesperHome.apk"), "official release URL allowed");
+        truth(Updater.Meta.isAllowedDownloadUrl("https://objects.githubusercontent.com/github-production-release-asset/123"), "GitHub CDN redirect allowed");
+        truth(!Updater.Meta.isAllowedDownloadUrl("http://github.com/KC900/vesper-home/releases/download/latest/VesperHome.apk"), "plain HTTP download blocked");
+        truth(!Updater.Meta.isAllowedDownloadUrl("https://github.com/other/repo/releases/download/latest/VesperHome.apk"), "other GitHub repo blocked");
+        truth(!Updater.Meta.isAllowedDownloadUrl("https://evil.example.com/VesperHome.apk"), "arbitrary host blocked");
+        truth(Updater.Meta.isZipMagic(new byte[] {'P', 'K', 3, 4}), "valid APK ZIP magic accepted");
+        truth(!Updater.Meta.isZipMagic(new byte[] {'<', 'h', 't', 'm'}), "HTML error page rejected as APK");
+
+        // Preceding checksums.txt asset + nested uploader object must never hijack VesperHome.apk selection or version
+        String multiAssetRelease = "{\"author\":{\"name\":\"release-bot 9.9.9\"},\"tag_name\":\"latest\",\"name\":\"Vesper Home v1.3.3\","
+                + "\"assets\":["
+                + "{\"name\":\"checksums.txt\",\"size\":128,\"uploader\":{\"name\":\"VesperHome.apk\"},"
+                + "\"digest\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\","
+                + "\"browser_download_url\":\"https://github.com/KC900/vesper-home/releases/download/latest/checksums.txt\"},"
+                + "{\"uploader\":{\"name\":\"KC900\",\"id\":1},\"name\":\"VesperHome.apk\",\"size\":432100,"
+                + "\"digest\":\"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\","
+                + "\"browser_download_url\":\"https:\\/\\/github.com\\/KC900\\/vesper-home\\/releases\\/download\\/latest\\/VesperHome.apk\"}"
+                + "]}";
+        Updater.Meta.Release multi = Updater.Meta.parseRelease(multiAssetRelease);
+        truth(multi != null, "multi-asset release parses");
+        equal("1.3.3", multi.version, "parseVersion reads top-level release name, ignoring nested author.name");
+        equal("https://github.com/KC900/vesper-home/releases/download/latest/VesperHome.apk", multi.apkUrl,
+                "parseRelease skips preceding checksums.txt and selects VesperHome.apk URL");
+        equal("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", multi.sha256,
+                "parseRelease selects VesperHome.apk sha256 digest, not checksums.txt digest");
+        equal(432100L, multi.size, "parseRelease selects VesperHome.apk size, not checksums.txt size");
     }
 
     /** Nuvio registers stremio:// for addon installs; it must never be misclassified as Stremio. */

@@ -12,7 +12,8 @@ if not exist "%B%" mkdir "%B%"
 "%ADB%" connect %IP% >nul 2>&1
 "%ADB%" -s %IP% get-state >nul 2>&1 || ( echo Can't reach the device at %IP%. & echo - Is it on and on the same Wi-Fi? & echo - Android 11+ / Google TV ^(Mi Box S 2nd gen, Chromecast^): run pair-device.bat first. & echo - Otherwise run find-projector.bat, then setup-config.bat. & pause & exit /b 1 )
 if not exist VesperHome.apk ( echo Put the new VesperHome.apk next to this file first. & pause & exit /b 1 )
-"%ADB%" -s %IP% install -r -g VesperHome.apk && "%ADB%" -s %IP% shell pm grant com.vesper.home android.permission.DUMP >nul 2>&1
+"%ADB%" -s %IP% install -r -g VesperHome.apk || ( echo Install failed. Check the error above ^(signature mismatch or older version?^). & pause & exit /b 1 )
+"%ADB%" -s %IP% shell pm grant com.vesper.home android.permission.DUMP >nul 2>&1
 "%ADB%" -s %IP% shell input keyevent KEYCODE_HOME
 echo Updated.
 pause

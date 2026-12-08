@@ -109,8 +109,11 @@ final class Img {
 
     static void fetchTo(Context c, String uri, File out) throws Exception { fetch(c, uri, out); }
 
+    private static final java.util.Set<String> activeParts = java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
+
     private static void fetch(Context c, String uri, File out) throws Exception {
         File tmp = File.createTempFile("img_", ".part", out.getParentFile());
+        activeParts.add(tmp.getName());
         InputStream in = null;
         HttpURLConnection con = null;
         try {
@@ -146,20 +149,28 @@ final class Img {
             tmp.delete();
             throw t;
         } finally {
+            activeParts.remove(tmp.getName());
             if (in != null) try { in.close(); } catch (Exception ignored) {}
             if (con != null) con.disconnect();
         }
     }
 
-    /** Remove disk-cached art older than two weeks and any orphaned .part files. */
+    /** Remove disk-cached art older than two weeks and stale orphaned .part files (never active downloads). */
     static void trim(Context c) {
         U.IMG.execute(() -> {
             File dir = new File(c.getCacheDir(), "img");
             File[] fs = dir.listFiles();
             if (fs == null) return;
-            long cutoff = System.currentTimeMillis() - 14L * 24 * 3600 * 1000;
+            long now = System.currentTimeMillis();
+            long cutoff = now - 14L * 24 * 3600 * 1000;
+            long partCutoff = now - 5L * 60 * 1000;
             for (File f : fs) {
-                if (f.getName().endsWith(".part") || f.lastModified() < cutoff) f.delete();
+                String name = f.getName();
+                if (name.endsWith(".part")) {
+                    if (!activeParts.contains(name) && f.lastModified() < partCutoff) f.delete();
+                } else if (f.lastModified() < cutoff) {
+                    f.delete();
+                }
             }
         });
     }

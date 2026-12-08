@@ -313,6 +313,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             U.MAIN.removeCallbacks(staggerLiveWeather);
             U.MAIN.postDelayed(staggerLiveWeather, 600);
         }
+        refreshUpdateBadge();
+        Updater.check(this, false, (ok, hasNew, ver) -> { if (!isDestroyed()) refreshUpdateBadge(); });
     }
 
     @Override protected void onPause() {
@@ -964,7 +966,12 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         settingsCustomIcon = V.image(this, ImageView.ScaleType.CENTER_CROP);
         settingsCustomIcon.setVisibility(View.GONE);
         settingsBtnView.addView(settingsCustomIcon, U.flp(V.dp(20), V.dp(20), Gravity.CENTER));
+        settingsUpdateDot = new View(this);
+        settingsUpdateDot.setBackground(V.shape(V.cinemaAccent(), 3.5f, 0xCC0A0D14));
+        settingsUpdateDot.setVisibility(View.GONE);
+        settingsBtnView.addView(settingsUpdateDot, U.flp(V.dp(6.5f), V.dp(6.5f), Gravity.TOP | Gravity.END, 0, 5, 5, 0));
         refreshSettingsButtonIcon();
+        refreshUpdateBadge();
         topBarBtns.add(settingsBtn);
         settingsBtn.setId(View.generateViewId());
         settingsBtn.setNextFocusRightId(settingsBtn.getId());
@@ -975,6 +982,14 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     private FrameLayout settingsBtnView;
     private Icon settingsGearIcon;
     private ImageView settingsCustomIcon;
+    private View settingsUpdateDot;
+
+    private void refreshUpdateBadge() {
+        if (settingsUpdateDot == null) return;
+        boolean show = prefs != null && prefs.getBoolean(U.P_AUTO_UPD_CHECK, true) && Updater.hasUpdate(this);
+        settingsUpdateDot.setBackground(V.shape(V.cinemaAccent(), 3.5f, 0xCC0A0D14));
+        settingsUpdateDot.setVisibility(show ? View.VISIBLE : View.GONE);
+    }
 
     private void refreshSettingsButtonIcon() {
         if (settingsGearIcon == null || settingsCustomIcon == null) return;

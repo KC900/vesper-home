@@ -389,6 +389,7 @@ public class GuideActivity extends Activity {
         JSONArray streams; boolean guide; int num;
         List<Prog> progs = new ArrayList<>();
         boolean full; // full schedule (with descriptions) loaded
+        long fullAt;  // when the full schedule was fetched
         String epgKey; // My playlist: where its programmes are in the playlist's guide
         String key() { return cc + ":" + id; }
     }
@@ -534,12 +535,18 @@ public class GuideActivity extends Activity {
         setMode(GRID);
     }
 
+    private boolean stopped;
+    private long loadedAt;
+    private static final long STALE_GUIDE_MS = 15 * 60_000L;
+
+    @Override protected void onStart() { super.onStart(); stopped = false; }
     @Override protected void onResume() { super.onResume(); U.MAIN.post(tick); }
     @Override protected void onPause() { super.onPause(); U.MAIN.removeCallbacks(tick); }
 
     @Override
     protected void onStop() {
         super.onStop();
+        stopped = true;
         stopVideo();
         boolean gone = playing != null && Playlist.CC.equals(playing.cc) && !Playlist.id(this).equals(shownPlId);
         if (playing != null && !gone) prefs.edit().putString(P_LAST, playing.key()).apply();
@@ -551,6 +558,10 @@ public class GuideActivity extends Activity {
         if (mode != GRID) setMode(GRID);
         if (playlistChanged()) { reloadAfterPlaylistChange(); return; }
         favs = new HashSet<>(prefs.getStringSet(P_FAV, new HashSet<>()));
+        if (loadedAt > 0 && System.currentTimeMillis() - loadedAt > STALE_GUIDE_MS) {
+            for (Ch c : all) if (!Playlist.CC.equals(c.cc)) { c.full = false; c.fullAt = 0; }
+            load();
+        }
         schedulePreview(600);
     }
 
@@ -813,6 +824,7 @@ public class GuideActivity extends Activity {
     private void load() {
         final String cc = country;
         final int token = ++loadToken;
+        loadedAt = System.currentTimeMillis();
         if (Playlist.CC.equals(cc)) shownPlId = Playlist.id(this);
         U.IO.execute(() -> {
             if (Playlist.CC.equals(cc)) loadPlaylist(cc, token);
@@ -1049,8 +1061,11 @@ public class GuideActivity extends Activity {
                 c.works = o.optInt("v") == 1;
                 c.guide = o.optInt("g") == 1;
                 Ch prev = old.get(c.key());
-                if (prev != null && prev.full) { c.progs = prev.progs; c.full = true; }
-                else c.progs = parseProgs(now.optJSONArray(c.id));
+                if (prev != null && prev.full && System.currentTimeMillis() - prev.fullAt < STALE_GUIDE_MS) {
+                    c.progs = prev.progs; c.full = true; c.fullAt = prev.fullAt;
+                } else {
+                    c.progs = parseProgs(now.optJSONArray(c.id));
+                }
                 list.add(c);
             }
             // guide channels first, then the rest; alphabetical inside each
@@ -1476,7 +1491,7 @@ public class GuideActivity extends Activity {
         U.IO.execute(() -> {
             String[] best = probe ? bestVariant(url, h, Math.max(1088, U.H + 32), own) : new String[] {url, null};
             U.MAIN.post(() -> {
-                if (token != playToken || isFinishing()) return;
+                if (token != playToken || stopped || isFinishing()) return;
                 playingQuality = best[1];
                 try {
                     video.setVideoURI(Uri.parse(best[0]), h);
@@ -1618,6 +1633,7 @@ public class GuideActivity extends Activity {
     }
 
     private void stopVideo() {
+        playToken++;
         U.MAIN.removeCallbacks(previewTask);
         U.MAIN.removeCallbacks(audioCheck);
         try { video.stopPlayback(); } catch (Exception ignored) {}
@@ -1680,7 +1696,12 @@ public class GuideActivity extends Activity {
         U.IO.execute(() -> {
             try {
                 final List<Prog> l = parseProgs(new JSONArray(Http.get(url)));
-                U.MAIN.post(() -> { if (!l.isEmpty()) { c.progs = l; } c.full = true; grid.invalidate(); if (grid.sel() == c) updateInfo(); });
+                U.MAIN.post(() -> {
+                    if (!l.isEmpty()) { c.progs = l; c.fullAt = System.currentTimeMillis(); }
+                    c.full = true;
+                    grid.invalidate();
+                    if (grid.sel() == c) updateInfo();
+                });
             } catch (Exception e) { U.MAIN.post(() -> c.full = true); }
         });
     }

@@ -81,9 +81,11 @@ final class Streaming {
             new Service("tubi", "Tubi", null, 0xFF7A00F5, A + "tubi/tubi-cover.png", Q + "companies/153734-tubi/logos/color/153734_color_1.png", Q + "companies/153734-tubi" + BD, "73", "US", 8679753),
     };
 
+    private static final Object MEM_LOCK = new Object();
     private static final Map<String, List<Row>> mem = new HashMap<>();
     private static final Map<String, Long> memAt = new HashMap<>();
     private static final Map<String, String> memFallbackRegion = new HashMap<>();
+    private static int memGen;
     private static volatile boolean stremioLaunching;
 
     private Streaming() {}
@@ -180,14 +182,17 @@ final class Streaming {
     }
 
     /** Non-null (e.g. "US") when this service fell back from the user's region to its home catalog. */
-    static synchronized String fallbackRegion(String key) {
-        return memFallbackRegion.get(key);
+    static String fallbackRegion(String key) {
+        synchronized (MEM_LOCK) { return memFallbackRegion.get(key); }
     }
 
-    static synchronized void clearMemCache() {
-        mem.clear();
-        memAt.clear();
-        memFallbackRegion.clear();
+    static void clearMemCache() {
+        synchronized (MEM_LOCK) {
+            memGen++;
+            mem.clear();
+            memAt.clear();
+            memFallbackRegion.clear();
+        }
         searchMem.evictAll();
     }
 
@@ -200,7 +205,8 @@ final class Streaming {
 
     /** Top picks for the home row: the first row's titles. */
     static List<Nuvio.Item> cached(String key) {
-        List<Row> r = mem.get(key);
+        List<Row> r;
+        synchronized (MEM_LOCK) { r = mem.get(key); }
         if (r == null) return null;
         List<Nuvio.Item> out = new ArrayList<>();
         Set<String> seen = new HashSet<>();
@@ -213,8 +219,12 @@ final class Streaming {
     }
 
     static void load(Context c, final String key, final Cb cb) {
-        List<Row> hit = mem.get(key);
-        Long at = memAt.get(key);
+        List<Row> hit;
+        Long at;
+        synchronized (MEM_LOCK) {
+            hit = mem.get(key);
+            at = memAt.get(key);
+        }
         if (hit != null && at != null && System.currentTimeMillis() - at < 6 * 3600_000L) { cb.done(hit); return; }
         final Context app = c.getApplicationContext();
         U.IO.execute(() -> {
@@ -223,22 +233,32 @@ final class Streaming {
         });
     }
 
-    static synchronized List<Row> loadSync(Context c, String key) {
+    /** Network I/O runs unlocked so Settings/UI thread cache clears and reads never stall behind catalog downloads. */
+    static List<Row> loadSync(Context c, String key) {
+        final int gen;
+        synchronized (MEM_LOCK) { gen = memGen; }
         Service s = find(key);
         String tk = tmdbKey(c);
         List<Row> rows = new ArrayList<>();
-        if (!TextUtils.isEmpty(tk)) rows = tmdbRows(c, s, tk);
+        String[] fbRegion = {null};
+        if (!TextUtils.isEmpty(tk)) rows = tmdbRows(c, s, tk, fbRegion);
         if (rows.isEmpty() && s.hasCatalog()) rows = catalogRows(c, s);
-        if (!rows.isEmpty()) {
-            mem.put(key, rows);
-            memAt.put(key, System.currentTimeMillis());
+        synchronized (MEM_LOCK) {
+            if (gen == memGen) {
+                if (fbRegion[0] != null) memFallbackRegion.put(s.key, fbRegion[0]);
+                else memFallbackRegion.remove(s.key);
+                if (!rows.isEmpty()) {
+                    mem.put(key, rows);
+                    memAt.put(key, System.currentTimeMillis());
+                }
+            }
         }
         return rows;
     }
 
     // ---------------------------------------------------------------- TMDB (same sources as Nuvio)
 
-    private static List<Row> tmdbRows(Context c, Service s, String k) {
+    private static List<Row> tmdbRows(Context c, Service s, String k, String[] fbRegion) {
         String lang = contentLanguage(c);
         String userRegion = contentRegion(c);
         List<Row> local = fetchRegionRows(c, s, k, userRegion, lang);
@@ -251,8 +271,7 @@ final class Streaming {
                 fellBack = true;
             }
         }
-        if (fellBack) memFallbackRegion.put(s.key, s.region);
-        else memFallbackRegion.remove(s.key);
+        if (fellBack) fbRegion[0] = s.region;
         List<Row> rows = new ArrayList<>();
         if (s.tmdbList > 0 && (userRegion.equals(s.region) || fellBack)) {
             add(rows, "Top 10 Movies", parseTmdb(cachedGet(c,

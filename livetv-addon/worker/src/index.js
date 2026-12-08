@@ -464,7 +464,7 @@ async function playlist(cfg) {
   const tvg = cfg.cc.map((cc) => `${RAW}x/${cc}.xml.gz`).join(",");
   const lines = [`#EXTM3U url-tvg="${tvg}" x-tvg-url="${tvg}"`];
   for (const ch of chans) {
-    const s = (ch.s || [])[0];
+    const s = (ch.s || []).find((x) => !(cfg.src || []).length || cfg.src.includes(x.o || "iptv"));
     if (!s) continue;
     const group = cfg.cc.length > 1 ? (cnt[ch.cc]?.name || ch.cc.toUpperCase()) : ((ch.c || [])[0] || "general");
     const name = cleanName(cfg, ch.n).replace(/,/g, " ");

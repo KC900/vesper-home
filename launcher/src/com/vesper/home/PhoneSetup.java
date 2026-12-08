@@ -288,11 +288,14 @@ final class PhoneSetup {
 
     /**
      * Normalizes a Live TV add-on URL: blank stays blank, auto-prepends https:// when scheme is omitted,
-     * strips trailing slashes, and returns null if the URL uses an unsupported scheme or contains spaces.
+     * strips trailing slashes and /manifest.json, and returns null if the URL uses an unsupported scheme or contains spaces.
      */
     static String normalizeLiveTvUrl(String raw) {
         if (raw == null) return "";
         String v = raw.trim().replaceAll("/+$", "");
+        if (v.toLowerCase(Locale.ROOT).endsWith("/manifest.json")) {
+            v = v.substring(0, v.length() - "/manifest.json".length()).replaceAll("/+$", "");
+        }
         if (v.isEmpty()) return "";
         if (v.matches(".*\\s+.*")) return null;
         if (v.startsWith("https://")) return v.length() > 8 ? v : null;
@@ -627,9 +630,9 @@ final class PhoneSetup {
         return "";
     }
 
-    private static String escHtml(String s) {
+    static String escHtml(String s) {
         if (s == null) return "";
-        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;");
     }
 
     private String buildPage() {

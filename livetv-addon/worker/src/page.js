@@ -195,11 +195,14 @@ function update(){
 function presets(){
   document.querySelectorAll("[data-preset]").forEach(p => p.onclick = () => {
     const k = p.dataset.preset;
-    if (k === "news"){ cfg.cat = ["news"]; cfg.catRows = []; }
+    if (k === "news"){ cfg.cat.splice(0, cfg.cat.length, "news"); cfg.catRows.splice(0, cfg.catRows.length); }
     if (k === "guide"){ $("guide").checked = true; }
-    if (k === "everything"){ cfg.cat = []; cfg.lang = []; $("guide").checked = false; }
+    if (k === "everything"){ cfg.cat.splice(0, cfg.cat.length); cfg.lang.splice(0, cfg.lang.length); $("guide").checked = false; }
     if (k === "mine"){ guessCountry(); }
-    chips($("cats"), Object.entries(CATS), cfg.cat); drawCountries(); update();
+    chips($("cats"), Object.entries(CATS), cfg.cat);
+    chips($("catRows"), Object.entries(CATS), cfg.catRows);
+    chips($("langs"), Object.entries(LANGS), cfg.lang);
+    drawCountries(); update();
   });
 }
 

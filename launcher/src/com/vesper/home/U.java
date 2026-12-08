@@ -85,6 +85,7 @@ final class U {
     static final String P_ATMOSPHERE = "atmosphere";
     static final String P_POSTER_LABELS = "poster_labels";
     static final String P_ICON_REV = "icon_rev";
+    static final String P_AUTO_UPD_CHECK = "auto_upd_check";
 
     static final String NUVIO_ARC = "com.nuvio.tv.test";
     static final String NUVIO_STD = "com.nuvio.tv";

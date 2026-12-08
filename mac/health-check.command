@@ -90,19 +90,31 @@ else
   esac
 fi
 
-echo; echo "Nuvio"
+echo; echo "Players (Nuvio / Stremio)"
 nuvio_pkg=""
-for cand in com.nuvio.tv.test com.nuvio.tv; do
+stremio_pkg=""
+for cand in com.nuvio.tv.test com.nuvio.tv com.nuvio.app com.nuvio.tv.ke com.nuvio.enhanced; do
   v=$(A shell dumpsys package "$cand" 2>/dev/null | sed -n 's/.*versionName=//p' | head -1)
   if [ -n "$v" ]; then
     [ -z "$nuvio_pkg" ] && { nuvio_pkg="$cand"; pass "$cand $v is installed"; } || info "Also installed: $cand $v"
   fi
 done
-[ -n "$nuvio_pkg" ] || fail "Nuvio isn't installed" "Vesper opens titles in Nuvio; reinstall it"
-case "$(A shell cmd package query-activities --brief -a android.intent.action.VIEW -d nuvio://tmdb/movie/1)" in
-  *com.nuvio.tv.test/*|*com.nuvio.tv/*) pass "Titles from Vesper open in Nuvio";;
-  *) fail "Nuvio links don't open in Nuvio" "Open Nuvio once, then run this again";;
-esac
+for cand in com.stremio.one com.stremio.android; do
+  v=$(A shell dumpsys package "$cand" 2>/dev/null | sed -n 's/.*versionName=//p' | head -1)
+  if [ -n "$v" ]; then
+    [ -z "$stremio_pkg" ] && { stremio_pkg="$cand"; pass "$cand $v is installed"; } || info "Also installed: $cand $v"
+  fi
+done
+if [ -n "$nuvio_pkg" ]; then
+  case "$(A shell cmd package query-activities --brief -a android.intent.action.VIEW -d nuvio://tmdb/movie/1)" in
+    */*) pass "Titles from Vesper open in Nuvio";;
+    *) fail "Nuvio links don't open in Nuvio" "Open Nuvio once, then run this again";;
+  esac
+elif [ -n "$stremio_pkg" ]; then
+  pass "Stremio is available as your player app"
+else
+  info "No Nuvio or Stremio app installed (optional — Vesper still works without one)"
+fi
 
 echo; echo "Ad blocking (NextDNS)"
 ID=$(get NEXTDNS_ID); KEY=$(get NEXTDNS_KEY)

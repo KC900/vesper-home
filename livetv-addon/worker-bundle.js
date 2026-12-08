@@ -195,11 +195,14 @@ function update(){
 function presets(){
   document.querySelectorAll("[data-preset]").forEach(p => p.onclick = () => {
     const k = p.dataset.preset;
-    if (k === "news"){ cfg.cat = ["news"]; cfg.catRows = []; }
+    if (k === "news"){ cfg.cat.splice(0, cfg.cat.length, "news"); cfg.catRows.splice(0, cfg.catRows.length); }
     if (k === "guide"){ $("guide").checked = true; }
-    if (k === "everything"){ cfg.cat = []; cfg.lang = []; $("guide").checked = false; }
+    if (k === "everything"){ cfg.cat.splice(0, cfg.cat.length); cfg.lang.splice(0, cfg.lang.length); $("guide").checked = false; }
     if (k === "mine"){ guessCountry(); }
-    chips($("cats"), Object.entries(CATS), cfg.cat); drawCountries(); update();
+    chips($("cats"), Object.entries(CATS), cfg.cat);
+    chips($("catRows"), Object.entries(CATS), cfg.catRows);
+    chips($("langs"), Object.entries(LANGS), cfg.lang);
+    drawCountries(); update();
   });
 }
 
@@ -705,7 +708,7 @@ async function playlist(cfg) {
   const tvg = cfg.cc.map((cc) => `${RAW}x/${cc}.xml.gz`).join(",");
   const lines = [`#EXTM3U url-tvg="${tvg}" x-tvg-url="${tvg}"`];
   for (const ch of chans) {
-    const s = (ch.s || [])[0];
+    const s = (ch.s || []).find((x) => !(cfg.src || []).length || cfg.src.includes(x.o || "iptv"));
     if (!s) continue;
     const group = cfg.cc.length > 1 ? (cnt[ch.cc]?.name || ch.cc.toUpperCase()) : ((ch.c || [])[0] || "general");
     const name = cleanName(cfg, ch.n).replace(/,/g, " ");

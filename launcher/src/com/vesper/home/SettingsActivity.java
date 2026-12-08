@@ -175,6 +175,14 @@ public class SettingsActivity extends Activity {
             remeasureOnResume = false;
             if ("storage".equals(page)) remeasure();
         }
+        if (pendingInstallAfterPerm) {
+            pendingInstallAfterPerm = false;
+            if (android.os.Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls()) {
+                if (!Updater.launchInstaller(this)) {
+                    Toast.makeText(this, "Couldn't open Android's installer — use Downloader code 4975548", Toast.LENGTH_LONG).show();
+                }
+            }
+        }
         for (Runnable r : refreshers) r.run();
         updateConnectionStatus();
         checkForUpdates(false);
@@ -224,7 +232,7 @@ public class SettingsActivity extends Activity {
                     U.playerLabel(this, U.playerPkg(this))), () -> openPage("sources", "Apps & sources"));
             action("Phone setup (QR)", "Scan a QR code on your phone to set up TMDB, weather city, or custom app icons",
                     () -> TextUtils.isEmpty(prefs.getString("tmdb_key", "")) ? "Set up TMDB" : "QR \u203a", this::showPhoneSetup);
-            action("Device & Live TV", () -> hasUpdate() ? "Update \u203a" : "\u203a", () -> openPage("device", "Device & Live TV"));
+            action("Device & Live TV", () -> hasUpdate() ? "Update v" + latestRelease() + " \u203a" : "\u203a", () -> openPage("device", "Device & Live TV"));
             action("Storage", "Free up space: clear app caches and see which apps take the most room",
                     () -> Formatter.formatShortFileSize(this, freeBytes()) + " free", () -> {
                         bigApps = null; // measure afresh each time the page opens
@@ -428,8 +436,14 @@ public class SettingsActivity extends Activity {
                 U.isXgimi() ? "Picture, keystone, 3D, sound" : "Display, sound, network and apps",
                 () -> "\u203a",
                 () -> Apps.start(this, new Intent(Settings.ACTION_SETTINGS)));
+        toggle("Check for updates", "Quietly check GitHub once a day for new Vesper versions", U.P_AUTO_UPD_CHECK, true);
         // TMDB's API terms ask every app that uses it to show this notice.
-        action("About", aboutSubtitle(), () -> hasUpdate() ? "Update v" + latestRelease() : "v" + version(), () -> checkForUpdates(true));
+        final LinearLayout aboutRow = action("About", aboutSubtitle(), this::aboutValue, this::onAboutClick);
+        refreshers.add(() -> {
+            String h = aboutSubtitle();
+            rowHelp.put(aboutRow, h);
+            if (aboutRow.hasFocus()) helpText.setText(h);
+        });
     }
 
     private boolean vesperA11yOn() {
@@ -546,81 +560,125 @@ public class SettingsActivity extends Activity {
         }
     }
 
-    // ------------------------------------------------------------------ update check (GitHub latest release)
+    // ------------------------------------------------------------------ update check & 1-click install (GitHub latest release)
 
-    private static final String RELEASE_API = "https://api.github.com/repos/KC900/vesper-home/releases/tags/latest";
     private boolean updateChecking;
+    private String updateDownloadStatus;
+    private boolean pendingInstallAfterPerm;
 
-    private String latestRelease() { return prefs.getString("upd_latest", ""); }
-    private boolean hasUpdate() { return isNewerVersion(version(), latestRelease()); }
+    private String latestRelease() { return Updater.latestRelease(this); }
+    private boolean hasUpdate() { return Updater.hasUpdate(this); }
+
+    private String aboutValue() {
+        if (updateDownloadStatus != null) return updateDownloadStatus;
+        return hasUpdate() ? "Update v" + latestRelease() : "v" + version();
+    }
 
     private String aboutSubtitle() {
+        if (updateDownloadStatus != null) return updateDownloadStatus + " (your settings stay intact)";
         if (hasUpdate()) {
-            return "Update v" + latestRelease() + " is out! Enter 4975548 in Downloader to update (your settings stay intact).";
+            return "Update v" + latestRelease() + " is ready! Press OK to download and install right here (or enter 4975548 in Downloader).";
         }
         return "Ad-free home for " + U.deviceLabel() + ". Open source (MIT). Click to check for updates. "
                 + "Film and series data and images come from TMDB: this product uses the TMDB API but is not endorsed or certified by TMDB.";
     }
 
-    private void checkForUpdates(final boolean manual) {
-        if (updateChecking) return;
-        long last = prefs.getLong("upd_checked_at", 0L);
-        if (!manual && System.currentTimeMillis() - last < 24 * 3600_000L) return;
-        updateChecking = true;
-        if (manual) Toast.makeText(this, "Checking for updates\u2026", Toast.LENGTH_SHORT).show();
-        U.IO.execute(() -> {
-            String found = "";
-            try {
-                found = parseReleaseVersion(Http.get(RELEASE_API));
-            } catch (Throwable ignored) {}
-            final String ver = found;
-            U.MAIN.post(() -> {
-                updateChecking = false;
-                if (!ver.isEmpty()) {
-                    prefs.edit().putString("upd_latest", ver).putLong("upd_checked_at", System.currentTimeMillis()).apply();
-                } else if (!manual) {
-                    prefs.edit().putLong("upd_checked_at", System.currentTimeMillis()).apply();
-                }
-                if (manual) {
-                    if (ver.isEmpty()) Toast.makeText(getApplicationContext(), "Couldn't check GitHub right now", Toast.LENGTH_SHORT).show();
-                    else if (isNewerVersion(version(), ver)) Toast.makeText(getApplicationContext(),
-                            "Update v" + ver + " available — enter 4975548 in Downloader", Toast.LENGTH_LONG).show();
-                    else Toast.makeText(getApplicationContext(), "You're on the latest version (v" + version() + ")", Toast.LENGTH_SHORT).show();
-                }
-                if (!isFinishing() && !isDestroyed()) {
-                    for (Runnable r : refreshers) r.run();
-                }
-            });
+    private void onAboutClick() {
+        if (Updater.isDownloading()) {
+            Toast.makeText(this, "Update is already downloading\u2026", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (hasUpdate()) {
+            final String ver = latestRelease();
+            glassMenu.show("Vesper Home v" + ver, "Download and install v" + ver + " on this TV? Your settings stay intact.",
+                    new String[] {"Install v" + ver + " now", "Check again"}, -1, which -> {
+                        if (which == 0) startInAppUpdate();
+                        else checkForUpdates(true);
+                    });
+        } else {
+            checkForUpdates(true);
+        }
+    }
+
+    private void startInAppUpdate() {
+        updateDownloadStatus = "Downloading\u2026";
+        for (Runnable r : refreshers) r.run();
+        Updater.downloadAndInstall(this, new Updater.DownloadCb() {
+            @Override public void onProgress(int pct) {
+                if (isFinishing() || isDestroyed()) return;
+                updateDownloadStatus = "Downloading\u2026 " + pct + "%";
+                for (Runnable r : refreshers) r.run();
+            }
+
+            @Override public void onReady() {
+                updateDownloadStatus = null;
+                if (!isFinishing() && !isDestroyed()) for (Runnable r : refreshers) r.run();
+            }
+
+            @Override public void onNeedPermission() {
+                updateDownloadStatus = null;
+                if (isFinishing() || isDestroyed()) return;
+                for (Runnable r : refreshers) r.run();
+                glassMenu.confirm("Allow installing updates",
+                        "Android needs permission for Vesper Home to install updates. Allow \"Install unknown apps\" for Vesper Home, then press Back to install.",
+                        "Open permission", () -> {
+                            pendingInstallAfterPerm = true;
+                            Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()));
+                            if (!Apps.start(SettingsActivity.this, i)) {
+                                pendingInstallAfterPerm = false;
+                                Toast.makeText(SettingsActivity.this, "Couldn't open that setting — use Downloader code 4975548", Toast.LENGTH_LONG).show();
+                            }
+                        });
+            }
+
+            @Override public void onError(String message) {
+                updateDownloadStatus = null;
+                Toast.makeText(getApplicationContext(), message, Toast.LENGTH_LONG).show();
+                if (!isFinishing() && !isDestroyed()) for (Runnable r : refreshers) r.run();
+            }
         });
     }
 
-    /** Extracts a dotted version like "1.1.1" from GitHub's release JSON ("name" or "tag_name"). */
-    static String parseReleaseVersion(String json) {
-        if (json == null || json.isEmpty()) return "";
-        for (String field : new String[] {"name", "tag_name"}) {
-            java.util.regex.Matcher m = java.util.regex.Pattern.compile(
-                    "\"" + field + "\"\\s*:\\s*\"[^\"]*?(\\d+\\.\\d+(?:\\.\\d+)?)").matcher(json);
-            if (m.find()) return m.group(1);
+    private void checkForUpdates(final boolean manual) {
+        if (updateChecking) return;
+        if (!manual && !prefs.getBoolean(U.P_AUTO_UPD_CHECK, true)) return;
+        updateChecking = true;
+        boolean started = Updater.check(this, manual, (ok, hasNew, ver) -> {
+            updateChecking = false;
+            if (!isFinishing() && !isDestroyed()) {
+                for (Runnable r : refreshers) r.run();
+            }
+            if (manual) {
+                if (!ok) {
+                    Toast.makeText(getApplicationContext(), "Couldn't check GitHub right now", Toast.LENGTH_SHORT).show();
+                } else if (hasNew) {
+                    if (!isFinishing() && !isDestroyed()) {
+                        glassMenu.confirm("Update v" + ver + " available",
+                                "Download and install Vesper Home v" + ver + " right here? Your settings stay intact.",
+                                "Install now", this::startInAppUpdate);
+                    } else {
+                        Toast.makeText(getApplicationContext(), "Update v" + ver + " available", Toast.LENGTH_LONG).show();
+                    }
+                } else {
+                    Toast.makeText(getApplicationContext(), "You're on the latest version (v" + version() + ")", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+        if (!started) {
+            updateChecking = false;
+            if (manual && Updater.isChecking()) {
+                Toast.makeText(this, "Already checking for updates\u2026", Toast.LENGTH_SHORT).show();
+            }
+        } else if (manual) {
+            Toast.makeText(this, "Checking for updates\u2026", Toast.LENGTH_SHORT).show();
         }
-        return "";
     }
+
+    /** Extracts a dotted version like "1.1.1" from GitHub's release JSON ("name" or "tag_name"). */
+    static String parseReleaseVersion(String json) { return Updater.Meta.parseVersion(json); }
 
     /** True when {@code latest} is strictly higher than {@code current} (major.minor.patch). */
-    static boolean isNewerVersion(String current, String latest) {
-        if (current == null || latest == null || current.isEmpty() || latest.isEmpty()) return false;
-        String[] a = current.split("\\."), b = latest.split("\\.");
-        int len = Math.max(a.length, b.length);
-        for (int i = 0; i < len; i++) {
-            int va = i < a.length ? parseIntSafe(a[i]) : 0;
-            int vb = i < b.length ? parseIntSafe(b[i]) : 0;
-            if (vb != va) return vb > va;
-        }
-        return false;
-    }
-
-    private static int parseIntSafe(String s) {
-        try { return Integer.parseInt(s.replaceAll("[^0-9]", "")); } catch (Throwable e) { return 0; }
-    }
+    static boolean isNewerVersion(String current, String latest) { return Updater.Meta.isNewerVersion(current, latest); }
 
     private void openPage(String next, String fromTitle) {
         page = next;
