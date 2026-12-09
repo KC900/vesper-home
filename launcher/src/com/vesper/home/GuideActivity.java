@@ -924,7 +924,7 @@ public class GuideActivity extends Activity {
                     updateCount();
                     if (!all.isEmpty()) return;
                     iTitle.setText("Couldn't load your playlist");
-                    iMeta.setText(why + ". Check it in Settings \u2192 Device & Live TV, or pick another country at the top.");
+                    iMeta.setText(why + ". Check it in Settings \u2192 Live TV, or pick another country at the top.");
                 });
                 return;
             }

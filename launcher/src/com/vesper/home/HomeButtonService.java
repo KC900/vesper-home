@@ -1,10 +1,13 @@
 package com.vesper.home;
 
 import android.accessibilityservice.AccessibilityService;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -23,8 +26,12 @@ import android.view.accessibility.AccessibilityEvent;
  * stock home screen still comes up some other way (a system dialog), Vesper is put back in front. An update
  * of Vesper itself is caught when this service starts again (see onServiceConnected).
  *
+ * "Ask who's watching on wake": when the screen turns on, or the TV is switched back on while this box stayed
+ * awake (its HDMI comes back), Home comes to the front with the profile picker, unless a different app came up
+ * with the wake (a cast from a phone). See Profiles.Wake.
+ *
  * Netflix button: NVIDIA's system handles it before any app sees it. It starts Netflix, or, when Netflix
- * is switched off (Settings > Device & Live TV > Disable Netflix button, or mac/netflix-off.command), opens
+ * is switched off (Settings > Device & storage > Disable Netflix button, or mac/netflix-off.command), opens
  * Netflix's Play Store page. In that second case this sends you straight back to the app you were in.
  */
 public class HomeButtonService extends AccessibilityService {
@@ -44,6 +51,52 @@ public class HomeButtonService extends AccessibilityService {
     private String lastApp, appAtPress; // the app in front now / when the Netflix button was pressed
 
     private final Handler main = new Handler(Looper.getMainLooper());
+    private String appAtSleep;          // the app in front when the screen (or the TV) went off
+    private long tvOffAt, lastAskAt;    // elapsedRealtime: HDMI went away / we last asked who's watching
+    private boolean screenRxOn, hdmiRxOn;
+    /** Context.RECEIVER_NOT_EXPORTED (API 33); Vesper compiles against an older SDK. */
+    private static final int RECEIVER_NOT_EXPORTED_FLAG = 0x4;
+    /** Android's (hidden) HDMI hotplug broadcast, sticky, extra "state": the TV on the other end on or off. */
+    private static final String ACTION_HDMI_PLUGGED = "android.intent.action.HDMI_PLUGGED";
+    private final BroadcastReceiver screenRx = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            String a = i.getAction();
+            if (Intent.ACTION_SCREEN_OFF.equals(a)) {
+                main.removeCallbacks(wakeAsk);
+                appAtSleep = lastApp;
+            } else if (Intent.ACTION_SCREEN_ON.equals(a)) {
+                main.removeCallbacks(wakeAsk);
+                if (askOnWake()) main.postDelayed(wakeAsk, Profiles.Wake.WAKE_SETTLE_MS);
+            } else if (ACTION_HDMI_PLUGGED.equals(a) && !isInitialStickyBroadcast()) {
+                long now = SystemClock.elapsedRealtime();
+                if (!i.getBooleanExtra("state", true)) {
+                    // The TV went off (or to another input). If this box stays awake, it's back when HDMI is.
+                    if (screenOn()) appAtSleep = lastApp;
+                    tvOffAt = now;
+                    main.removeCallbacks(wakeAsk);
+                } else {
+                    boolean wake = screenOn() && askOnWake() && Profiles.Wake.tvOnCountsAsWake(tvOffAt, now, lastAskAt);
+                    tvOffAt = 0;
+                    if (wake) {
+                        android.util.Log.i(TAG, "TV back on while awake");
+                        main.removeCallbacks(wakeAsk);
+                        main.postDelayed(wakeAsk, Profiles.Wake.WAKE_SETTLE_MS);
+                    }
+                }
+            }
+        }
+    };
+    /** Shortly after the screen comes on: Home + "Who's watching?", unless something new came up meanwhile. */
+    private final Runnable wakeAsk = () -> {
+        if (!askOnWake()) return;
+        if (!Profiles.Wake.takeOverOnWake(appAtSleep, lastApp, getPackageName())) {
+            android.util.Log.i(TAG, "woke into another app: who's watching waits for Home");
+            return;
+        }
+        android.util.Log.i(TAG, "woke: who's watching");
+        lastAskAt = SystemClock.elapsedRealtime();
+        openVesper(false, true);
+    };
     private boolean homeWaitingSecond;  // waiting briefly after a single Home press for a second press
     private boolean homeIsSecond;       // the Home press going on is the second of two quick presses
     private boolean homeHeld;           // ... and has been held long enough to open All apps
@@ -96,6 +149,27 @@ public class HomeButtonService extends AccessibilityService {
 
     @Override protected void onServiceConnected() {
         android.util.Log.i(TAG, "connected");
+        if (!screenRxOn) {
+            try {
+                IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_ON);
+                f.addAction(Intent.ACTION_SCREEN_OFF);
+                registerReceiver(screenRx, f);
+                screenRxOn = true;
+            } catch (Throwable ignored) {}
+        }
+        if (!hdmiRxOn) {
+            // On its own: HDMI_PLUGGED is a hidden action. Where a ROM doesn't list it as a system-only broadcast,
+            // Android 14+ refuses an unflagged registration, and that must not cost the screen on/off one above.
+            // Not exported: only Android itself (and Vesper) can send it to us.
+            try {
+                IntentFilter f = new IntentFilter(ACTION_HDMI_PLUGGED);
+                if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenRx, f, RECEIVER_NOT_EXPORTED_FLAG);
+                else registerReceiver(screenRx, f);
+                hdmiRxOn = true;
+            } catch (Throwable t) {
+                android.util.Log.w(TAG, "no HDMI events: " + t.getClass().getSimpleName());
+            }
+        }
         // An update stops Vesper, and Android puts its own home screen in front about a second before this
         // service is running again, so the "stock home came up" event below is missed and the TV stays there.
         // If Home was on screen when the update came, or Vesper's own "Install now" started it, put Home back.
@@ -118,6 +192,13 @@ public class HomeButtonService extends AccessibilityService {
     @Override public void onDestroy() {
         main.removeCallbacks(onHomeHeld);
         main.removeCallbacks(pendingHome);
+        main.removeCallbacks(wakeAsk);
+        if (screenRxOn || hdmiRxOn) {
+            // One receiver for both registrations: unregistering it removes both.
+            screenRxOn = false;
+            hdmiRxOn = false;
+            try { unregisterReceiver(screenRx); } catch (Throwable ignored) {}
+        }
         super.onDestroy();
     }
 
@@ -187,6 +268,23 @@ public class HomeButtonService extends AccessibilityService {
         }
     }
 
+    private boolean screenOn() {
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+            return pm == null || pm.isInteractive();
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    private boolean askOnWake() {
+        try {
+            return U.prefs(this).getBoolean(U.P_PROFILE_WAKE, false) && Profiles.isMultiProfile(this);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     private boolean quietNetflix() {
         return U.prefs(this).getBoolean(U.P_QUIET_NETFLIX, true);
     }
@@ -232,14 +330,19 @@ public class HomeButtonService extends AccessibilityService {
         openVesper(false);
     }
 
-    /** Brings Home to the front; with allApps, opens All apps on top of it. */
     private void openVesper(boolean allApps) {
+        openVesper(allApps, false);
+    }
+
+    /** Brings Home to the front; with allApps, opens All apps on top of it; with wakePicker, asks who's watching. */
+    private void openVesper(boolean allApps, boolean wakePicker) {
         try {
             // The HOME intent with our package, not an explicit class: only then does Android reuse the real
             // home-screen task. An explicit start opens a second, ordinary copy of Home next to it.
             Intent i = HomeActivity.homeIntent(this).addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             if (allApps) i.putExtra(HomeActivity.EXTRA_ALL_APPS, true);
+            if (wakePicker) i.putExtra(HomeActivity.EXTRA_WAKE_PICKER, true);
             startActivity(i);
         } catch (Throwable ignored) {
             // If this fails the stock home screen simply stays; never take the service down with it.

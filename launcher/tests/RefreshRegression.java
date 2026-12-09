@@ -124,7 +124,306 @@ public final class RefreshRegression {
         v133Checks();
         installCheckChecks();
         regionChecks();
+        profilesChecks();
+        profileHardeningChecks();
         System.out.println("PASS: " + checks + " refresh regression checks");
+    }
+
+    /** v1.4.0: profiles model, migration, 24 avatars, and per-profile Continue watching ownership. */
+    private static void profilesChecks() {
+        // Default migration preserves legacy name or falls back to "Me"
+        List<Profiles.Profile> def = Profiles.Model.parse("", "Alex");
+        equal(1, def.size(), "empty profiles_v1 starts with 1 default profile");
+        equal("p1", def.get(0).id, "default profile id is p1");
+        equal("Alex", def.get(0).name, "default profile inherits legacy name");
+        equal("Me", Profiles.Model.parse("", "").get(0).name, "blank legacy name defaults to Me");
+
+        // Serialization round-trip with pipes, backslashes, icons
+        List<Profiles.Profile> list = new ArrayList<>();
+        list.add(new Profiles.Profile("p1", "Alex | Home", Profiles.PALETTE[0], "photo"));
+        list.add(new Profiles.Profile("p2", "Sam\\TV", Profiles.PALETTE[1], "icon:robot"));
+        list.add(new Profiles.Profile("p3", "Mila", Profiles.PALETTE[2], "icon:fox"));
+        String raw = Profiles.Model.format(list);
+        List<Profiles.Profile> parsed = Profiles.Model.parse(raw, "");
+        equal(3, parsed.size(), "all 3 profiles survive round-trip");
+        equal("Alex | Home", parsed.get(0).name, "pipe character survives escaping");
+        equal("Sam\\TV", parsed.get(1).name, "backslash survives escaping");
+        equal("robot", parsed.get(1).iconKey(), "icon key extracted cleanly");
+        truth(parsed.get(0).hasPhoto(), "photo avatar flag preserved");
+        equal("fox", parsed.get(2).iconKey(), "third profile keeps its avatar");
+        equal(-1, raw.indexOf("|0|"), "no Kids fields are saved any more");
+
+        // The avatar chooser's order is only a presentation: every saved key is still offered, exactly once.
+        equal(24, AvatarArt.KEYS.length, "24 built-in avatars");
+        equal(AvatarArt.KEYS.length, AvatarArt.LABELS.length, "each avatar key has a label");
+        equal(AvatarArt.KEYS.length, AvatarArt.PICKER_ORDER.length, "the chooser shows every avatar");
+        equal(java.util.Arrays.asList(AvatarArt.KEYS), new ArrayList<>(new java.util.LinkedHashSet<>(java.util.Arrays.asList(AvatarArt.KEYS))), "avatar keys are unique");
+        java.util.Set<String> shown = new java.util.HashSet<>(java.util.Arrays.asList(AvatarArt.PICKER_ORDER));
+        equal(AvatarArt.KEYS.length, shown.size(), "the chooser shows no avatar twice");
+        truth(shown.containsAll(java.util.Arrays.asList(AvatarArt.KEYS)), "the chooser shows every saved key");
+        equal("[fox, owl, robot, planet, clapper, headphones]",
+                java.util.Arrays.toString(java.util.Arrays.copyOf(AvatarArt.PICKER_ORDER, 6)), "the chooser's varied first row");
+        equal("Headphones", AvatarArt.labelFor("headphones"), "a label still follows its key");
+        equal("robot", Profiles.Model.parse("p1|Sam|FF3B82F6|icon:robot", "").get(0).iconKey(), "a saved avatar key loads unchanged");
+        // Beta test builds (up to 1.4.0-beta.8) saved Kids fields after the avatar: they still load, as regular profiles.
+        List<Profiles.Profile> beta = Profiles.Model.parse("p1|Alex|FF3B82F6|icon:robot\np2|Mila|FFF59E0B|icon:fox|1|0|com.disney.disneyplus", "");
+        equal(2, beta.size(), "profiles saved by a beta with Kids fields still load");
+        equal("Mila", beta.get(1).name, "a former Kids profile keeps its name");
+        equal("fox", beta.get(1).iconKey(), "a former Kids profile keeps its avatar");
+        equal("p1|Alex|FF3B82F6|icon:robot\np2|Mila|FFF59E0B|icon:fox", Profiles.Model.format(beta), "saving again drops the Kids fields");
+        equal("p4", Profiles.Model.nextId(parsed), "nextId skips p1..p3");
+        equal("p1", Profiles.Model.resolveActiveId(parsed, "deleted_id"), "unknown active id falls back to first profile");
+        equal("p2", Profiles.Model.resolveActiveId(parsed, "p2"), "valid active id preserved");
+        equal("A", Profiles.Model.initial("alex"), "initial uppercases first letter");
+        equal(24, AvatarArt.KEYS.length, "24 built-in Canvas avatars");
+        equal(AvatarArt.KEYS.length, AvatarArt.LABELS.length, "every avatar has a label");
+
+        // Per-profile Continue watching ownership
+        String k1 = Profiles.CwOwners.titleKey("com.nuvio.tv.test", "Severance");
+        String k2 = Profiles.CwOwners.titleKey("com.nuvio.tv.test", "  severance  ");
+        equal(k1, k2, "titleKey normalizes case and whitespace");
+        java.util.Map<String, Profiles.CwOwners.Entry> owners = new java.util.LinkedHashMap<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+
+        // Initial seed leaves pre-existing items unclaimed (visible to everyone)
+        truth(!Profiles.CwOwners.autoAssignNew(owners, seen, Arrays.asList(k1), "p1", true, 1000L),
+                "first snapshot seeds seen set without claiming existing items");
+        truth(Profiles.CwOwners.isVisibleFor(owners, k1, "p1") && Profiles.CwOwners.isVisibleFor(owners, k1, "p2"),
+                "unclaimed item is visible to all profiles");
+
+        // Brand-new item appearing while Sam (p2) is active auto-assigns to p2
+        String kNew = Profiles.CwOwners.titleKey("com.nuvio.tv.test", "Andor");
+        truth(Profiles.CwOwners.autoAssignNew(owners, seen, Arrays.asList(k1, kNew), "p2", true, 2000L),
+                "new title auto-assigned to active profile");
+        truth(Profiles.CwOwners.isVisibleFor(owners, kNew, "p2"), "new title visible to active profile p2");
+        truth(!Profiles.CwOwners.isVisibleFor(owners, kNew, "p1"), "new title hidden from inactive profile p1");
+
+        // Alex (p1) also opens Andor -> shared ownership between p1 and p2
+        Profiles.CwOwners.claim(owners, kNew, "p1", 3000L);
+        truth(Profiles.CwOwners.isVisibleFor(owners, kNew, "p1") && Profiles.CwOwners.isVisibleFor(owners, kNew, "p2"),
+                "claiming a title lets two profiles watch the same series");
+
+        // A guest (p3) opening a title nobody claimed doesn't take it away from the others (beta.11 QA)
+        Profiles.CwOwners.claim(owners, k1, "p3", 3500L);
+        truth(!owners.containsKey(k1), "opening an unclaimed title leaves it unclaimed");
+        truth(Profiles.CwOwners.isVisibleFor(owners, k1, "p1") && Profiles.CwOwners.isVisibleFor(owners, k1, "p2"),
+                "opening an unclaimed title on one profile keeps it visible to the others");
+
+        // Sam marks Severance "Not mine" -> hidden for p2, still visible for p1
+        Profiles.CwOwners.markNotMine(owners, k1, "p2", 4000L);
+        truth(!Profiles.CwOwners.isVisibleFor(owners, k1, "p2"), "Not mine hides title for p2");
+        truth(Profiles.CwOwners.isVisibleFor(owners, k1, "p1"), "Not mine leaves title visible for p1");
+        Profiles.CwOwners.claim(owners, k1, "p3", 4500L);
+        truth(Profiles.CwOwners.isVisibleFor(owners, k1, "p1"), "opening a title with no owners keeps it visible to p1");
+        truth(!Profiles.CwOwners.isVisibleFor(owners, k1, "p2"), "opening it elsewhere doesn't undo p2's Not mine");
+
+        // Move Severance to p2 ("It's Sam's") -> exclusively p2's
+        Profiles.CwOwners.assignTo(owners, k1, "p2", 5000L);
+        truth(Profiles.CwOwners.isVisibleFor(owners, k1, "p2"), "assignTo restores title for p2");
+        truth(!Profiles.CwOwners.isVisibleFor(owners, k1, "p1"), "assignTo hides title from p1");
+
+        // Show for everyone -> visible to all again
+        Profiles.CwOwners.shareForAll(owners, k1, 6000L);
+        truth(Profiles.CwOwners.isVisibleFor(owners, k1, "p1") && Profiles.CwOwners.isVisibleFor(owners, k1, "p2"),
+                "shareForAll makes title visible for everyone");
+
+        // Round-trip serialization + profile deletion cleanup
+        java.util.Map<String, Profiles.CwOwners.Entry> round = Profiles.CwOwners.parse(Profiles.CwOwners.format(owners));
+        equal(2, round.size(), "ownership table survives format/parse round-trip");
+        String kOnlyP3 = Profiles.CwOwners.titleKey("com.nuvio.tv.test", "Bluey");
+        Profiles.CwOwners.assignTo(round, kOnlyP3, "p3", 7000L);
+        truth(round.containsKey(kOnlyP3), "assignTo creates an entry for an unclaimed title");
+        Profiles.CwOwners.onProfileDeleted(round, "p3");
+        truth(!round.containsKey(kOnlyP3), "deleting sole owner removes orphaned entry");
+        truth(Profiles.CwOwners.isVisibleFor(round, kNew, "p1"), "deleting p3 preserves p1/p2 entries");
+
+        // "Ask who's watching on wake": only a TV start or a recent wake asks
+        truth(Profiles.Wake.isBootStart(45_000L), "cold start 45 s after boot is the TV starting");
+        truth(!Profiles.Wake.isBootStart(Profiles.Wake.BOOT_WINDOW_MS), "cold start 5 min after boot is not a TV start");
+        truth(!Profiles.Wake.isBootStart(6 * 3_600_000L), "Android restarting Vesper hours after boot doesn't ask");
+        long woke = 10 * 3_600_000L;
+        truth(!Profiles.Wake.isFresh(0L, woke), "no pending wake never asks");
+        truth(Profiles.Wake.isFresh(woke, woke), "Home resumed as the TV wakes asks");
+        truth(Profiles.Wake.isFresh(woke, woke + 90_000L), "first visit Home 90 s after waking asks");
+        truth(!Profiles.Wake.isFresh(woke, woke + Profiles.Wake.WAKE_WINDOW_MS + 1), "first visit Home > 2 min after waking doesn't ask");
+        truth(!Profiles.Wake.isFresh(woke, woke - 1), "a wake time in the future (clock reset) doesn't ask");
+        String vh = "com.vesper.home";
+        truth(Profiles.Wake.takeOverOnWake(vh, vh, vh), "woke on Vesper: ask right away");
+        truth(Profiles.Wake.takeOverOnWake("com.netflix.ninja", "com.netflix.ninja", vh), "woke back into the app you slept in: ask right away");
+        truth(Profiles.Wake.takeOverOnWake("com.netflix.ninja", null, vh), "nothing in front yet: ask right away");
+        truth(!Profiles.Wake.takeOverOnWake(vh, "com.google.android.youtube.tv", vh), "a cast opened YouTube with the wake: don't cover it");
+        long off = 20 * 3_600_000L;
+        truth(Profiles.Wake.tvOnCountsAsWake(off, off + 30_000L, 0L), "TV off 30 s with its own remote, box awake: ask");
+        truth(Profiles.Wake.tvOnCountsAsWake(off, off + 2_000L, 0L), "TV off and straight on again (2 s): ask");
+        truth(!Profiles.Wake.tvOnCountsAsWake(off, off + 400L, 0L), "HDMI re-sync for 0.4 s: not a wake");
+        truth(!Profiles.Wake.tvOnCountsAsWake(0L, off, 0L), "HDMI on without an off first: not a wake");
+        truth(!Profiles.Wake.tvOnCountsAsWake(off, off + 3_000L, off - 20_000L), "TV re-sends HDMI 20 s after we asked on wake: don't ask twice");
+        truth(Profiles.Wake.tvOnCountsAsWake(off, off + 3_000L, off - 3_600_000L), "asked an hour ago: ask again");
+
+        // Mix For you into Spotlight weaves without duplicating existing spotlight items
+        List<Nuvio.Item> spotBase = new ArrayList<>();
+        for (int i = 1; i <= 10; i++) {
+            Nuvio.Item it = item("movie", i, "Spot " + i);
+            it.poster = "https://img/p" + i + ".jpg";
+            spotBase.add(it);
+        }
+        List<Nuvio.Item> fyList = new ArrayList<>();
+        Nuvio.Item fyDup = item("movie", 3, "Spot 3"); fyDup.poster = "https://img/p3.jpg"; fyDup.channel = "Because you liked X";
+        Nuvio.Item fyNew = item("movie", 99, "Fresh Pick"); fyNew.poster = "https://img/p99.jpg"; fyNew.channel = "Because you watched Y";
+        fyList.add(fyDup); fyList.add(fyNew);
+        List<Nuvio.Item> woven = HomeActivity.mixForYouIntoTrend(spotBase, fyList);
+        equal(11, woven.size(), "mixForYouIntoTrend weaves unique For you picks without duplicating Spot 3");
+        equal(99L, woven.get(4).tmdbId, "first woven For you pick appears at slot 4");
+
+        // Backup policy: secrets excluded by default, transient keys always skipped
+        truth(!Backup.Policy.shouldExportSharedKey("tmdb_key", false), "TMDB key excluded by default");
+        truth(Backup.Policy.shouldExportSharedKey("tmdb_key", true), "TMDB key exported when opted in");
+        truth(!Backup.Policy.shouldExportSharedKey(Playlist.P_URL, false), "My playlist URL excluded by default");
+        truth(!Backup.Policy.shouldExportSharedKey("wx_temp", true), "transient weather cache never exported");
+        truth(Backup.Policy.shouldExportSharedKey("wx_lat", false, true), "a hand-picked city keeps its coordinates in a backup");
+        truth(Backup.Policy.shouldExportSharedKey("wx_lon", false, true), "a hand-picked city keeps its longitude in a backup");
+        truth(Backup.Policy.shouldExportSharedKey(Weather.P_CC, false, true), "a hand-picked city keeps its country in a backup");
+        truth(!Backup.Policy.shouldExportSharedKey("wx_lat", false, false), "an automatic (IP) location stays out of a backup");
+        truth(!Backup.Policy.shouldExportSharedKey(Weather.P_CC, false, false), "an automatic location's country stays out of a backup");
+        truth(!Backup.Policy.shouldExportSharedKey("wx_temp", false, true), "a manual city doesn't pull the weather cache into a backup");
+        truth(!Backup.Policy.shouldExportSharedKey("tmdb_key", false, true), "a manual city doesn't pull secrets into a backup");
+        // A restore checks every value's type before it clears anything (1.4.0-beta.16).
+        equal("s", Backup.Policy.expectedType("theme"), "theme must be restored as text");
+        equal("i", Backup.Policy.expectedType(U.P_ATMOSPHERE), "atmosphere must be restored as a number");
+        equal("b", Backup.Policy.expectedType(U.P_FY_ON), "For you on/off must be restored as a switch");
+        equal("ss", Backup.Policy.expectedType(GuideActivity.P_FAV), "Live TV favourites must be restored as a set");
+        equal("s", Backup.Policy.expectedType(U.P_PROFILES), "the profile list must be restored as text");
+        truth(Backup.Policy.expectedType("wx_city") == null, "other keys go by the TV's own value");
+        truth(!Backup.Policy.typeFits("theme", "i", null), "a theme stored as a number is refused");
+        truth(Backup.Policy.typeFits("theme", "s", null), "a theme stored as text is accepted");
+        truth(!Backup.Policy.typeFits("wx_city", "i", "Brussels"), "a key the TV holds as text can't come back as a number");
+        truth(Backup.Policy.typeFits("wx_city", "s", "Brussels"), "a key the TV holds as text comes back as text");
+        truth(Backup.Policy.typeFits("new_key", "l", null), "a key the TV doesn't know yet is accepted");
+        equal("f", Backup.Policy.typeOf(1.5f), "float values are tagged f");
+        equal("l", Backup.Policy.typeOf(5L), "long values are tagged l");
+        truth(Backup.Policy.valueFits("i", 5), "a whole number fits an int");
+        truth(!Backup.Policy.valueFits("i", 5.5), "a fraction doesn't fit an int");
+        truth(!Backup.Policy.valueFits("i", 3_000_000_000L), "an int out of range is refused");
+        truth(Backup.Policy.valueFits("l", 3_000_000_000L), "a long keeps large values");
+        truth(Backup.Policy.valueFits("f", 1), "a float may be written as a whole number");
+        truth(!Backup.Policy.valueFits("s", 5), "a number doesn't fit text");
+        truth(!Backup.Policy.valueFits("b", "true"), "text doesn't fit a switch");
+        truth(!Backup.Policy.valueFits("s", null), "a missing value is refused");
+        truth(!Backup.Policy.valueFits("x", "a"), "an unknown type tag is refused");
+        truth(Backup.Policy.shouldExportSharedKey(U.P_PROFILES, false), "profiles list exported");
+        truth(Backup.Policy.isValidHeader(Backup.FORMAT, Backup.VERSION), "valid backup header accepted");
+        truth(!Backup.Policy.isValidHeader("other", 1), "foreign JSON rejected");
+    }
+
+    /** 1.4.0-beta.6: profile ids from the phone page, the Continue watching "seen" cap, photo decode size. */
+    /** 1.4.0-beta.10: a restore loads the active profile like a switch; beta.10 still gets the 1.4.0 release. */
+    private static void restoreChecks() {
+        MapPrefs store = new MapPrefs();   // the restored active profile's own store
+        store.edit().putString("theme", "aurora").putBoolean(U.P_SPOT_MIX_FY, false).commit();
+        MapPrefs home = new MapPrefs();    // "home" after the shared keys of the backup were written
+        home.edit().putString("theme", "ember").putString(Watchlist.PREF_KEY, "stale list")
+                .putString("tmdb_key", "shared").commit();
+        android.content.SharedPreferences.Editor ed = home.edit();
+        Profiles.writePersonal(store, ed);
+        ed.commit();
+        equal("aurora", home.getString("theme", null), "restore: the active profile's theme wins");
+        truth(!home.getBoolean(U.P_SPOT_MIX_FY, true), "restore: the active profile's Mix setting wins");
+        truth(!home.contains(Watchlist.PREF_KEY), "restore: a personal key the profile doesn't have goes back to its default");
+        equal("shared", home.getString("tmdb_key", null), "restore: shared keys are left alone");
+
+        java.util.List<String> personalInts = Arrays.asList(Profiles.PERSONAL_INTS);
+        truth(personalInts.contains(U.P_HERO_SECS) && personalInts.contains(U.P_SPOT_REFRESH),
+                "beta.11: Change title every / New titles every follow the profile, like the rest of Spotlight & For you");
+        truth(Updater.Meta.isNewerVersion("1.4.0-beta.10", "1.4.0"), "a TV on beta.10 is offered the 1.4.0 release");
+        equal(null, Updater.Meta.installVerdict("com.vesper.home", 103999L, new java.util.HashSet<>(Arrays.asList("k")),
+                "com.vesper.home", 104000L, new java.util.HashSet<>(Arrays.asList("k"))), "1.4.0 (104000) installs over beta.10 (103999)");
+    }
+
+    /** Just enough SharedPreferences for host checks (no listeners, no disk). */
+    static final class MapPrefs implements android.content.SharedPreferences {
+        final java.util.Map<String, Object> m = new java.util.HashMap<>();
+        @Override public java.util.Map<String, ?> getAll() { return new java.util.HashMap<>(m); }
+        @Override public String getString(String k, String d) { Object v = m.get(k); return v instanceof String ? (String) v : d; }
+        @SuppressWarnings("unchecked")
+        @Override public java.util.Set<String> getStringSet(String k, java.util.Set<String> d) { Object v = m.get(k); return v instanceof java.util.Set ? (java.util.Set<String>) v : d; }
+        @Override public int getInt(String k, int d) { Object v = m.get(k); return v instanceof Integer ? (Integer) v : d; }
+        @Override public long getLong(String k, long d) { Object v = m.get(k); return v instanceof Long ? (Long) v : d; }
+        @Override public float getFloat(String k, float d) { Object v = m.get(k); return v instanceof Float ? (Float) v : d; }
+        @Override public boolean getBoolean(String k, boolean d) { Object v = m.get(k); return v instanceof Boolean ? (Boolean) v : d; }
+        @Override public boolean contains(String k) { return m.containsKey(k); }
+        @Override public Editor edit() { return new Ed(); }
+        @Override public void registerOnSharedPreferenceChangeListener(OnSharedPreferenceChangeListener l) {}
+        @Override public void unregisterOnSharedPreferenceChangeListener(OnSharedPreferenceChangeListener l) {}
+        final class Ed implements Editor {
+            final java.util.Map<String, Object> put = new java.util.HashMap<>();
+            final java.util.Set<String> del = new java.util.HashSet<>();
+            boolean clear;
+            private Editor set(String k, Object v) { put.put(k, v); del.remove(k); return this; }
+            @Override public Editor putString(String k, String v) { return set(k, v); }
+            @Override public Editor putStringSet(String k, java.util.Set<String> v) { return set(k, v); }
+            @Override public Editor putInt(String k, int v) { return set(k, v); }
+            @Override public Editor putLong(String k, long v) { return set(k, v); }
+            @Override public Editor putFloat(String k, float v) { return set(k, v); }
+            @Override public Editor putBoolean(String k, boolean v) { return set(k, v); }
+            @Override public Editor remove(String k) { put.remove(k); del.add(k); return this; }
+            @Override public Editor clear() { clear = true; return this; }
+            @Override public boolean commit() { if (clear) m.clear(); for (String k : del) m.remove(k); m.putAll(put); return true; }
+            @Override public void apply() { commit(); }
+        }
+    }
+
+    private static void profileHardeningChecks() {
+        restoreChecks();
+        truth(Profiles.Model.isValidId("p1"), "p1 is a profile id");
+        truth(Profiles.Model.isValidId("p_2-x"), "letters, digits, _ and - are fine");
+        truth(!Profiles.Model.isValidId(null), "no id is not a profile id");
+        truth(!Profiles.Model.isValidId(""), "an empty id is not a profile id");
+        truth(!Profiles.Model.isValidId("../home"), "a path is not a profile id");
+        truth(!Profiles.Model.isValidId("p1.png"), "a file name is not a profile id");
+        truth(!Profiles.Model.isValidId("p1234567890123456789012345"), "longer than 24 is not a profile id");
+
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int i = 0; i < Profiles.CwOwners.MAX_SEEN; i++) seen.add("|old " + i);
+        java.util.List<String> now = java.util.Arrays.asList("|old 1", "|new");
+        truth(!Profiles.CwOwners.capSeen(seen, now), "seen at the cap is kept as it is");
+        equal(Profiles.CwOwners.MAX_SEEN, seen.size(), "nothing dropped at the cap");
+        seen.add("|new");
+        truth(Profiles.CwOwners.capSeen(seen, now), "seen past the cap is trimmed");
+        equal(new java.util.HashSet<>(now), seen, "past the cap only what Continue watching shows now stays");
+        truth(!Profiles.CwOwners.capSeen(null, now), "no seen set: nothing to trim");
+
+        long cap = AvatarArt.Decode.MAX_PIXELS;
+        equal(1, AvatarArt.Decode.sampleSize(512, 512, 512, cap), "a 512 px square decodes as it is");
+        equal(4, AvatarArt.Decode.sampleSize(4000, 3000, 512, cap), "a 12 MP phone photo decodes at 1000 x 750");
+        equal(1, AvatarArt.Decode.sampleSize(900, 600, 512, cap), "a small photo keeps every pixel");
+        int strip = AvatarArt.Decode.sampleSize(100_000, 300, 512, cap);
+        truth((long) (100_000 / strip) * (300 / strip) <= cap, "a 100000 x 300 strip decodes within the pixel cap");
+        int huge = AvatarArt.Decode.sampleSize(20_000, 20_000, 512, cap);
+        truth((20_000 / huge) >= 512 && (long) (20_000 / huge) * (20_000 / huge) <= cap, "a 400 MP square still gives a sharp 512 px photo");
+        equal(1, AvatarArt.Decode.sampleSize(0, 300, 512, cap), "no size: sample 1");
+
+        // Checkpoint 2 merge: backups carry every 512 px photo, and only Restore may upload more than 5 MB
+        truth(Backup.MAX_PHOTO_BYTES >= AvatarArt.PHOTO_PX * AvatarArt.PHOTO_PX * 4, "a backup keeps any 512 px photo, even uncompressed");
+        truth(PhoneSetup.isRestore("/tok123/restore"), "the Restore upload gets the larger limit");
+        truth(PhoneSetup.isRestore("/tok123/restore?x=1"), "Restore with a query gets the larger limit");
+        truth(!PhoneSetup.isRestore("/tok123/profile-photo?id=p1"), "a photo upload keeps the 5 MB limit");
+        truth(!PhoneSetup.isRestore("/tok123/restore/more"), "only Restore itself gets the larger limit");
+        truth(!PhoneSetup.isRestore(null), "no target: normal limit");
+
+        // Checkpoint 2 review: NextDNS key in backups, re-weaving the spotlight
+        truth(!Backup.Policy.shouldExportSharedKey("nextdns_key", false), "NextDNS API key left out of a backup by default");
+        truth(Backup.Policy.shouldExportSharedKey("nextdns_key", true), "NextDNS API key in the backup when asked");
+        java.util.List<Nuvio.Item> sb = new java.util.ArrayList<>();
+        for (int i = 1; i <= 10; i++) { Nuvio.Item it = item("movie", i, "Spot " + i); it.poster = "https://img/p" + i + ".jpg"; sb.add(it); }
+        Nuvio.Item pickA = item("movie", 201, "Pick A"); pickA.poster = "https://img/a.jpg";
+        Nuvio.Item pickB = item("movie", 202, "Pick B"); pickB.poster = "https://img/b.jpg";
+        java.util.List<Nuvio.Item> once = HomeActivity.mixForYouIntoTrend(sb, java.util.Arrays.asList(pickA));
+        java.util.List<Nuvio.Item> twice = HomeActivity.mixForYouIntoTrend(once, java.util.Arrays.asList(pickB));
+        equal(11, twice.size(), "re-weaving after For you changes doesn't pile up old picks");
+        boolean hasA = false, hasB = false;
+        for (Nuvio.Item it : twice) { if (it.tmdbId == 201) hasA = true; if (it.tmdbId == 202) hasB = true; }
+        truth(!hasA && hasB, "re-weaving shows today's pick, not yesterday's");
+        equal(10, HomeActivity.mixForYouIntoTrend(once, new java.util.ArrayList<Nuvio.Item>()).size(), "Mix with no For you picks left removes the woven ones");
     }
 
     /** v1.3.4: the content region changes the spotlight and service pages; the US keeps its lists. */
@@ -261,6 +560,11 @@ public final class RefreshRegression {
         truth(Updater.Meta.isNewerVersion("1.3.2", "1.3.3"), "1.3.3 is newer than 1.3.2");
         truth(!Updater.Meta.isNewerVersion("1.3.3", "1.3.3"), "same version is not newer");
         truth(!Updater.Meta.isNewerVersion("1.3.3", "1.3.2"), "older version is not newer");
+        truth(Updater.Meta.isNewerVersion("1.4.0-beta.2", "1.4.0"), "a release is newer than its test build");
+        truth(!Updater.Meta.isNewerVersion("1.4.0", "1.4.0-beta.2"), "a test build is not newer than its release");
+        truth(!Updater.Meta.isNewerVersion("1.4.0-beta.2", "1.3.3"), "a 1.4.0 test build is not offered 1.3.3");
+        truth(Updater.Meta.isNewerVersion("1.4.0-beta.2", "1.4.1"), "a 1.4.0 test build is offered 1.4.1");
+        truth(!Updater.Meta.isNewerVersion("1.4.0-beta.10", "1.4.0-beta.2"), "two test builds of a version don't offer each other");
         truth(Updater.Meta.isAllowedDownloadUrl("https://github.com/KC900/vesper-home/releases/download/latest/VesperHome.apk"), "official release URL allowed");
         truth(Updater.Meta.isAllowedDownloadUrl("https://objects.githubusercontent.com/github-production-release-asset/123"), "GitHub CDN redirect allowed");
         truth(!Updater.Meta.isAllowedDownloadUrl("http://github.com/KC900/vesper-home/releases/download/latest/VesperHome.apk"), "plain HTTP download blocked");
@@ -552,6 +856,33 @@ public final class RefreshRegression {
         truth(SettingsActivity.isNewerVersion("1.1.1", "1.1.2"), "1.1.2 is newer than 1.1.1");
         truth(!SettingsActivity.isNewerVersion("1.1.1", "1.1.1"), "same version is not newer");
         truth(!SettingsActivity.isNewerVersion("1.2.0", "1.1.9"), "older version is not newer");
+
+        // Two-panel Settings category model (v1.4.0-beta.13)
+        List<SettingsActivity.Cat> catsDone = SettingsActivity.categories(false);
+        List<SettingsActivity.Cat> catsSetup = SettingsActivity.categories(true);
+        equal(8, catsDone.size(), "completed setup shows 8 left-rail categories");
+        equal(9, catsSetup.size(), "incomplete setup prepends Setup checklist category");
+        equal("setup", catsSetup.get(0).id, "Setup checklist leads rail when setup incomplete");
+        equal("look", catsDone.get(0).id, "Look & theme leads rail once setup is complete");
+        equal("backup", catsDone.get(catsDone.size() - 1).id, "Backup & updates sits at bottom of rail");
+        truth(catsDone.get(0).personal && catsDone.get(1).personal, "Look & Spotlight are personal categories");
+        for (int i = 2; i < catsDone.size(); i++) truth(!catsDone.get(i).personal, "remaining categories are TV-wide: " + catsDone.get(i).id);
+        equal("setup", SettingsActivity.initialCategory(true, null, 4), "explicit checklist extra opens setup");
+        equal("setup", SettingsActivity.initialCategory(false, null, 2), "incomplete setup opens setup");
+        equal("profiles", SettingsActivity.initialCategory(false, "profiles", 4), "profiles extra opens profiles");
+        equal("profiles", SettingsActivity.initialCategory(false, "add_profile", 4), "add_profile extra opens profiles");
+        equal("look", SettingsActivity.initialCategory(false, null, 4), "normal entry opens Look & theme");
+        equal("look", SettingsActivity.initialCategory(false, null, 3), "one setup step left doesn't open the checklist every time");
+        equal("setup", SettingsActivity.initialCategory(false, null, 0), "a brand-new TV opens the checklist");
+        truth(SettingsActivity.isPeekCategory("look"), "Look & theme enables Live Theme Peek");
+        truth(!SettingsActivity.isPeekCategory("device"), "non-Look categories keep centered glass sheet");
+        equal("Personal to Sam", SettingsActivity.scopeBadgeText("look", true, "Sam"), "personal category badge names active profile");
+        equal("Personal to Sam", SettingsActivity.scopeBadgeText("spotlight", true, "Sam"), "spotlight badge names active profile");
+        equal("Shared on this TV", SettingsActivity.scopeBadgeText("layout", true, "Sam"), "shared category badge marks TV-wide");
+        equal("", SettingsActivity.scopeBadgeText("profiles", true, "Sam"), "Profiles category hides scope badge");
+        equal("", SettingsActivity.scopeBadgeText("look", false, "Sam"), "solo TV hides scope badges");
+        truth(SettingsActivity.detailSubtitleText("look", true, "Sam").contains("Sam"), "personal subtitle mentions active profile");
+        truth(SettingsActivity.detailSubtitleText("device", true, "Sam").startsWith("Applies to every profile"), "shared subtitle explains TV-wide scope");
     }
 
     private static void v112Checks() throws Exception {
@@ -639,6 +970,17 @@ public final class RefreshRegression {
         Weather.Location ipwhoOk = Weather.parseIpLocation("https://ipwho.is/",
                 "{\"success\":true,\"city\":\"London\",\"latitude\":51.5072,\"longitude\":-0.1276}");
         truth(ipwhoOk != null && "London".equals(ipwhoOk.city), "ipwho.is success:true parsed");
+        equal("", ipwhoOk.cc, "no country in the reply: empty country code");
+        equal("BE", Weather.parseIpLocation("https://ipwho.is/", "{\"success\":true,\"city\":\"Bekkevoort\",\"country\":\"Belgium\","
+                + "\"country_code\":\"BE\",\"latitude\":50.94,\"longitude\":5.12}").cc, "ipwho.is country_code read");
+        equal("BE", Weather.parseIpLocation("https://ipapi.co/json/", "{\"city\":\"Ghent\",\"country\":\"BE\","
+                + "\"country_name\":\"Belgium\",\"latitude\":51.05,\"longitude\":3.72}").cc, "ipapi.co two-letter country read");
+        equal("NL", Weather.parseIpLocation("https://get.geojs.io/v1/ip/geo.json", "{\"city\":\"Utrecht\",\"country\":\"Netherlands\","
+                + "\"country_code\":\"nl\",\"latitude\":\"52.09\",\"longitude\":\"5.12\"}").cc, "geojs country_code uppercased");
+        equal("", Weather.parseIpLocation("https://get.geojs.io/v1/ip/geo.json", "{\"city\":\"X\",\"country\":\"Netherlands\","
+                + "\"latitude\":\"52.09\",\"longitude\":\"5.12\"}").cc, "a country name alone isn't taken as a code");
+        equal("BE", Weather.parseGeocoding("{\"results\":[{\"name\":\"Leuven\",\"country\":\"Belgium\",\"country_code\":\"BE\","
+                + "\"latitude\":50.88,\"longitude\":4.70}]}").get(0).cc, "city search keeps the country code");
         equal(null, Weather.parseIpLocation("https://ipwho.is/",
                 "{\"success\":false,\"message\":\"limit\",\"latitude\":51.5,\"longitude\":-0.1}"), "ipwho.is success:false rejected");
 
@@ -732,6 +1074,10 @@ public final class RefreshRegression {
         equal("BE", Streaming.LocaleCfg.resolveRegion("be", "US"), "explicit region uppercases cleanly");
         equal("NL", Streaming.LocaleCfg.resolveRegion("", "nl"), "auto region uses device country");
         equal("US", Streaming.LocaleCfg.resolveRegion("", ""), "empty region falls back to US");
+        equal("BE", Streaming.LocaleCfg.resolveRegion("", "BE", "US"), "auto region prefers the TV's location over its language (beta.11 QA)");
+        equal("FR", Streaming.LocaleCfg.resolveRegion("fr", "BE", "US"), "a picked region beats the location");
+        equal("US", Streaming.LocaleCfg.resolveRegion("", "", "US"), "no location yet: the TV's language country");
+        equal("DE", Streaming.LocaleCfg.resolveRegion("", "xx1", "de"), "a bad location code is ignored");
         equal("fr,en,null", Streaming.LocaleCfg.logoLanguages("fr-FR"), "non-English logo languages include English fallback");
         equal("en,null", Streaming.LocaleCfg.logoLanguages("en-US"), "English logo languages stay compact");
         truth(Streaming.LocaleCfg.isEnglish("en-GB"), "en-GB treated as English");
@@ -881,6 +1227,14 @@ public final class RefreshRegression {
         java.util.Map<String, ForYou.HiddenEntry> hm2 = ForYou.Rank.parseHidden(ForYou.Rank.formatHidden(hm));
         truth(hm2.containsKey("series:99") && "Emily in Paris".equals(hm2.get("series:99").title) && hm2.get("series:99").at == 55555L,
                 "ForYou hidden entry round-trips timestamp and title");
+
+        // Profile-identity guard prevents queued profile-A recommendations from writing into profile-B
+        truth(ForYou.sameProfile(3, "p1", 3, "p1"), "matching profile rev and id passes");
+        truth(!ForYou.sameProfile(3, "p1", 4, "p2"), "profile switch rev + id mismatch rejected");
+        truth(!ForYou.sameProfile(3, "p1", 4, "p1"), "same id after backup restore rev bump rejected");
+        truth(!ForYou.sameProfile(3, "p1", 3, "p2"), "different profile id at same rev rejected");
+        truth(ForYou.sameProfile(0, "", 0, "p1"), "empty expected id still checks rev");
+        truth(!ForYou.sameProfile(0, "", 1, "p1"), "empty expected id rejects rev mismatch");
     }
 
     /** "My playlist": M3U parsing, the compact cache, XMLTV matching/windowing and the guide cache (no device). */

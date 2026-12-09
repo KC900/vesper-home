@@ -11,7 +11,8 @@ import android.view.View;
 final class Icon extends View {
     static final int WIFI = 1, WIFI_OFF = 2, ETHERNET = 3, HDMI = 4, GEAR = 5, SLIDERS = 6, WALL = 7,
             SEARCH = 8, PLAY = 9, INFO = 10, PREV = 11, NEXT = 12, EYE = 13, APPS = 14, CHECK = 15, NUVIO = 16,
-            SUN = 17, MOON = 18, CLOUD = 19, RAIN = 20, SHIELD = 21, SHIELD_OFF = 22, CHEVRON_DOWN = 23, ORBIT = 25, MIC = 26, CLOSE = 27, GRID9 = 28;
+            SUN = 17, MOON = 18, CLOUD = 19, RAIN = 20, SHIELD = 21, SHIELD_OFF = 22, CHEVRON_DOWN = 23, ORBIT = 25, MIC = 26, CLOSE = 27, GRID9 = 28,
+            USER = 29, TV = 30, STORAGE = 31, BACKUP = 32, VESPER_STAR = 33;
 
     private int type;
     private int level = 4;
@@ -206,6 +207,49 @@ final class Icon extends View {
                 c.drawArc(r, 0, 180, false, p);
                 c.drawLine(12, 17, 12, 20.5f, p);
                 c.drawLine(9, 20.5f, 15, 20.5f, p);
+                break;
+            case USER:
+                c.drawCircle(12, 8.2f, 3.6f, p);
+                r.set(5, 14.5f, 19, 24.5f);
+                c.drawArc(r, 180, 180, false, p);
+                break;
+            case TV:
+                r.set(3.5f, 5.5f, 20.5f, 16.5f);
+                c.drawRoundRect(r, 2.2f, 2.2f, p);
+                c.drawLine(9, 19.5f, 15, 19.5f, p);
+                c.drawLine(12, 16.5f, 12, 19.5f, p);
+                break;
+            case STORAGE: // a drive: sloped top, a flat base with two status lights
+                path.reset();
+                path.moveTo(3.8f, 12.6f); path.lineTo(6.4f, 6.3f); path.quadTo(6.9f, 5, 8.2f, 5);
+                path.lineTo(15.8f, 5); path.quadTo(17.1f, 5, 17.6f, 6.3f); path.lineTo(20.2f, 12.6f);
+                c.drawPath(path, p);
+                r.set(3.5f, 12, 20.5f, 19.5f);
+                c.drawRoundRect(r, 2.2f, 2.2f, p);
+                c.drawCircle(7.3f, 15.75f, 1.05f, fill);
+                c.drawCircle(10.6f, 15.75f, 1.05f, fill);
+                break;
+            case BACKUP: // an archive box with an arrow coming back out of it
+                r.set(3, 4, 21, 8.5f);
+                c.drawRoundRect(r, 1.6f, 1.6f, p);
+                path.reset();
+                path.moveTo(5, 8.5f); path.lineTo(5, 18); path.quadTo(5, 20, 7, 20);
+                path.lineTo(17, 20); path.quadTo(19, 20, 19, 18); path.lineTo(19, 8.5f);
+                c.drawPath(path, p);
+                c.drawLine(12, 17.2f, 12, 11.6f, p);
+                path.reset();
+                path.moveTo(9.5f, 14); path.lineTo(12, 11.5f); path.lineTo(14.5f, 14);
+                c.drawPath(path, p);
+                break;
+            case VESPER_STAR: // the brand mark, filled (same curve as branding/vesper-mark.svg)
+                path.reset();
+                path.moveTo(12, 3);
+                path.quadTo(13.26f, 10.74f, 18.84f, 12);
+                path.quadTo(13.26f, 13.26f, 12, 21);
+                path.quadTo(10.74f, 13.26f, 5.16f, 12);
+                path.quadTo(10.74f, 10.74f, 12, 3);
+                path.close();
+                c.drawPath(path, fill);
                 break;
         }
         c.restore();

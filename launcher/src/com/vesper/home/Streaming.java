@@ -140,9 +140,21 @@ final class Streaming {
         }
 
         static String resolveRegion(String pref, String deviceCountry) {
+            return resolveRegion(pref, "", deviceCountry);
+        }
+
+        /**
+         * The region you picked, else the country the TV is in (from the weather location), else the country in the
+         * TV's language setting. A Belgian TV set to English (United States) gets BE, not US.
+         */
+        static String resolveRegion(String pref, String placeCountry, String deviceCountry) {
             if (pref != null) {
                 String p = pref.trim().toUpperCase(java.util.Locale.ROOT);
                 if (p.matches("[A-Z]{2}")) return p;
+            }
+            if (placeCountry != null) {
+                String c = placeCountry.trim().toUpperCase(java.util.Locale.ROOT);
+                if (c.matches("[A-Z]{2}")) return c;
             }
             if (deviceCountry != null) {
                 String c = deviceCountry.trim().toUpperCase(java.util.Locale.ROOT);
@@ -221,7 +233,14 @@ final class Streaming {
 
     static String contentRegion(Context c) {
         String pref = c == null ? "" : U.prefs(c).getString(U.P_TMDB_REGION, "");
-        return LocaleCfg.resolveRegion(pref, java.util.Locale.getDefault().getCountry());
+        String place = c == null ? "" : U.prefs(c).getString(Weather.P_CC, "");
+        return LocaleCfg.resolveRegion(pref, place, java.util.Locale.getDefault().getCountry());
+    }
+
+    /** What "Auto" means on this TV right now (the region with no pick). */
+    static String autoRegion(Context c) {
+        String place = c == null ? "" : U.prefs(c).getString(Weather.P_CC, "");
+        return LocaleCfg.resolveRegion("", place, java.util.Locale.getDefault().getCountry());
     }
 
     /**
@@ -670,20 +689,37 @@ final class Streaming {
      * deterministically shuffled per batch with the previous batch's opening titles pushed to the back.
      */
     static List<Nuvio.Item> trending(Context c) {
+        int rev;
+        String id;
+        synchronized (Profiles.class) {
+            rev = Profiles.revision(c);
+            id = Profiles.activeId(c);
+        }
+        return trending(c, rev, id);
+    }
+
+    static List<Nuvio.Item> trending(Context c, int expectedProfileRev, String expectedProfileId) {
         String k = tmdbKey(c);
         List<Nuvio.Item> out = new ArrayList<>();
         if (TextUtils.isEmpty(k)) return out;
         android.content.SharedPreferences p = U.prefs(c);
-        int typeMode = p.getInt(U.P_SPOT_TYPE, 0); // 0=all, 1=movies, 2=series
-        int minTenths = p.getInt(U.P_SPOT_MIN_RATING, 65); // 0=off, 65=6.5+, 70=7.0+, 75=7.5+
-        int refreshMin = Math.max(60, p.getInt(U.P_SPOT_REFRESH, 360));
+        final int typeMode, minTenths, refreshMin;
+        final String lang, region;
+        synchronized (Profiles.class) {
+            if (!ForYou.sameProfile(expectedProfileRev, expectedProfileId, Profiles.revision(c), Profiles.activeId(c))) {
+                return out;
+            }
+            typeMode = p.getInt(U.P_SPOT_TYPE, 0); // 0=all, 1=movies, 2=series
+            minTenths = p.getInt(U.P_SPOT_MIN_RATING, 65); // 0=off, 65=6.5+, 70=7.0+, 75=7.5+
+            refreshMin = Math.max(60, p.getInt(U.P_SPOT_REFRESH, 360));
+            lang = contentLanguage(c);
+            region = contentRegion(c);
+        }
         long batch = Spot.currentBatch(refreshMin);
         long maxAgeMs = Math.min(6 * 3600_000L, refreshMin * 60_000L);
         boolean films = typeMode != 2, series = typeMode != 1;
         String fallback = typeMode == 2 ? "series" : "movie";
         String api = "https://api.themoviedb.org/3/";
-        String lang = contentLanguage(c);
-        String region = contentRegion(c);
 
         java.text.SimpleDateFormat day = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT);
         long now = System.currentTimeMillis();
@@ -717,6 +753,11 @@ final class Streaming {
                 series ? spotList(parseTmdb(res[8], "series", null), fromLabel, minTenths) : none);
 
         synchronized (SPOT_LOCK) {
+            synchronized (Profiles.class) {
+                if (!ForYou.sameProfile(expectedProfileRev, expectedProfileId, Profiles.revision(c), Profiles.activeId(c))) {
+                    return out;
+                }
+            }
             String batchKey = refreshMin + ":" + batch;
             String savedKey = p.getString("spot_batch_key", "");
             int savedMin = p.getInt("spot_batch_min", 0);
@@ -744,12 +785,16 @@ final class Streaming {
             out.addAll(Spot.mix(lists, local.isEmpty() ? Spot.CYCLE : Spot.CYCLE_LOCAL, 24));
 
             if (!out.isEmpty() && !sameBatch) {
-                p.edit()
-                        .putString("spot_batch_key", batchKey)
-                        .putInt("spot_batch_min", refreshMin)
-                        .putString("spot_prev_keys", effectivePrevCsv)
-                        .putString("spot_cur_keys", Spot.joinKeys(out, 12))
-                        .apply();
+                synchronized (Profiles.class) {
+                    if (ForYou.sameProfile(expectedProfileRev, expectedProfileId, Profiles.revision(c), Profiles.activeId(c))) {
+                        p.edit()
+                                .putString("spot_batch_key", batchKey)
+                                .putInt("spot_batch_min", refreshMin)
+                                .putString("spot_prev_keys", effectivePrevCsv)
+                                .putString("spot_cur_keys", Spot.joinKeys(out, 12))
+                                .apply();
+                    }
+                }
             }
         }
         return out;
@@ -1269,6 +1314,7 @@ final class Streaming {
     /** Opens a title in a specific player package (Nuvio fork or Stremio). */
     static boolean openIn(Context c, Nuvio.Item it, String pkg) {
         if (it == null) return false;
+        Profiles.claimCwOnOpen(c, it);
         final String target = TextUtils.isEmpty(pkg) ? U.playerPkg(c) : pkg;
         // Populate discovered Nuvio/Stremio sets on cold start if a saved custom fork package isn't a known prefix.
         if (!U.isNuvioPkg(target) && !U.isStremioPkg(target)) U.installedPlayerPkgs(c);

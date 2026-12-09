@@ -22,23 +22,42 @@ final class Weather {
             "https://ipwho.is/"
     };
 
+    /** Two-letter country of the weather location ("" = unknown). Content region "Auto" uses it before the TV's language. */
+    static final String P_CC = "wx_cc";
+
     static final class Location {
         final double lat, lon;
         final String city;
+        final String cc; // ISO country code, "" if the provider didn't say
         Location(double lat, double lon, String city) {
+            this(lat, lon, city, "");
+        }
+        Location(double lat, double lon, String city, String cc) {
             this.lat = lat;
             this.lon = lon;
             this.city = city == null ? "" : city.trim();
+            this.cc = countryCode(cc);
         }
     }
 
+    /** "be" -> "BE"; anything that isn't two letters -> "". */
+    static String countryCode(String s) {
+        if (s == null) return "";
+        String c = s.trim().toUpperCase(Locale.ROOT);
+        return c.matches("[A-Z]{2}") ? c : "";
+    }
+
     static final class GeoMatch {
-        final String name, admin1, country;
+        final String name, admin1, country, cc;
         final double lat, lon;
         GeoMatch(String name, String admin1, String country, double lat, double lon) {
+            this(name, admin1, country, "", lat, lon);
+        }
+        GeoMatch(String name, String admin1, String country, String cc, double lat, double lon) {
             this.name = name == null ? "" : name.trim();
             this.admin1 = admin1 == null ? "" : admin1.trim();
             this.country = country == null ? "" : country.trim();
+            this.cc = countryCode(cc);
             this.lat = lat;
             this.lon = lon;
         }
@@ -90,9 +109,33 @@ final class Weather {
         if (manual && hasSaved) {
             return new Location(savedLat, savedLon, savedCity);
         }
+        if (manual && !savedCity.isEmpty()) {
+            // A backup made before 1.4.0-beta.15 has a hand-picked city's name but not where it is. Find it again by
+            // name rather than by IP, which would quietly swap the city for wherever the internet provider seems to be.
+            try {
+                List<GeoMatch> found = searchCity(savedCity);
+                if (!found.isEmpty()) {
+                    GeoMatch g = found.get(0);
+                    // Only if nobody picked another city while this lookup ran.
+                    boolean unchanged = prefs.getBoolean("wx_manual", false)
+                            && savedCity.equals(prefs.getString("wx_city", ""))
+                            && !prefs.contains("wx_lat");
+                    if (unchanged) {
+                        prefs.edit()
+                                .putLong("wx_lat", Double.doubleToLongBits(g.lat))
+                                .putLong("wx_lon", Double.doubleToLongBits(g.lon))
+                                .putString(P_CC, g.cc)
+                                .apply();
+                    }
+                    return new Location(g.lat, g.lon, savedCity, g.cc);
+                }
+            } catch (Throwable ignored) {}
+            return null; // try again on the next refresh; the city stays as picked
+        }
         long locAt = prefs.getLong("wx_loc_at", 0L);
         long now = System.currentTimeMillis();
-        if (hasSaved && locAt > 0L && now - locAt < LOC_TTL_MS) {
+        // Locations saved before 1.4.0-beta.12 have no country yet: look them up once more to get it.
+        if (hasSaved && locAt > 0L && now - locAt < LOC_TTL_MS && prefs.contains(P_CC)) {
             return new Location(savedLat, savedLon, savedCity);
         }
 
@@ -111,6 +154,7 @@ final class Weather {
                             .putLong("wx_lat", Double.doubleToLongBits(loc.lat))
                             .putLong("wx_lon", Double.doubleToLongBits(loc.lon))
                             .putString("wx_city", loc.city)
+                            .putString(P_CC, loc.cc)
                             .putLong("wx_loc_at", now)
                             .apply();
                     return loc;
@@ -140,6 +184,7 @@ final class Weather {
                 .putLong("wx_lat", Double.doubleToLongBits(match.lat))
                 .putLong("wx_lon", Double.doubleToLongBits(match.lon))
                 .putString("wx_city", match.name)
+                .putString(P_CC, match.cc)
                 .putBoolean("wx_manual", true)
                 .remove("wx_fail")
                 .remove("wx_fail_at")
@@ -154,6 +199,7 @@ final class Weather {
                 .remove("wx_lat")
                 .remove("wx_lon")
                 .remove("wx_city")
+                .remove(P_CC)
                 .remove("wx_loc_at")
                 .remove("wx_fail")
                 .remove("wx_fail_at")
@@ -194,7 +240,10 @@ final class Weather {
         }
         if (!validCoords(lat, lon)) return null;
         String city = jsonString(json, "city");
-        return new Location(lat, lon, city == null ? "" : city);
+        // All three providers send "country_code"; ipapi.co's "country" is the code as well.
+        String cc = countryCode(jsonString(json, "country_code"));
+        if (cc.isEmpty()) cc = countryCode(jsonString(json, "country"));
+        return new Location(lat, lon, city == null ? "" : city, cc);
     }
 
     static List<GeoMatch> parseGeocoding(String json) {
@@ -214,10 +263,11 @@ final class Weather {
                 String name = jsonString(obj, "name");
                 String admin1 = jsonString(obj, "admin1");
                 String country = jsonString(obj, "country");
+                String cc = jsonString(obj, "country_code");
                 double lat = jsonDouble(obj, "latitude");
                 double lon = jsonDouble(obj, "longitude");
                 if (name != null && !name.isEmpty() && validCoords(lat, lon)) {
-                    out.add(new GeoMatch(name, admin1, country, lat, lon));
+                    out.add(new GeoMatch(name, admin1, country, cc, lat, lon));
                 }
                 i = end + 1;
             } else {

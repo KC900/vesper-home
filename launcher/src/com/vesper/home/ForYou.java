@@ -348,11 +348,43 @@ final class ForYou {
         } catch (Throwable ignored) {}
     }
 
+    /** True only when the active profile identity still matches the one captured before queuing work. */
+    static boolean sameProfile(int expectedRev, String expectedId, int currentRev, String currentId) {
+        if (expectedRev != currentRev) return false;
+        if (expectedId == null || expectedId.isEmpty()) return true;
+        return expectedId.equals(currentId);
+    }
+
     /** Background-thread builder for the "For you" row. */
     static Result build(Context c, List<Nuvio.Item> cw, List<Nuvio.Item> watchlist) {
+        int rev;
+        String id;
+        synchronized (Profiles.class) {
+            rev = Profiles.revision(c);
+            id = Profiles.activeId(c);
+        }
+        return build(c, cw, watchlist, rev, id);
+    }
+
+    /** Background-thread builder validated against the profile identity captured before the job was queued. */
+    static Result build(Context c, List<Nuvio.Item> cw, List<Nuvio.Item> watchlist,
+                        int expectedProfileRev, String expectedProfileId) {
         Result empty = new Result();
         SharedPreferences p = U.prefs(c);
-        if (!p.getBoolean(U.P_FY_ON, true)) return empty;
+        final boolean fyOn;
+        final String lang;
+        final String hiddenRaw;
+        final String cachedRaw;
+        synchronized (Profiles.class) {
+            if (!sameProfile(expectedProfileRev, expectedProfileId, Profiles.revision(c), Profiles.activeId(c))) {
+                return empty;
+            }
+            fyOn = p.getBoolean(U.P_FY_ON, true);
+            lang = Streaming.contentLanguage(c);
+            hiddenRaw = p.getString(U.P_FY_HIDDEN, "");
+            cachedRaw = p.getString(U.P_FY_CACHE, "");
+        }
+        if (!fyOn) return empty;
         String k = Streaming.tmdbKey(c);
         if (TextUtils.isEmpty(k)) return empty;
 
@@ -388,21 +420,30 @@ final class ForYou {
                 }
             }
         }
-        if (seeds.isEmpty()) return empty;
+        if (seeds.isEmpty()) {
+            synchronized (Profiles.class) {
+                if (sameProfile(expectedProfileRev, expectedProfileId, Profiles.revision(c), Profiles.activeId(c))) {
+                    p.edit().remove(U.P_FY_CACHE).apply();
+                }
+            }
+            return empty;
+        }
 
-        String lang = Streaming.contentLanguage(c);
-        String hiddenRaw = p.getString(U.P_FY_HIDDEN, "");
         long dayIndex = currentDayIndex();
         String sig = Rank.signature(seeds, lang, hiddenRaw, dayIndex);
 
         // Return saved result immediately if signature matches and cache is under 24h old.
-        String cachedRaw = p.getString(U.P_FY_CACHE, "");
         if (!TextUtils.isEmpty(cachedRaw)) {
             try {
                 JSONObject cr = new JSONObject(cachedRaw);
                 if (sig.equals(cr.optString("sig", ""))
                         && System.currentTimeMillis() - cr.optLong("at", 0L) < CACHE_TTL_MS) {
-                    return loadCached(c);
+                    synchronized (Profiles.class) {
+                        if (!sameProfile(expectedProfileRev, expectedProfileId, Profiles.revision(c), Profiles.activeId(c))) {
+                            return empty;
+                        }
+                        return loadCached(c);
+                    }
                 }
             } catch (Throwable ignored) {}
         }
@@ -472,9 +513,16 @@ final class ForYou {
                 it.channel = w.reason;
                 out.items.add(it);
             }
-            saveCached(c, out);
-        } else {
-            p.edit().remove(U.P_FY_CACHE).apply();
+        }
+        // Only into the profile this was built for. A switch (or restore) while queued or while TMDB answered would
+        // otherwise put these picks into the next profile's cache; switches and restores hold the Profiles lock.
+        synchronized (Profiles.class) {
+            if (sameProfile(expectedProfileRev, expectedProfileId, Profiles.revision(c), Profiles.activeId(c))) {
+                if (out.items.isEmpty()) p.edit().remove(U.P_FY_CACHE).apply();
+                else saveCached(c, out);
+            } else {
+                return empty;
+            }
         }
         return out;
     }

@@ -3,7 +3,7 @@
 # Needs: JDK 17+, Python 3, and the Android SDK (build-tools 30+ and platform android-30).
 #   ANDROID_HOME   path to the Android SDK            (default: ~/Android/Sdk)
 #   BUILD_TOOLS    build-tools version to use         (default: newest installed)
-#   VERSION_NAME   e.g. 1.2.3 (default: versionName in AndroidManifest.xml); the build number follows (10203)
+#   VERSION_NAME   e.g. 1.2.3 (default: versionName in AndroidManifest.xml); the build number follows (102030)
 #   Signing: see sign.sh (your release key, or your own local key)
 set -e
 cd "$(dirname "$0")"
@@ -22,9 +22,18 @@ BT="$SDK/build-tools/$BTV"
 JAR="$SDK/platforms/android-30/android.jar"
 [ -f "$JAR" ] || JAR="$(ls -d "$SDK"/platforms/android-3*/android.jar | sort -V | tail -1)"
 VN="${VERSION_NAME:-$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' AndroidManifest.xml)}"
-# Build number from the version: 1.2.3 -> 10203, so every machine and CI build of a version gets the same number.
+# Build number from the version, so every machine and CI build of a version gets the same number:
+#   1.2.3 -> 102030, and a test build 1.4.0-beta.N -> 103990 + N (N = 1-9), just below its release (104000).
+# Test builds past beta.9 keep 103999: adb install -r takes the same number, and the release stays above them.
+# Until 1.3.3 it was 1.2.3 -> 10203, and the first 1.4.0 test build went out as 10400: x10 keeps every new
+# number above those, so Android (and the 1-click updater) takes the next build as an update.
 IFS=. read -r V_MA V_MI V_PA <<<"$VN"; V_PA="${V_PA%%[!0-9]*}"
-VC="${VERSION_CODE:-$(( ${V_MA:-0} * 10000 + ${V_MI:-0} * 100 + ${V_PA:-0} ))}"
+V_CORE=$(( (10#${V_MA:-0} * 10000 + 10#${V_MI:-0} * 100 + 10#${V_PA:-0}) * 10 ))
+case "$VN" in
+  *-*) V_PRE="${VN##*[!0-9]}"; V_PRE=$(( 10#${V_PRE:-1} )); [ "$V_PRE" -ge 1 ] || V_PRE=1; [ "$V_PRE" -le 9 ] || V_PRE=9
+       V_CORE=$(( V_CORE - 10 + V_PRE )) ;;
+esac
+VC="${VERSION_CODE:-$V_CORE}"
 echo "SDK: $SDK  build-tools: $BTV  platform: $JAR"
 rm -rf build && mkdir -p build/res build/classes build/dex
 "$BT/aapt2" compile --dir res -o build/res/res.zip

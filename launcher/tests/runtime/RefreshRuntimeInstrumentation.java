@@ -234,20 +234,20 @@ public final class RefreshRuntimeInstrumentation extends Instrumentation {
         try { main(() -> {
             require(visible(settings.getWindow().getDecorView()), "settings window is visible");
             View entryFocus = settings.getCurrentFocus();
-            ViewGroup settingsList = (ViewGroup) field(settings, "list");
-            boolean inList = false;
+            ViewGroup railList = (ViewGroup) field(settings, "railList");
+            boolean inRail = false;
             for (View node = entryFocus; node != null; node = node.getParent() instanceof View ? (View) node.getParent() : null) {
-                if (node == settingsList) { inList = true; break; }
+                if (node == railList) { inRail = true; break; }
             }
-            require(entryFocus != null && entryFocus.isFocusable() && visible(entryFocus) && inList,
-                    "settings opens with focus on a visible control before any navigation");
+            require(entryFocus != null && entryFocus.isFocusable() && visible(entryFocus) && inRail,
+                    "settings opens with focus on a visible left-rail category before any navigation");
             for (int i = 0; i < 6; i++) keyEvent(settings, i % 2 == 0 ? KeyEvent.KEYCODE_DPAD_DOWN : KeyEvent.KEYCODE_DPAD_UP);
         });
             settingsPages(settings);
         } finally { main(() -> {
             if (!settings.isFinishing()) {
-                if (!"main".equals(field(settings, "page"))) settings.onBackPressed();
                 settings.onBackPressed();
+                if (!settings.isFinishing()) settings.onBackPressed();
             }
         }); }
         await("settings returns to Home", 5000, () -> read(() -> settings.isFinishing() && home.hasWindowFocus()));
@@ -258,34 +258,44 @@ public final class RefreshRuntimeInstrumentation extends Instrumentation {
     private void settingsPages(Activity settings) throws Exception {
         int helpTop = read(() -> ((View) field(settings, "helpText")).getTop());
         int firstHeight = read(() -> settings.getCurrentFocus().getHeight());
-        main(() -> setting(settings, "More appearance options").requestFocus());
+        main(() -> railSetting(settings, "Layout & weather").requestFocus());
         SystemClock.sleep(220);
         checkMain(() -> {
-            require(settings.getCurrentFocus().getHeight() == firstHeight, "settings row height stays stable as help changes");
+            require(settings.getCurrentFocus().getHeight() == firstHeight, "settings rail row height stays stable as help changes");
             require(((View) field(settings, "helpText")).getTop() == helpTop, "help stays in its fixed reading area");
         });
         for (String[] destination : new String[][] {
-                {"Apps & sources", "sources"}, {"More appearance options", "appearance"}, {"Device & Live TV", "device"}}) {
-            main(() -> setting(settings, destination[0]).performClick());
-            await("settings detail page focus", 3500, () -> read(() -> destination[1].equals(field(settings, "page"))
-                    && settings.getCurrentFocus() != null && settings.getCurrentFocus().getParent() == field(settings, "list")
+                {"Look & theme", "look"}, {"Spotlight & For you", "spotlight"}, {"Profiles", "profiles"},
+                {"Layout & weather", "layout"}, {"Apps & sources", "sources"}, {"Live TV", "livetv"},
+                {"Device & storage", "device"}, {"Backup & updates", "backup"}}) {
+            main(() -> railSetting(settings, destination[0]).performClick());
+            await("settings detail pane focus", 3500, () -> read(() -> destination[1].equals(field(settings, "page"))
+                    && settings.getCurrentFocus() != null
+                    && isDescendant(settings.getCurrentFocus(), (ViewGroup) field(settings, "list"))
                     && visible(settings.getCurrentFocus())));
-            require(true, destination[0] + " enters with visible focus");
+            require(true, destination[0] + " enters detail pane with visible focus");
             main(settings::onBackPressed);
-            await("settings Back restores entry", 3500, () -> read(() -> "main".equals(field(settings, "page"))
+            await("settings Back restores rail category", 3500, () -> read(() -> destination[1].equals(field(settings, "page"))
                     && settings.getCurrentFocus() != null && destination[0].equals(settings.getCurrentFocus().getTag())
                     && visible(settings.getCurrentFocus())));
-            require(true, destination[0] + " restores its focused entry on Back");
+            require(true, destination[0] + " restores its focused left-rail category on Back");
         }
     }
 
-    private View setting(Activity settings, String title) throws Exception {
-        ViewGroup rows = (ViewGroup) field(settings, "list");
+    private View railSetting(Activity settings, String title) throws Exception {
+        ViewGroup rows = (ViewGroup) field(settings, "railList");
         for (int i = 0; i < rows.getChildCount(); i++) {
             View row = rows.getChildAt(i);
             if (title.equals(row.getTag())) return row;
         }
-        throw new AssertionError("Missing setting: " + title);
+        throw new AssertionError("Missing rail category: " + title);
+    }
+
+    private static boolean isDescendant(View v, ViewGroup parent) {
+        for (View n = v; n != null; n = n.getParent() instanceof View ? (View) n.getParent() : null) {
+            if (n == parent) return true;
+        }
+        return false;
     }
 
     private void installCw(List<Object> rows) throws Exception {

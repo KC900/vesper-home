@@ -248,17 +248,24 @@ final class Updater {
             return sb.toString();
         }
 
-        /** True when {@code latest} is strictly higher than {@code current} (major.minor.patch). */
+        /** True when {@code latest} is strictly higher than {@code current} (major.minor.patch). A test build
+         *  (1.4.0-beta.2) is older than its release (1.4.0), so a TV running one is offered the release. */
         static boolean isNewerVersion(String current, String latest) {
             if (current == null || latest == null || current.isEmpty() || latest.isEmpty()) return false;
-            String[] a = current.split("\\."), b = latest.split("\\.");
+            String[] a = coreVersion(current).split("\\."), b = coreVersion(latest).split("\\.");
             int len = Math.max(a.length, b.length);
             for (int i = 0; i < len; i++) {
                 int va = i < a.length ? parseIntSafe(a[i]) : 0;
                 int vb = i < b.length ? parseIntSafe(b[i]) : 0;
                 if (vb != va) return vb > va;
             }
-            return false;
+            return current.indexOf('-') >= 0 && latest.indexOf('-') < 0;
+        }
+
+        /** "1.4.0-beta.2" -> "1.4.0" */
+        private static String coreVersion(String v) {
+            int dash = v.indexOf('-');
+            return dash < 0 ? v : v.substring(0, dash);
         }
 
         /** Restricts APK downloads & redirects strictly to official HTTPS GitHub release hosts. */

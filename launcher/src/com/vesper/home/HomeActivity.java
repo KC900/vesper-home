@@ -21,6 +21,7 @@ import android.media.tv.TvInputInfo;
 import android.media.tv.TvInputManager;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.text.format.DateFormat;
@@ -211,6 +212,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     /** Extra for {@link #homeIntent}: open All apps on top of Home (holding the Home button). */
     static final String EXTRA_ALL_APPS = "open_all_apps";
+    /** Sent by the Home button service when the TV wakes: show "Who's watching?" (if that's switched on). */
+    static final String EXTRA_WAKE_PICKER = "wake_picker";
 
     /** Opens Home the way the system does, so Android reuses the one home-screen task. */
     static Intent homeIntent(Context c) {
@@ -248,6 +251,20 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             prefs.edit().putBoolean(U.P_AMBIENT_ART, true).putBoolean("v41_artframe", true).apply();
         }
         applyIntentExtras(getIntent());
+        shownProfileId = Profiles.activeId(this);
+        shownProfileRev = Profiles.revision(this);
+        shownRestoreGen = Backup.restoreGeneration();
+        if (!coldStartWakeHandled) {
+            coldStartWakeHandled = true;
+            // Only a start right after boot is the TV starting; a later cold start is Android restarting Vesper
+            // (killed in the background, an update, an adb install) and shouldn't ask who's watching.
+            long now = SystemClock.elapsedRealtime();
+            if (Profiles.Wake.isBootStart(now)) wakeAt = Math.max(1L, now);
+        }
+        try {
+            registerReceiver(screenOnRx, new IntentFilter(Intent.ACTION_SCREEN_ON));
+            screenOnReg = true;
+        } catch (Throwable ignored) {}
         prefs.registerOnSharedPreferenceChangeListener(this);
         ForYou.Result cachedFy = ForYou.loadCached(this);
         fyItems.addAll(cachedFy.items);
@@ -315,10 +332,20 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         }
         refreshUpdateBadge();
         Updater.check(this, false, (ok, hasNew, ver) -> { if (!isDestroyed()) refreshUpdateBadge(); });
+        if (shownProfileRev != Profiles.revision(this) || shownRestoreGen != Backup.restoreGeneration()) {
+            // Switched in Settings (or restored from the phone) while Home was away: Settings already said so.
+            handleProfileChange(false);
+        } else {
+            refreshProfileChip();
+        }
+        resumed = true;
+        if (wakeAt != 0) U.MAIN.post(wakePicker);
     }
 
     @Override protected void onPause() {
         super.onPause();
+        resumed = false;
+        U.MAIN.removeCallbacks(wakePicker);
         HomeButtonService.noteHomeInFront(this, false);
         stopLivePreview();
         stopDockMove(); // leaving Home ends moving an app
@@ -353,13 +380,23 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     @Override protected void onDestroy() {
         super.onDestroy();
+        U.MAIN.removeCallbacks(wakePicker);
+        if (screenOnReg) {
+            screenOnReg = false;
+            try { unregisterReceiver(screenOnRx); } catch (Throwable ignored) {}
+        }
         if (searchSheet != null) searchSheet.destroyVoice();
+        U.MAIN.removeCallbacks(restoreReload);
         if (prefs != null) prefs.unregisterOnSharedPreferenceChangeListener(this); // null for a stray copy
     }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        boolean wakeAsk = intent != null && intent.getBooleanExtra(EXTRA_WAKE_PICKER, false);
         applyIntentExtras(intent);
+        // Home pressed while "Who's watching?" is open closes it (keeps the profile), like the other sheets.
+        // Not on the wake intent itself: that's the one asking.
+        if (!wakeAsk && profileOverlay != null && profileOverlay.isOpen()) profileOverlay.dismiss();
         if (glassMenu != null && glassMenu.isOpen()) glassMenu.dismiss(false);
         if (searchSheet != null && searchSheet.isOpen()) searchSheet.dismiss();
         if (detailsSheet != null && detailsSheet.isOpen()) detailsSheet.dismiss();
@@ -379,6 +416,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     }
 
     @Override public void onBackPressed() {
+        if (profileOverlay != null && profileOverlay.handleBack()) return;
         if (glassMenu != null && glassMenu.handleBack()) return;
         // Details opens on top of Search (a result, a person), so it closes first and Search stays with its results.
         if (detailsSheet != null && detailsSheet.handleBack()) return;
@@ -410,7 +448,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             U.MAIN.postDelayed(resumeWall, 1500);
         }
         if (e.getAction() == KeyEvent.ACTION_DOWN) {
-            if ((glassMenu != null && glassMenu.isOpen())
+            if ((profileOverlay != null && profileOverlay.isOpen())
+                    || (glassMenu != null && glassMenu.isOpen())
                     || (detailsSheet != null && detailsSheet.isOpen())
                     || (searchSheet != null && searchSheet.isOpen())) {
                 return super.dispatchKeyEvent(e);
@@ -493,8 +532,27 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     }
 
     @Override public void onSharedPreferenceChanged(SharedPreferences p, String key) {
+        if (Profiles.isSwapping()) return;
+        // A restore from the phone changes nearly every key at once, and Android hands them to Home one by one
+        // afterwards. The first one queues a single full reload; the rest wait for it instead of each rebuilding
+        // a part of Home.
+        if (restoreReloadQueued) return;
+        if (shownRestoreGen != Backup.restoreGeneration()) {
+            restoreReloadQueued = true;
+            U.MAIN.post(restoreReload);
+            return;
+        }
         // pin_ flags only mirror the saved dock order (U.P_DOCK_ORDER redraws the dock once).
         if (key == null || key.startsWith("last_") || key.startsWith("count_") || key.startsWith("pin_") || key.equals("svc")) return;
+        if (U.P_PROFILE_REV.equals(key)) {
+            handleProfileChange(true);
+            return;
+        }
+        if (U.P_CW_OWNERS.equals(key)) {
+            nuvioSig = null;
+            loadNuvio();
+            return;
+        }
         if ("edge".equals(key) || "theme".equals(key) || "art_colours".equals(key)
                 || U.P_APPS_FIRST.equals(key) || U.P_CINEMA_DOCK.equals(key)) {
             V.loadTheme(this);
@@ -530,7 +588,9 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         } else if (U.P_CLOCK_24H.equals(key)) {
             updateClock();
             updateSleepChip();
-        } else if (U.P_TMDB_LANG.equals(key) || U.P_TMDB_REGION.equals(key)) {
+        } else if (U.P_TMDB_LANG.equals(key) || U.P_TMDB_REGION.equals(key)
+                || (Weather.P_CC.equals(key) && prefs.getString(U.P_TMDB_REGION, "").isEmpty())) {
+            // The weather location's country changes what "Auto" region means.
             Streaming.clearMemCache();
             trendLogos.clear();
             trendIdx = 0;
@@ -561,7 +621,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             trendFailAt = 0;
             U.MAIN.removeCallbacks(staggerTrend);
             U.MAIN.postDelayed(staggerTrend, 800);
-        } else if (U.P_SPOT_TYPE.equals(key) || U.P_SPOT_MIN_RATING.equals(key)) {
+        } else if (U.P_SPOT_TYPE.equals(key) || U.P_SPOT_MIN_RATING.equals(key) || U.P_SPOT_MIX_FY.equals(key)) {
             trendIdx = 0;
             trendBatch = -1;
             trendFailAt = 0;
@@ -601,6 +661,10 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         if (i.getBooleanExtra(EXTRA_ALL_APPS, false)) {
             i.removeExtra(EXTRA_ALL_APPS); // once: not again when Home is recreated with this intent
             startActivity(new Intent(this, AllAppsActivity.class));
+        }
+        if (i.getBooleanExtra(EXTRA_WAKE_PICKER, false)) {
+            i.removeExtra(EXTRA_WAKE_PICKER);
+            wakeAt = Math.max(1L, SystemClock.elapsedRealtime()); // shown from onResume, which follows
         }
     }
 
@@ -770,6 +834,30 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             }
         });
         glassMenu = new GlassMenu(this, root, this::updateAtmospherePause);
+        profileOverlay = new ProfileOverlay(this, root, new ProfileOverlay.Listener() {
+            @Override public void onSelected(Profiles.Profile profile, boolean changed) {
+                updateAtmospherePause();
+                if (changed) handleProfileChange(true);
+                else focusDefault();
+            }
+            @Override public void onManage() {
+                updateAtmospherePause();
+                Intent i = new Intent(HomeActivity.this, SettingsActivity.class);
+                i.putExtra(SettingsActivity.EXTRA_PAGE, "profiles");
+                startActivity(i);
+            }
+            @Override public void onAdd() {
+                updateAtmospherePause();
+                Intent i = new Intent(HomeActivity.this, SettingsActivity.class);
+                i.putExtra(SettingsActivity.EXTRA_PAGE, "add_profile");
+                startActivity(i);
+            }
+            @Override public void onClosed() {
+                updateAtmospherePause();
+                if (profileBtn != null && profileBtn.getVisibility() == View.VISIBLE) profileBtn.post(profileBtn::requestFocus);
+                else focusDefault();
+            }
+        });
         if (keep) {
             // The kept shade moves to the new theme's colour; the glow and accent stay with the artwork.
             setAccent(prefs.getBoolean("art_colours", true) ? lastArtRaw : null);
@@ -842,6 +930,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     private void updateAtmospherePause() {
         if (atmosphere == null) return;
         boolean pause = !started || ambient
+                || (profileOverlay != null && profileOverlay.isOpen())
                 || (detailsSheet != null && detailsSheet.isOpen())
                 || (searchSheet != null && searchSheet.isOpen());
         atmosphere.setPaused(pause, started);
@@ -946,15 +1035,22 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         topBarBtns.clear();
         topBarBtns.add(sleepChip);
         showHdmi = hasHdmiInput();
+        profileAvatarView = new AvatarArt.AvatarView(this);
+        profileBtn = glassProfileButton(profileAvatarView, barH, v -> {
+            if (profileOverlay != null) { profileOverlay.show(false); updateAtmospherePause(); }
+        });
+        profileBtn.setId(View.generateViewId());
+        topBarBtns.add(profileBtn);
+        right.addView(profileBtn, lp(V.dp(barH), V.dp(barH), 0, 0, 8, 0));
+
         searchBtn = glassIconButton(new Icon(this, Icon.SEARCH), "Search", barH, v -> {
             if (searchSheet != null) { searchSheet.show(); updateAtmospherePause(); }
         });
         topBarBtns.add(searchBtn);
         searchBtn.setId(View.generateViewId());
-        searchBtn.setNextFocusLeftId(searchBtn.getId());
         sleepChip.setNextFocusLeftId(sleepChip.getId());
-        sleepChip.setNextFocusRightId(searchBtn.getId());
         right.addView(searchBtn, new LinearLayout.LayoutParams(V.dp(barH), V.dp(barH)));
+        refreshProfileChip();
         if (showHdmi) {
             View hdmiBtn = glassIconButton(new Icon(this, Icon.HDMI), "HDMI", barH, v -> openHdmi());
             topBarBtns.add(hdmiBtn);
@@ -983,6 +1079,147 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     private Icon settingsGearIcon;
     private ImageView settingsCustomIcon;
     private View settingsUpdateDot;
+    private ProfileOverlay profileOverlay;
+    private FrameLayout profileBtn;
+    private AvatarArt.AvatarView profileAvatarView;
+    private String shownProfileId = Profiles.DEFAULT_ID;
+    private int shownProfileRev;
+    private int shownRestoreGen;
+    private boolean restoreReloadQueued;
+    private final Runnable restoreReload = () -> handleProfileChange(false);
+    private static boolean coldStartWakeHandled;
+    /** When the TV woke (elapsedRealtime), 0 = no pending "who's watching?" ask. */
+    private long wakeAt;
+    private boolean resumed;
+    private boolean screenOnReg;
+    private final BroadcastReceiver screenOnRx = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            if (!Intent.ACTION_SCREEN_ON.equals(i.getAction())) return;
+            wakeAt = Math.max(1L, SystemClock.elapsedRealtime());
+            // Home may already be resumed when the broadcast lands (it can come after onResume): ask now.
+            if (resumed) {
+                U.MAIN.removeCallbacks(wakePicker);
+                U.MAIN.post(wakePicker);
+            }
+        }
+    };
+    /** Shows "Who's watching?" once per TV start/wake, only while Home is in front and the wake is recent. */
+    private final Runnable wakePicker = () -> {
+        if (wakeAt == 0 || !resumed || isFinishing() || isDestroyed()) return; // not in front: next onResume
+        boolean fresh = Profiles.Wake.isFresh(wakeAt, SystemClock.elapsedRealtime());
+        wakeAt = 0;
+        if (!fresh || !Profiles.isMultiProfile(this) || !prefs.getBoolean(U.P_PROFILE_WAKE, false)) return;
+        if (profileOverlay == null || profileOverlay.isOpen()) return;
+        profileOverlay.show(true);
+        updateAtmospherePause();
+    };
+
+    private FrameLayout glassProfileButton(AvatarArt.AvatarView av, float barH, View.OnClickListener click) {
+        final FrameLayout b = new FrameLayout(this);
+        b.setFocusable(true);
+        b.setFocusableInTouchMode(true);
+        b.setContentDescription("Switch profile");
+        final Glass.Panel gp = new Glass.Panel(b, V.dp(barH / 2f) / U.k, TOP_GLASS, 14);
+        gp.setEdge(TOP_BAR_EDGE);
+        b.setBackground(gp);
+        // The avatar fills the glass button (inset just enough for the focus rim) in see-through glass colours,
+        // so it reads as one more glass button next to Search and Settings rather than a solid disc inside one.
+        av.setGlass(true);
+        float avDp = barH - 3f;
+        b.addView(av, U.flp(V.dp(avDp), V.dp(avDp), Gravity.CENTER));
+        b.setOnFocusChangeListener((v, has) -> {
+            b.setBackground(has ? focusGlass(V.dpf(barH / 2f)) : gp);
+            b.animate().scaleX(has ? V.FOCUS_ZOOM : 1f).scaleY(has ? V.FOCUS_ZOOM : 1f).setDuration(V.FOCUS_MS).start();
+        });
+        b.setOnClickListener(click);
+        return b;
+    }
+
+    private void refreshProfileChip() {
+        if (profileBtn == null || profileAvatarView == null) return;
+        boolean multi = Profiles.isMultiProfile(this);
+        profileBtn.setVisibility(multi ? View.VISIBLE : View.GONE);
+        if (multi) {
+            Profiles.Profile active = Profiles.active(this);
+            profileAvatarView.bind(this, active);
+            profileBtn.setContentDescription("Profile: " + (active == null ? "" : active.name));
+            profileBtn.setNextFocusLeftId(sleepChip != null && sleepChip.getVisibility() == View.VISIBLE ? sleepChip.getId() : profileBtn.getId());
+            if (searchBtn != null) {
+                profileBtn.setNextFocusRightId(searchBtn.getId());
+                searchBtn.setNextFocusLeftId(profileBtn.getId());
+            }
+            if (sleepChip != null) sleepChip.setNextFocusRightId(profileBtn.getId());
+        } else {
+            if (searchBtn != null) {
+                searchBtn.setNextFocusLeftId(sleepChip != null && sleepChip.getVisibility() == View.VISIBLE ? sleepChip.getId() : searchBtn.getId());
+                if (sleepChip != null) sleepChip.setNextFocusRightId(searchBtn.getId());
+            }
+        }
+    }
+
+    private void handleProfileChange(boolean toastIfSwitched) {
+        U.MAIN.removeCallbacks(restoreReload);
+        restoreReloadQueued = false;
+        int rev = Profiles.revision(this);
+        String nextId = Profiles.activeId(this);
+        int restoreGen = Backup.restoreGeneration();
+        boolean switched = !nextId.equals(shownProfileId);
+        // A restore replaces Watchlist, theme, For you and the rest even when the active profile stays the same.
+        boolean restored = restoreGen != shownRestoreGen;
+        shownProfileRev = rev;
+        shownProfileId = nextId;
+        shownRestoreGen = restoreGen;
+        refreshProfileChip();
+        if (!switched && !restored) {
+            // Avatar/name/count changed: re-filter Continue watching in case we went 1 -> 2 profiles
+            nuvioSig = null;
+            loadNuvio();
+            return;
+        }
+        Profiles.Profile active = Profiles.active(this);
+        V.loadTheme(this);
+        Streaming.clearMemCache();
+        if (restored) U.clearNuvioCache(); // the player app may have changed too
+        fyItems.clear();
+        fyPending = null;
+        fyKeys = null;
+        fyDayIndex = -1;
+        ForYou.Result cachedFy = ForYou.loadCached(this);
+        fyItems.addAll(cachedFy.items);
+        fyKeys = keysOf(fyItems);
+        if (cachedFy.dayIndex > 0) fyDayIndex = cachedFy.dayIndex;
+        trendLogos.clear();
+        trendIdx = 0;
+        trendBatch = -1;
+        trendFailAt = 0;
+        nuvioSig = null;
+        build(true);
+        if (started) startBackground();
+        fillRows();
+        loadNuvio();
+        if (trendInFlight) trendReloadQueued = true;
+        else loadTrending();
+        loadForYou();
+        // Atmosphere follows the profile; build(true) keeps the same layer, so set the new profile's effect here.
+        updateAtmosphere();
+        if (restored) {
+            // A restore also brings back TV-wide settings that a profile switch never touches.
+            loadApps();
+            refreshSettingsButtonIcon();
+            updateClock();
+            updateSleepChip();
+            updateEvening(true);
+            weatherAt = 0;
+            weatherOkAt = 0;
+            weatherFails = 0;
+            if (weatherInFlight) weatherReloadQueued = true;
+            else loadWeather();
+        }
+        // Only between profiles: turning profiles off also changes the active id, but nobody switched.
+        if (switched && !restored && toastIfSwitched && active != null && Profiles.isMultiProfile(this)) {
+            Toast.makeText(this, "Switched to " + active.name, Toast.LENGTH_SHORT).show();
+        }
+    }
 
     private void refreshUpdateBadge() {
         if (settingsUpdateDot == null) return;
@@ -2146,15 +2383,25 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         fyReloadQueued = false;
         final Context app = getApplicationContext();
         final List<Nuvio.Item> cwSnap = new ArrayList<>(cwItems);
-        final List<Nuvio.Item> wlSnap = Watchlist.load(app);
+        final int expectedRev;
+        final String expectedId;
+        final List<Nuvio.Item> wlSnap;
+        synchronized (Profiles.class) {
+            expectedRev = Profiles.revision(app);
+            expectedId = Profiles.activeId(app);
+            wlSnap = Watchlist.load(app);
+        }
         U.IO.execute(() -> {
-            final ForYou.Result res = ForYou.build(app, cwSnap, wlSnap);
+            final ForYou.Result res = ForYou.build(app, cwSnap, wlSnap, expectedRev, expectedId);
             U.MAIN.post(() -> {
                 fyInFlight = false;
                 if (isDestroyed()) return;
                 if (fyReloadQueued) {
                     fyReloadQueued = false;
                     loadForYou();
+                    return;
+                }
+                if (!ForYou.sameProfile(expectedRev, expectedId, Profiles.revision(app), Profiles.activeId(app))) {
                     return;
                 }
                 if (!prefs.getBoolean(U.P_FY_ON, true)) return;
@@ -2173,6 +2420,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
                 fyItems.clear();
                 fyItems.addAll(res.items);
                 fyKeys = nextKeys;
+                if (prefs.getBoolean(U.P_SPOT_MIX_FY, true)) mergePick();
                 fillWatchlist();
                 if (wlRow != null) V.unclip(wlRow);
             });
@@ -2189,17 +2437,56 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     private void showContinueMenu(final Nuvio.Item it) {
         if (it == null || glassMenu == null) return;
         final List<String> players = U.installedPlayerPkgs(this);
-        final boolean multi = players.size() > 1;
+        final boolean multiPlayer = players.size() > 1;
+        final boolean multiProfile = Profiles.isMultiProfile(this);
         final String openLbl = Nuvio.Resume.label(it.watchNextType, it.positionMs, U.nuvioLabel(this, it.pkg));
-        String[] opts = multi
-                ? new String[] {"Details", openLbl, "Open with\u2026", "Hide from Continue watching"}
-                : new String[] {"Details", openLbl, "Hide from Continue watching"};
-        glassMenu.show(it.title, opts, which -> {
-            if (which == 0) openDetails(it);
-            else if (which == 1) Nuvio.open(this, it);
-            else if (multi && which == 2) showOpenWithMenu(it, players);
-            else hideContinueItem(it);
-        });
+        final List<String> opts = new ArrayList<>();
+        final List<Runnable> acts = new ArrayList<>();
+        opts.add("Details");
+        acts.add(() -> openDetails(it));
+        opts.add(openLbl);
+        acts.add(() -> Nuvio.open(this, it));
+        if (multiPlayer) {
+            opts.add("Open with\u2026");
+            acts.add(() -> showOpenWithMenu(it, players));
+        }
+        if (multiProfile) {
+            final String activeId = Profiles.activeId(this);
+            final List<Profiles.Profile> others = new ArrayList<>();
+            for (Profiles.Profile p : Profiles.list(this)) if (!p.id.equals(activeId)) others.add(p);
+            opts.add("Not mine");
+            acts.add(() -> {
+                Profiles.markCwNotMine(this, it);
+                Toast.makeText(this, "Removed from your Continue watching", Toast.LENGTH_SHORT).show();
+            });
+            if (others.size() == 1) {
+                final Profiles.Profile other = others.get(0);
+                opts.add("It\u2019s " + other.name + "\u2019s");
+                acts.add(() -> {
+                    Profiles.assignCwTo(this, it, other.id);
+                    Toast.makeText(this, "Moved to " + other.name + "\u2019s Continue watching", Toast.LENGTH_SHORT).show();
+                });
+            } else if (others.size() > 1) {
+                opts.add("Move to another profile\u2026");
+                acts.add(() -> {
+                    String[] names = new String[others.size()];
+                    for (int i = 0; i < others.size(); i++) names[i] = others.get(i).name;
+                    glassMenu.show("Move to profile", names, idx -> {
+                        Profiles.Profile target = others.get(idx);
+                        Profiles.assignCwTo(this, it, target.id);
+                        Toast.makeText(this, "Moved to " + target.name + "\u2019s Continue watching", Toast.LENGTH_SHORT).show();
+                    });
+                });
+            }
+            opts.add("Show for everyone");
+            acts.add(() -> {
+                Profiles.shareCwForAll(this, it);
+                Toast.makeText(this, "Shown for all profiles", Toast.LENGTH_SHORT).show();
+            });
+        }
+        opts.add("Hide from Continue watching");
+        acts.add(() -> hideContinueItem(it));
+        glassMenu.show(it.title, opts.toArray(new String[0]), which -> acts.get(which).run());
     }
 
     private void hideContinueItem(final Nuvio.Item it) {
@@ -2750,11 +3037,10 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         if (on) sleepChipText.setText(Sleep.clock(this, at));
         boolean wasFocused = sleepChip.hasFocus();
         U.gone(sleepChip, !on);
-        if (searchBtn != null) {
-            searchBtn.setNextFocusLeftId(on ? sleepChip.getId() : searchBtn.getId());
-        }
+        refreshProfileChip();
         if (!on && wasFocused) {
-            View next = searchBtn != null ? searchBtn : spotBtn;
+            View next = profileBtn != null && profileBtn.getVisibility() == View.VISIBLE ? profileBtn
+                    : (searchBtn != null ? searchBtn : spotBtn);
             if (next != null) next.post(next::requestFocus);
         }
     }
@@ -2934,6 +3220,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         liveFocusView = liveItem;
         liveItem.setOnClickListener(v -> openLiveGuide());
         liveItem.setOnLongClickListener(v -> tileIconMenu(Apps.ICON_LIVETV, "Live TV"));
+        liveItem.setTag(DOCK_TAG + "live");
         dockRow.addView(liveItem, lp(liveItem.getLayoutParams().width, liveItem.getLayoutParams().height, 0, 0, 4, 0));
 
         // All Apps dock icon (custom icon if uploaded, else a 3x3 dot grid on glass)
@@ -2956,7 +3243,6 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         allItem.setOnClickListener(v -> startActivity(new Intent(this, AllAppsActivity.class)));
         allItem.setOnLongClickListener(v -> tileIconMenu(Apps.ICON_ALLAPPS, "All apps"));
         dockRow.addView(allItem);
-        liveItem.setTag(DOCK_TAG + "live");
         allItem.setTag(DOCK_TAG + "all");
 
         if (keepFocus && dockRow.getChildCount() > 0) {
@@ -3203,6 +3489,10 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     private void loadNuvio() {
         nuvioAt = System.currentTimeMillis();
+        // Continue watching is filtered for the profile on screen now; a switch or restore before this comes back
+        // starts its own load (handleProfileChange), so this one's result is then dropped.
+        final String forProfile = shownProfileId;
+        final int forRestore = shownRestoreGen;
         final boolean quiet = nuvioQuiet;
         nuvioQuiet = false;
         final boolean fill = prefs.getBoolean(U.P_HERO_FILL, true);
@@ -3211,6 +3501,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             Streaming.classify(getApplicationContext(), r.continueWatching);
             tidyContinue(r.continueWatching);
             filterHiddenCw(r.continueWatching, parseHiddenCw(prefs.getString(U.P_CW_HIDDEN, "")));
+            Profiles.filterCwForActive(getApplicationContext(), r.continueWatching);
             final StringBuilder sb = new StringBuilder();
             for (Nuvio.Item it : r.continueWatching) sb.append(it.key()).append('@').append(it.positionMs).append(';');
             final String sig = sb.append(r.picks.size()).toString();
@@ -3219,7 +3510,10 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             if (quiet) android.util.Log.i("VesperNuvio", "TV rows changed while Home is showing: " + (same ? "same list, nothing to redraw" : "new list, redrawing"));
             if (quiet && same) return;
             final Nuvio.Item pick = Streaming.becauseYouWatched(getApplicationContext(), r.continueWatching);
-            U.MAIN.post(() -> applyNuvioResult(r, pick, sig));
+            U.MAIN.post(() -> {
+                if (isDestroyed() || !TextUtils.equals(forProfile, shownProfileId) || forRestore != shownRestoreGen) return;
+                applyNuvioResult(r, pick, sig);
+            });
         });
     }
 
@@ -3466,6 +3760,48 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         return list;
     }
 
+    /** Optionally weaves up to 5 personalized For you picks into the spotlight every 4th slot (no duplicates). */
+    static List<Nuvio.Item> mixForYouIntoTrend(List<Nuvio.Item> base, List<Nuvio.Item> forYou) {
+        if (base == null || base.isEmpty()) return base;
+        // Picks woven in earlier come out first: the spotlight is re-woven whenever For you changes, and old
+        // picks would otherwise pile up and push trending titles off the end.
+        List<Nuvio.Item> clean = new ArrayList<>(base.size());
+        for (Nuvio.Item it : base) if (it != null && !it.mixedIn) clean.add(it);
+        base = clean;
+        if (base.isEmpty() || forYou == null || forYou.isEmpty()) return base;
+        List<Nuvio.Item> extras = new ArrayList<>();
+        java.util.Set<String> existing = new java.util.HashSet<>();
+        for (Nuvio.Item it : base) existing.add(trendKey(it));
+        for (Nuvio.Item fy : forYou) {
+            if (extras.size() >= 5) break;
+            if (fy == null) continue;
+            boolean hasArt = (fy.poster != null && !fy.poster.isEmpty()) || (fy.thumb != null && !fy.thumb.isEmpty());
+            if (!hasArt) continue;
+            String k = trendKey(fy);
+            if (!existing.add(k)) continue;
+            Nuvio.Item copy = new Nuvio.Item();
+            copy.pkg = fy.pkg; copy.type = fy.type; copy.tmdbId = fy.tmdbId; copy.imdbId = fy.imdbId;
+            copy.title = fy.title; copy.origTitle = fy.origTitle; copy.desc = fy.desc;
+            copy.poster = fy.poster; copy.thumb = fy.thumb; copy.posterTall = fy.posterTall;
+            copy.year = fy.year; copy.vote = fy.vote; copy.rating = fy.rating; copy.genre = fy.genre;
+            copy.logo = fy.logo;
+            copy.channel = fy.channel;
+            copy.spot = (fy.channel != null && !fy.channel.isEmpty()) ? fy.channel : "For you";
+            copy.mixedIn = true;
+            extras.add(copy);
+        }
+        if (extras.isEmpty()) return base;
+        List<Nuvio.Item> out = new ArrayList<>(base.size() + extras.size());
+        int fi = 0;
+        for (int i = 0; i < base.size() && out.size() < 26; i++) {
+            out.add(base.get(i));
+            if (i >= 2 && (i + 1) % 4 == 0 && fi < extras.size() && out.size() < 26) {
+                out.add(extras.get(fi++));
+            }
+        }
+        return out;
+    }
+
     /** Puts the "Because you watched" title in front of the trending ones (once), keeping the shown title in place. */
     private void mergePick() {
         mergePick(selectedTrendItem(), trendIdx);
@@ -3474,7 +3810,11 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     private void mergePick(Nuvio.Item selected, int previousIndex) {
         if (trend.isEmpty()) return;
         boolean wasPick = isPick(trend.get(0));
-        trend = mergedTrendItems(trend, becausePick);
+        List<Nuvio.Item> merged = mergedTrendItems(trend, becausePick);
+        // Always through the weave: with Mix off (or no For you picks) it takes earlier woven picks back out.
+        boolean mix = prefs != null && prefs.getBoolean(U.P_SPOT_MIX_FY, true);
+        merged = mixForYouIntoTrend(merged, mix ? fyItems : null);
+        trend = merged;
         restoreTrendLogos();
         if (becausePick != null && !wasPick && !firstKeyDone) selected = becausePick;
         List<String> keys = new ArrayList<>();
@@ -3624,17 +3964,28 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         trendInFlight = true;
         trendReloadQueued = false;
         trendAt = System.currentTimeMillis();
-        final int mins = Math.max(60, prefs.getInt(U.P_SPOT_REFRESH, 360));
-        final long batch = Streaming.Spot.currentBatch(mins);
         final Context app = getApplicationContext();
+        final int expectedRev;
+        final String expectedId;
+        final int mins;
+        final long batch;
+        synchronized (Profiles.class) {
+            expectedRev = Profiles.revision(app);
+            expectedId = Profiles.activeId(app);
+            mins = Math.max(60, prefs.getInt(U.P_SPOT_REFRESH, 360));
+            batch = Streaming.Spot.currentBatch(mins);
+        }
         U.IO.execute(() -> {
-            final List<Nuvio.Item> list = Streaming.trending(app);
+            final List<Nuvio.Item> list = Streaming.trending(app, expectedRev, expectedId);
             U.MAIN.post(() -> {
                 trendInFlight = false;
                 if (isDestroyed()) return;
                 if (trendReloadQueued) {
                     trendReloadQueued = false;
                     loadTrending();
+                    return;
+                }
+                if (!ForYou.sameProfile(expectedRev, expectedId, Profiles.revision(app), Profiles.activeId(app))) {
                     return;
                 }
                 if (list.isEmpty()) {

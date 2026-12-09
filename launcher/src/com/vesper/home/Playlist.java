@@ -232,6 +232,7 @@ final class Playlist {
             if (keep.size() != favs.size()) ed.putStringSet(GuideActivity.P_FAV, keep);
             if (SRC.equals(p.getString(GuideActivity.P_SRC_F, null))) ed.remove(GuideActivity.P_SRC_F);
             ed.commit();
+            Profiles.prunePlaylistFavs(c, Collections.<String>emptySet());
             chFailAt = 0;
             guideFailAt = 0;
             memo = null;

@@ -78,7 +78,7 @@ What the user gets is described in the README. The Live TV tile sits right in th
 
 - D (Ad blocking): `mac/ad-block-on.command` / `windows/ad-block-on.bat` (undo: `ad-block-off`)
 - E (Speed tweaks): `mac/speed-up.command` / `windows/speed-up.bat` (undo: `undo-speed-up`)
-- F (Shield Netflix button): `mac/netflix-off.command` (undo: `mac/netflix-on.command`) — or toggle in **Settings → Device & Live TV** (note: disables the Netflix app while on)
+- F (Shield Netflix button): `mac/netflix-off.command` (undo: `mac/netflix-on.command`) — or toggle in **Settings → Device & storage** (note: disables the Netflix app while on)
 - G (XGIMI power button): `windows/xgimi-power-full-off.bat` (undo: `windows/xgimi-power-standby.bat`)
 - Mac health check: `mac/health-check.command` (read-only check of Home, accessibility service, Nuvio, DNS, storage, and keys)
 

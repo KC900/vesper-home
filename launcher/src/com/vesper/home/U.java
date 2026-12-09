@@ -78,6 +78,7 @@ final class U {
     static final String P_SPOT_TYPE = "spot_type";
     static final String P_SPOT_MIN_RATING = "spot_min_rating";
     static final String P_SPOT_REFRESH = "spot_refresh_min";
+    static final String P_SPOT_MIX_FY = "spot_mix_fy";
     static final String P_CLOCK_24H = "clock_24h";
     static final String P_TEMP_F = "temp_f";
     static final String P_WX_REV = "wx_rev";
@@ -86,6 +87,12 @@ final class U {
     static final String P_POSTER_LABELS = "poster_labels";
     static final String P_ICON_REV = "icon_rev";
     static final String P_AUTO_UPD_CHECK = "auto_upd_check";
+    static final String P_PROFILES = "profiles_v1";
+    static final String P_PROFILE_ACTIVE = "profile_active";
+    static final String P_PROFILE_REV = "profile_rev";
+    static final String P_PROFILE_WAKE = "profile_wake";
+    static final String P_CW_OWNERS = "cw_owners_v1";
+    static final String P_CW_SEEN = "cw_seen_v1";
 
     static final String NUVIO_ARC = "com.nuvio.tv.test";
     static final String NUVIO_STD = "com.nuvio.tv";

@@ -47,6 +47,8 @@ final class PhoneSetup {
     }
 
     static final int MAX_BODY = 5 * 1024 * 1024;
+    /** A backup with up to 6 photos (512 px PNGs, base64) can pass 5 MB; only Restore may send this much. */
+    static final int MAX_RESTORE_BODY = 16 * 1024 * 1024;
     static final int HEAD_TIMEOUT_MS = 5000;
     static final int BODY_TIMEOUT_MS = 20000;
 
@@ -172,7 +174,8 @@ final class PhoneSetup {
             Head head = readHead(in);
             if (head == null) return;
             if (head.tooLarge) {
-                sendJson(out, 413, "{\"error\":\"File too large (max 5 MB)\"}");
+                sendJson(out, 413, isRestore(head.target) ? "{\"error\":\"Backup too large (max 16 MB)\"}"
+                        : "{\"error\":\"File too large (max 5 MB)\"}");
                 return;
             }
             if (head.contentLen > 0) sock.setSoTimeout(BODY_TIMEOUT_MS);
@@ -229,6 +232,80 @@ final class PhoneSetup {
                 } else {
                     sendJson(out, 400, "{\"error\":\"Invalid package\"}");
                 }
+            } else if ("GET".equals(method) && "/profiles".equals(sub)) {
+                sendJson(out, 200, buildProfilesJson());
+            } else if ("GET".equals(method) && "/profile-photo".equals(sub)) {
+                String pid = queryParam(query, "id");
+                byte[] png = AvatarArt.photoBytes(app, pid);
+                if (png == null) sendText(out, 404, "text/plain", "No photo");
+                else sendBytes(out, 200, "image/png", png);
+            } else if ("POST".equals(method) && "/profile-photo".equals(sub)) {
+                String pid = queryParam(query, "id");
+                byte[] body = readBody(in, contentLen);
+                Profiles.Profile prof = Profiles.Model.find(Profiles.list(app), pid);
+                if (prof != null && prof.id.equals(pid) && AvatarArt.savePhoto(app, pid, body)) {
+                    Profiles.update(app, pid, null, null, "photo");
+                    emit("Updated photo for " + prof.name);
+                    sendJson(out, 200, "{\"ok\":true}");
+                } else {
+                    sendJson(out, 400, "{\"error\":\"Could not read photo (use PNG, JPG, or WebP)\"}");
+                }
+            } else if ("POST".equals(method) && "/profile-photo-clear".equals(sub)) {
+                String pid = queryParam(query, "id");
+                Profiles.Profile prof = Profiles.Model.find(Profiles.list(app), pid);
+                if (prof != null && prof.id.equals(pid)) {
+                    AvatarArt.clearPhoto(app, pid);
+                    Profiles.update(app, pid, null, null, "");
+                    emit("Removed photo for " + prof.name);
+                    sendJson(out, 200, "{\"ok\":true}");
+                } else {
+                    sendJson(out, 400, "{\"error\":\"Unknown profile\"}");
+                }
+            } else if ("POST".equals(method) && "/profile-rename".equals(sub)) {
+                String pid = queryParam(query, "id");
+                byte[] body = readBody(in, contentLen);
+                String newName = "";
+                try {
+                    newName = new JSONObject(new String(body, StandardCharsets.UTF_8)).optString("name", "").trim();
+                } catch (Throwable ignored) {}
+                Profiles.Profile prof = Profiles.Model.find(Profiles.list(app), pid);
+                if (prof != null && prof.id.equals(pid) && !newName.isEmpty()) {
+                    String clean = Profiles.Model.sanitizeName(newName);
+                    Profiles.update(app, pid, clean, null, null);
+                    emit("Renamed profile to " + clean);
+                    sendJson(out, 200, "{\"ok\":true,\"name\":" + JSONObject.quote(clean) + "}");
+                } else {
+                    sendJson(out, 400, "{\"error\":\"Enter a valid name\"}");
+                }
+            } else if ("GET".equals(method) && "/backup".equals(sub)) {
+                boolean incSecrets = "1".equals(queryParam(query, "secrets"));
+                try {
+                    String json = Backup.exportJson(app, incSecrets);
+                    byte[] data = json.getBytes(StandardCharsets.UTF_8);
+                    String hdr = "HTTP/1.1 200 OK\r\n"
+                            + "Content-Type: application/json; charset=utf-8\r\n"
+                            + "Content-Disposition: attachment; filename=\"vesper-backup.json\"\r\n"
+                            + "Content-Length: " + data.length + "\r\n"
+                            + "Cache-Control: no-store\r\n"
+                            + "Connection: close\r\n\r\n";
+                    out.write(hdr.getBytes(StandardCharsets.US_ASCII));
+                    out.write(data);
+                    out.flush();
+                    emit("Exported settings backup to phone");
+                } catch (Throwable t) {
+                    sendJson(out, 500, "{\"error\":\"Could not create backup\"}");
+                }
+            } else if ("POST".equals(method) && "/restore".equals(sub)) {
+                byte[] body = readBody(in, contentLen);
+                try {
+                    String summary = Backup.restoreJson(app, new String(body, StandardCharsets.UTF_8));
+                    emit(summary);
+                    sendJson(out, 200, "{\"ok\":true,\"note\":" + JSONObject.quote(summary + ". Press Done on your TV.") + "}");
+                } catch (Throwable t) {
+                    String msg = t.getMessage();
+                    if (msg == null || msg.trim().isEmpty()) msg = "Invalid backup file";
+                    sendJson(out, 400, "{\"error\":" + JSONObject.quote(msg) + "}");
+                }
             } else {
                 sendText(out, 404, "text/plain", "Not found");
             }
@@ -258,12 +335,19 @@ final class PhoneSetup {
             if (colon > 0 && "content-length".equalsIgnoreCase(line.substring(0, colon).trim())) {
                 try {
                     long parsed = Long.parseLong(line.substring(colon + 1).trim());
-                    if (parsed < 0 || parsed > MAX_BODY) tooLarge = true;
+                    if (parsed < 0 || parsed > (isRestore(target) ? MAX_RESTORE_BODY : MAX_BODY)) tooLarge = true;
                     else contentLen = (int) parsed;
                 } catch (Throwable ignored) {}
             }
         }
         return new Head(method, target, contentLen, tooLarge);
+    }
+
+    /** "/<token>/restore", with or without a query. */
+    static boolean isRestore(String target) {
+        if (target == null) return false;
+        int q = target.indexOf('?');
+        return (q >= 0 ? target.substring(0, q) : target).endsWith("/restore");
     }
 
     private static void closeQuietly(Socket s) {
@@ -709,10 +793,22 @@ final class PhoneSetup {
                 + "<button class=ghost type=button onclick='clearGuide()'>Use the playlist\u2019s own guide</button></div>"
                 + "<label>NextDNS Profile ID (optional)</label>"
                 + "<input id=ndid type=text autocomplete=off autocapitalize=none autocorrect=off spellcheck=false value='" + nextId + "' placeholder='6-character ID'>"
-                + "<div class=hint>Find your ID at <a href='https://my.nextdns.io' target=_blank>my.nextdns.io</a>, then switch on <b>Ad &amp; tracker blocking</b> in TV Settings &rarr; Device &amp; Live TV (requires Network debugging; not available on Google TV).</div>"
+                + "<div class=hint>Find your ID at <a href='https://my.nextdns.io' target=_blank>my.nextdns.io</a>, then switch on <b>Ad &amp; tracker blocking</b> in TV Settings &rarr; Device &amp; storage (requires Network debugging; not available on Google TV).</div>"
                 + "</details>"
                 + "<div style='margin-top:14px'><button id=savebtn onclick='saveCfg()'>Save settings</button></div>"
                 + "<div id=cmsg class=msg></div></div>"
+                + "<div class=card><h2>Profiles &amp; Photos</h2>"
+                + "<p class=sub style='margin-bottom:10px'>Rename profiles or upload a circular avatar photo from your phone. Photos stay locally on your TV.</p>"
+                + "<div id=profs>Loading profiles\u2026</div></div>"
+                + "<div class=card><h2>Backup &amp; Restore</h2>"
+                + "<p class=sub style='margin-bottom:10px'>Save all settings, profiles, watchlists, Live TV favourites and profile photos to one file on your phone. Your TMDB key, NextDNS key and private playlist links are left out unless you tick the box below.</p>"
+                + "<label style='display:flex;align-items:center;gap:8px;margin:0 0 12px;color:#e5e7eb;font-size:13px'>"
+                + "<input id=bksec type=checkbox style='width:auto;margin:0'>Include TMDB key, NextDNS key &amp; private links</label>"
+                + "<div style='display:flex;gap:10px;flex-wrap:wrap'>"
+                + "<button type=button onclick='downloadBackup()'>Download backup</button>"
+                // this.value="": after Cancel (or an error) the same file can be picked again; otherwise no onchange.
+                + "<button type=button class='ghost filebtn'>Restore from file<input id=rstfile type=file accept='.json,application/json' onchange='restoreBackup(this.files[0]);this.value=\"\"'></button>"
+                + "</div><div id=bkmsg class=msg></div></div>"
                 + "<div class=card><h2>Custom App Icons</h2>"
                 + "<p class=sub style='margin-bottom:10px'>Pick any PNG, JPG, or WebP from your phone. Square images look best (max 5 MB). Your Cinema Dock apps are listed first.</p>"
                 + "<div id=apps>Loading apps…</div></div>"
@@ -772,7 +868,79 @@ final class PhoneSetup {
                 + "try{const r=await fetch(B+'/reset-icon?pkg='+encodeURIComponent(pkg),{method:'POST'});"
                 + "if(r.ok){img.src=B+'/icon?pkg='+encodeURIComponent(pkg)+'&t='+Date.now();rst.style.display='none';rmsg.textContent='Restored default';}}"
                 + "catch(e){rmsg.className='rmsg err';rmsg.textContent='Reset failed';}}"
-                + "pl.addEventListener('input',guideField);loadApps();</script></body></html>";
+                + "async function loadProfiles(){"
+                + "const box=document.getElementById('profs');try{const list=await (await fetch(B+'/profiles')).json();box.innerHTML='';"
+                + "if(!list.length){box.textContent='Profiles are off on this TV. Add one on the TV under Settings \u2192 Profiles, then rename it or give it a photo here.';return;}"
+                + "list.forEach(p=>{const row=document.createElement('div');row.className='app';"
+                + "const av=document.createElement('div');av.style.cssText='width:42px;height:42px;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;font-weight:700;color:#fff;flex-shrink:0;background:'+p.color;"
+                + "const renderAv=(hasPh)=>{av.innerHTML='';if(hasPh){const im=document.createElement('img');im.src=B+'/profile-photo?id='+encodeURIComponent(p.id)+'&t='+Date.now();im.style.cssText='width:42px;height:42px;border-radius:50%;object-fit:cover';av.appendChild(im);}else{av.textContent=p.initial;}};"
+                + "renderAv(p.hasPhoto);"
+                + "const meta=document.createElement('div');meta.className='meta';"
+                + "const nm=document.createElement('div');nm.className='name';nm.textContent=p.name;"
+                + "const rmsg=document.createElement('div');rmsg.className='rmsg';"
+                + "meta.appendChild(nm);meta.appendChild(rmsg);"
+                + "const acts=document.createElement('div');acts.className='acts';"
+                + "const ren=document.createElement('button');ren.className='ghost';ren.textContent='Rename';"
+                + "ren.onclick=async()=>{const n=prompt('Profile name',p.name);if(!n||!n.trim())return;"
+                + "rmsg.className='rmsg';rmsg.textContent='Saving\u2026';"
+                + "try{const r=await fetch(B+'/profile-rename?id='+encodeURIComponent(p.id),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:n.trim()})});"
+                + "const d=await r.json();if(!r.ok){rmsg.className='rmsg err';rmsg.textContent=d.error||'Failed';return;}"
+                + "p.name=d.name;nm.textContent=d.name;p.initial=d.name[0].toUpperCase();if(!p.hasPhoto)renderAv(false);rmsg.textContent='Renamed!';}"
+                + "catch(e){rmsg.className='rmsg err';rmsg.textContent='Failed';}};acts.appendChild(ren);"
+                + "const up=document.createElement('button');up.className='ghost filebtn';up.textContent='Photo';"
+                + "const inp=document.createElement('input');inp.type='file';inp.accept='image/png,image/jpeg,image/webp';"
+                + "inp.onchange=()=>uploadProfilePhoto(p,inp.files[0],renderAv,clr,rmsg);up.appendChild(inp);acts.appendChild(up);"
+                + "const clr=document.createElement('button');clr.className='ghost';clr.textContent='Remove';clr.style.display=p.hasPhoto?'':'none';"
+                + "clr.onclick=async()=>{rmsg.className='rmsg';rmsg.textContent='Removing\u2026';"
+                + "try{const r=await fetch(B+'/profile-photo-clear?id='+encodeURIComponent(p.id),{method:'POST'});"
+                + "if(r.ok){p.hasPhoto=false;renderAv(false);clr.style.display='none';rmsg.textContent='Removed photo';}}"
+                + "catch(e){rmsg.className='rmsg err';rmsg.textContent='Failed';}};acts.appendChild(clr);"
+                + "row.appendChild(av);row.appendChild(meta);row.appendChild(acts);box.appendChild(row);});}catch(e){box.textContent='Could not load profiles.';}}"
+                + "async function uploadProfilePhoto(p,file,renderAv,clr,rmsg){if(!file)return;"
+                + "rmsg.className='rmsg';rmsg.textContent='Preparing photo\u2026';"
+                + "try{const bmp=await createImageBitmap(file);const s=Math.min(bmp.width,bmp.height);"
+                + "const cv=document.createElement('canvas');cv.width=512;cv.height=512;const g=cv.getContext('2d');"
+                + "g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';"
+                + "g.drawImage(bmp,(bmp.width-s)/2,(bmp.height-s)/2,s,s,0,0,512,512);"
+                + "const blob=await new Promise(res=>cv.toBlob(res,'image/jpeg',0.92));"
+                + "rmsg.textContent='Uploading\u2026';"
+                + "const r=await fetch(B+'/profile-photo?id='+encodeURIComponent(p.id),{method:'POST',body:blob||file});"
+                + "const d=await r.json();if(!r.ok){rmsg.className='rmsg err';rmsg.textContent=d.error||'Upload failed';return;}"
+                + "p.hasPhoto=true;renderAv(true);clr.style.display='';rmsg.textContent='Updated!';}"
+                + "catch(e){try{const r=await fetch(B+'/profile-photo?id='+encodeURIComponent(p.id),{method:'POST',body:file});"
+                + "const d=await r.json();if(!r.ok){rmsg.className='rmsg err';rmsg.textContent=d.error||'Upload failed';return;}"
+                + "p.hasPhoto=true;renderAv(true);clr.style.display='';rmsg.textContent='Updated!';}catch(e2){rmsg.className='rmsg err';rmsg.textContent='Upload failed';}}}"
+                + "function downloadBackup(){const s=document.getElementById('bksec').checked?'1':'0';"
+                + "const m=document.getElementById('bkmsg');m.className='msg';m.textContent='Downloading backup\u2026';"
+                + "window.location.href=B+'/backup?secrets='+s;setTimeout(()=>{m.textContent='Backup downloaded!';},700);}"
+                + "async function restoreBackup(file){if(!file)return;const m=document.getElementById('bkmsg');"
+                + "if(!confirm('Restore settings and profiles from this backup file?'))return;"
+                + "m.className='msg';m.textContent='Restoring\u2026';"
+                + "try{const txt=await file.text();"
+                + "const r=await fetch(B+'/restore',{method:'POST',headers:{'Content-Type':'application/json'},body:txt});"
+                + "const d=await r.json();if(!r.ok){m.className='msg err';m.textContent=d.error||'Restore failed';return;}"
+                + "m.textContent=d.note||'Restored! Press Done on your TV.';loadProfiles();}"
+                + "catch(e){m.className='msg err';m.textContent='Could not restore backup';}}"
+                + "pl.addEventListener('input',guideField);loadProfiles();loadApps();</script></body></html>";
+    }
+
+    private String buildProfilesJson() {
+        JSONArray arr = new JSONArray();
+        if (!Profiles.hasProfiles(app)) return arr.toString(); // profiles off: no stand-in "Me" to rename
+        for (Profiles.Profile p : Profiles.list(app)) {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("id", p.id);
+                o.put("name", p.name);
+                o.put("initial", p.initial());
+                o.put("color", String.format(Locale.ROOT, "#%06X", p.color & 0xFFFFFF));
+                o.put("avatar", p.avatar);
+                java.io.File pf = AvatarArt.photoFile(app, p.id);
+                o.put("hasPhoto", p.hasPhoto() && pf != null && pf.exists());
+                arr.put(o);
+            } catch (Throwable ignored) {}
+        }
+        return arr.toString();
     }
 
     /** True for VPN / tunnel / cellular virtual interfaces that phones on LAN cannot reach. */

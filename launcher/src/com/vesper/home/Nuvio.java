@@ -36,6 +36,7 @@ final class Nuvio {
         int watchNextType = -1; // TvContract.WatchNextPrograms.COLUMN_WATCH_NEXT_TYPE
         boolean kids;          // set by Streaming.classify
         boolean directed;      // set by Streaming.tmdbPerson for directing/creator credits
+        boolean mixedIn;       // a For you pick woven into the spotlight (HomeActivity.mixForYouIntoTrend)
         long matchId;          // TMDB id found by title
         String matchType;      // "movie" or "tv"
 
@@ -270,10 +271,15 @@ final class Nuvio {
     /** Opens a title via its publishing app's own resume link first, never hijacking other apps into Nuvio/Stremio. */
     static boolean open(Context c, Item it) {
         if (it == null) return false;
-        if (!TextUtils.isEmpty(it.intentUri) && openOwnLink(c, it)) return true;
+        // Claimed for the profile once per open: here, or in Streaming.openIn when the player link is used.
+        if (!TextUtils.isEmpty(it.intentUri) && openOwnLink(c, it)) {
+            Profiles.claimCwOnOpen(c, it);
+            return true;
+        }
         if (it.imdbId != null && Resume.mayUsePlayerLink(it.pkg, U.isNuvioPkg(it.pkg), U.isStremioPkg(it.pkg))) {
             return Streaming.open(c, it);
         }
+        Profiles.claimCwOnOpen(c, it);
         return Apps.launchPackage(c, !TextUtils.isEmpty(it.pkg) ? it.pkg : U.playerPkg(c));
     }
 
