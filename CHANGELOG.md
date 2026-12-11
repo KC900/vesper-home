@@ -7,6 +7,7 @@ What changed in each release of **Vesper Home** (`com.vesper.home`).
 
 | Version | Date | In short |
 |---|---|---|
+| [v1.5.1](#v151) | 11 Dec 2026 | Google TV home screen fixes, an HDMI input picker, Continue watching access, Polish |
 | [v1.5.0](#v150) | 11 Dec 2026 | Stremio-compatible add-ons in Live TV and on the Watchlist shelf, your own wallpapers, icon packs, hide Live TV, an 8-app dock, India's languages, lighter on Fire TV Sticks |
 | [v1.4.0](#v140) | 9 Dec 2026 | Household profiles, 24 avatars & phone photos, For you in the spotlight, Backup & Restore, two-panel Settings, a new look |
 | [v1.3.3](#v133) | 8 Dec 2026 | 1-click in-app updates, regional spotlight & catalogs, stability fixes |
@@ -20,6 +21,25 @@ What changed in each release of **Vesper Home** (`com.vesper.home`).
 | [v1.1.1](#v111) | 5 Dec 2026 | Custom icons for Vesper's tiles, safe uninstall, setup checklist, update check |
 | [v1.1.0](#v110) | 5 Dec 2026 | Phone setup (QR), °C / °F, Nuvio forks |
 | [v1.0.0](#v100) | 3 Dec 2026 | First release |
+
+---
+
+## v1.5.1
+
+*11 December 2026*
+
+**In short:** Google TV's home screen, checked on a Chromecast HD with Google TV (Android 14). **Uninstall Vesper** reaches Android's uninstall screen on Google TV, and **Go back to the Google TV home screen** puts Google TV's own launcher back. Also: the HDMI button asks which input on a TV with more than one, **Continue watching access** no longer does nothing when Android won't ask, and Polish and Poland for Content language and region.
+
+### Google TV
+- **Home screen on Google TV:** **Uninstall Vesper** opens Android's uninstall screen on Google TV boxes, and **Go back to the Google TV home screen** puts Google TV's own launcher back. Google TV boxes carry Android TV's launcher as an empty stub, and 1.5.0 took that for Google's home screen: Uninstall stopped at *Turn on Network debugging*, and Go back pointed Home at a screen that doesn't exist.
+- **Google TV recommendations:** the switch no longer shows on Google TV, where it's a stub the system keeps off, and going back to Google's home screen no longer switches it on.
+- **A computer is needed on Google TV 13 and later (a correction to 1.5.0):** Google TV on Android 13 and later has no Network debugging, only Wireless debugging, so **Settings → Device & storage → Home screen** can't *Make Vesper your home screen* or *Go back* on its own there, whatever 1.5.0 said about the onn. 4K. From a computer, run `adb tcpip 5555` once (it lasts until the TV restarts) and try again, or use the `use-vesper-home` / `use-original-home` scripts. *Network debugging needed* and the Home button's *restricted setting* hint now say so, with Google TV's own menu path; on older Google TV, *Network debugging needed* points to Network or USB debugging under **System → Developer options** instead, with the computer as the fallback. **Uninstall Vesper** doesn't need it.
+
+### Also
+- **HDMI input picker:** on a TV with more than one HDMI input, the HDMI button asks which one, in number order (it used to open whichever Android listed first, such as HDMI 4). Inputs you hid in the TV's settings are left out, and a TV with one input still opens it straight away.
+- **Continue watching access:** when Android won't ask for the permission any more (after a second *Deny*, or on a TV that never asks), **Settings → Setup checklist → Continue watching access** now offers to open Vesper's **App info**, where you can allow it, instead of doing nothing. On Fire TV, which doesn't share Continue watching with apps, it says so.
+- **Polish and Poland:** **Polski** under **Content language** and **Poland** under **Content region** (GitHub issue 2).
+- **No What's new card:** 1.5.0's notes stay. A TV updating from 1.4.0 still sees them once.
 
 ---
 

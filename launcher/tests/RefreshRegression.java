@@ -150,7 +150,201 @@ public final class RefreshRegression {
         v150GoogleTvHomeChecks();
         v150HomeRestoreChecks();
         v150HomeChoiceChecks();
+        v151GoogleTvStubChecks();
+        v151PatchChecks();
         System.out.println("PASS: " + checks + " refresh regression checks");
+    }
+
+    /**
+     * 1.5.1: Google TV boxes carry Android TV's launcher and recommendations service as stubs. Read from the user's
+     * Chromecast HD (Google TV, Android 14, 11 Dec 2026): com.google.android.tvlauncher is installed (TVLauncherStub,
+     * no activities at all) next to Google TV's launcherx, and com.google.android.tvrecommendations is a stub the
+     * system keeps switched off. 1.5.0 took the stub for Google's home screen, so "Uninstall Vesper" there never got
+     * past "Turn on Network debugging" (Home opens launcherx, never the stub), and "Go back" would have pointed Home
+     * at a screen that doesn't exist and switched the recommendations stub on. The package and HOME lists below are
+     * the Chromecast's own; what Android does with the commands can only be seen on a TV.
+     */
+    private static void v151GoogleTvStubChecks() {
+        String pkg = "com.vesper.home", cls = pkg + ".HomeButtonService", svc = pkg + "/" + cls;
+        String tvl = "com.google.android.tvlauncher", gtv = SettingsActivity.LAUNCHERX;
+        String rec = "com.google.android.tvrecommendations";
+        String tvlHome = tvl + "/.MainActivity", gtvHome = gtv + "/.home.HomeActivity", vesper = pkg + "/.HomeActivity";
+        String other = "com.example.reader/.Service";
+
+        // the Chromecast HD: both Google launchers installed, HOME screens as Android lists them (switched-off ones too)
+        java.util.Set<String> chromecast = setOf(tvl, gtv, rec, "com.google.android.apps.tv.dreamx", pkg);
+        List<String> chromecastHomes = Arrays.asList(
+                "com.android.managedprovisioning/com.android.managedprovisioning.preprovisioning.PostEncryptionActivity",
+                "com.google.android.tungsten.setupwraith/com.google.android.tungsten.setupwraith.MainActivity",
+                gtv + "/" + gtv + ".home.HomeActivity",
+                gtv + "/" + gtv + ".home.VanillaModeHomeActivity",
+                "com.google.android.tungsten.setupwraith/com.google.android.tungsten.setupwraith.RecoveryActivity",
+                pkg + "/" + pkg + ".HomeActivity",
+                "android/com.android.internal.app.SystemUserHomeActivity",
+                "com.android.tv.settings/com.android.tv.settings.system.FallbackHome");
+        String home = SettingsActivity.googleHome(chromecast, chromecastHomes);
+        equal(gtvHome, home, "Chromecast HD: Google TV's launcher, not Android TV's stub (1.5.0 said " + tvlHome + ")");
+        equal(gtvHome, SettingsActivity.googleHome(chromecast, Arrays.asList(vesper)),
+                "Google TV's launcher switched off as well: still its usual screen, not the stub's");
+        equal(gtvHome, SettingsActivity.googleHome(chromecast, null), "nothing listed: Google TV's when both are installed");
+        equal(tvlHome, SettingsActivity.googleHome(setOf(tvl, rec, pkg), Arrays.asList(vesper)),
+                "Android TV (Shield) with its launcher's screen off: Android TV's usual screen, as before");
+
+        // recommendations go with Android TV's launcher only
+        truth(SettingsActivity.withRecommendations(tvlHome, true), "Android TV with recommendations: switched back on with its launcher");
+        truth(!SettingsActivity.withRecommendations(tvlHome, false), "Android TV without them: nothing to switch on");
+        truth(!SettingsActivity.withRecommendations(home, true), "Chromecast HD: the stub stays as the system keeps it");
+        truth(!SettingsActivity.withRecommendations(null, true), "no Google home: none");
+
+        // "Make Vesper your home screen" keeps Google TV's own launcher switched on, not the stub
+        String make = SettingsActivity.makeHomeCommand(pkg, SettingsActivity.pkgOf(home), true, svc);
+        truth(make.startsWith("pm enable " + gtv + "; cmd package set-home-activity " + vesper + ";"), "Chromecast HD: launcherx kept on");
+        truth(!make.contains(tvl) && !make.contains(rec), "Chromecast HD: the stubs aren't touched");
+
+        // Uninstall on a stock Google TV: no Network debugging (only Wireless debugging), Vesper's Home button on.
+        // Android opens launcherx for Home whatever holds the HOME role (its HOME filter has priority 2), so Google's
+        // home screen is already the one Home falls back to once Vesper and its Home button are gone.
+        RestoreTv stock = new RestoreTv(home, gtvHome, svc);
+        stock.pkgsOn.addAll(Arrays.asList(gtv, tvl, pkg));
+        stock.screensOn.addAll(Arrays.asList(gtvHome, vesper));
+        stock.recs = true;
+        stock.adb = false;
+        equal(null, SettingsActivity.restoreGoogleHome(stock, pkg, cls),
+                "Chromecast HD without local ADB: Google TV's home is already Home's, Android's uninstall screen may open");
+        truth(stock.ran.isEmpty(), "nothing was run");
+        RestoreTv old = new RestoreTv(tvlHome, gtvHome, svc); // what 1.5.0 saw on the same TV
+        old.pkgsOn.addAll(Arrays.asList(gtv, tvl, pkg));
+        old.screensOn.addAll(Arrays.asList(gtvHome, vesper));
+        old.adb = false;
+        equal(SettingsActivity.RESTORE_NEEDS_ADB, SettingsActivity.restoreGoogleHome(old, pkg, cls),
+                "(1.5.0, the stub as Google's home: asked for Network debugging the Chromecast doesn't have)");
+
+        // Go back / Uninstall with local ADB (adb tcpip 5555 from a computer) on a Google TV where Home opens Vesper
+        RestoreTv adb = new RestoreTv(home, vesper, other + ":" + svc);
+        adb.pkgsOn.addAll(Arrays.asList(gtv, tvl, pkg));
+        adb.screensOn.addAll(Arrays.asList(gtvHome, vesper));
+        adb.recs = true; // installed, as the stub
+        equal(null, SettingsActivity.restoreGoogleHome(adb, pkg, cls), "Google TV with local ADB: its launcher is back");
+        equal(Arrays.asList("pm enable " + gtv + "; cmd package set-home-activity " + gtvHome
+                        + "; settings put secure enabled_accessibility_services '" + other + "'"), adb.ran,
+                "one command: launcherx on and Home, other services kept; no stub switched on");
+        truth(!adb.pkgsOn.contains(rec), "the recommendations stub stays off");
+        equal(gtvHome, adb.defaultHome(), "Home opens Google TV's launcher");
+
+        // "Network debugging needed": Google TV's own menu path, and what works there without Network debugging
+        String atv = SettingsActivity.networkDebuggingHelp(false, 30), gtvHelp = SettingsActivity.networkDebuggingHelp(true, 34);
+        truth(atv.contains("Device Preferences → About") && atv.contains("turn on Network debugging"),
+                "Android TV: the steps as in 1.5.0");
+        equal(atv, SettingsActivity.networkDebuggingHelp(false, 34), "Android TV's steps don't depend on the version");
+        truth(gtvHelp.contains("Android 13 and later") && gtvHelp.contains("Wireless debugging"),
+                "Google TV 13+ (the Chromecast HD's Android 14): only Wireless debugging, said for those versions");
+        equal(gtvHelp, SettingsActivity.networkDebuggingHelp(true, 33), "from Android TV 13 on");
+        String oldGtv = SettingsActivity.networkDebuggingHelp(true, 31);
+        truth(!oldGtv.contains("Wireless debugging") && !oldGtv.contains("Device Preferences"),
+                "older Google TV (Android 10/12): no Wireless debugging menu promised, nor Android TV's path");
+        truth(oldGtv.contains("Settings → System → Developer options") && oldGtv.contains("Network debugging if it's listed, otherwise USB debugging"),
+                "older Google TV: whichever debugging switch it has, under System");
+        truth(oldGtv.contains("adb tcpip 5555") && oldGtv.contains("use-vesper-home") && oldGtv.contains("use-original-home"),
+                "older Google TV: the computer and the scripts as the fallback");
+        equal(oldGtv, SettingsActivity.networkDebuggingHelp(true, 29), "Android 10 too");
+        truth(gtvHelp.contains("Settings → System → About") && gtvHelp.contains("Android TV OS build")
+                && !gtvHelp.contains("Device Preferences"), "Google TV: its own menu path");
+        truth(gtvHelp.contains("adb tcpip 5555") && gtvHelp.contains("use-vesper-home")
+                && gtvHelp.contains("use-original-home"), "Google TV: a computer once (port 5555), or the scripts");
+
+        // the release: 1.5.0 TVs are offered 1.5.1, it installs over 1.5.0, and a patch doesn't bring What's new back
+        Updater.Meta.Release patch = Updater.Meta.parseRelease("{\"tag_name\":\"latest\",\"name\":\"Vesper Home v1.5.1\","
+                + "\"assets\":[{\"name\":\"VesperHome.apk\",\"size\":635683,"
+                + "\"browser_download_url\":\"https://github.com/KC900/vesper-home/releases/download/latest/VesperHome.apk\"}]}");
+        equal("1.5.1", patch.version, "the latest release's title gives 1.5.1");
+        truth(Updater.Meta.isNewerVersion("1.5.0", patch.version), "1.5.0 offers 1.5.1");
+        truth(!Updater.Meta.isNewerVersion("1.5.1", "1.5.0"), "1.5.1 doesn't offer 1.5.0");
+        truth(Updater.Meta.isNewerVersion("1.5.1", "1.6.0"), "1.5.1 can offer 1.6.0");
+        Set<String> key = new HashSet<>(Arrays.asList("same-release-certificate"));
+        equal(null, Updater.Meta.installVerdict("com.vesper.home", 105000, key, "com.vesper.home", 105010, key),
+                "same-signed 105010 may replace 105000");
+        equal("1.5.0", WhatsNew.RELEASE, "1.5.1 keeps 1.5.0's notes");
+        equal(WhatsNew.NOTHING, WhatsNew.decide("1.5.0", WhatsNew.RELEASE, true), "1.5.0 → 1.5.1: no What's new card");
+        equal(WhatsNew.SHOW, WhatsNew.decide(null, WhatsNew.RELEASE, true), "1.4 → 1.5.1: 1.5.0's card, once");
+    }
+
+    /**
+     * 1.5.1, also: the HDMI button on a TV with more than one HDMI input (a Reddit report: it always opened HDMI 4),
+     * "Continue watching access" when Android won't ask (it did nothing), and Polish / Poland (GitHub issue 2).
+     */
+    private static void v151PatchChecks() {
+        // HDMI: Android's own order can start anywhere; the viewer picks, in number order
+        List<String> ids = Arrays.asList("hw4", "hw1", "hw2", "hw3");
+        List<String> none = Arrays.asList(null, null, null, null);
+        equal(Arrays.asList(1, 2, 3, 0), HomeActivity.hdmiChoices(ids, none, Arrays.asList("HDMI 4", "HDMI 1", "HDMI 2", "HDMI 3")),
+                "four HDMI inputs in Android's order 4, 1, 2, 3: offered as 1, 2, 3, 4");
+        equal(Arrays.asList(0), HomeActivity.hdmiChoices(Arrays.asList("hw1"), Arrays.asList((String) null), Arrays.asList("HDMI 1")),
+                "one HDMI input: no menu, it opens");
+        equal(0, HomeActivity.hdmiChoices(new ArrayList<String>(), new ArrayList<String>(), new ArrayList<String>()).size(),
+                "none: nothing to open (the button says it couldn't)");
+        equal(0, HomeActivity.hdmiChoices(null, null, null).size(), "no list at all: nothing");
+        equal(Arrays.asList(1, 0), HomeActivity.hdmiChoices(Arrays.asList("hw10", "hw2"), Arrays.asList(null, null),
+                Arrays.asList("HDMI 10", "HDMI 2")), "HDMI 2 before HDMI 10");
+        equal(Arrays.asList(0, 2), HomeActivity.hdmiChoices(Arrays.asList("hw1", "cec1", "hw2"), Arrays.asList(null, "hw1", null),
+                Arrays.asList("HDMI 1", "Game console", "HDMI 2")), "a device behind HDMI 1 isn't listed next to HDMI 1 itself");
+        equal(Arrays.asList(0), HomeActivity.hdmiChoices(Arrays.asList("cec1"), Arrays.asList("hw9"), Arrays.asList("Game console")),
+                "a device whose port isn't listed is offered");
+        equal(Arrays.asList(0, 1), HomeActivity.hdmiChoices(Arrays.asList("hw2", "hw1"), Arrays.asList(null, null), Arrays.asList(null, "")),
+                "inputs without names keep Android's order (the menu calls them HDMI 1, 2)");
+        equal(Arrays.asList(1, 0), HomeActivity.hdmiChoices(Arrays.asList("a", "b"), Arrays.asList((String) null), Arrays.asList("Console")),
+                "a short parents or names list doesn't throw (a missing name sorts first)");
+        truth(HomeActivity.naturalCompare("HDMI 2", "HDMI 10") < 0, "numbers compare as numbers");
+        truth(HomeActivity.naturalCompare("hdmi 3", "HDMI 3") == 0, "case doesn't count");
+        truth(HomeActivity.naturalCompare("HDMI 02", "HDMI 2") == 0, "nor leading zeros");
+        truth(HomeActivity.naturalCompare("HDMI", "HDMI 1") < 0, "a shorter name first");
+        truth(HomeActivity.naturalCompare("HDMI 99999999999999999999", "HDMI 2") > 0, "a long number doesn't overflow");
+
+        // Continue watching access: before, a request Android turned down without asking left the row doing nothing
+        equal(SettingsActivity.CW_ALLOWED, SettingsActivity.watchNextAnswer(true, false, false, true, false), "allowed: nothing more to do");
+        equal(SettingsActivity.CW_ALLOWED, SettingsActivity.watchNextAnswer(true, false, true, false, false), "allowed counts on any TV");
+        equal(SettingsActivity.CW_ASKS_AGAIN, SettingsActivity.watchNextAnswer(false, true, false, true, false),
+                "you pressed Deny once: Android asks again next time, no extra dialog");
+        equal(SettingsActivity.CW_APP_INFO, SettingsActivity.watchNextAnswer(false, false, false, true, false),
+                "Android won't ask (a second Deny, or a TV that never asks): offer Vesper's App info");
+        equal(SettingsActivity.CW_NOT_HERE, SettingsActivity.watchNextAnswer(false, false, true, true, false),
+                "Fire TV: says there's nothing to share instead of sending you to App info");
+        equal(SettingsActivity.CW_NOT_HERE, SettingsActivity.watchNextAnswer(false, true, false, false, false),
+                "an Android where App info has no TV listings permission to allow: the same");
+        equal(SettingsActivity.CW_POLICY, SettingsActivity.watchNextAnswer(false, false, false, true, true),
+                "turned down by the TV's administrator: says so, no App info (you can't allow it there)");
+        equal(SettingsActivity.CW_POLICY, SettingsActivity.watchNextAnswer(false, true, false, true, true),
+                "also when Android would otherwise ask again");
+        equal(SettingsActivity.CW_ALLOWED, SettingsActivity.watchNextAnswer(true, false, false, true, true),
+                "allowed counts even on a managed TV");
+        equal(SettingsActivity.CW_NOT_HERE, SettingsActivity.watchNextAnswer(false, false, true, true, true),
+                "Fire TV stays Fire TV");
+        truth(SettingsActivity.CW_POLICY_TEXT.contains("administrator") && !SettingsActivity.CW_POLICY_TEXT.contains("App info")
+                && SettingsActivity.CW_POLICY_TEXT.length() < 140, "the policy text says who decides, short enough for a toast");
+        truth(SettingsActivity.CW_APP_INFO_TEXT.contains("App info") && SettingsActivity.CW_APP_INFO_TEXT.contains("Permissions"),
+                "the App info text says where to go");
+        truth(SettingsActivity.CW_NOT_HERE_TEXT.length() < 140 && SettingsActivity.CW_APP_INFO_TEXT.length() < 180,
+                "both texts are short enough for a toast and a dialog");
+
+        // Polish and Poland (GitHub issue 2)
+        String[] lv = Streaming.LocaleCfg.LANG_VALUES, ll = Streaming.LocaleCfg.LANG_LABELS;
+        String[] rv = Streaming.LocaleCfg.REGION_VALUES, rl = Streaming.LocaleCfg.REGION_LABELS;
+        equal(lv.length, ll.length, "every language still has a label");
+        equal(rv.length, rl.length, "every region has a label");
+        equal(rv.length, new HashSet<>(Arrays.asList(rv)).size(), "no region listed twice");
+        truth(Arrays.asList(lv).contains("pl-PL"), "Content language offers Polish");
+        equal("Polski", Streaming.LocaleCfg.languageDisplayName("pl-PL"), "in its own name");
+        truth(Arrays.asList(rv).contains("PL"), "Content region offers Poland");
+        equal("Poland", Streaming.LocaleCfg.countryName("PL"), "named Poland");
+        equal("Poland", Streaming.LocaleCfg.countryPhrase("PL"), "titles \"from Poland\"");
+        equal("pl-PL", Streaming.LocaleCfg.resolveLanguage("", "pl", "PL"), "a TV in Polish gets Polish on Auto");
+        equal("pl-PL", Streaming.LocaleCfg.resolveLanguage("", "pl", "GB"), "Polish in another country: still pl-PL");
+        equal("pl-PL", Streaming.LocaleCfg.resolveLanguage("pl-PL", "en", "US"), "a pick wins over the TV's language");
+        truth(Streaming.LocaleCfg.madeHereLanguage("pl-PL", "PL") == null, "Polish in Poland keeps all of its titles");
+        equal("pl,en,null", Streaming.LocaleCfg.logoLanguages("pl-PL"), "Polish logos first, English ones as a fallback");
+        equal("PL", Streaming.LocaleCfg.resolveRegion("PL", "BE", "US"), "a region pick wins");
+        truth(Streaming.LocaleCfg.wantsLocal("PL"), "Poland gets local picks");
+        equal("Auto", ll[0], "Auto stays first");
+        equal("", rv[0], "and Auto region too");
     }
 
     /** Release gates: real pool rejection, live switch colour, and 1.4-compatible restore/update decisions. */
@@ -390,7 +584,7 @@ public final class RefreshRegression {
         equal(gtv + "/.coreapp.MainActivity", SettingsActivity.googleHome(setOf(gtv),
                 Arrays.asList(gtv + "/" + gtv + ".coreapp.MainActivity")), "the screen Android lists wins over the usual one");
         equal(tvl + "/.MainActivity", SettingsActivity.googleHome(setOf(gtv, tvl), Arrays.asList(gtv + "/.home.HomeActivity",
-                tvl + "/.MainActivity")), "both installed (not seen on a real TV): Android TV's, as before");
+                tvl + "/.MainActivity")), "both listed (not seen on a real TV; the Chromecast HD lists only Google TV's): Android TV's, as before");
         equal(null, SettingsActivity.googleHome(setOf(pkg, "com.example.launcher"), Arrays.asList("com.example.launcher/.Main")),
                 "neither Google home: none, so pm is never asked about a package the TV doesn't have");
         equal(null, SettingsActivity.googleHome(null, null), "nothing known: none");

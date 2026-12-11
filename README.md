@@ -89,7 +89,7 @@ You need an **Android TV 8+ or Google TV** device and a free **[TMDB API key](ht
 2. Open **Vesper Home** and choose **Open setup checklist**. It has four steps:
    - **TMDB API key:** scan the QR code with your phone (same Wi-Fi) and paste the key. The same phone page uploads custom app icons.
    - **Default home app:** Android's own chooser, so the TV starts in Vesper. No ADB needed.
-   - **Home button:** switch on **Vesper Home button** in Accessibility. *(On Android 13+ Google TV, if Android keeps it off as a "restricted setting", use **Settings → Device & storage → Home screen** with Network debugging on, or the `use-vesper-home` script.)*
+   - **Home button:** switch on **Vesper Home button** in Accessibility. *(On Android 13+ Google TV, if Android keeps it off as a "restricted setting", run the `use-vesper-home` script from a computer. Google TV 13+ has no Network debugging, so **Settings → Device & storage → Home screen** only does it there after `adb tcpip 5555` from a computer.)*
    - **Continue watching access:** lets Vesper read Continue watching from Nuvio, Jellyfin apps and other TV apps that share it with Android (Stremio doesn't, as of version 1.14).
 
 That's it. To remove Vesper cleanly, use **Settings → Device & storage → Uninstall Vesper**: it restores Google's home screen first.
@@ -230,7 +230,7 @@ No accounts, no analytics, no crash reports. These are the network requests Vesp
 - **Continue watching is empty:** check that **Continue watching access** is done in **Settings → Setup checklist**: it lets Vesper read Nuvio, Jellyfin apps and other TV apps that share their Continue watching with Android (Stremio doesn't). With Nuvio Arc, the row follows the active profile; switch profiles in Nuvio and Home catches up in a few seconds.
 - **The Home button opens Google TV again:** force-stopping Vesper turns its Home-button service off. Turn **Vesper Home button** back on in **Settings → Device & storage → Home button (Accessibility)**, or run `mac/use-vesper-home.command` / `windows/use-vesper-home.bat`.
 - **The Home button never switches to Vesper:**
-  - **Google TV (Android 13+):** if **Vesper Home button** is greyed out as a *restricted setting*, or turns straight back off, and Vesper's App info has no option to allow it, use **Settings → Device & storage → Home screen** (with Network debugging on), or run `mac/use-vesper-home.command` / `windows/use-vesper-home.bat`. Both allow the restricted setting first.
+  - **Google TV (Android 13+):** if **Vesper Home button** is greyed out as a *restricted setting*, or turns straight back off, and Vesper's App info has no option to allow it, run `mac/use-vesper-home.command` / `windows/use-vesper-home.bat` from a computer. Google TV 13+ has no Network debugging, so **Settings → Device & storage → Home screen** only works there after `adb tcpip 5555` from a computer (until the TV restarts). Both allow the restricted setting first.
   - **Fire TV:** Fire OS has no default home app setting, and Amazon blocks apps from taking over the Home button, so Home always opens Amazon's home screen. Vesper still works as an app: open it from **Your Apps & Channels** and move it to the front of the row.
 
 ## Mac toolkit

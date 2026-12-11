@@ -102,10 +102,10 @@ final class Streaming {
 
     /** Pure TMDB language/region & player deep-link helpers (host-JVM testable without triggering Streaming.<clinit>). */
     static final class LocaleCfg {
-        static final String[] LANG_VALUES = {"", "en-US", "fr-FR", "es-ES", "es-MX", "pt-BR", "pt-PT", "nl-NL", "de-DE", "it-IT",
+        static final String[] LANG_VALUES = {"", "en-US", "fr-FR", "es-ES", "es-MX", "pt-BR", "pt-PT", "nl-NL", "de-DE", "it-IT", "pl-PL",
                 "hi-IN", "bn-IN", "ta-IN", "te-IN", "ml-IN", "kn-IN", "mr-IN"};
         /** India's languages read in English first, so the list stays readable on a TV without a font for the script. */
-        static final String[] LANG_LABELS = {"Auto", "English", "Fran\u00e7ais", "Espa\u00f1ol (ES)", "Espa\u00f1ol (LATAM)", "Portugu\u00eas (BR)", "Portugu\u00eas (PT)", "Nederlands", "Deutsch", "Italiano",
+        static final String[] LANG_LABELS = {"Auto", "English", "Fran\u00e7ais", "Espa\u00f1ol (ES)", "Espa\u00f1ol (LATAM)", "Portugu\u00eas (BR)", "Portugu\u00eas (PT)", "Nederlands", "Deutsch", "Italiano", "Polski",
                 "Hindi (\u0939\u093f\u0928\u094d\u0926\u0940)", "Bengali (\u09ac\u09be\u0982\u09b2\u09be)",
                 "Tamil (\u0ba4\u0bae\u0bbf\u0bb4\u0bcd)", "Telugu (\u0c24\u0c46\u0c32\u0c41\u0c17\u0c41)",
                 "Malayalam (\u0d2e\u0d32\u0d2f\u0d3e\u0d33\u0d02)", "Kannada (\u0c95\u0ca8\u0ccd\u0ca8\u0ca1)",
@@ -113,8 +113,8 @@ final class Streaming {
         /** India's languages on the Content language list (ISO 639-1, as TMDB's original language), and their names. */
         static final String[] INDIA_LANGS = {"hi", "bn", "ta", "te", "ml", "kn", "mr"};
         static final String[] INDIA_LANG_NAMES = {"Hindi", "Bengali", "Tamil", "Telugu", "Malayalam", "Kannada", "Marathi"};
-        static final String[] REGION_VALUES = {"", "US", "GB", "CA", "BE", "NL", "FR", "DE", "ES", "PT", "BR", "IT", "AU", "MX", "JP", "IN"};
-        static final String[] REGION_LABELS = {"Auto", "United States", "United Kingdom", "Canada", "Belgium", "Netherlands", "France", "Germany", "Spain", "Portugal", "Brazil", "Italy", "Australia", "Mexico", "Japan", "India"};
+        static final String[] REGION_VALUES = {"", "US", "GB", "CA", "BE", "NL", "FR", "DE", "ES", "PT", "BR", "IT", "PL", "AU", "MX", "JP", "IN"};
+        static final String[] REGION_LABELS = {"Auto", "United States", "United Kingdom", "Canada", "Belgium", "Netherlands", "France", "Germany", "Spain", "Portugal", "Brazil", "Italy", "Poland", "Australia", "Mexico", "Japan", "India"};
         private static final String LATAM = "MX,AR,CO,CL,PE,VE,EC,UY,PY,BO,CR,PA,GT,DO,HN,SV,NI,PR";
 
         private LocaleCfg() {}
@@ -137,6 +137,7 @@ final class Streaming {
             if ("de".equals(l)) return "de-DE";
             if ("fr".equals(l)) return "fr-FR";
             if ("it".equals(l)) return "it-IT";
+            if ("pl".equals(l)) return "pl-PL";
             if ("pt".equals(l)) return "PT".equals(c) ? "pt-PT" : "pt-BR";
             if ("es".equals(l)) return (c.length() == 2 && LATAM.contains(c)) ? "es-MX" : "es-ES";
             if (c.matches("[A-Z]{2}")) return l + "-" + c;

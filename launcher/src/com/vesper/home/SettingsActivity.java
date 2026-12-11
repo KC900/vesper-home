@@ -1540,10 +1540,12 @@ public class SettingsActivity extends Activity {
                             Toast.LENGTH_LONG);
                     return;
                 }
+                final boolean recs = withRecommendations(home, installed(TVREC));
                 confirmRun("Go back to the Google TV home screen?",
-                        "Turns Google's home and its recommendations back on and makes it the home screen. "
+                        (recs ? "Turns Google's home and its recommendations back on" : "Turns Google's home back on")
+                                + " and makes it the home screen. "
                                 + "Vesper stays installed: open it from your apps any time to switch back.",
-                        () -> googleHomeCommand(home, !homeTv.homeOn(home), installed(TVREC),
+                        () -> googleHomeCommand(home, !homeTv.homeOn(home), recs,
                                 removeAccessibilityService(currentA11y(), pkg, cls))
                                 + "; am start -a android.intent.action.MAIN -c android.intent.category.HOME",
                         // Home really opens Google's screen now (not Vesper, Android's chooser or a fallback screen),
@@ -1606,7 +1608,8 @@ public class SettingsActivity extends Activity {
                     () -> fast ? !fastAnim() : fastAnim(),
                     null);
         });
-        if (installed(TVREC)) { // Android TV's; Google TV doesn't have it, so the switch could only ever fail there
+        // Android TV's, for its launcher; Google TV has none or a stub the system keeps off, so the switch would do nothing there
+        if (withRecommendations(googleHomeHere(), installed(TVREC))) {
             action("Google TV recommendations", () -> enabled(TVREC) ? "On" : "Off", () -> {
                 final boolean on = enabled(TVREC);
                 confirmRun(on ? "Turn off Google TV recommendations?" : "Turn Google TV recommendations back on?",
@@ -1728,7 +1731,7 @@ public class SettingsActivity extends Activity {
         // Android 13+: installed outside the Play Store, the switch is a "restricted setting" (greyed out, or it
         // turns straight back off), and Google TV's App info has no way to allow it. Local ADB can (makeHomeCommand).
         String restricted = Build.VERSION.SDK_INT >= 33
-                ? "\n\nIf Android turns it straight back off or calls it a restricted setting: Device & storage \u2192 Home screen switches it on for you over Network debugging."
+                ? "\n\nIf Android turns it straight back off or calls it a restricted setting: run the use-vesper-home script from a computer, or use Device & storage \u2192 Home screen with Network debugging on (Google TV has none)."
                 : "";
         glassMenu.confirm("Enable the Home button",
                 "In the next screen, find \"Vesper Home button\" and switch it on. Android shows a standard warning about full control \u2014 Vesper only watches for the Home key and never reads your screen."
@@ -2749,11 +2752,14 @@ public class SettingsActivity extends Activity {
 
     /**
      * Google's own home screen on this TV as "package/.Activity" for set-home-activity: Android TV's or Google
-     * TV's, whichever is installed, with the HOME screen Android lists for it (else its usual one). Null when the
+     * TV's, the one Android lists a HOME screen for. Google TV boxes (the Chromecast HD, Android 14) carry Android
+     * TV's launcher too, but only as an empty stub with no screens, so being installed isn't enough. When Android
+     * lists neither (switched off), the usual screen of the one installed, Google TV's when both are. Null when the
      * TV has neither: "pm enable" of a package a TV doesn't have fails with "Unknown package".
      * {@code installed}: packages on this TV; {@code homes}: its HOME screens as "package/activity".
      */
     static String googleHome(java.util.Collection<String> installed, List<String> homes) {
+        String usual = null;
         for (String[] g : GOOGLE_HOMES) {
             if (installed == null || !installed.contains(g[0])) continue;
             if (homes != null) {
@@ -2761,9 +2767,18 @@ public class SettingsActivity extends Activity {
                     if (h != null && h.startsWith(g[0] + "/")) return shortComponent(h);
                 }
             }
-            return g[1];
+            if (usual == null || LAUNCHERX.equals(g[0])) usual = g[1];
         }
-        return null;
+        return usual;
+    }
+
+    /**
+     * Android TV's recommendations service belongs with Google's home screen ({@code googleHome}): only Android
+     * TV's launcher uses it. Google TV boxes carry it as a stub the system keeps switched off, so there it's neither
+     * switched back on nor offered as a switch.
+     */
+    static boolean withRecommendations(String googleHome, boolean recommendationsInstalled) {
+        return recommendationsInstalled && TVLAUNCHER.equals(pkgOf(googleHome));
     }
 
     /** "pkg/pkg.Cls" as "pkg/.Cls", the form the rest of these commands use; anything else as it is. */
@@ -2865,7 +2880,7 @@ public class SettingsActivity extends Activity {
     static String restoreGoogleHome(HomeTv tv, String pkg, String cls) {
         String home = tv.googleHome();
         if (home == null) return NO_GOOGLE_HOME; // nothing to put back: no command, nothing changed
-        String out = tv.run(googleHomeCommand(home, !tv.homeOn(home), tv.recommendations(),
+        String out = tv.run(googleHomeCommand(home, !tv.homeOn(home), withRecommendations(home, tv.recommendations()),
                 removeAccessibilityService(tv.a11yServices(), pkg, cls)));
         boolean back = googleHomeRestored(tv.defaultHome(), home);
         if (!back && out != null) {
@@ -3112,11 +3127,7 @@ public class SettingsActivity extends Activity {
                             say("Allow the network debugging prompt on screen (tick Always allow), then try again", Toast.LENGTH_LONG);
                         } else if (!isFinishing() && !isDestroyed()) {
                             glassMenu.confirm("Network debugging needed",
-                                    "This tweak uses on-device Network debugging:\n"
-                                            + "1. System settings \u2192 Device Preferences \u2192 About \u2192 press Build 7 times\n"
-                                            + "2. Back \u2192 Developer options \u2192 turn on Network debugging\n"
-                                            + "3. Try again and pick \"Always allow\" on the prompt\n\n"
-                                            + "(Google TV boxes that only offer Wireless debugging don't support this tweak.)",
+                                    networkDebuggingHelp(LAUNCHERX.equals(pkgOf(googleHomeHere())), Build.VERSION.SDK_INT),
                                     "Open System settings",
                                     () -> Apps.start(SettingsActivity.this, new Intent(Settings.ACTION_SETTINGS)));
                         }
@@ -3133,6 +3144,37 @@ public class SettingsActivity extends Activity {
                 });
             });
         });
+    }
+
+    /**
+     * "Network debugging needed": how to switch on what Vesper's local ADB uses (port 5555). Google TV
+     * ({@code googleTv}: Google TV's launcher is this TV's Google home) keeps Developer options under System. From
+     * Android TV 13 ({@code sdk} 33, as on the Chromecast HD with Google TV on Android 14) it has only Wireless
+     * debugging, which pairs over TLS and can't be used from the TV itself, so there it takes a computer once, or the
+     * computer runs the script. Older Google TV isn't promised a menu it may not have: whichever of Network or USB
+     * debugging it lists, with the computer as the fallback.
+     */
+    static String networkDebuggingHelp(boolean googleTv, int sdk) {
+        if (googleTv && sdk >= 33) {
+            return "Google TV on Android 13 and later has no Network debugging, only Wireless debugging, so this needs a computer once:\n"
+                    + "1. Settings → System → About → press Android TV OS build 7 times\n"
+                    + "2. Developer options → turn on Wireless debugging, connect the computer with adb\n"
+                    + "3. Run adb tcpip 5555 there (until the TV restarts), try again, pick \"Always allow\"\n\n"
+                    + "Or run the use-vesper-home or use-original-home script from that computer.";
+        }
+        if (googleTv) {
+            return "This tweak uses debugging over the network:\n"
+                    + "1. Settings → System → About → press Android TV OS build 7 times\n"
+                    + "2. Settings → System → Developer options → turn on Network debugging if it's listed, otherwise USB debugging\n"
+                    + "3. Try again and pick \"Always allow\" on the prompt\n\n"
+                    + "If Vesper still can't connect: connect a computer with adb, run adb tcpip 5555 there, and try again, "
+                    + "or run the use-vesper-home or use-original-home script from that computer.";
+        }
+        return "This tweak uses on-device Network debugging:\n"
+                + "1. System settings → Device Preferences → About → press Build 7 times\n"
+                + "2. Back → Developer options → turn on Network debugging\n"
+                + "3. Try again and pick \"Always allow\" on the prompt\n\n"
+                + "(Google TV boxes that only offer Wireless debugging don't support this tweak.)";
     }
 
     private LinearLayout action(String title, final Text value, final Runnable onClick) {
@@ -3227,6 +3269,74 @@ public class SettingsActivity extends Activity {
         super.onRequestPermissionsResult(c, p, r);
         for (Runnable x : refreshers) x.run();
         updateConnectionStatus();
+        if (c == 3 && r != null && r.length > 0) afterWatchNextRequest(); // empty: the request was interrupted
+    }
+
+    /** What "Continue watching access" does once Android has answered its request. */
+    static final int CW_ALLOWED = 0, CW_NOT_HERE = 1, CW_APP_INFO = 2, CW_ASKS_AGAIN = 3, CW_POLICY = 4;
+
+    /**
+     * {@code allowed}: Android gave Vesper the TV listings permission; {@code asksAgain}: Android would show its
+     * question again (you pressed Deny once). Otherwise the row used to do nothing at all: after a second "Deny", or
+     * on a TV that never asks, the request is turned down without a word, and Vesper's App info is where to allow it.
+     * Unless there's nothing App info could allow ({@code fireTv}: Fire TV; {@code grantable}: Android's TV provider
+     * is there and its TV listings permission is one you can allow, as on Android TV 11 and Google TV 14), or the
+     * TV's administrator has turned it down ({@code byPolicy}: a managed TV), which App info can't change either.
+     */
+    static int watchNextAnswer(boolean allowed, boolean asksAgain, boolean fireTv, boolean grantable, boolean byPolicy) {
+        if (allowed) return CW_ALLOWED;
+        if (fireTv || !grantable) return CW_NOT_HERE;
+        if (byPolicy) return CW_POLICY;
+        return asksAgain ? CW_ASKS_AGAIN : CW_APP_INFO;
+    }
+
+    static final String CW_NOT_HERE_TEXT = "This TV doesn't let apps share what you're watching (Android TV's "
+            + "Continue watching list), so there's nothing to allow here.";
+    static final String CW_POLICY_TEXT = "This TV is managed, and its administrator doesn't allow apps to read TV "
+            + "listings, so Vesper can't show Continue watching here.";
+    static final String CW_APP_INFO_TEXT = "Android won't ask again from here (or this TV never asks). Open Vesper's "
+            + "App info, then Permissions, and allow its TV listings permission.";
+
+    private void afterWatchNextRequest() {
+        if (isFinishing() || isDestroyed()) return;
+        boolean fireTv = "Amazon".equalsIgnoreCase(Build.MANUFACTURER)
+                || getPackageManager().hasSystemFeature("amazon.hardware.fire_tv");
+        boolean grantable;
+        try {
+            int base = getPackageManager().getPermissionInfo("android.permission.READ_TV_LISTINGS", 0).protectionLevel
+                    & android.content.pm.PermissionInfo.PROTECTION_MASK_BASE;
+            grantable = base == android.content.pm.PermissionInfo.PROTECTION_DANGEROUS
+                    && getPackageManager().resolveContentProvider(android.media.tv.TvContract.AUTHORITY, 0) != null;
+        } catch (PackageManager.NameNotFoundException e) { // an Android without it
+            grantable = false;
+        } catch (Throwable t) {
+            grantable = true;
+        }
+        boolean asksAgain;
+        try {
+            asksAgain = shouldShowRequestPermissionRationale("android.permission.READ_TV_LISTINGS");
+        } catch (Throwable t) {
+            asksAgain = false;
+        }
+        boolean byPolicy;
+        try {
+            byPolicy = getPackageManager().isPermissionRevokedByPolicy("android.permission.READ_TV_LISTINGS", getPackageName());
+        } catch (Throwable t) {
+            byPolicy = false;
+        }
+        int answer = watchNextAnswer(hasTvListingsPerm(), asksAgain, fireTv, grantable, byPolicy);
+        if (answer == CW_NOT_HERE) {
+            say(CW_NOT_HERE_TEXT, Toast.LENGTH_LONG);
+        } else if (answer == CW_POLICY) {
+            say(CW_POLICY_TEXT, Toast.LENGTH_LONG);
+        } else if (answer == CW_APP_INFO) {
+            glassMenu.confirm("Allow Continue watching access", CW_APP_INFO_TEXT, "Open App info", () -> {
+                if (!Apps.start(this, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + getPackageName())))) {
+                    Apps.start(this, new Intent(Settings.ACTION_SETTINGS));
+                }
+            });
+        }
     }
 
     private void registerValueGlyphs() {

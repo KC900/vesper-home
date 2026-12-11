@@ -5082,15 +5082,86 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         Intent i = new Intent(Intent.ACTION_MAIN);
         i.setComponent(new ComponentName("com.xgimi.xhplayer", "com.xgimi.xhplayer.InputActivity"));
         if (Apps.start(this, i)) return;
+        final List<String> ids = new ArrayList<>(), parents = new ArrayList<>(), names = new ArrayList<>();
         try {
             TvInputManager tim = (TvInputManager) getSystemService(TV_INPUT_SERVICE);
             if (tim != null) for (TvInputInfo info : tim.getTvInputList()) {
-                if (info.isPassthroughInput() && info.getType() == TvInputInfo.TYPE_HDMI) {
-                    if (Apps.start(this, new Intent(Intent.ACTION_VIEW, TvContract.buildChannelUriForPassthroughInput(info.getId())))) return;
-                }
+                if (!info.isPassthroughInput() || info.getType() != TvInputInfo.TYPE_HDMI || info.isHidden(this)) continue;
+                CharSequence custom = info.loadCustomLabel(this), label = info.loadLabel(this);
+                ids.add(info.getId());
+                parents.add(info.getParentId());
+                names.add(!TextUtils.isEmpty(custom) ? custom.toString() : label == null ? "" : label.toString());
             }
         } catch (Throwable ignored) {}
-        Toast.makeText(this, "Couldn't open the HDMI input", Toast.LENGTH_SHORT).show();
+        final List<Integer> pick = hdmiChoices(ids, parents, names);
+        if (pick.size() == 1) {
+            openHdmiInput(ids.get(pick.get(0)));
+        } else if (pick.size() > 1) {
+            // a TV with more than one: Android's own order can start anywhere (HDMI 4), so the viewer picks
+            String[] opts = new String[pick.size()];
+            for (int n = 0; n < opts.length; n++) {
+                String name = names.get(pick.get(n));
+                opts[n] = TextUtils.isEmpty(name) ? "HDMI " + (n + 1) : name;
+            }
+            glassMenu.show("HDMI input", opts, which -> openHdmiInput(ids.get(pick.get(which))));
+        } else {
+            Toast.makeText(this, "Couldn't open the HDMI input", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void openHdmiInput(String id) {
+        if (!Apps.start(this, new Intent(Intent.ACTION_VIEW, TvContract.buildChannelUriForPassthroughInput(id)))) {
+            Toast.makeText(this, "Couldn't open the HDMI input", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /**
+     * Which of the TV's HDMI inputs the HDMI button offers, as indexes into {@code ids} (with {@code parents}: each
+     * input's parent id or null, and {@code names}: what it's called), in number order: "HDMI 2" before "HDMI 10",
+     * as Android's own order can start anywhere. A device behind a port (its HDMI-CEC input, whose parent is that
+     * port) isn't offered next to the port itself.
+     */
+    static List<Integer> hdmiChoices(List<String> ids, List<String> parents, List<String> names) {
+        List<Integer> out = new ArrayList<>();
+        if (ids == null) return out;
+        for (int n = 0; n < ids.size(); n++) {
+            String parent = parents == null || n >= parents.size() ? null : parents.get(n);
+            if (ids.get(n) == null || (parent != null && ids.contains(parent))) continue;
+            out.add(n);
+        }
+        java.util.Collections.sort(out, (a, b) -> {
+            int c = naturalCompare(nameAt(names, a), nameAt(names, b));
+            return c != 0 ? c : Integer.compare(a, b);
+        });
+        return out;
+    }
+
+    private static String nameAt(List<String> names, int n) {
+        String s = names == null || n >= names.size() ? null : names.get(n);
+        return s == null ? "" : s;
+    }
+
+    /** Compares names with their numbers as numbers ("HDMI 2" before "HDMI 10"), case left out. */
+    static int naturalCompare(String a, String b) {
+        int i = 0, j = 0;
+        while (i < a.length() && j < b.length()) {
+            char x = a.charAt(i), y = b.charAt(j);
+            if (Character.isDigit(x) && Character.isDigit(y)) {
+                int si = i, sj = j;
+                while (i < a.length() && Character.isDigit(a.charAt(i))) i++;
+                while (j < b.length() && Character.isDigit(b.charAt(j))) j++;
+                String na = a.substring(si, i).replaceFirst("^0+(?=\\d)", ""), nb = b.substring(sj, j).replaceFirst("^0+(?=\\d)", "");
+                if (na.length() != nb.length()) return na.length() - nb.length();
+                int c = na.compareTo(nb);
+                if (c != 0) return c;
+            } else {
+                int c = Character.compare(Character.toLowerCase(x), Character.toLowerCase(y));
+                if (c != 0) return c;
+                i++;
+                j++;
+            }
+        }
+        return (a.length() - i) - (b.length() - j);
     }
 
     /**
