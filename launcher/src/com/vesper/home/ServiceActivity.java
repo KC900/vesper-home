@@ -292,8 +292,10 @@ public class ServiceActivity extends Activity {
                         String[] pLabels = new String[players.size()];
                         for (int pi = 0; pi < players.size(); pi++) pLabels[pi] = U.playerLabel(this, players.get(pi));
                         glassMenu.show("Open with\u2026", pLabels, pi -> Streaming.openIn(this, it, players.get(pi)));
+                    } else if (saved) {
+                        Watchlist.remove(this, it, null); // as the menu said
                     } else {
-                        Watchlist.toggle(this, it);
+                        Watchlist.add(this, it, null);
                     }
                 });
                 return true;
@@ -434,7 +436,14 @@ public class ServiceActivity extends Activity {
         info.setAlpha(0.35f);
         info.animate().alpha(1f).setDuration(240).setInterpolator(new DecelerateInterpolator()).withLayer().start();
         Img.load(this, Img.sized(it.art(), HomeActivity.tmdbWallSize()), HomeActivity.WALL_W, bm -> {
-            if (shown == i && bm != null) showBack(bm);
+            if (shown != i) return;
+            if (bm != null) { showBack(bm); return; }
+            // no picture for this title (or it didn't load): the service's own, never the last title's
+            Img.load(this, svc.hero, HomeActivity.WALL_W, hb -> {
+                if (shown != i) return;
+                if (hb != null) showBack(hb);
+                else if (wall != null) wall.release(); // the plain backdrop
+            });
         });
     }
 

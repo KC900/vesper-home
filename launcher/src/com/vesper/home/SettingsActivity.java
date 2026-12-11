@@ -76,17 +76,17 @@ public class SettingsActivity extends Activity {
                     "Finish TMDB key, default home, Home button and Continue watching in one place."));
         }
         out.add(new Cat("look", "Look & theme", Icon.WALL, true,
-                "Theme colours and subtle atmosphere behind your Home artwork."));
+                "Theme colours, subtle atmosphere, and the backdrop: film art or your own wallpapers."));
         out.add(new Cat("spotlight", "Spotlight & For you", Icon.SUN, true,
-                "What the spotlight shows, how often it changes, language and For you picks."));
+                "What the spotlight shows, how often it changes, language, For you picks and add-on lists."));
         out.add(new Cat("profiles", "Profiles", Icon.USER, false,
                 "Separate Watchlists, For you, Continue watching, theme & language."));
         out.add(new Cat("layout", "Layout & weather", Icon.SLIDERS, false,
                 "Dock layout, posters, artwork mood, content region and weather."));
         out.add(new Cat("sources", "Apps & sources", Icon.APPS, false,
-                "TMDB key, default player, Watch Next and hidden items."));
+                "TMDB key, icon pack, default player, add-ons, Watch Next and hidden items."));
         out.add(new Cat("livetv", "Live TV", Icon.TV, false,
-                "TV guide, M3U playlist and the Nuvio Live TV add-on."));
+                "TV guide, M3U playlist, TV add-ons and the Nuvio Live TV add-on."));
         out.add(new Cat("device", "Device & storage", Icon.STORAGE, false,
                 "Storage & caches, Home screen, ad blocking and system tweaks."));
         out.add(new Cat("backup", "Backup & updates", Icon.BACKUP, false,
@@ -99,13 +99,20 @@ public class SettingsActivity extends Activity {
         return categories(false).get(0);
     }
 
-    static String initialCategory(boolean setupChecklistExtra, String extraPage, int setupDoneCount) {
+    /** The category Settings showed last (this TV), so it opens there again. */
+    static final String P_LAST_PAGE = "settings_page";
+    /** Where Settings opens the first time: dock, posters and weather, not the theme and atmosphere picker. */
+    static final String FIRST_PAGE = "layout";
+
+    static String initialCategory(boolean setupChecklistExtra, String extraPage, int setupDoneCount, String lastPage) {
         if (setupChecklistExtra) return "setup";
         if ("profiles".equals(extraPage) || "add_profile".equals(extraPage)) return "profiles";
         // A new TV opens on the checklist; with one step left (often Default home on a TV that uses the Home button)
-        // Settings opens on Look & theme and the checklist waits in the rail with its 3/4.
+        // Settings opens where you left off and the checklist waits in the rail with its 3/4.
         if (setupDoneCount < 3) return "setup";
-        return "look";
+        if ("setup".equals(lastPage)) return setupDoneCount < 4 ? "setup" : FIRST_PAGE; // a finished checklist leaves the rail
+        if (lastPage != null) for (Cat c : categories(false)) if (c.id.equals(lastPage)) return lastPage;
+        return FIRST_PAGE; // the first time, or a category that's gone
     }
 
     static boolean isPeekCategory(String catId) {
@@ -353,7 +360,7 @@ public class SettingsActivity extends Activity {
         boolean autoAddProfile = "add_profile".equals(ep);
         boolean focusDetailOnEntry = openSetupExtra || "profiles".equals(ep) || autoAddProfile;
         showSetupCat = openSetupExtra || setupDoneCount() < 4;
-        page = initialCategory(openSetupExtra, ep, setupDoneCount());
+        page = initialCategory(openSetupExtra, ep, setupDoneCount(), prefs.getString(P_LAST_PAGE, null));
 
         buildRail();
         selectCategory(page, false);
@@ -367,6 +374,11 @@ public class SettingsActivity extends Activity {
             root.post(this::showPhoneSetup);
         } else if (autoAddProfile) {
             root.post(this::startAddProfile);
+        }
+        // Stremio add-on rows show what's in memory; on a cold start the saved manifests are read in the
+        // background, and the rows are refreshed once they're in.
+        if (!Addons.warmed(this)) {
+            Addons.warmThen(this, () -> { if (!isFinishing() && !isDestroyed()) refreshAll(); });
         }
     }
 
@@ -405,7 +417,8 @@ public class SettingsActivity extends Activity {
     /** Shows a short message in the help bar; Android's own toast when Settings is closing or a full-screen overlay is up. */
     private void say(CharSequence msg, int duration) {
         if (TextUtils.isEmpty(msg)) return;
-        boolean covered = phoneOverlay != null || avatarOverlay != null || (glassMenu != null && glassMenu.isOpen());
+        boolean covered = phoneOverlay != null || avatarOverlay != null || (glassMenu != null && glassMenu.isOpen())
+                || (whatsNew != null && whatsNew.isOpen());
         if (sayPill == null || covered || isFinishing() || isDestroyed() || !hasWindowFocus()) {
             Toast.makeText(getApplicationContext(), msg, duration).show();
             return;
@@ -431,7 +444,20 @@ public class SettingsActivity extends Activity {
     private boolean isInRail(View v) { return isDescendantOf(v, railCol); }
     private boolean isInDetail(View v) { return isDescendantOf(v, detailCol); }
 
+    /** "What's new" on demand (Home shows it once after an update). */
+    private WhatsNew.Card whatsNew;
+
+    private void showWhatsNew() {
+        if (whatsNew != null && whatsNew.isOpen()) return;
+        final View back = getCurrentFocus();
+        whatsNew = new WhatsNew.Card(this, rootView, true, () -> {
+            if (back != null && back.isAttachedToWindow()) back.requestFocus(); // now, before the card goes (see dismiss)
+        });
+        whatsNew.show();
+    }
+
     @Override public void onBackPressed() {
+        if (whatsNew != null && whatsNew.handleBack()) return;
         if (avatarOverlay != null) { closeAvatarOverlay(); return; }
         if (phoneOverlay != null) { closePhoneSetup(); return; }
         if (glassMenu != null && glassMenu.handleBack()) return;
@@ -804,6 +830,7 @@ public class SettingsActivity extends Activity {
     // ------------------------------------------------------------------ Right Detail Pane
 
     private void selectCategory(String catId, boolean focusDetail) {
+        if (!catId.equals(prefs.getString(P_LAST_PAGE, null))) prefs.edit().putString(P_LAST_PAGE, catId).apply();
         page = catId;
         if ("setup".equals(catId) && !showSetupCat) {
             showSetupCat = true;
@@ -909,6 +936,7 @@ public class SettingsActivity extends Activity {
         final TextView themeVal = sectionWithValue("THEME", themeName());
         final View[] themeTiles = new View[V.THEMES.length];
         final View[] atmoTiles = new View[8];
+        final int[] atmoDownFrom = {-1}; // the bottom-row tile Down last left for Backdrop; Up goes back to it
 
         LinearLayout themeGrid = U.col(this);
         themeGrid.setClipChildren(false);
@@ -1082,7 +1110,13 @@ public class SettingsActivity extends Activity {
                         return true;
                     }
                     if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
-                        if (rowIdx == 0) atmoTiles[idx + cols].requestFocus();
+                        if (rowIdx == 0) {
+                            atmoTiles[idx + cols].requestFocus();
+                        } else {
+                            // the page goes on below the grid (Backdrop, Your wallpapers): the next row down, if any
+                            View below = android.view.FocusFinder.getInstance().findNextFocus(list, v, View.FOCUS_DOWN);
+                            if (below != null && below.requestFocus()) atmoDownFrom[0] = col;
+                        }
                         return true;
                     }
                     return false;
@@ -1105,6 +1139,73 @@ public class SettingsActivity extends Activity {
             atmoVal.setText(fn != null ? fn.of(cur, atmoLabels[idx]) : atmoLabels[idx]);
             atmoVal.setTextColor(accent);
         });
+
+        section("BACKDROP");
+        LinearLayout backdropRow = action("Backdrop", "What fills the screen behind Home for " + who + ": the film or series in focus, or your own wallpapers (a new one every 30 minutes)",
+                this::backdropLabel, this::pickBackdrop);
+        // Up goes back to the tile you came down from (left to Android, it picked the row's far end); before any,
+        // to the one under the atmosphere in use
+        backdropRow.setOnKeyListener((v, code, e) -> {
+            if (code != KeyEvent.KEYCODE_DPAD_UP || e.getAction() != KeyEvent.ACTION_DOWN) return false;
+            int col = atmoDownFrom[0] >= 0 ? atmoDownFrom[0]
+                    : indexOf(atmoVals, prefs.getInt(U.P_ATMOSPHERE, AtmosphereView.MODE_OFF)) % cols;
+            View tile = atmoTiles[atmoTiles.length - cols + col];
+            return tile != null && tile.requestFocus();
+        });
+        action("Your wallpapers", "Up to " + Wallpapers.MAX + " of your own pictures, added with Phone setup (QR). Shared by everyone on this TV",
+                this::wallpapersLabel, this::wallpapersMenu);
+    }
+
+    // ------------------------------------------------------------------ backdrop & wallpapers
+
+    private boolean photosBackdrop() {
+        return Wallpapers.MODE_PHOTOS.equals(prefs.getString(Wallpapers.P_MODE, Wallpapers.MODE_TITLES));
+    }
+
+    private String backdropLabel() {
+        if (!photosBackdrop()) return "Films & series";
+        return Wallpapers.count(this) > 0 ? "Your wallpapers" : "Your wallpapers (none yet)";
+    }
+
+    private String wallpapersLabel() {
+        int n = Wallpapers.count(this);
+        return n == 0 ? "None" : n + " on this TV";
+    }
+
+    private void pickBackdrop() {
+        final boolean photos = photosBackdrop();
+        String[] opts = {(photos ? "" : "\u2713  ") + "Films & series", (photos ? "\u2713  " : "") + "Your wallpapers"};
+        glassMenu.show("Backdrop", opts, photos ? 1 : 0, which -> {
+            prefs.edit().putString(Wallpapers.P_MODE, which == 1 ? Wallpapers.MODE_PHOTOS : Wallpapers.MODE_TITLES).apply();
+            for (Runnable r : refreshers) r.run();
+            if (which == 1 && Wallpapers.count(this) == 0) {
+                say("Add your wallpapers with your phone: they show as soon as they're on the TV", Toast.LENGTH_LONG);
+                showPhoneSetup();
+            }
+        });
+    }
+
+    private void wallpapersMenu() {
+        final int n = Wallpapers.count(this);
+        if (n == 0) { showPhoneSetup(); return; }
+        glassMenu.show("Your wallpapers", n + " of " + Wallpapers.MAX + " on this TV",
+                new String[] {"Add or remove with your phone", "Remove all from this TV"}, 1, which -> {
+                    if (which == 0) {
+                        showPhoneSetup();
+                        return;
+                    }
+                    glassMenu.confirmDanger("Remove all " + n + (n == 1 ? " wallpaper?" : " wallpapers?"),
+                            "They're deleted from this TV. Profiles that show them go back to films and series.", "Remove all", () -> {
+                                final android.content.Context app = getApplicationContext();
+                                U.IO.execute(() -> {
+                                    Wallpapers.removeAll(app);
+                                    U.MAIN.post(() -> {
+                                        say("Wallpapers removed", Toast.LENGTH_SHORT);
+                                        if (!isFinishing() && !isDestroyed()) for (Runnable r : refreshers) r.run();
+                                    });
+                                });
+                            });
+                });
     }
 
     private TextView sectionWithValue(String title, String initialValue) {
@@ -1137,6 +1238,9 @@ public class SettingsActivity extends Activity {
         toggle("Mix For you in spotlight", "Weave personalized picks from what you watch and save into the Home spotlight", U.P_SPOT_MIX_FY, true);
         section("FOR YOU");
         toggle("For you picks", "Show personalized TMDB recommendations alongside your Watchlist (built on your TV)", U.P_FY_ON, true);
+        section("WATCHLIST SHELF");
+        action("Lists from add-ons", "Up to 3 film or series lists from your add-ons (MDBList, Trakt, AIOLists\u2026) as more sides of the Watchlist shelf; its first tile switches. Your add-ons are under Apps & sources",
+                this::shelfListsLabel, this::pickShelfLists);
     }
 
     /** Layout, artwork mood, content region and weather (shared across profiles). */
@@ -1177,8 +1281,10 @@ public class SettingsActivity extends Activity {
         section("SETUP & ICONS");
         action("Setup checklist", "Check TMDB key, default home, Home button and Nuvio in one place",
                 () -> setupDoneCount() + " / 4 done", () -> selectCategory("setup", true));
-        action("Phone setup (QR)", "Set up TMDB, weather city, custom app icons, your Live TV playlist or add-on, or NextDNS over Wi-Fi",
+        action("Phone setup (QR)", "Set up TMDB, weather city, custom app icons, wallpapers, add-ons, your Live TV playlist, or NextDNS over Wi-Fi",
                 () -> "QR \u203a", this::showPhoneSetup);
+        action("Icon pack", "Icons from an icon pack app for your apps on Home and in All apps. Icons you upload with Phone setup still come first",
+                this::iconPackLabel, this::pickIconPack);
         action("TMDB API key", "Paste either TMDB's short 32-char API Key or long Read Access Token",
                 () -> {
                     String m = PhoneSetup.maskSecret(prefs.getString("tmdb_key", ""));
@@ -1193,6 +1299,14 @@ public class SettingsActivity extends Activity {
         action("Show hidden For you titles", "Restore titles you marked Not interested",
                 () -> ForYou.hiddenCount(this) + " hidden", this::unhideAllForYou);
         buildNuvioStatus();
+        section("ADD-ONS");
+        // the same links Stremio and Nuvio use, read by Vesper itself: no Stremio app needed, so they aren't called
+        // "Stremio add-ons" on screen
+        action("Add-ons", "Stremio-compatible add-ons: the links Stremio and Nuvio use, read by Vesper itself. TV add-ons add channels to Live TV, list add-ons fill the Watchlist shelf. Add them with Phone setup (QR)",
+                this::addonsLabel, this::addonsMenu);
+        // the lists are picked per profile, like under Spotlight & For you: the same row, next to the add-ons
+        action("Lists on the Watchlist shelf", "Up to 3 film or series lists from your add-ons as more sides of the Watchlist shelf. Each profile picks its own; also under Spotlight & For you",
+                this::shelfListsLabel, this::pickShelfLists);
         section("APPS & SERVICES");
         action("Show hidden apps again", () -> hiddenCount() + " hidden", this::unhideAll);
         action("Show hidden services again", () -> hiddenServicesCount() + " hidden", this::unhideAllServices);
@@ -1201,6 +1315,8 @@ public class SettingsActivity extends Activity {
     private void buildLiveTv() {
         section("LIVE TV");
         action("Open TV guide", "Channels and listings from your playlist or Live TV addon", () -> "\u203a", () -> startActivity(new Intent(this, GuideActivity.class)));
+        toggle("Live TV on Home", "Show Live TV in the dock (or the services row in Classic layout). Off, the guide still opens from here",
+                U.P_LIVE_HOME, true);
         // never shows the link itself: playlist links usually contain a login
         final LinearLayout plRow = action("My playlist", playlistHelp(), this::playlistValue, this::playlistMenu);
         refreshers.add(() -> {
@@ -1208,49 +1324,246 @@ public class SettingsActivity extends Activity {
             rowHelp.put(plRow, h);
             if (plRow.hasFocus()) helpText.setText(h);
         });
+        action("TV add-ons", "Channel lists from your add-ons show up in the guide next to your playlist. Add them with Phone setup (QR)",
+                this::tvAddonsLabel, this::addonsMenu);
         action("Install Live TV in Nuvio", "Adds the addon with the TV GUIDE link to the Nuvio profile in use", () -> "\u203a", this::installLiveTv);
+    }
+
+    // ------------------------------------------------------------------ icon packs
+
+    private String iconPackLabel() {
+        if (IconPacks.selected(this).isEmpty()) return "None";
+        String l = IconPacks.selectedLabel(this);
+        return l == null ? "Not installed" : l;
+    }
+
+    private void pickIconPack() {
+        final List<IconPacks.Pack> packs = IconPacks.installed(this);
+        final String cur = IconPacks.selected(this);
+        if (packs.isEmpty() && cur.isEmpty()) {
+            say("No icon pack apps on this TV: install one (they're Android apps), then pick it here", Toast.LENGTH_LONG);
+            return;
+        }
+        String[] opts = new String[packs.size() + 1];
+        int focus = 0;
+        opts[0] = (cur.isEmpty() ? "\u2713  " : "") + "None (the apps' own icons)";
+        for (int i = 0; i < packs.size(); i++) {
+            boolean on = packs.get(i).pkg.equals(cur);
+            if (on) focus = i + 1;
+            opts[i + 1] = (on ? "\u2713  " : "") + packs.get(i).label;
+        }
+        glassMenu.show("Icon pack", opts, focus, which -> {
+            String pkg = which == 0 ? "" : packs.get(which - 1).pkg;
+            if (pkg.equals(cur)) return;
+            IconPacks.select(this, pkg);
+            say(which == 0 ? "Back to the apps' own icons" : packs.get(which - 1).label + ": icons update on Home in a moment",
+                    Toast.LENGTH_SHORT);
+            for (Runnable r : refreshers) r.run();
+        });
+    }
+
+    // ------------------------------------------------------------------ Stremio add-ons
+
+    private String addonsLabel() {
+        List<Addons.Addon> l = Addons.list(this);
+        if (l.isEmpty()) return "None";
+        List<String> names = new ArrayList<>();
+        for (Addons.Addon a : l) names.add(a.name);
+        return TextUtils.join(", ", names);
+    }
+
+    private String tvAddonsLabel() {
+        List<String> names = new ArrayList<>();
+        for (Addons.TvList t : Addons.tvLists(this)) if (!names.contains(t.addonName)) names.add(t.addonName);
+        return names.isEmpty() ? "None" : TextUtils.join(", ", names);
+    }
+
+    private String shelfListsLabel() {
+        int n = Addons.shelfLists(this).size();
+        if (n > 0) return n + " of " + Addons.MAX_SHELF;
+        return Addons.homeLists(this).isEmpty() ? "None" : "Pick \u203a";
+    }
+
+    /** Your add-ons: pick one to reload or remove it, or add one with your phone. */
+    private void addonsMenu() {
+        final List<Addons.Addon> list = Addons.list(this);
+        if (list.isEmpty()) { showPhoneSetup(); return; }
+        final List<String> opts = new ArrayList<>();
+        for (Addons.Addon a : list) opts.add(a.name);
+        if (list.size() < Addons.MAX) opts.add("+ Add one with your phone");
+        glassMenu.show("Add-ons", list.size() + " of " + Addons.MAX + " on this TV  \u00b7  links stay private",
+                opts.toArray(new String[0]), -1, which -> {
+                    if (which >= list.size()) showPhoneSetup();
+                    else addonMenu(list.get(which));
+                });
+    }
+
+    private void addonMenu(final Addons.Addon a) {
+        Stremio.Manifest m = Addons.manifest(this, a);
+        // not in memory yet (a cold start reads it in the background) is something else than not on the TV
+        String use = m != null ? Addons.uses(m) : Addons.warmed(this) ? "Not loaded yet: reload it" : "Still reading it from this TV\u2026";
+        // its film and series lists are picked for the Watchlist shelf right here, not only under Spotlight & For you
+        final boolean lists = m != null && Addons.homeCount(m) > 0;
+        String[] opts = lists ? new String[] {"Pick its lists for the Watchlist shelf", "Reload now", "Remove from this TV"}
+                : new String[] {"Reload now", "Remove from this TV"};
+        final int first = lists ? 1 : 0; // where Reload now is
+        glassMenu.show(a.name, use, opts, first + 1, which -> {
+            if (lists && which == 0) {
+                pickShelfLists(Addons.firstHomeKey(this, a));
+                return;
+            }
+            if (which == first) {
+                reloadAddon(a);
+                return;
+            }
+            glassMenu.confirmDanger("Remove " + a.name + "?", Addons.removeText(m),
+                    "Remove", () -> {
+                        final android.content.Context app = getApplicationContext();
+                        U.IO.execute(() -> {
+                            Addons.remove(app, a.fp); // also clears its saved lists, a few files
+                            U.MAIN.post(() -> {
+                                say(a.name + " was removed", Toast.LENGTH_SHORT);
+                                if (!isFinishing() && !isDestroyed()) for (Runnable r : refreshers) r.run();
+                            });
+                        });
+                    });
+        });
+    }
+
+    private boolean addonReloading;
+
+    private void reloadAddon(final Addons.Addon a) {
+        if (addonReloading) return;
+        addonReloading = true;
+        say("Reloading " + a.name + "\u2026", Toast.LENGTH_SHORT);
+        final android.content.Context app = getApplicationContext();
+        U.IO.execute(() -> {
+            String msg;
+            try {
+                Stremio.Manifest m = Addons.reload(app, a);
+                String use = Addons.uses(m);
+                msg = "Reloaded " + m.name + (use.isEmpty() ? "" : ": " + use);
+            } catch (Stremio.Failure f) {
+                msg = "Couldn't reload " + a.name + ": " + f.getMessage(); // never contains the link
+            }
+            final String text = msg;
+            U.MAIN.post(() -> {
+                addonReloading = false;
+                say(text, Toast.LENGTH_LONG);
+                if (!isFinishing() && !isDestroyed()) for (Runnable r : refreshers) r.run();
+            });
+        });
+    }
+
+    /** Film and series lists of your add-ons: tick up to three as sides of the Watchlist shelf (this profile). */
+    /** The shelf picker waits for the add-ons to be read (a cold start); one press opens it once. */
+    private boolean shelfPickerWaiting;
+
+    private void pickShelfLists() {
+        pickShelfLists(null);
+    }
+
+    /** Opens the picker on every add-on's lists (never on part of them), focused on {@code focusKey} if it's there. */
+    private void pickShelfLists(final String focusKey) {
+        if (!Addons.warmed(this)) {
+            if (shelfPickerWaiting) return;
+            shelfPickerWaiting = true;
+            Addons.warmThen(this, () -> {
+                shelfPickerWaiting = false;
+                if (!isFinishing() && !isDestroyed()) pickShelfLists(focusKey);
+            });
+            return;
+        }
+        final List<Addons.HomeList> all = Addons.homeLists(this);
+        if (all.isEmpty()) {
+            if (!Addons.any(this)) showPhoneSetup();
+            else say("Your add-ons have no film or series lists", Toast.LENGTH_LONG);
+            return;
+        }
+        int focus = 0;
+        for (int i = 0; i < all.size(); i++) if (all.get(i).key.equals(focusKey)) focus = i;
+        showShelfPicker(all, focus);
+    }
+
+    private void showShelfPicker(final List<Addons.HomeList> all, int focus) {
+        // what the picker shows is every add-on's lists as of now (pickShelfLists waits for them all to be read)
+        final int shownRev = Addons.revision(this);
+        final List<String> picked = Addons.parseShelf(prefs.getString(Addons.P_SHELF, ""));
+        // numbered among the picks still there: one of a removed add-on stays saved (it's dropped at the next pick)
+        // but holds no number, so a single tick doesn't read "2"
+        List<String> live = Addons.keepPicked(this, picked);
+        final List<String> numbered = live != null ? live : picked;
+        String[] opts = new String[all.size() + 1];
+        for (int i = 0; i < all.size(); i++) {
+            Addons.HomeList h = all.get(i);
+            int at = numbered.indexOf(h.key);
+            opts[i] = (at >= 0 ? "\u2713 " + (at + 1) + "   " : "") + h.name + "  \u00b7  " + h.addonName;
+        }
+        opts[all.size()] = "Done";
+        glassMenu.show("Lists on the Watchlist shelf", opts, Math.max(0, Math.min(focus, opts.length - 1)), which -> {
+            if (which >= all.size()) return;
+            String k = all.get(which).key;
+            List<String> now = Addons.parseShelf(prefs.getString(Addons.P_SHELF, ""));
+            // a list of a removed add-on doesn't hold a place; one of an add-on not read (yet) does
+            List<String> kept = Addons.revision(this) == shownRev ? Addons.keepPicked(this, now) : null;
+            if (kept == null) {
+                // the add-ons changed while the picker was open (added, reloaded, removed, restored), or aren't all
+                // read: nothing is ticked or dropped; the picker opens again on the lists as they are now
+                say("Your add-ons changed: pick again", Toast.LENGTH_SHORT);
+                pickShelfLists(k);
+                return;
+            }
+            now = kept;
+            if (now.contains(k)) {
+                now.remove(k);
+            } else if (now.size() >= Addons.MAX_SHELF) {
+                say("Up to " + Addons.MAX_SHELF + " lists: untick one first", Toast.LENGTH_SHORT);
+            } else {
+                now.add(k);
+            }
+            Addons.saveShelf(this, now);
+            for (Runnable r : refreshers) r.run();
+            showShelfPicker(all, which); // stays open for the next tick
+        });
     }
 
     private void buildDevice() {
         buildStorageSection();
         section(U.isXgimi() ? "PROJECTOR CHANGES" : "DEVICE CHANGES");
-        action("Home screen", () -> {
-            if (vesperIsHome()) return "Vesper";
-            String pkg = getPackageName();
-            return hasAccessibilityService(currentA11y(), pkg, pkg + ".HomeButtonService") && a11yEnabled()
-                    ? "Vesper (Home button)" : "Google TV";
-        }, () -> {
+        action("Home screen", () -> homeScreenLabel(vesperIsHome(), vesperA11yOn()), () -> {
             final String pkg = getPackageName();
             final String cls = pkg + ".HomeButtonService";
-            if (vesperIsHome()) {
+            if (offersGoBack(vesperIsHome(), vesperA11yOn())) {
+                final String home = googleHomeHere();
+                if (home == null) {
+                    say("This TV has no Google home screen to go back to. Choose another home app in Android's settings.",
+                            Toast.LENGTH_LONG);
+                    return;
+                }
                 confirmRun("Go back to the Google TV home screen?",
                         "Turns Google's home and its recommendations back on and makes it the home screen. "
                                 + "Vesper stays installed: open it from your apps any time to switch back.",
-                        () -> {
-                            String remaining = removeAccessibilityService(currentA11y(), pkg, cls);
-                            String a11yCmd = remaining.isEmpty()
-                                    ? "settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0"
-                                    : "settings put secure enabled_accessibility_services " + shellQuote(remaining);
-                            return "pm enable " + TVLAUNCHER + "; pm enable " + TVREC
-                                    + "; cmd package set-home-activity " + TVLAUNCHER + "/.MainActivity; " + a11yCmd
-                                    + "; am start -a android.intent.action.MAIN -c android.intent.category.HOME";
-                        },
-                        () -> !vesperIsHome() && !hasAccessibilityService(currentA11y(), pkg, cls),
+                        () -> googleHomeCommand(home, !homeTv.homeOn(home), installed(TVREC),
+                                removeAccessibilityService(currentA11y(), pkg, cls))
+                                + "; am start -a android.intent.action.MAIN -c android.intent.category.HOME",
+                        // Home really opens Google's screen now (not Vesper, Android's chooser or a fallback screen),
+                        // and Google's is the home app again
+                        () -> wentBackToGoogle(defaultHomeHere(), home, vesperChosenHome(),
+                                hasAccessibilityService(currentA11y(), pkg, cls)),
                         null);
             } else {
                 confirmRun("Make Vesper your home screen?",
                         "Sets Vesper as your default home and enables the Home-button service. "
                                 + "Google's launcher stays enabled in the background so uninstalling Vesper is always safe.",
                         () -> {
-                            String updated = addAccessibilityService(currentA11y(), pkg, cls);
-                            return "pm enable " + TVLAUNCHER
-                                    + "; cmd package set-home-activity " + pkg + "/.HomeActivity"
-                                    + "; settings put secure enabled_accessibility_services " + shellQuote(updated)
-                                    + "; settings put secure accessibility_enabled 1"
-                                    + "; am start -a android.intent.action.MAIN -c android.intent.category.HOME -p " + pkg;
+                            String home = googleHomeHere();
+                            return makeHomeCommand(pkg, pkgOf(home), Build.VERSION.SDK_INT >= 33,
+                                    addAccessibilityService(currentA11y(), pkg, cls));
                         },
-                        () -> vesperIsHome() && hasAccessibilityService(currentA11y(), pkg, cls) && a11yEnabled(),
-                        null);
+                        () -> madeVesperHome(vesperChosenHome(), vesperA11yOn()),
+                        null,
+                        // which half didn't take, so a report from a TV we don't have says where to look
+                        () -> madeHomeFailure(vesperChosenHome()));
             }
         });
         action("Ad & tracker blocking", () -> dnsOn() ? "On \u00b7 NextDNS" : "Off", () -> {
@@ -1293,18 +1606,20 @@ public class SettingsActivity extends Activity {
                     () -> fast ? !fastAnim() : fastAnim(),
                     null);
         });
-        action("Google TV recommendations", () -> enabled(TVREC) ? "On" : "Off", () -> {
-            final boolean on = enabled(TVREC);
-            confirmRun(on ? "Turn off Google TV recommendations?" : "Turn Google TV recommendations back on?",
-                    "A background service only Google's home screen uses. Off saves memory.",
-                    () -> (on ? "pm disable-user --user 0 " : "pm enable ") + TVREC,
-                    () -> on ? !enabled(TVREC) : enabled(TVREC),
-                    null);
-        });
+        if (installed(TVREC)) { // Android TV's; Google TV doesn't have it, so the switch could only ever fail there
+            action("Google TV recommendations", () -> enabled(TVREC) ? "On" : "Off", () -> {
+                final boolean on = enabled(TVREC);
+                confirmRun(on ? "Turn off Google TV recommendations?" : "Turn Google TV recommendations back on?",
+                        "A background service only Google's home screen uses. Off saves memory.",
+                        () -> (on ? "pm disable-user --user 0 " : "pm enable ") + TVREC,
+                        () -> on ? !enabled(TVREC) : enabled(TVREC),
+                        null);
+            });
+        }
 
         section("GENERAL");
         action("Default home app (no PC)", "Use Android's built-in chooser so your TV boots into Vesper without Network debugging",
-                () -> vesperIsHome() ? "Vesper" : "Set \u203a", this::requestDefaultHomeRole);
+                () -> vesperChosenHome() ? "Vesper" : "Set \u203a", this::requestDefaultHomeRole);
         action("Home button (Accessibility)", "Turn on Vesper Home button under Accessibility so the remote Home button opens Vesper (no PC needed)",
                 () -> vesperA11yOn() ? "On" : "Open \u203a", this::openGuidedAccessibility);
         choice("Ambient mode after", "Set to Never to let your Shield launch Aerial Views directly", U.P_AMBIENT_MIN, 0,
@@ -1368,6 +1683,8 @@ public class SettingsActivity extends Activity {
 
         section("UPDATES & ABOUT");
         toggle("Check for updates", "Quietly check GitHub once a day for new Vesper versions", U.P_AUTO_UPD_CHECK, true);
+        action("What\u2019s new", "The highlights of Vesper " + WhatsNew.RELEASE + ", as Home shows them once after an update",
+                () -> "v" + WhatsNew.RELEASE + "  \u203a", this::showWhatsNew);
         // TMDB's API terms ask every app that uses it to show this notice (in the row's help).
         final LinearLayout aboutRow = action("About & updates", aboutSubtitle(), this::aboutValue, this::onAboutClick);
         refreshers.add(() -> {
@@ -1384,7 +1701,7 @@ public class SettingsActivity extends Activity {
     private int setupDoneCount() {
         int n = 0;
         if (!TextUtils.isEmpty(prefs.getString("tmdb_key", ""))) n++;
-        if (vesperIsHome()) n++;
+        if (vesperChosenHome()) n++;
         if (vesperA11yOn()) n++;
         // The permission itself, like the checklist row: the connection check runs in the background, so counting
         // connectionReady made Settings open on the checklist (and show it in the rail) before the check came back.
@@ -1397,7 +1714,7 @@ public class SettingsActivity extends Activity {
         action("1. TMDB API key", "Scan a QR code on your phone to paste either your TMDB API Key or Read Access Token",
                 () -> !TextUtils.isEmpty(prefs.getString("tmdb_key", "")) ? "\u2713 Saved" : "Scan QR \u203a", this::showPhoneSetup);
         action("2. Default home app", "Let Android boot straight into Vesper (no computer or debugging needed)",
-                () -> vesperIsHome() ? "\u2713 Vesper" : "Set default \u203a", this::requestDefaultHomeRole);
+                () -> vesperChosenHome() ? "\u2713 Vesper" : "Set default \u203a", this::requestDefaultHomeRole);
         action("3. Home button (Accessibility)", "Makes the remote's Home button always open Vesper while keeping double-press and hold",
                 () -> vesperA11yOn() ? "\u2713 On" : "Turn on \u203a", this::openGuidedAccessibility);
         action("4. Continue watching access", "Lets Vesper show what you're watching in Nuvio, Jellyfin apps and other TV apps that share it",
@@ -1408,8 +1725,14 @@ public class SettingsActivity extends Activity {
     }
 
     private void openGuidedAccessibility() {
+        // Android 13+: installed outside the Play Store, the switch is a "restricted setting" (greyed out, or it
+        // turns straight back off), and Google TV's App info has no way to allow it. Local ADB can (makeHomeCommand).
+        String restricted = Build.VERSION.SDK_INT >= 33
+                ? "\n\nIf Android turns it straight back off or calls it a restricted setting: Device & storage \u2192 Home screen switches it on for you over Network debugging."
+                : "";
         glassMenu.confirm("Enable the Home button",
-                "In the next screen, find \"Vesper Home button\" and switch it on. Android shows a standard warning about full control \u2014 Vesper only watches for the Home key and never reads your screen.",
+                "In the next screen, find \"Vesper Home button\" and switch it on. Android shows a standard warning about full control \u2014 Vesper only watches for the Home key and never reads your screen."
+                        + restricted,
                 "Open Accessibility", () -> {
                     if (!Apps.start(this, new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))) {
                         Apps.start(this, new Intent(Settings.ACTION_SETTINGS));
@@ -1444,16 +1767,11 @@ public class SettingsActivity extends Activity {
                 "Restore & uninstall", () -> {
                     say("Restoring Google TV home\u2026", Toast.LENGTH_SHORT);
                     U.ADB.execute(() -> {
-                        String remaining = removeAccessibilityService(currentA11y(), pkg, cls);
-                        String a11yCmd = remaining.isEmpty()
-                                ? "settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0"
-                                : "settings put secure enabled_accessibility_services " + shellQuote(remaining);
-                        String cmd = "pm enable " + TVLAUNCHER + "; pm enable " + TVREC
-                                + "; cmd package set-home-activity " + TVLAUNCHER + "/.MainActivity; " + a11yCmd;
-                        AdbLocal.exec(getApplicationContext(), cmd);
+                        // uninstall only once Home opens Google's home screen: removing Vesper must leave a working one
+                        final String why = restoreGoogleHome(homeTv, pkg, cls);
                         U.MAIN.post(() -> {
-                            if (!enabled(TVLAUNCHER)) {
-                                say("Turn on Network debugging (or run uninstall-vesper script) first so Google's launcher can be re-enabled before uninstalling.", Toast.LENGTH_LONG);
+                            if (why != null) {
+                                say(why, Toast.LENGTH_LONG);
                                 return;
                             }
                             Intent del = new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + pkg));
@@ -1976,7 +2294,7 @@ public class SettingsActivity extends Activity {
 
         TextView title = V.text(this, "Phone setup (QR)", 15f, 700, V.TEXT);
         card.addView(title, U.llp(U.WRAP, U.WRAP, 0, 0, 0, 4));
-        TextView sub = V.text(this, "Scan with your phone camera (same Wi-Fi) to paste your TMDB key, set weather city, or upload custom app icons",
+        TextView sub = V.text(this, "Scan with your phone camera (same Wi-Fi) to paste your TMDB key, set weather city, paste add-on links, or upload wallpapers and app icons",
                 10.5f, 400, U.alpha(V.TEXT, 0.75f));
         sub.setGravity(Gravity.CENTER);
         card.addView(sub, U.llp(U.MATCH, U.WRAP, 0, 0, 0, 14));
@@ -2379,6 +2697,11 @@ public class SettingsActivity extends Activity {
 
     interface On { boolean get(); }
 
+    /** Read the live accent on each refresh: Home can update it while Settings stays open. */
+    private int switchFill() {
+        return V.switchOn(prefs.getBoolean("art_colours", true) ? V.cinemaAccent() : V.themeAccent, V.themeAccent);
+    }
+
     /** A row with an on/off switch. The switch shows isOn; pressing OK runs onClick, which changes it. */
     private View switchRow(String title, String subtitle, final On isOn, final Runnable onClick) {
         final LinearLayout row = rowBase(title, subtitle);
@@ -2390,8 +2713,12 @@ public class SettingsActivity extends Activity {
         row.addView(track, U.llp(U.s(44), U.s(24), 16, 0, 0, 0));
         final Runnable refresh = () -> {
             boolean on = isOn.get();
-            sw.setBackground(U.round(on ? accent : 0x38FFFFFF, 12));
-            knob.setBackground(U.round(0xFFFFFFFF, 9));
+            // On: filled with a clear colour (see V.switchOn), a dark knob on the right. Off: an empty outline and a
+            // dim knob on the left. So it reads from across the room by colour, fill and knob alike.
+            android.graphics.drawable.GradientDrawable t = U.round(on ? switchFill() : 0x14FFFFFF, 12);
+            if (!on) t.setStroke(Math.max(1, U.s(1.5f)), 0x73FFFFFF);
+            sw.setBackground(t);
+            knob.setBackground(U.round(on ? V.INK : 0xA6FFFFFF, 9));
             knob.animate().translationX(on ? U.f(20) : 0).setDuration(150).start();
         };
         refreshers.add(refresh);
@@ -2412,6 +2739,203 @@ public class SettingsActivity extends Activity {
     private volatile long afterRemaining;
 
     private static final String TVLAUNCHER = "com.google.android.tvlauncher", TVREC = "com.google.android.tvrecommendations";
+    /** Google TV's own home screen (Chromecast with Google TV, onn., Google TV Streamer...); Android TV's is TVLAUNCHER. */
+    static final String LAUNCHERX = "com.google.android.apps.tv.launcherx";
+    /** Google's home screens, Android TV's first, each with the screen it opens for Home when Android lists none. */
+    private static final String[][] GOOGLE_HOMES = {
+            {TVLAUNCHER, TVLAUNCHER + "/.MainActivity"},
+            {LAUNCHERX, LAUNCHERX + "/.home.HomeActivity"},
+    };
+
+    /**
+     * Google's own home screen on this TV as "package/.Activity" for set-home-activity: Android TV's or Google
+     * TV's, whichever is installed, with the HOME screen Android lists for it (else its usual one). Null when the
+     * TV has neither: "pm enable" of a package a TV doesn't have fails with "Unknown package".
+     * {@code installed}: packages on this TV; {@code homes}: its HOME screens as "package/activity".
+     */
+    static String googleHome(java.util.Collection<String> installed, List<String> homes) {
+        for (String[] g : GOOGLE_HOMES) {
+            if (installed == null || !installed.contains(g[0])) continue;
+            if (homes != null) {
+                for (String h : homes) {
+                    if (h != null && h.startsWith(g[0] + "/")) return shortComponent(h);
+                }
+            }
+            return g[1];
+        }
+        return null;
+    }
+
+    /** "pkg/pkg.Cls" as "pkg/.Cls", the form the rest of these commands use; anything else as it is. */
+    static String shortComponent(String component) {
+        int slash = component.indexOf('/');
+        if (slash <= 0) return component;
+        String pkg = component.substring(0, slash), cls = component.substring(slash + 1);
+        return cls.startsWith(pkg + ".") ? pkg + "/" + cls.substring(pkg.length()) : component;
+    }
+
+    /**
+     * "Make Vesper your home screen" over local ADB. {@code googleHomePkg}: the TV's own home screen, kept switched
+     * on so uninstalling Vesper is always safe (null: it has none). {@code restrictedSettings}: Android 13+, where
+     * the accessibility service of an app installed outside the Play Store is a "restricted setting" that Android
+     * keeps off, and Google TV's Settings have no way to allow it: the app op allows it.
+     */
+    static String makeHomeCommand(String pkg, String googleHomePkg, boolean restrictedSettings, String a11yServices) {
+        StringBuilder c = new StringBuilder();
+        if (googleHomePkg != null) c.append("pm enable ").append(googleHomePkg).append("; ");
+        c.append("cmd package set-home-activity ").append(pkg).append("/.HomeActivity");
+        if (restrictedSettings) c.append("; appops set ").append(pkg).append(" ACCESS_RESTRICTED_SETTINGS allow");
+        c.append("; settings put secure enabled_accessibility_services ").append(shellQuote(a11yServices));
+        c.append("; settings put secure accessibility_enabled 1");
+        c.append("; am start -a android.intent.action.MAIN -c android.intent.category.HOME -p ").append(pkg);
+        return c.toString();
+    }
+
+    /**
+     * Back to Google's home screen ({@code googleHome}, "package/.Activity"): switched on, with its recommendations
+     * where the TV has them, made the home screen, and Vesper's Home-button service taken out of
+     * {@code a11yRemaining} (the other accessibility services, kept). {@code enableHome}: its HOME screen itself is
+     * switched off, which switching the package on doesn't undo.
+     */
+    static String googleHomeCommand(String googleHome, boolean enableHome, boolean recommendations, String a11yRemaining) {
+        String homePkg = pkgOf(googleHome);
+        return "pm enable " + homePkg + (enableHome ? "; pm enable " + googleHome : "")
+                + (recommendations ? "; pm enable " + TVREC : "")
+                + "; cmd package set-home-activity " + googleHome + "; "
+                + (a11yRemaining.isEmpty()
+                        ? "settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0"
+                        : "settings put secure enabled_accessibility_services " + shellQuote(a11yRemaining));
+    }
+
+    /** Package of a "package/activity" component; null for null or no package. */
+    static String pkgOf(String component) {
+        int slash = component == null ? -1 : component.indexOf('/');
+        return slash > 0 ? component.substring(0, slash) : null;
+    }
+
+    /** {@code component} ("package/.Activity") is among {@code homes} (HOME screens as "package/activity"). */
+    static boolean homeListed(String component, List<String> homes) {
+        if (component == null || homes == null) return false;
+        for (String h : homes) if (h != null && component.equals(shortComponent(h))) return true;
+        return false;
+    }
+
+    /**
+     * Google's home screen is the TV's working Home again: the screen Android opens for Home ({@code defaultHome})
+     * belongs to it. Vesper still being Home, Android's chooser ("android/...ResolverActivity"), a Settings fallback
+     * screen or none don't count, and neither does its package merely being switched on: its HOME screen can still
+     * be off, and then Android can't make it the default.
+     */
+    static boolean googleHomeRestored(String defaultHome, String googleHome) {
+        String google = pkgOf(googleHome);
+        return google != null && google.equals(pkgOf(defaultHome));
+    }
+
+    /** What putting Google's home screen back needs from the TV: this activity on a TV, a double in host checks. */
+    interface HomeTv {
+        /** {@link #googleHome} for this TV ("package/.Activity"), or null when it has neither. */
+        String googleHome();
+        /** Android offers this HOME screen now: its package and the screen itself are switched on. */
+        boolean homeOn(String component);
+        /** Android TV's recommendations service is installed. */
+        boolean recommendations();
+        /** The enabled accessibility services, as Android keeps them. */
+        String a11yServices();
+        /** Runs a shell command over local ADB; null when that isn't possible (Network debugging off). */
+        String run(String command);
+        /** The screen Android opens for Home now, as "package/activity" (null: none). */
+        String defaultHome();
+        /** A moment for Android to settle before looking again (called on a worker thread). */
+        void settle();
+    }
+
+    static final String NO_GOOGLE_HOME = "This TV has no Google home screen for Vesper to put back. "
+            + "Choose another home app in Android's settings first, then uninstall Vesper from its apps.";
+    static final String RESTORE_NEEDS_ADB = "Turn on Network debugging (or run the uninstall-vesper script) first, "
+            + "so Google's home screen can be put back before Vesper is uninstalled.";
+    static final String RESTORE_FAILED = "Google's home screen didn't come back, so Vesper stays installed: your TV "
+            + "needs a working home screen. Try again, or run the uninstall-vesper script from a computer.";
+
+    /**
+     * Puts Google's home screen back (its package, its HOME screen when that's switched off, made the default) and
+     * takes Vesper's Home-button service out, keeping the other accessibility services. Then looks at what Home
+     * opens: null when it's Google's home screen ({@link #googleHomeRestored}), else what to tell the viewer, and
+     * Vesper must not be uninstalled. On a worker thread.
+     */
+    static String restoreGoogleHome(HomeTv tv, String pkg, String cls) {
+        String home = tv.googleHome();
+        if (home == null) return NO_GOOGLE_HOME; // nothing to put back: no command, nothing changed
+        String out = tv.run(googleHomeCommand(home, !tv.homeOn(home), tv.recommendations(),
+                removeAccessibilityService(tv.a11yServices(), pkg, cls)));
+        boolean back = googleHomeRestored(tv.defaultHome(), home);
+        if (!back && out != null) {
+            tv.settle();
+            back = googleHomeRestored(tv.defaultHome(), home);
+        }
+        if (back) return null; // also when it was already back and local ADB is off
+        return out == null ? RESTORE_NEEDS_ADB : RESTORE_FAILED;
+    }
+
+    /** This TV, for {@link #restoreGoogleHome}. */
+    private final HomeTv homeTv = new HomeTv() {
+        @Override public String googleHome() { return googleHomeHere(); }
+        @Override public boolean homeOn(String component) { return homeListed(component, homeScreens(0)); }
+        @Override public boolean recommendations() { return installed(TVREC); }
+        @Override public String a11yServices() { return currentA11y(); }
+        @Override public String run(String command) { return AdbLocal.exec(getApplicationContext(), command); }
+        @Override public String defaultHome() { return defaultHomeHere(); }
+        @Override public void settle() {
+            try {
+                Thread.sleep(150);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    };
+
+    /** Installed on this TV, switched on or not. */
+    private boolean installed(String pkg) {
+        try {
+            getPackageManager().getApplicationEnabledSetting(pkg);
+            return true;
+        } catch (Throwable notInstalled) {
+            return false;
+        }
+    }
+
+    /** {@link #googleHome} for this TV. */
+    private String googleHomeHere() {
+        List<String> have = new ArrayList<>();
+        for (String[] g : GOOGLE_HOMES) if (installed(g[0])) have.add(g[0]);
+        // switched-off screens too: the one to put back may be off (googleHome falls back to the usual one)
+        return googleHome(have, homeScreens(PackageManager.MATCH_DISABLED_COMPONENTS));
+    }
+
+    /** This TV's HOME screens as "package/activity"; {@code flags} 0: only those Android can open now. */
+    private List<String> homeScreens(int flags) {
+        List<String> homes = new ArrayList<>();
+        try {
+            Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+            for (android.content.pm.ResolveInfo r : getPackageManager().queryIntentActivities(home, flags)) {
+                if (r.activityInfo != null) homes.add(r.activityInfo.packageName + "/" + r.activityInfo.name);
+            }
+        } catch (Throwable ignored) {
+            // none known
+        }
+        return homes;
+    }
+
+    /** The screen Android opens for Home now, as "package/.Activity" (its chooser when there's no default). */
+    private String defaultHomeHere() {
+        try {
+            Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+            android.content.pm.ResolveInfo r = getPackageManager().resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY);
+            return r == null || r.activityInfo == null ? null
+                    : shortComponent(r.activityInfo.packageName + "/" + r.activityInfo.name);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
 
     private boolean dnsOn() {
         return "hostname".equals(Settings.Global.getString(getContentResolver(), "private_dns_mode"));
@@ -2434,10 +2958,66 @@ public class SettingsActivity extends Activity {
         }
     }
 
+    /** Android opens Vesper for Home itself. See {@link #vesperChosenHome}: not the same on every TV. */
     private boolean vesperIsHome() {
         Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
         android.content.pm.ResolveInfo r = getPackageManager().resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY);
         return r != null && r.activityInfo != null && getPackageName().equals(r.activityInfo.packageName);
+    }
+
+    /**
+     * Android has Vesper down as the home app: it opens Vesper for Home, or Vesper holds the HOME role (Android 10+) or
+     * is the preferred home (8 and 9). Where the TV's own launcher declares a higher priority for Home (the Shield's
+     * does), Android keeps opening that one whatever is chosen, so {@link #vesperIsHome} stays false there and
+     * Vesper's Home button (Accessibility) catches the press instead.
+     */
+    private boolean vesperChosenHome() {
+        if (vesperIsHome()) return true;
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                RoleManager rm = (RoleManager) getSystemService(ROLE_SERVICE);
+                return rm != null && rm.isRoleHeld(RoleManager.ROLE_HOME);
+            }
+            List<android.content.IntentFilter> filters = new ArrayList<>();
+            getPackageManager().getPreferredActivities(filters, new ArrayList<>(), getPackageName());
+            for (android.content.IntentFilter f : filters) if (f.hasCategory(Intent.CATEGORY_HOME)) return true;
+        } catch (Throwable ignored) {
+            // not known: only what Android opens for Home, as before
+        }
+        return false;
+    }
+
+    /** The Home screen row: where the remote's Home button goes. */
+    static String homeScreenLabel(boolean opensVesper, boolean homeButton) {
+        return opensVesper ? "Vesper" : homeButton ? "Vesper (Home button)" : "Google TV";
+    }
+
+    /**
+     * The Home screen row offers "Go back to the Google TV home screen" whenever Home brings up Vesper, as its label
+     * says, else "Make Vesper your home screen". Not only when Android itself opens Vesper for Home: on a TV whose
+     * launcher has a higher priority (the Shield) that never happens, and the row only ever offered "Make".
+     */
+    static boolean offersGoBack(boolean opensVesper, boolean homeButton) {
+        return opensVesper || homeButton;
+    }
+
+    /** "Make Vesper your home screen" took: Android has Vesper down as the home app and its Home button is on. */
+    static boolean madeVesperHome(boolean chosenHome, boolean homeButton) {
+        return chosenHome && homeButton;
+    }
+
+    /** Which half of "Make Vesper your home screen" didn't take, so a report from a TV we don't have says where to look. */
+    static String madeHomeFailure(boolean chosenHome) {
+        return !chosenHome ? "Android didn't make Vesper the home app on this device"
+                : "Vesper is the home app now, but Android kept its Home button (Accessibility) off";
+    }
+
+    /**
+     * "Go back to the Google TV home screen" took: Home opens Google's ({@link #googleHomeRestored}), Vesper isn't the
+     * home app any more, and its Home button service is out of the list.
+     */
+    static boolean wentBackToGoogle(String defaultHome, String googleHome, boolean chosenHome, boolean serviceListed) {
+        return googleHomeRestored(defaultHome, googleHome) && !chosenHome && !serviceListed;
     }
 
     private String currentA11y() {
@@ -2504,6 +3084,12 @@ public class SettingsActivity extends Activity {
 
     /** Asks first via Liquid Glass modal, runs the command through local ADB, and verifies the resulting state before reporting success. */
     private void confirmRun(String title, String message, final Cmd cmdSupplier, final On verified, final Runnable onDone) {
+        confirmRun(title, message, cmdSupplier, verified, onDone, null);
+    }
+
+    /** {@code whyFailed}: what to say when the change didn't take (null: that it couldn't be applied). */
+    private void confirmRun(String title, String message, final Cmd cmdSupplier, final On verified, final Runnable onDone,
+                            final Text whyFailed) {
         glassMenu.confirm(title, message, "Yes, apply", () -> {
             say("Working\u2026", Toast.LENGTH_SHORT);
             U.ADB.execute(() -> {
@@ -2535,7 +3121,8 @@ public class SettingsActivity extends Activity {
                                     () -> Apps.start(SettingsActivity.this, new Intent(Settings.ACTION_SETTINGS)));
                         }
                     } else if (!succeeded) {
-                        say("Couldn't apply that change on this device", Toast.LENGTH_LONG);
+                        CharSequence why = whyFailed == null ? null : whyFailed.get();
+                        say(why != null ? why.toString() : "Couldn't apply that change on this device", Toast.LENGTH_LONG);
                     } else {
                         if (onDone != null) onDone.run(); // gives its own feedback
                         else say("Done", Toast.LENGTH_SHORT);
@@ -2586,7 +3173,7 @@ public class SettingsActivity extends Activity {
         U.IO.execute(() -> {
             final Nuvio.Result result = Nuvio.load(getApplicationContext(), fillOthers);
             for (Nuvio.Item it : result.continueWatching) {
-                if (it.durationMs > 60_000L && it.positionMs > 0 && it.durationMs > it.positionMs) {
+                if (it.minutesKnown() && it.durationMs > 60_000L && it.positionMs > 0 && it.durationMs > it.positionMs) {
                     afterRemaining = it.durationMs - it.positionMs;
                     afterTitle = it.title;
                     break;

@@ -24,6 +24,15 @@ import java.util.Set;
 final class Nuvio {
     private static final String TAG = "VesperNuvio";
 
+    /**
+     * The duration Nuvio TV (since August 2026, so its forks too, Arc among them) writes on a home-screen row when
+     * only the share watched is known, as with progress synced from a tracking service: the position is then that
+     * share of 100,000 ms. Nothing on the row says so, and a video that really is 100 seconds long reads the same,
+     * so from those apps this exact length is taken as "only the share known" (see {@link Resume#shareOnly}): the
+     * bar and "40% watched", no minutes. From any other app it's a real 100 seconds.
+     */
+    static final long PERCENT_ONLY_MS = 100_000L;
+
     static final class Item {
         String pkg, title, origTitle, episode, desc, longDesc, poster, thumb, logo, intentUri, channel;
         String genre, rating, year, contentRating;
@@ -39,6 +48,8 @@ final class Nuvio {
         boolean mixedIn;       // a For you pick woven into the spotlight (HomeActivity.mixForYouIntoTrend)
         long matchId;          // TMDB id found by title
         String matchType;      // "movie" or "tv"
+        boolean addonArt;      // its pictures came from an add-on or another app, so their links may hold a key: see Watchlist.save
+        boolean shareOnly;     // only the share watched is known, not minutes: see Resume.shareOnly (set by read)
 
         String art() { return !TextUtils.isEmpty(poster) ? poster : thumb; }
 
@@ -50,7 +61,7 @@ final class Nuvio {
             List<String> parts = new ArrayList<>();
             if (!TextUtils.isEmpty(year)) parts.add(year);
             if (!TextUtils.isEmpty(genre)) parts.add(genre);
-            if (durationMs > 60000) parts.add(duration(durationMs));
+            if (minutesKnown() && durationMs > 60000) parts.add(duration(durationMs));
             else if (!TextUtils.isEmpty(runtime)) parts.add(runtime);
             if (!TextUtils.isEmpty(contentRating)) parts.add(contentRating);
             if (!TextUtils.isEmpty(rating)) parts.add(rating);
@@ -60,6 +71,39 @@ final class Nuvio {
         float progress() {
             if (durationMs <= 0 || positionMs <= 0) return 0f;
             return Math.min(1f, positionMs / (float) durationMs);
+        }
+
+        /** Whether its length is known in minutes: not when it's unknown, or only the share watched is ({@link #shareOnly}). */
+        boolean minutesKnown() {
+            return durationMs > 0 && !shareOnly;
+        }
+
+        /** What's left of it, when that's known in minutes; else 0 (so it adds nothing to a total). */
+        long leftMs() {
+            return minutesKnown() ? Math.max(0, durationMs - positionMs) : 0;
+        }
+
+        /** "1h 25m left", or "Under 1m left" near the end of a short video; only when minutes are known. */
+        String leftLine() {
+            long left = leftMs();
+            return left < 60_000 ? "Under 1m left" : duration(left) + " left";
+        }
+
+        /**
+         * Found on TMDB as {@code id}, a series or a film. Its kind goes with that id, also when its row called it the
+         * other kind (a TV film a row calls a series, say): Details, a Watchlist save and For you look it up by both.
+         */
+        void matched(long id, boolean series) {
+            matchId = id;
+            matchType = series ? "tv" : "movie";
+            type = series ? "series" : "movie";
+        }
+
+        /** "40% watched" when only the share watched is known ({@link #shareOnly}); else null. */
+        String percentLine() {
+            if (!shareOnly) return null;
+            int pct = Math.round(progress() * 100);
+            return pct > 0 ? Math.min(pct, 99) + "% watched" : null;
         }
     }
 
@@ -77,6 +121,31 @@ final class Nuvio {
 
         private Resume() {}
 
+        /**
+         * The row's type as it's meant: Nuvio marks an episode that's up next (not started: no position and no
+         * length) CONTINUE, as it does one half watched.
+         */
+        static int typeOf(int type, boolean episode, long positionMs, long durationMs) {
+            return type == CONTINUE && episode && positionMs <= 0 && durationMs <= 0 ? NEXT : type;
+        }
+
+        /**
+         * Whether a row knows only the share watched (see {@link #PERCENT_ONLY_MS}): it says exactly 100,000 ms and
+         * was published by a Nuvio TV build ({@code fromNuvio}: the app the TV provider names as the row's owner, not
+         * the player picked in Settings). Its position is then that share, not a time to resume at; the title still
+         * opens through its own link as it would.
+         */
+        static boolean shareOnly(boolean fromNuvio, long durationMs) {
+            return fromNuvio && durationMs == PERCENT_ONLY_MS;
+        }
+
+        /** What the Home hero says above a Continue watching title. */
+        static String heroLabel(int type) {
+            if (type == NEXT) return "Next episode";
+            if (type == NEW) return "New episode";
+            return "Continue watching";
+        }
+
         static String label(int type, long positionMs, String appLabel) {
             if (positionMs > 0 || type == CONTINUE) return "Continue watching";
             if (type == NEXT) return "Play next episode";
@@ -92,6 +161,33 @@ final class Nuvio {
         static boolean mayUsePlayerLink(String pkg, boolean pkgIsNuvio, boolean pkgIsStremio) {
             return pkg == null || pkg.isEmpty() || pkgIsNuvio || pkgIsStremio;
         }
+
+        /**
+         * The exact title a Nuvio row names in its link (the contentId and contentType it opens Nuvio's page with),
+         * so it isn't searched for by name on TMDB, which can pick a namesake: an IMDb id (an episode's is its
+         * series'), or a TMDB id with its kind. The kind comes from contentType, else the row's program type. A
+         * TMDB id whose kind isn't known is left out (a film's and a series' ids are counted apart). Plain Java.
+         */
+        static void exactIds(Item it, String contentId, String contentType, int programType) {
+            String kind = "movie".equals(contentType) ? "movie"
+                    : "series".equals(contentType) || "tv".equals(contentType) ? "series"
+                    : programType == PROGRAM_MOVIE ? "movie"
+                    : programType == PROGRAM_SERIES || programType == PROGRAM_SEASON || programType == PROGRAM_EPISODE ? "series"
+                    : null;
+            if (kind != null) it.type = kind;
+            if (contentId == null) return;
+            String id = contentId.trim();
+            String imdb = Addons.imdbOf(id);
+            if (imdb != null) {
+                it.imdbId = imdb;
+            } else if (id.startsWith("tmdb:") && kind != null) {
+                long tmdb = Addons.tmdbOf(id);
+                if (tmdb > 0) it.matched(tmdb, "series".equals(kind));
+            }
+        }
+
+        /** TvContract's program types (WatchNextPrograms.TYPE_*), as plain numbers for the host checks. */
+        static final int PROGRAM_MOVIE = 0, PROGRAM_SERIES = 1, PROGRAM_SEASON = 2, PROGRAM_EPISODE = 3;
     }
 
     private Nuvio() {}
@@ -209,8 +305,26 @@ final class Nuvio {
         it.thumb = get(c, "thumbnail_uri");
         it.logo = get(c, "logo_uri");
         it.intentUri = get(c, "intent_uri");
+        // Another app's pictures: their links can hold a key (a rating poster's, a media server's), so a Watchlist
+        // save keeps only public picture hosts and takes TMDB's pictures for the rest (see Watchlist.save)
+        it.addonArt = true;
         it.durationMs = getLong(c, "duration_millis");
         it.positionMs = getLong(c, "last_playback_position_millis");
+        // package_name is filled in by the TV provider with the app that published the row (apps can't set it)
+        it.shareOnly = Resume.shareOnly(U.isNuvioPkg(it.pkg), it.durationMs);
+        int programType = getInt(c, "type", -1);
+        if (watchNext) {
+            boolean episode = (!TextUtils.isEmpty(sn) && !TextUtils.isEmpty(en)) || programType == Resume.PROGRAM_EPISODE;
+            it.watchNextType = Resume.typeOf(it.watchNextType, episode, it.positionMs, it.durationMs);
+        }
+        if (U.isNuvioPkg(it.pkg) && it.intentUri != null && it.intentUri.startsWith("intent:")) {
+            try {
+                Intent i = Intent.parseUri(it.intentUri, Intent.URI_INTENT_SCHEME);
+                Resume.exactIds(it, i.getStringExtra("contentId"), i.getStringExtra("contentType"), programType);
+            } catch (Throwable ignored) {
+                // no ids: found by name, as other apps' titles are
+            }
+        }
         String rd = get(c, "release_date");
         if (rd != null && rd.length() >= 4) it.year = rd.substring(0, 4);
         String g = get(c, "canonical_genre");

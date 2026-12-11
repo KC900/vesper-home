@@ -289,10 +289,17 @@ final class DetailsSheet {
 
         final TextView[] saveRef = new TextView[1];
         saveBtn = pill(false, -1, "+ Watchlist", saveRef, v -> {
-            if (current != null && current.item != null) {
-                boolean saved = Watchlist.toggle(act, current.item);
-                updateSaveLabel(saved);
-            }
+            if (current == null || current.item == null) return;
+            final Nuvio.Item it = current.item;
+            Watchlist.State s = Watchlist.state(act, it, null);
+            if (s == Watchlist.State.SAVING || s == Watchlist.State.REMOVING) return; // the label says so until it's done
+            // saved (a title from an add-on list is looked up on TMDB first, for its id and pictures) or removed off
+            // the main thread: "Saving…" or "Removing…" until it's written; whatever comes of it (or nothing: another
+            // profile is on), the label then shows what the Watchlist holds, for the title on screen by then
+            // (showSaveState waits for the end).
+            if (s == Watchlist.State.SAVED) Watchlist.remove(act, it, null);
+            else Watchlist.add(act, it, null);
+            showSaveState(it);
         });
         saveBtnText = saveRef[0];
         actionsRow.addView(saveBtn, lp(U.WRAP, V.dp(34), 10, 0, 0, 0));
@@ -303,6 +310,9 @@ final class DetailsSheet {
         actionsRow.addView(closeBtn, lp(U.WRAP, V.dp(34), 10, 0, 0, 0));
         titlePage.addView(actionsRow, lp(U.MATCH, U.WRAP, 0, 13, 0, 0));
 
+        // The card keeps one height (it doesn't jump when cast and similar titles arrive); room a short title
+        // doesn't use goes here, so Top Cast and More Like This sit at the bottom instead of over an empty band.
+        titlePage.addView(new View(a), new LinearLayout.LayoutParams(U.MATCH, 0, 1f));
         View div = new View(a);
         div.setBackgroundColor(0x22FFFFFF);
         titlePage.addView(div, lp(U.MATCH, Math.max(1, V.dp(1)), 0, 14, 0, 12));
@@ -402,6 +412,7 @@ final class DetailsSheet {
         ((LinearLayout.LayoutParams) pInfo.getLayoutParams()).weight = 1f;
         personPage.addView(pTop, new LinearLayout.LayoutParams(U.MATCH, U.WRAP));
 
+        personPage.addView(new View(a), new LinearLayout.LayoutParams(U.MATCH, 0, 1f)); // as on a title: rows at the bottom
         View pDiv = new View(a);
         pDiv.setBackgroundColor(0x22FFFFFF);
         personPage.addView(pDiv, lp(U.MATCH, Math.max(1, V.dp(1)), 0, 12, 0, 10));
@@ -585,8 +596,19 @@ final class DetailsSheet {
         bindNode(node);
     }
 
-    private void updateSaveLabel(boolean saved) {
-        if (saveBtnText != null) saveBtnText.setText(saved ? "\u2713 Saved" : "+ Watchlist");
+    /**
+     * The Save button as the Watchlist is: "Saving…" or "Removing…" while that's under way on this profile (it says
+     * "Saved" only once it's written), then saved or not. A change under way when the title is shown tells the label
+     * its end.
+     */
+    private void showSaveState(Nuvio.Item it) {
+        if (saveBtnText == null || it == null) return;
+        saveBtnText.setText(Watchlist.saveLabel(Watchlist.state(act, it, r -> showSavedState())));
+    }
+
+    /** The label for the title on screen now (a save ended; the sheet may show another title by then, or be shut). */
+    private void showSavedState() {
+        if (open && current != null && !current.isPerson() && current.item != null) showSaveState(current.item);
     }
 
     private void navigateTo(NavNode next) {
@@ -659,8 +681,19 @@ final class DetailsSheet {
 
     private String backLabel() {
         if (history.isEmpty()) return "Close";
-        String prev = history.peek().label();
+        NavNode prev = history.peek();
+        return backTo(prev.label(), prev.item != null ? prev.item.year : null, current != null ? current.label() : null);
+    }
+
+    /**
+     * "‹ Back to <previous>", cut to 18 characters. A previous title with the same name as the one on screen (a
+     * remake under More like this) gets its year, so the button doesn't read "Back to" the page you're on.
+     */
+    static String backTo(String prev, String prevYear, String now) {
+        if (prev == null) prev = "";
+        boolean same = now != null && prev.trim().equalsIgnoreCase(now.trim());
         if (prev.length() > 18) prev = prev.substring(0, 17) + "\u2026";
+        if (same && prevYear != null && !prevYear.isEmpty()) prev += " (" + prevYear + ")";
         return "\u2039 Back to " + prev;
     }
 
@@ -743,7 +776,7 @@ final class DetailsSheet {
         playBtnText.setText(Nuvio.Resume.useOwnLink(it.watchNext, it.positionMs, it.intentUri)
                 ? Nuvio.Resume.label(it.watchNextType, it.positionMs, U.nuvioLabel(act, it.pkg))
                 : "Open");
-        updateSaveLabel(Watchlist.contains(act, it));
+        showSaveState(it);
         playBtn.post(playBtn::requestFocus);
 
         final Context app = act.getApplicationContext();
@@ -780,7 +813,7 @@ final class DetailsSheet {
                     if (TextUtils.isEmpty(fullSynopsis)) synopsis.setText("No synopsis available.");
                     return;
                 }
-                updateSaveLabel(Watchlist.contains(act, it));
+                showSaveState(it);
                 applyDetails(it, d, token);
             });
         });
@@ -824,6 +857,7 @@ final class DetailsSheet {
 
         List<String> parts = new ArrayList<>();
         if (!TextUtils.isEmpty(d.year)) parts.add(d.year);
+        if (!TextUtils.isEmpty(d.ageRating)) parts.add(d.ageRating); // the content region's, else the US one
         if (!TextUtils.isEmpty(d.runtimeText)) parts.add(d.runtimeText);
         if (!TextUtils.isEmpty(d.genres)) parts.add(d.genres);
         if (!parts.isEmpty()) metaText.setText(TextUtils.join("  \u00b7  ", parts));

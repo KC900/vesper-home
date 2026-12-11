@@ -110,6 +110,9 @@ a11y_enable_vesper() {
   cur=$(A shell settings get secure enabled_accessibility_services | tr -d '\r\n') || { echo "Error: couldn't read accessibility services."; exit 1; }
   rest=$(a11y_without "$cur" "$VESPER_PKG")
   next="${rest:+$rest:}$VESPER_A11Y"
+  # Android 13+: a sideloaded app's accessibility service is a "restricted setting" Android keeps off (Google TV
+  # has no way to allow it in App info). Allow it first; older Android has no such op, so its error is ignored.
+  A shell appops set "$VESPER_PKG" ACCESS_RESTRICTED_SETTINGS allow >/dev/null 2>&1 || true
   A shell settings put secure enabled_accessibility_services "$next"
   A shell settings put secure accessibility_enabled 1
 }

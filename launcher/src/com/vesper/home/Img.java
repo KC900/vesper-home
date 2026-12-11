@@ -39,6 +39,33 @@ final class Img {
         return uri.substring(0, start) + size + uri.substring(end);
     }
 
+    /** Sizes the picture cache for the TV's memory (see {@link Budget}). */
+    static void fitTo(boolean lowRam, boolean midRam) {
+        int kb = Budget.kb(lowRam ? Budget.LOW : midRam ? Budget.MID : Budget.HIGH, Runtime.getRuntime().maxMemory() / 1024);
+        if (kb > 0 && kb != mem.maxSize()) mem.resize(kb);
+    }
+
+    /**
+     * How much of the TV's memory pictures may take: at most 24 MB on a low-RAM TV, 32 MB on a 2 GB one (see
+     * U.midRam), 48 MB on others, and never more than a share of the app's heap. Plain Java, for the host checks.
+     */
+    static final class Budget {
+        static final int LOW = 0, MID = 1, HIGH = 2;
+
+        private Budget() {}
+
+        static int kb(int tier, long heapKb) {
+            if (tier == LOW) return (int) Math.min(24 * 1024, heapKb / 8);
+            if (tier == MID) return (int) Math.min(32 * 1024, heapKb / 7);
+            return (int) Math.min(48 * 1024, heapKb / 6);
+        }
+    }
+
+    /** Android is short of memory while Home is on screen: drop the older half of the cached pictures. */
+    static void trimHalf() {
+        mem.trimToSize(mem.maxSize() / 2);
+    }
+
     /** Hands back the cached pictures, the fitted service logos included. */
     static void clear() {
         mem.evictAll();
@@ -65,9 +92,12 @@ final class Img {
         String key = uri + "@" + reqW;
         Bitmap hit = mem.get(key);
         if (hit != null) return hit;
+        // A file of this app's own (your wallpapers) is read where it is: not copied into the cache, never deleted.
+        final boolean own = uri.startsWith("file://");
         try {
-            File f = file(c, uri);
-            if (!f.exists() || f.length() == 0) fetch(c, uri, f);
+            File f = own ? ownFile(c, uri) : file(c, uri);
+            if (f == null) return null;
+            if (!own && (!f.exists() || f.length() == 0)) fetch(c, uri, f);
             if (!f.exists()) return null;
             BitmapFactory.Options o = new BitmapFactory.Options();
             o.inJustDecodeBounds = true;
@@ -89,10 +119,21 @@ final class Img {
             }
             if (b != null && reqW >= 900) b.prepareToDraw();
             if (b != null) mem.put(key, b);
-            else f.delete();
+            else if (!own) f.delete();
             return b;
         } catch (Throwable t) {
             Log.w(TAG, "image load failed: " + t.getClass().getSimpleName()); // never the link: it can carry a login
+            return null;
+        }
+    }
+
+    /** A file:// link to a file in this app's own storage, or null for anything else. */
+    private static File ownFile(Context c, String uri) {
+        try {
+            File f = new File(Uri.parse(uri).getPath()).getCanonicalFile();
+            String base = c.getFilesDir().getCanonicalPath() + File.separator;
+            return f.getPath().startsWith(base) ? f : null;
+        } catch (Exception e) {
             return null;
         }
     }

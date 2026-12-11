@@ -60,6 +60,56 @@ final class V {
     static Integer artAccent;
 
     static int accent() { return artAccent != null ? artAccent : themeAccent; }
+
+    /**
+     * The fill of a switch that's on: a colour that is clearly a colour. The accent from pale artwork comes out as a
+     * pale tint or near white (see ArtColor.asAccent), and a pale switch reads as white on a TV, not as on. So: the
+     * accent's colour made {@link #vivid}; for a white or grey accent the theme's; and when that's grey too (Mono)
+     * Vesper's orange.
+     */
+    static int switchOn(int accent, int theme) {
+        if (colourful(accent)) return vivid(accent);
+        if (colourful(theme)) return vivid(theme);
+        return 0xFFFFA45C; // Ember's
+    }
+
+    /** Most a switch's colour is short of full strength: HSV saturation at least this, and brightness at least 85%. */
+    static final float SWITCH_SATURATION = 0.45f, SWITCH_BRIGHTNESS = 0.85f;
+
+    /** Has a colour to speak of, not a white or a grey: HSV saturation at least 0.1. */
+    static boolean colourful(int c) {
+        int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+        int max = Math.max(r, Math.max(g, b)), min = Math.min(r, Math.min(g, b));
+        return max > 0 && (max - min) >= 0.1f * max;
+    }
+
+    /**
+     * The same colour (the same hue), at least {@link #SWITCH_SATURATION} saturated and {@link #SWITCH_BRIGHTNESS}
+     * bright, opaque: a pale tint becomes a clear one; a colour that is clear already stays as it is.
+     */
+    static int vivid(int c) {
+        float r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+        float max = Math.max(r, Math.max(g, b));
+        if (max <= 0f) return 0xFFFFA45C;
+        float bright = 255f * SWITCH_BRIGHTNESS;
+        if (max < bright) {
+            float f = bright / max;
+            r *= f; g *= f; b *= f;
+            max = bright;
+        }
+        float min = Math.min(r, Math.min(g, b));
+        if (max - min < SWITCH_SATURATION * max && max > min) {
+            float k = SWITCH_SATURATION * max / (max - min); // each channel's distance below the strongest, stretched
+            r = max - (max - r) * k;
+            g = max - (max - g) * k;
+            b = max - (max - b) * k;
+        }
+        return 0xFF000000 | (channel(r) << 16) | (channel(g) << 8) | channel(b);
+    }
+
+    private static int channel(float v) {
+        return Math.max(0, Math.min(255, Math.round(v)));
+    }
     static int cinemaAccent() { return accent(); }
 
     static GradientDrawable cinemaSurface(boolean focused, float radiusDp) {

@@ -4,7 +4,9 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Host-JVM regression checks against the actual compiled launcher classes. No device is needed.
@@ -126,7 +128,2356 @@ public final class RefreshRegression {
         regionChecks();
         profilesChecks();
         profileHardeningChecks();
+        liveVideoChecks();
+        v150Checks();
+        v150ReviewChecks();
+        v150CodexChecks();
+        v150FollowUpChecks();
+        v150WhatsNewChecks();
+        v150CommunityFixChecks();
+        v150ThirdReviewChecks();
+        v150FourthReviewChecks();
+        v150AwayChecks();
+        v150QaFixChecks();
+        v150WatchlistChecks();
+        v150Beta6Checks();
+        v150FinalChecks();
+        v150AddonDataChecks();
+        v150WideBackdropChecks();
+        v150AddonListCountChecks();
+        v150ShipChecks();
+        v150FinalRoundChecks();
+        v150GoogleTvHomeChecks();
+        v150HomeRestoreChecks();
+        v150HomeChoiceChecks();
         System.out.println("PASS: " + checks + " refresh regression checks");
+    }
+
+    /** Release gates: real pool rejection, live switch colour, and 1.4-compatible restore/update decisions. */
+    private static void v150ShipChecks() throws Exception {
+        String[][] oldSettings = {
+                {"theme", "s"}, {"watchlist_v1", "s"}, {"profiles_v1", "s"},
+                {"profile_active", "s"}, {"pl_url", "s"}, {"pl_guide_url", "s"},
+                {"tmdb_key", "s"}, {"wx_city", "s"}, {"wx_manual", "b"},
+                {"weather", "b"}, {"art_colours", "b"}, {"cinema_dock", "b"},
+                {"ambient_min", "i"}, {"poster_labels", "i"}, {"edge", "i"},
+                {"wx_lat", "l"}, {"wx_lon", "l"}, {"guide_fav", "ss"},
+                {"hide_com.example.app", "b"}, {"pin_com.example.app", "b"},
+                {"cat_com.example.app", "s"}, {"guide_cat_be", "s"}, {"guide_lang_be", "s"},
+                {"svc_hide_example", "b"}, {"svc_pin_example", "b"}
+        };
+        truth(Backup.Policy.isValidHeader("vesper-home-backup", 1), "1.4 backup header is still accepted");
+        for (String[] old : oldSettings) {
+            truth(Backup.Policy.typeFits(old[0], old[1], null), "1.4 type accepted on a clean TV: " + old[0]);
+            truth(!Backup.Policy.typeFits(old[0], "s".equals(old[1]) ? "i" : "s", null),
+                    "wrong type rejected even when optional setting is absent: " + old[0]);
+        }
+        truth(!Backup.Policy.shouldExportSharedKey(Addons.P_LIST, false), "1.5 add-on credentials excluded by default");
+        truth(Backup.Policy.shouldExportSharedKey(Addons.P_LIST, true), "1.5 add-on credentials require explicit opt-in");
+        truth(!Backup.Policy.shouldExportSharedKey(Wallpapers.P_REV, true), "wallpaper revision is never exported");
+        truth(Backup.Policy.typeFits("future_unknown_key", "l", null), "unrecognised future settings stay compatible");
+
+        String digest = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        String release = "{\"tag_name\":\"latest\",\"name\":\"Vesper Home v1.5.0\",\"assets\":[{"
+                + "\"name\":\"VesperHome.apk\",\"size\":627491,\"digest\":\"sha256:" + digest + "\","
+                + "\"browser_download_url\":\"https://github.com/KC900/vesper-home/releases/download/latest/VesperHome.apk\"}]}";
+        Updater.Meta.Release next = Updater.Meta.parseRelease(release);
+        equal("1.5.0", next.version, "retitling permanent latest release is enough for the 1.4 updater");
+        truth(Updater.Meta.isNewerVersion("1.4.0", next.version), "1.4 offers 1.5");
+        equal(digest, next.sha256, "replacement asset's digest is parsed");
+        equal(627491L, next.size, "replacement asset's size is parsed");
+        Set<String> signer = new HashSet<>(Arrays.asList("same-release-certificate"));
+        equal(null, Updater.Meta.installVerdict("com.vesper.home", 104000, signer,
+                "com.vesper.home", 105000, signer), "same-signed 105000 may replace 104000");
+        truth(Updater.Meta.isNewerVersion("1.5.0", "1.6.0"), "1.5 can offer the next minor release");
+        equal(WhatsNew.SHOW, WhatsNew.decide(null, "1.5.0", true), "existing 1.4 installation sees new notes");
+        equal(WhatsNew.NOTHING, WhatsNew.decide("1.5.0", "1.5.0", true), "acknowledged notes stay dismissed");
+        equal(null, Watchlist.storedImdb("tmdb:0", 0), "legacy id-less Watchlist entry stays available for lookup");
+
+        int oldTheme = V.themeAccent;
+        Integer oldArt = V.artAccent;
+        try {
+            SettingsActivity settings = (SettingsActivity) allocateForShipCheck(SettingsActivity.class);
+            MapPrefs prefs = new MapPrefs();
+            setForShipCheck(settings, "prefs", prefs);
+            setForShipCheck(settings, "accent", 0xFFFF6B6B); // the old cached artwork colour
+            Method fill = SettingsActivity.class.getDeclaredMethod("switchFill");
+            fill.setAccessible(true);
+            V.themeAccent = 0xFF8FD3FF;
+            V.artAccent = 0xFFFF6B6B;
+            prefs.edit().putBoolean("art_colours", true).commit();
+            equal(0xFFFF6B6B, fill.invoke(settings), "switch uses the current artwork colour");
+            prefs.edit().putBoolean("art_colours", false).commit();
+            equal(V.vivid(0xFF8FD3FF), fill.invoke(settings), "turning artwork colours off uses the theme immediately (made clear)");
+            V.artAccent = 0xFF5EF0C2;
+            prefs.edit().putBoolean("art_colours", true).commit();
+            equal(0xFF5EF0C2, fill.invoke(settings), "new artwork colour replaces Settings' cached accent");
+            V.artAccent = null;
+            V.themeAccent = 0xFFB9BEC7;
+            equal(0xFFFFA45C, fill.invoke(settings), "Mono after a profile/theme change still has a coloured switch");
+        } finally {
+            V.themeAccent = oldTheme;
+            V.artAccent = oldArt;
+        }
+
+        PhoneSetup owner = (PhoneSetup) allocateForShipCheck(PhoneSetup.class);
+        Set<java.net.Socket> active = new HashSet<>();
+        setForShipCheck(owner, "activeSockets", active);
+        java.lang.reflect.Constructor<?> ctor = Class.forName("com.vesper.home.PhoneSetup$ConnTask")
+                .getDeclaredConstructor(PhoneSetup.class, java.net.Socket.class);
+        ctor.setAccessible(true);
+        java.net.Socket rejected = new java.net.Socket();
+        active.add(rejected); // acceptLoop registers it before the pool admits or rejects it
+        Runnable task = (Runnable) ctor.newInstance(owner, rejected);
+        java.util.concurrent.ThreadPoolExecutor pool = PhoneSetup.newConnPool("ship-rejection-check");
+        pool.setCorePoolSize(1);
+        pool.setMaximumPoolSize(1);
+        java.util.concurrent.CountDownLatch started = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch releaseGate = new java.util.concurrent.CountDownLatch(1);
+        try {
+            pool.execute(() -> {
+                started.countDown();
+                try { releaseGate.await(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            });
+            truth(started.await(5, java.util.concurrent.TimeUnit.SECONDS), "pool worker is held deterministically");
+            for (int i = 0; i < 64; i++) pool.execute(() -> {});
+            pool.execute(task);
+            truth(rejected.isClosed(), "pool rejection closes the connection");
+            truth(active.isEmpty(), "pool rejection also removes the connection from the active set");
+        } finally {
+            releaseGate.countDown();
+            pool.shutdownNow();
+            rejected.close();
+            truth(pool.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS), "rejection check leaves no worker running");
+        }
+    }
+
+    private static Object allocateForShipCheck(Class<?> type) throws Exception {
+        Class<?> uc = Class.forName("sun.misc.Unsafe");
+        Field singleton = uc.getDeclaredField("theUnsafe");
+        singleton.setAccessible(true);
+        return uc.getMethod("allocateInstance", Class.class).invoke(singleton.get(null), type);
+    }
+
+    private static void setForShipCheck(Object owner, String name, Object value) throws Exception {
+        Field field = owner.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        field.set(owner, value);
+    }
+
+    private static void v150FinalRoundChecks() throws Exception {
+        String input = "{\"name\":\"中😀\",\"videos\":[1]}";
+        String expected = "{\"name\":\"中😀\",\"videos\":null}";
+        int keptBytes = expected.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+        java.io.ByteArrayInputStream splitUtf8 = new java.io.ByteArrayInputStream(input.getBytes(java.nio.charset.StandardCharsets.UTF_8)) {
+            @Override public synchronized int read(byte[] b, int off, int len) {
+                return super.read(b, off, Math.min(len, 1));
+            }
+        };
+        equal(expected, Stremio.Trim.read(splitUtf8, "videos", keptBytes, 1024),
+                "catalog UTF-8 and surrogate pairs survive one-byte input buffers at the exact byte cap");
+        try {
+            Stremio.Trim.read(new java.io.StringReader(input), "videos", keptBytes - 1);
+            throw new AssertionError("a non-Latin catalog must obey the retained byte cap, not a character cap");
+        } catch (Stremio.Failure expectedFailure) {
+            truth(!expectedFailure.temporary, "retained UTF-8 over the cap is a permanent size failure");
+        }
+        truth(!Backup.Policy.shouldExportSharedKey(SettingsActivity.P_LAST_PAGE, true), "last Settings page is not exported");
+        truth(!Backup.Policy.shouldRestoreKey(SettingsActivity.P_LAST_PAGE), "last Settings page is ignored on restore too");
+        truth(Backup.Policy.shouldRestoreKey("theme") && Backup.Policy.shouldRestoreKey("watchlist_v1"),
+                "ignoring navigation history does not drop 1.4 personal settings");
+        // Execute the real restore writer/validator with JSON object doubles; android.jar cannot parse JSON here.
+        org.json.JSONObject stored = shipJson("settings_page", shipJson("t", "s", "v", "look"),
+                "theme", shipJson("t", "s", "v", "ember"));
+        MapPrefs restored = new MapPrefs();
+        android.content.SharedPreferences.Editor editor = restored.edit();
+        Method write = Backup.class.getDeclaredMethod("applyTypedObject", org.json.JSONObject.class,
+                android.content.SharedPreferences.Editor.class);
+        write.setAccessible(true);
+        write.invoke(null, stored, editor);
+        editor.commit();
+        truth(!restored.contains(SettingsActivity.P_LAST_PAGE), "the actual restore writer skips Settings navigation history");
+        equal("ember", restored.getString("theme", null), "the actual restore writer keeps a 1.4-style theme value");
+        Method validate = Backup.class.getDeclaredMethod("checkStore", org.json.JSONObject.class, java.util.Map.class);
+        validate.setAccessible(true);
+        try {
+            validate.invoke(null, shipJson("weather", shipJson("t", "i", "v", 1)), java.util.Collections.emptyMap());
+            throw new AssertionError("the actual restore validator must reject a wrong type on a clean TV");
+        } catch (java.lang.reflect.InvocationTargetException invalid) {
+            truth(invalid.getCause() instanceof IllegalArgumentException, "restore validation refuses the store before writing it");
+        }
+        final List<String> events = new ArrayList<>();
+        HomeActivity.BackdropSource<String> missing = new HomeActivity.BackdropSource<String>() {
+            public boolean cached(String url) { return false; }
+            public String load(String url) {
+                events.add("load:" + url);
+                if ("wide".equals(url)) return null;
+                return "poster";
+            }
+            public void show(String picture) { events.add("show:" + picture); }
+        };
+        truth(!HomeActivity.backdropPictures("wide", "poster", true, missing), "a missing optional backdrop keeps the poster");
+        equal(Arrays.asList("load:wide", "load:poster", "show:poster"), events, "the backdrop is tried first; the poster only when there is none (no blocky flash)");
+        events.clear();
+        truth(HomeActivity.backdropPictures("wide", "poster", true, new HomeActivity.BackdropSource<String>() {
+            public boolean cached(String url) { return false; }
+            public String load(String url) { events.add("load:" + url); return url; }
+            public void show(String picture) { events.add("show:" + picture); }
+        }), "a backdrop that loads is found");
+        equal(Arrays.asList("load:wide", "show:wide"), events, "a backdrop fetched now replaces nothing: the poster is never shown first");
+        HomeActivity.BackdropFailures failures = new HomeActivity.BackdropFailures();
+        failures.record("wide", 100, false);
+        events.clear();
+        truth(!failures.retry("wide", 101), "a failed optional backdrop is not retried on every visit");
+        HomeActivity.backdropPictures("wide", "poster", failures.retry("wide", 101), missing);
+        equal(Arrays.asList("load:poster", "show:poster"), events, "negative cache skips the network and keeps the poster");
+        truth(failures.retry("wide", 100 + HomeActivity.BackdropFailures.RETRY_MS), "the optional backdrop retries after five minutes");
+        failures.record("wide", 200, true);
+        truth(failures.retry("wide", 201), "a successful backdrop clears its failure");
+        for (int i = 0; i < 80; i++) failures.record("wide" + i, 300, false);
+        equal(48, failures.size(), "optional backdrop failures remain bounded");
+        events.clear();
+        HomeActivity.backdropPictures("wide", "poster", false, new HomeActivity.BackdropSource<String>() {
+            public boolean cached(String url) { return true; }
+            public String load(String url) { events.add("load:" + url); return "wide"; }
+            public void show(String picture) { events.add("show:" + picture); }
+        });
+        equal(Arrays.asList("load:wide", "show:wide"), events, "an already cached backdrop does not flash the poster");
+    }
+
+    private static org.json.JSONObject shipJson(Object... entries) throws Exception {
+        ShipJsonObject obj = (ShipJsonObject) allocateForShipCheck(ShipJsonObject.class);
+        obj.values = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < entries.length; i += 2) obj.values.put((String) entries[i], entries[i + 1]);
+        return obj;
+    }
+
+    /** A controlled object double, not a JSON parser; constructor bypass avoids android.jar's Stub! constructor. */
+    private static final class ShipJsonObject extends org.json.JSONObject {
+        java.util.Map<String, Object> values;
+        @Override public java.util.Iterator<String> keys() { return values.keySet().iterator(); }
+        @Override public Object opt(String key) { return values.get(key); }
+        @Override public org.json.JSONObject optJSONObject(String key) {
+            Object value = values.get(key);
+            return value instanceof org.json.JSONObject ? (org.json.JSONObject) value : null;
+        }
+        @Override public String optString(String key, String fallback) {
+            Object value = values.get(key);
+            return value instanceof String ? (String) value : fallback;
+        }
+    }
+
+    /**
+     * 1.5.0: Device & storage's home screen actions on Google TV (launcherx, an onn. box) as well as Android TV.
+     * Google TV has no com.google.android.tvlauncher, and Android 13+ keeps a sideloaded app's accessibility service
+     * off as a "restricted setting" until local ADB allows it.
+     */
+    private static void v150GoogleTvHomeChecks() {
+        String pkg = "com.vesper.home", tvl = "com.google.android.tvlauncher", gtv = SettingsActivity.LAUNCHERX;
+        String rec = "com.google.android.tvrecommendations";
+        String svc = pkg + "/" + pkg + ".HomeButtonService", other = "com.example.reader/.Service";
+
+        // which Google home screen the TV has, as Android lists it (the Shield's list, read from the TV)
+        List<String> shield = Arrays.asList(tvl + "/" + tvl + ".MainActivity", pkg + "/" + pkg + ".HomeActivity",
+                "com.android.tv.settings/com.android.tv.settings.system.FallbackHome");
+        equal(tvl + "/.MainActivity", SettingsActivity.googleHome(setOf(tvl, rec, pkg), shield),
+                "Android TV (Shield): Android TV's launcher, as before");
+        List<String> googleTv = Arrays.asList(pkg + "/" + pkg + ".HomeActivity", gtv + "/" + gtv + ".home.HomeActivity");
+        equal(gtv + "/.home.HomeActivity", SettingsActivity.googleHome(setOf(gtv, pkg), googleTv),
+                "Google TV: its own launcher, not Android TV's (which it doesn't have)");
+        equal(gtv + "/.home.HomeActivity", SettingsActivity.googleHome(setOf(gtv, pkg), Arrays.asList(pkg + "/.HomeActivity")),
+                "Google TV's launcher switched off (Android lists no screen for it): its usual screen");
+        equal(gtv + "/.coreapp.MainActivity", SettingsActivity.googleHome(setOf(gtv),
+                Arrays.asList(gtv + "/" + gtv + ".coreapp.MainActivity")), "the screen Android lists wins over the usual one");
+        equal(tvl + "/.MainActivity", SettingsActivity.googleHome(setOf(gtv, tvl), Arrays.asList(gtv + "/.home.HomeActivity",
+                tvl + "/.MainActivity")), "both installed (not seen on a real TV): Android TV's, as before");
+        equal(null, SettingsActivity.googleHome(setOf(pkg, "com.example.launcher"), Arrays.asList("com.example.launcher/.Main")),
+                "neither Google home: none, so pm is never asked about a package the TV doesn't have");
+        equal(null, SettingsActivity.googleHome(null, null), "nothing known: none");
+        equal("a.b/.C", SettingsActivity.shortComponent("a.b/a.b.C"), "component in short form");
+        equal("a.b/.C", SettingsActivity.shortComponent("a.b/.C"), "short form stays");
+        equal("a.b/a.bc.D", SettingsActivity.shortComponent("a.b/a.bc.D"), "a class outside the package stays whole");
+        equal("a.b/x.C", SettingsActivity.shortComponent("a.b/x.C"), "another package's class stays whole");
+        equal("broken", SettingsActivity.shortComponent("broken"), "no slash: as it is");
+
+        // "Make Vesper your home screen"
+        String a11y = other + ":" + svc;
+        equal("pm enable " + tvl + "; cmd package set-home-activity " + pkg + "/.HomeActivity"
+                        + "; settings put secure enabled_accessibility_services '" + a11y + "'"
+                        + "; settings put secure accessibility_enabled 1"
+                        + "; am start -a android.intent.action.MAIN -c android.intent.category.HOME -p " + pkg,
+                SettingsActivity.makeHomeCommand(pkg, tvl, false, a11y), "Android TV (Shield, Android 11): the same command as 1.4");
+        String gtv14 = SettingsActivity.makeHomeCommand(pkg, gtv, true, a11y);
+        truth(gtv14.startsWith("pm enable " + gtv + "; cmd package set-home-activity " + pkg + "/.HomeActivity"),
+                "Google TV keeps its own launcher switched on, then makes Vesper the home screen");
+        truth(!gtv14.contains(tvl) && !gtv14.contains(rec), "Google TV: no Android TV package for pm to call unknown");
+        int allow = gtv14.indexOf("; appops set " + pkg + " ACCESS_RESTRICTED_SETTINGS allow;");
+        int on = gtv14.indexOf("settings put secure enabled_accessibility_services '" + a11y + "'");
+        truth(allow > 0 && on > allow, "Android 13+: the restricted setting is allowed before the Home button service is switched on");
+        truth(gtv14.endsWith("; settings put secure accessibility_enabled 1"
+                + "; am start -a android.intent.action.MAIN -c android.intent.category.HOME -p " + pkg), "then on, and Home opened");
+        truth(!SettingsActivity.makeHomeCommand(pkg, gtv, false, a11y).contains("appops"),
+                "Android 12 and older (no restricted settings, no such app op): not asked");
+        truth(SettingsActivity.makeHomeCommand(pkg, null, false, svc).startsWith("cmd package set-home-activity " + pkg + "/.HomeActivity;"),
+                "a TV without Google's home screens: nothing to switch on");
+        String injected = "x'; reboot; '";
+        truth(SettingsActivity.makeHomeCommand(pkg, gtv, true, injected).contains(
+                "enabled_accessibility_services " + SettingsActivity.shellQuote(injected) + ";")
+                && SettingsActivity.shellQuote(injected).equals("'x'\\''; reboot; '\\'''"),
+                "the accessibility list stays one quoted argument");
+
+        // "Go back to the Google TV home screen" and "Uninstall Vesper" (which adds its own Home press / uninstall)
+        equal("pm enable " + tvl + "; pm enable " + rec + "; cmd package set-home-activity " + tvl + "/.MainActivity"
+                        + "; settings put secure enabled_accessibility_services '" + other + "'",
+                SettingsActivity.googleHomeCommand(tvl + "/.MainActivity", false, true, other), "Android TV (Shield): the same command as 1.4");
+        equal("pm enable " + tvl + "; pm enable " + rec + "; cmd package set-home-activity " + tvl + "/.MainActivity"
+                        + "; settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0",
+                SettingsActivity.googleHomeCommand(tvl + "/.MainActivity", false, true, ""), "Android TV, Vesper's the only service: as 1.4");
+        equal("pm enable " + gtv + "; cmd package set-home-activity " + gtv + "/.home.HomeActivity"
+                        + "; settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0",
+                SettingsActivity.googleHomeCommand(gtv + "/.home.HomeActivity", false, false, ""),
+                "Google TV: back to its own launcher, no recommendations package, the last service gone");
+    }
+
+    /**
+     * 1.5.0: "Uninstall Vesper" and "Go back to the Google TV home screen" only count Google's home screen as back
+     * when Home really opens it. Runs the production restore (SettingsActivity.restoreGoogleHome) against a
+     * controlled TV double; Android's own package manager and role handling can only be checked on a TV.
+     */
+    private static void v150HomeRestoreChecks() {
+        String pkg = "com.vesper.home", cls = pkg + ".HomeButtonService", svc = pkg + "/" + cls;
+        String tvl = "com.google.android.tvlauncher", gtv = SettingsActivity.LAUNCHERX;
+        String tvlHome = tvl + "/.MainActivity", gtvHome = gtv + "/.home.HomeActivity", vesper = pkg + "/.HomeActivity";
+        String other = "com.example.reader/.Service", chooser = "android/com.android.internal.app.ResolverActivity";
+
+        // what counts as back
+        truth(SettingsActivity.googleHomeRestored(gtvHome, gtvHome), "Home opens Google TV's home screen: back");
+        truth(SettingsActivity.googleHomeRestored(gtv + "/.home.OtherHome", gtvHome), "another screen of the same Google home: back");
+        truth(!SettingsActivity.googleHomeRestored(vesper, gtvHome), "Vesper still Home: not back");
+        truth(!SettingsActivity.googleHomeRestored(chooser, gtvHome), "Android's chooser: not back");
+        truth(!SettingsActivity.googleHomeRestored("com.android.tv.settings/.system.FallbackHome", tvlHome),
+                "Settings' fallback screen: not back");
+        truth(!SettingsActivity.googleHomeRestored(null, tvlHome), "no Home at all: not back");
+        truth(!SettingsActivity.googleHomeRestored(tvlHome, null), "no Google home to compare with: not back");
+        truth(!SettingsActivity.googleHomeRestored("com.example.launcher/.Main", tvlHome), "another launcher: not Google's");
+        truth(SettingsActivity.homeListed(gtvHome, Arrays.asList(vesper, gtv + "/" + gtv + ".home.HomeActivity")),
+                "a HOME screen Android lists in long form is found");
+        truth(!SettingsActivity.homeListed(gtvHome, Arrays.asList(vesper)), "a switched-off screen isn't listed");
+        equal(gtv, SettingsActivity.pkgOf(gtvHome), "package of a component");
+        equal(null, SettingsActivity.pkgOf("broken"), "no package without a slash");
+
+        // Android TV (the Shield): everything on; the 1.4 command, Google's home back, other services kept
+        RestoreTv shield = new RestoreTv(tvlHome, vesper, other + ":" + svc);
+        shield.pkgsOn.addAll(Arrays.asList(tvl, pkg));
+        shield.screensOn.addAll(Arrays.asList(tvlHome, vesper));
+        shield.recs = true;
+        equal(null, SettingsActivity.restoreGoogleHome(shield, pkg, cls), "Android TV: Google's home screen is back, uninstall may go on");
+        equal(Arrays.asList("pm enable " + tvl + "; pm enable com.google.android.tvrecommendations; cmd package set-home-activity "
+                + tvlHome + "; settings put secure enabled_accessibility_services '" + other + "'"), shield.ran,
+                "Android TV: one command, the same as 1.4 (its home screen is on, so nothing more)");
+        equal(tvlHome, shield.defaultHome(), "Home opens Android TV's launcher");
+        equal(other, shield.a11y, "the other accessibility service stays on");
+        equal("1", shield.a11yOn, "accessibility stays on for it");
+
+        // Google TV with its package on but its HOME screen switched off: the screen is switched on too
+        RestoreTv off = new RestoreTv(gtvHome, vesper, svc);
+        off.pkgsOn.addAll(Arrays.asList(gtv, pkg));
+        off.screensOn.add(vesper);
+        truth(off.pkgsOn.contains(gtv) && !off.homeOn(gtvHome), "set-up: package on, its HOME screen off");
+        equal(null, SettingsActivity.restoreGoogleHome(off, pkg, cls), "screen switched back on: Google TV's home screen is back");
+        truth(off.ran.size() == 1 && off.ran.get(0).startsWith("pm enable " + gtv + "; pm enable " + gtvHome + "; cmd package set-home-activity "),
+                "the HOME screen is switched on before it's made the default");
+        equal(gtvHome, off.defaultHome(), "Home opens Google TV's launcher");
+        equal(null, off.a11y, "Vesper's service was the only one: the list is cleared");
+        equal("0", off.a11yOn, "and accessibility is off again, as before Vesper");
+
+        // the screen can't be switched back on: the package alone is on, and that must not let Vesper go
+        RestoreTv stuck = new RestoreTv(gtvHome, vesper, other + ":" + svc);
+        stuck.pkgsOn.addAll(Arrays.asList(gtv, pkg));
+        stuck.screensOn.add(vesper);
+        stuck.screenLocked = true;
+        equal(SettingsActivity.RESTORE_FAILED, SettingsActivity.restoreGoogleHome(stuck, pkg, cls),
+                "package on but its HOME screen still off: refused, Vesper stays installed");
+        truth(stuck.pkgsOn.contains(gtv) && vesper.equals(stuck.defaultHome()),
+                "(the package-only check 1.5's first fix used would have said yes here; Home still opens Vesper)");
+        equal(1, stuck.settles, "looked again once after a moment before refusing");
+        equal(other, stuck.a11y, "other services are kept even when the restore fails");
+
+        // Android switches the default a moment after the command returns: the first look still sees Vesper, the
+        // second (after the pause) sees Google's, and that's the one that counts
+        RestoreTv late = new RestoreTv(tvlHome, vesper, other + ":" + svc);
+        late.pkgsOn.addAll(Arrays.asList(tvl, pkg));
+        late.screensOn.addAll(Arrays.asList(tvlHome, vesper));
+        late.homeLate = true;
+        equal(null, SettingsActivity.restoreGoogleHome(late, pkg, cls),
+                "Google's home screen arrives after a moment: the second look sees it, uninstall may go on");
+        equal(Arrays.asList(vesper, tvlHome), late.looks, "looked twice: Vesper right after the command, Google's after the pause");
+        equal(1, late.settles, "paused once, between the two looks");
+        equal(other, late.a11y, "the other accessibility service stays on");
+
+        // the default can't be changed (Android refuses set-home-activity)
+        RestoreTv refused = new RestoreTv(tvlHome, vesper, svc);
+        refused.pkgsOn.addAll(Arrays.asList(tvl, pkg));
+        refused.screensOn.addAll(Arrays.asList(tvlHome, vesper));
+        refused.homeLocked = true;
+        equal(SettingsActivity.RESTORE_FAILED, SettingsActivity.restoreGoogleHome(refused, pkg, cls),
+                "everything on, but Home still opens Vesper: refused");
+
+        // Home falls to Android's chooser (no default): not a working Home for an uninstall
+        RestoreTv chooserTv = new RestoreTv(gtvHome, null, svc);
+        chooserTv.pkgsOn.addAll(Arrays.asList(gtv, pkg));
+        chooserTv.screensOn.addAll(Arrays.asList(gtvHome, vesper));
+        chooserTv.homeLocked = true;
+        equal(chooser, chooserTv.defaultHome(), "set-up: Home opens Android's chooser");
+        equal(SettingsActivity.RESTORE_FAILED, SettingsActivity.restoreGoogleHome(chooserTv, pkg, cls), "the chooser doesn't count: refused");
+
+        // neither Google home screen: nothing is run, nothing changes, and it says why
+        RestoreTv neither = new RestoreTv(null, vesper, other + ":" + svc);
+        neither.pkgsOn.add(pkg);
+        neither.screensOn.add(vesper);
+        equal(SettingsActivity.NO_GOOGLE_HOME, SettingsActivity.restoreGoogleHome(neither, pkg, cls), "no Google home screen: refused, with why");
+        truth(neither.ran.isEmpty() && (other + ":" + svc).equals(neither.a11y), "and no command was sent");
+
+        // local ADB off: refused unless Google's home screen is already the Home
+        RestoreTv noAdb = new RestoreTv(tvlHome, vesper, svc);
+        noAdb.pkgsOn.addAll(Arrays.asList(tvl, pkg));
+        noAdb.screensOn.addAll(Arrays.asList(tvlHome, vesper));
+        noAdb.adb = false;
+        equal(SettingsActivity.RESTORE_NEEDS_ADB, SettingsActivity.restoreGoogleHome(noAdb, pkg, cls), "no local ADB: asks for Network debugging");
+        equal(0, noAdb.settles, "nothing ran, so nothing to wait for");
+        noAdb.role = tvlHome; // put back some other way (Android's own settings, a script)
+        equal(null, SettingsActivity.restoreGoogleHome(noAdb, pkg, cls), "already back without local ADB: uninstall may go on");
+
+        // the command on its own
+        equal("pm enable " + gtv + "; pm enable " + gtvHome + "; cmd package set-home-activity " + gtvHome
+                        + "; settings put secure enabled_accessibility_services '" + other + "'",
+                SettingsActivity.googleHomeCommand(gtvHome, true, false, other), "Google TV, screen off: the screen too, other services kept");
+    }
+
+    /**
+     * A TV for SettingsActivity.restoreGoogleHome: switched-on packages and HOME screens, the default Home and the
+     * accessibility settings, changed by the shell commands it's sent the way Android would. A controlled double:
+     * what Android does with them can only be seen on a TV.
+     */
+    private static final class RestoreTv implements SettingsActivity.HomeTv {
+        final Set<String> pkgsOn = new HashSet<>(), screensOn = new HashSet<>();
+        final List<String> ran = new ArrayList<>();
+        final String google;
+        final List<String> looks = new ArrayList<>(); // every defaultHome() answer, in order
+        String role, a11y, a11yOn = "1", lateRole;
+        boolean adb = true, recs, screenLocked, homeLocked, homeLate;
+        int settles;
+
+        RestoreTv(String google, String role, String a11y) {
+            this.google = google;
+            this.role = role;
+            this.a11y = a11y;
+        }
+
+        @Override public String googleHome() { return google; }
+        @Override public boolean homeOn(String c) { return pkgsOn.contains(SettingsActivity.pkgOf(c)) && screensOn.contains(c); }
+        @Override public boolean recommendations() { return recs; }
+        @Override public String a11yServices() { return a11y; }
+        /** The pause: a default Android accepted late ({@code homeLate}) takes effect now. */
+        @Override public void settle() {
+            settles++;
+            if (lateRole != null) {
+                role = lateRole;
+                lateRole = null;
+            }
+        }
+
+        /** Home opens the default when Android can open it, else its chooser. */
+        @Override public String defaultHome() {
+            String home = role != null && homeOn(role) ? role : "android/com.android.internal.app.ResolverActivity";
+            looks.add(home);
+            return home;
+        }
+
+        @Override public String run(String command) {
+            if (!adb) return null;
+            ran.add(command);
+            for (String part : command.split("; ")) {
+                if (part.startsWith("pm enable ")) {
+                    String what = part.substring("pm enable ".length());
+                    if (what.indexOf('/') < 0) pkgsOn.add(what);
+                    else if (!screenLocked) screensOn.add(what);
+                } else if (part.startsWith("cmd package set-home-activity ")) {
+                    String c = part.substring("cmd package set-home-activity ".length());
+                    // Android won't make a switched-off screen the default; homeLate: it does, but after the pause
+                    if (!homeLocked && homeOn(c)) {
+                        if (homeLate) lateRole = c;
+                        else role = c;
+                    }
+                } else if (part.startsWith("settings put secure enabled_accessibility_services ")) {
+                    String v = part.substring("settings put secure enabled_accessibility_services ".length());
+                    a11y = v.startsWith("'") && v.endsWith("'") ? v.substring(1, v.length() - 1) : v;
+                } else if (part.equals("settings delete secure enabled_accessibility_services")) {
+                    a11y = null;
+                } else if (part.startsWith("settings put secure accessibility_enabled ")) {
+                    a11yOn = part.substring("settings put secure accessibility_enabled ".length());
+                }
+            }
+            return "";
+        }
+    }
+
+    /**
+     * 1.5.0: the Home screen row on a TV whose own launcher keeps priority for Home (the Shield, 11 Dec: Vesper held
+     * the HOME role, yet Android resolved Home to Google's launcher and Vesper's Home button caught the press). The
+     * decisions are run here; what Android reports for the role and for Home can only be seen on a TV.
+     */
+    private static void v150HomeChoiceChecks() {
+        String tvlHome = "com.google.android.tvlauncher/.MainActivity", vesper = "com.vesper.home/.HomeActivity";
+
+        // what the row says and offers
+        equal("Vesper", SettingsActivity.homeScreenLabel(true, false), "Android opens Vesper for Home: Vesper");
+        equal("Vesper (Home button)", SettingsActivity.homeScreenLabel(false, true), "the Shield: Vesper, through its Home button");
+        equal("Google TV", SettingsActivity.homeScreenLabel(false, false), "neither: Google TV");
+        equal("Vesper", SettingsActivity.homeScreenLabel(true, true), "both: Vesper (Android opens it; the Home button is only a backup)");
+        truth(SettingsActivity.offersGoBack(false, true), "the Shield (Home button, Google's launcher still first): offers Go back");
+        truth(SettingsActivity.offersGoBack(true, false), "Android opens Vesper for Home: offers Go back");
+        truth(!SettingsActivity.offersGoBack(false, false), "Home brings up Google's: offers Make Vesper your home screen");
+        for (boolean opens : new boolean[] {false, true}) for (boolean button : new boolean[] {false, true}) {
+            truth(SettingsActivity.offersGoBack(opens, button) == !"Google TV".equals(SettingsActivity.homeScreenLabel(opens, button)),
+                    "the row offers to change what its label shows (" + opens + ", " + button + ")");
+        }
+
+        // "Make Vesper your home screen"
+        truth(SettingsActivity.madeVesperHome(true, true),
+                "the Shield after Make: Vesper is the home app and its Home button is on, though Google's launcher still answers Home");
+        truth(!SettingsActivity.madeVesperHome(false, true), "the home app didn't change: not done");
+        truth(!SettingsActivity.madeVesperHome(true, false), "the Home button stayed off: not done");
+        equal("Android didn't make Vesper the home app on this device", SettingsActivity.madeHomeFailure(false),
+                "says the home app didn't change");
+        equal("Vesper is the home app now, but Android kept its Home button (Accessibility) off", SettingsActivity.madeHomeFailure(true),
+                "says the Home button is what didn't take");
+
+        // "Go back to the Google TV home screen"
+        truth(SettingsActivity.wentBackToGoogle(tvlHome, tvlHome, false, false),
+                "Home opens Google's, Google's is the home app again and Vesper's service is gone: done");
+        truth(!SettingsActivity.wentBackToGoogle(tvlHome, tvlHome, true, false),
+                "the Shield with Vesper still the home app: not done, though Google's launcher answers Home there anyway");
+        truth(!SettingsActivity.wentBackToGoogle(tvlHome, tvlHome, false, true), "Vesper's Home button still listed: not done");
+        truth(!SettingsActivity.wentBackToGoogle(vesper, tvlHome, false, false), "Home still opens Vesper: not done");
+        truth(!SettingsActivity.wentBackToGoogle("android/com.android.internal.app.ResolverActivity", tvlHome, false, false),
+                "Android's chooser: not done");
+    }
+
+    /** 1.5.0: "What's new" once after an update, never after a first install, and notes that fit the card. */
+    private static void v150WhatsNewChecks() {
+        equal(WhatsNew.SHOW, WhatsNew.decide(null, "1.5.0", true), "updated from a version without notes: shown");
+        equal(WhatsNew.MARK_SEEN, WhatsNew.decide(null, "1.5.0", false), "a first install: not shown, remembered as seen");
+        equal(WhatsNew.NOTHING, WhatsNew.decide("1.5.0", "1.5.0", true), "seen already (a patch update with the same notes): not again");
+        equal(WhatsNew.SHOW, WhatsNew.decide("1.5.0", "1.6.0", true), "the next release's notes: shown once more");
+        equal(WhatsNew.NOTHING, WhatsNew.decide(null, "", true), "no notes: nothing");
+
+        truth(WhatsNew.ITEMS.length > 0 && WhatsNew.ITEMS.length <= WhatsNew.MAX_ITEMS, "1 to " + WhatsNew.MAX_ITEMS + " highlights (fits a TV screen)");
+        Set<Integer> icons = new HashSet<>();
+        for (WhatsNew.Item it : WhatsNew.ITEMS) {
+            truth(it.title != null && !it.title.isEmpty() && it.title.length() <= WhatsNew.MAX_TITLE, "a short title: " + it.title);
+            truth(it.text != null && !it.text.isEmpty() && it.text.length() <= WhatsNew.MAX_TEXT, "two or three lines at most: " + it.title + " (" + (it.text == null ? 0 : it.text.length()) + ")");
+            truth((it.color >>> 24) == 0xFF, "an opaque colour: " + it.title);
+            truth(icons.add(it.icon), "each highlight its own icon: " + it.title);
+        }
+        for (WhatsNew.Item it : WhatsNew.ITEMS) {
+            boolean palette = false;
+            for (int c : Profiles.PALETTE) palette |= c == it.color;
+            truth(palette, "badge in a profile colour: " + it.title);
+        }
+    }
+
+    /** 1.5.0 community fixes: Classic hero fit, trailers, India's languages, an 8-app dock. */
+    private static void v150CommunityFixChecks() {
+        // Classic layout: the hero's content scales down only as far as it must to stay below the clock
+        equal(1f, HomeActivity.HeroFit.scale(120, 154, 0), "fits its box: full size");
+        equal(1f, HomeActivity.HeroFit.scale(170, 154, 40), "taller than its box but free space above: full size");
+        equal(0.5f, HomeActivity.HeroFit.scale(140, 70, 0), "four rows: half the room, half the size");
+        equal(0.75f, HomeActivity.HeroFit.scale(120, 60, 30), "room counts the box and the space over it");
+        equal(0f, HomeActivity.HeroFit.scale(120, 0, 0), "no room at all: nothing reaches the clock");
+        equal(1f, HomeActivity.HeroFit.scale(0, 0, 0), "nothing to show: no scale");
+        equal(0.5f, HomeActivity.HeroFit.scale(140, 70, -20), "negative space above (can't happen) counts as none");
+
+        // Watch Trailer: every installed player, each with both links, then any app; a bad key opens nothing
+        String key = "dQw4w9WgXcQ";
+        Set<String> none = new HashSet<>();
+        List<Streaming.Trailer.Try> bare = Streaming.Trailer.tries(key, none);
+        equal(2, bare.size(), "no player installed: the YouTube app link, then the web link, for any app");
+        truth(bare.get(0).pkg == null && bare.get(0).uri.equals("vnd.youtube:" + key), "first the YouTube app link");
+        truth(bare.get(1).pkg == null && bare.get(1).uri.equals("https://www.youtube.com/watch?v=" + key), "then the web link");
+        Set<String> fire = setOf("com.amazon.firetv.youtube");
+        List<Streaming.Trailer.Try> ft = Streaming.Trailer.tries(key, fire);
+        equal(4, ft.size(), "Fire TV YouTube: two tries for it, two for any app");
+        truth("com.amazon.firetv.youtube".equals(ft.get(0).pkg) && ft.get(0).uri.startsWith("https://")
+                && "com.amazon.firetv.youtube".equals(ft.get(1).pkg) && ft.get(1).uri.startsWith("vnd.youtube:"),
+                "YouTube for Fire TV gets the web link, then the app link");
+        List<Streaming.Trailer.Try> mixed = Streaming.Trailer.tries(key,
+                setOf("com.google.android.youtube.tv", "io.gh.reisxd.tizentube.cobalt", "org.smarttube.stable"));
+        equal(Arrays.asList("org.smarttube.stable", "org.smarttube.stable", "io.gh.reisxd.tizentube.cobalt",
+                "io.gh.reisxd.tizentube.cobalt", "com.google.android.youtube.tv", "com.google.android.youtube.tv", null, null),
+                pkgsOf(mixed), "SmartTube first, then TizenTube Cobalt, then YouTube, then any app");
+        truth(Streaming.Trailer.tries(key, setOf("com.example.notaplayer")).size() == 2, "other apps aren't asked");
+        truth(Streaming.Trailer.tries("bad key&x=1", fire).isEmpty() && Streaming.Trailer.tries("", fire).isEmpty()
+                && Streaming.Trailer.tries(null, fire).isEmpty(), "a key that isn't a YouTube id opens nothing");
+        truth(Streaming.Trailer.validKey("a-B_9") && !Streaming.Trailer.validKey("a/b") && !Streaming.Trailer.validKey("a b"),
+                "YouTube ids: letters, digits, - and _");
+        Set<String> apps = new HashSet<>(Arrays.asList(Streaming.Trailer.APPS));
+        equal(Streaming.Trailer.APPS.length, apps.size(), "no player listed twice");
+        truth(apps.contains("com.amazon.firetv.youtube") && apps.contains("io.gh.reisxd.tizentube.cobalt")
+                && apps.contains("org.smarttube.stable") && apps.contains("org.smarttube.beta")
+                && apps.contains("com.teamsmart.videomanager.tv") && apps.contains("com.liskovsoft.smarttubetv.beta")
+                && apps.contains("com.google.android.youtube.tv"), "Fire TV YouTube, TizenTube and SmartTube's names are known");
+        truth(!Streaming.Trailer.NO_APP.isEmpty() && Streaming.Trailer.NO_APP.length() < 60, "a short message when no app can");
+
+        // Content language: India's languages, and titles made in India in the picked one
+        String[] vals = Streaming.LocaleCfg.LANG_VALUES, labs = Streaming.LocaleCfg.LANG_LABELS;
+        equal(vals.length, labs.length, "every language has a label");
+        List<String> v = Arrays.asList(vals);
+        for (String l : new String[] {"hi-IN", "bn-IN", "ta-IN", "te-IN", "ml-IN", "kn-IN", "mr-IN"}) {
+            truth(v.contains(l), "Content language offers " + l);
+            String name = Streaming.LocaleCfg.languageDisplayName(l);
+            truth(name.startsWith(Streaming.LocaleCfg.indiaLanguageName(l.substring(0, 2)) + " ("), "English name first: " + name);
+        }
+        equal(new HashSet<>(v).size(), vals.length, "no language listed twice");
+        equal("hi-IN", Streaming.LocaleCfg.resolveLanguage("", "hi", "IN"), "a TV in Hindi gets Hindi on Auto");
+        equal("ta-IN", Streaming.LocaleCfg.resolveLanguage("ta-IN", "en", "US"), "a pick wins over the TV's language");
+        equal("ta", Streaming.LocaleCfg.madeHereLanguage("ta-IN", "IN"), "Tamil picked in India: Indian titles in Tamil");
+        equal("mr", Streaming.LocaleCfg.madeHereLanguage(" mr-IN ", "IN"), "Marathi too");
+        truth(Streaming.LocaleCfg.madeHereLanguage("", "IN") == null, "Auto keeps all of India's languages");
+        truth(Streaming.LocaleCfg.madeHereLanguage("en-US", "IN") == null, "English keeps all of India's languages");
+        truth(Streaming.LocaleCfg.madeHereLanguage("ta-IN", "GB") == null, "outside India nothing is filtered");
+        truth(Streaming.LocaleCfg.madeHereLanguage("fr-FR", "IN") == null && Streaming.LocaleCfg.madeHereLanguage(null, "IN") == null
+                && Streaming.LocaleCfg.madeHereLanguage("xx-IN", "IN") == null, "only India's languages filter");
+        equal("Tamil series from India", Streaming.LocaleCfg.madeHereTitle("series", "IN", "ta"), "service row in Tamil");
+        equal("Hindi movies from India", Streaming.LocaleCfg.madeHereTitle("movie", "IN", "hi"), "service row in Hindi");
+        equal("Movies from India", Streaming.LocaleCfg.madeHereTitle("movie", "IN", null), "no language: as before");
+
+        String api = "https://api.themoviedb.org/3/";
+        String from = "2026-10-09", to = "2026-12-08", aired = "2025-12-08", localFrom = "2024-12-08";
+        String[] plain = Streaming.Spot.urls(api, "KEY", "ta-IN", "IN", 0, from, to, aired, localFrom);
+        String[] tamil = Streaming.Spot.urls(api, "KEY", "ta-IN", "IN", 0, from, to, aired, localFrom, "ta");
+        equal(9, plain.length, "no language filter: the nine lists as before");
+        equal(11, tamil.length, "with one: two more lists");
+        for (int i = 0; i < 7; i++) equal(plain[i], tamil[i], "list " + i + " doesn't change");
+        equal(plain[7] + "&with_original_language=ta", tamil[7], "films made in India, in Tamil");
+        equal(plain[8] + "&with_original_language=ta", tamil[8], "series made in India, in Tamil");
+        equal(plain[7], tamil[9], "and all of India's films, to fill in");
+        equal(plain[8], tamil[10], "and all of India's series");
+        String[] tamilFilms = Streaming.Spot.urls(api, "KEY", "ta-IN", "IN", 1, from, to, aired, localFrom, "ta");
+        truth(tamilFilms[7] != null && tamilFilms[8] == null && tamilFilms[9] != null && tamilFilms[10] == null,
+                "films only: no series lists, filtered or not");
+        equal(Arrays.asList(Streaming.Spot.urls(api, "KEY", "en-US", "US", 0, from, to, aired, localFrom)),
+                Arrays.asList(Streaming.Spot.urls(api, "KEY", "en-US", "US", 0, from, to, aired, localFrom, null)),
+                "the US spotlight doesn't change");
+        equal(9, Streaming.Spot.urls(api, "KEY", "ta-IN", "IN", 0, from, to, aired, localFrom, "t&a").length,
+                "a bad language code adds nothing to a link");
+
+        // Cinema Dock: room for 8 apps; a dock you never changed still starts with 6
+        List<String> installed = Arrays.asList("a", "b", "c", "d", "e", "f", "g", "h", "i", "j");
+        equal(8, Apps.DOCK_MAX, "the dock holds up to 8 apps");
+        equal(Arrays.asList("a", "b", "c", "d", "e", "f", "g", "h"),
+                Apps.dockPkgs("a,b,c,d,e,f,g,h,i,j", null, installed, null), "8 of your apps, in your order; the 9th waits");
+        equal(Arrays.asList("j", "i", "h", "g", "f", "e"),
+                Apps.dockPkgs(null, null, installed, Arrays.asList("j", "i", "h", "g", "f", "e", "d", "c")),
+                "a never-changed dock starts with 6 most-used apps, as before");
+        equal(8, Apps.dockPkgs(null, Arrays.asList("a", "b", "c", "d", "e", "f", "g", "h", "i"), installed, null).size(),
+                "older pins fill the dock up to 8");
+    }
+
+    /** 1.5.0 review (round 3): fixes for the findings a third review traced in the code. */
+    /** The fixes from the 1.5.0-beta.4 QA ride on the Shield. */
+    private static void v150QaFixChecks() {
+        // a player stuck on its way out holds the guide's video surface: a fresh surface is tried, once per link
+        truth(LiveVideo.Surfaces.retry(1, false), "a player still letting go: try a fresh surface");
+        truth(!LiveVideo.Surfaces.retry(0, false), "no player letting go: a real error, no swap");
+        truth(!LiveVideo.Surfaces.retry(2, true), "a fresh surface was already tried for this link: no second swap");
+
+        // a channel that never shows a picture moves on to its next link instead of "Tuning..." for ever
+        truth(GuideActivity.tuneStuck(false, GuideActivity.COVER_TUNING), "no picture, still tuning: stuck");
+        truth(GuideActivity.tuneStuck(false, GuideActivity.COVER_BUFFERING), "no picture, buffering: stuck");
+        truth(!GuideActivity.tuneStuck(true, GuideActivity.COVER_BUFFERING), "a picture came, then buffering: not stuck");
+        truth(!GuideActivity.tuneStuck(false, GuideActivity.COVER_AUDIO), "a radio station (sound, no picture): not stuck");
+        truth(!GuideActivity.tuneStuck(false, GuideActivity.COVER_ERROR), "already showing an error: left alone");
+        truth(GuideActivity.TUNE_LIMIT_MS >= 10_000 && GuideActivity.TUNE_LIMIT_MS <= 30_000,
+                "a slow link gets 10-30 s before the next one is tried");
+
+        // typing while Search's Voice button has focus goes into the field; Space still presses the button
+        truth(SearchSheet.typed('a') && SearchSheet.typed('Z') && SearchSheet.typed('7') && SearchSheet.typed('\u00e9'),
+                "letters, digits and accented letters are typed");
+        truth(!SearchSheet.typed(' ') && !SearchSheet.typed('\n') && !SearchSheet.typed('\t') && !SearchSheet.typed(0),
+                "Space, Enter, Tab and keys without a character aren't");
+
+        // "Back to" a title with the same name as the one on screen says which (a remake under More like this)
+        equal("\u2039 Back to Les Mis\u00e9rables (1998)", DetailsSheet.backTo("Les Mis\u00e9rables", "1998", "Les Mis\u00e9rables"),
+                "same name: the year is added");
+        equal("\u2039 Back to Heat", DetailsSheet.backTo("Heat", "1995", "Collateral"), "another name: no year");
+        equal("\u2039 Back to Dune", DetailsSheet.backTo("Dune", null, "Dune"), "no year known: as before");
+        equal("\u2039 Back to Tom Hanks", DetailsSheet.backTo("Tom Hanks", null, "Cast Away"), "a person page: as before");
+        equal("\u2039 Back to The Lord of the R\u2026 (2001)",
+                DetailsSheet.backTo("The Lord of the Rings: The Fellowship of the Ring", "2001", "the lord of the rings: the fellowship of the ring "),
+                "a long name is cut before the year goes on; case and spaces don't matter");
+        equal("\u2039 Back to ", DetailsSheet.backTo(null, "2000", null), "no name: no crash");
+    }
+
+    private static void v150AwayChecks() {
+        // Android's memory levels (ComponentCallbacks2)
+        final int moderate = 5, low = 10, critical = 15, hidden = 20, background = 40, complete = 80;
+        // With the Home-button helper off, Android says UI_HIDDEN and BACKGROUND, as before
+        truth(HomeActivity.Away.onTrim(hidden, false, 0, true) == HomeActivity.Away.ALL, "out of sight on a low-RAM TV: all of it");
+        truth(HomeActivity.Away.onTrim(hidden, false, 0, false) == HomeActivity.Away.CACHE, "out of sight on a 2 GB+ TV: the cache");
+        truth(HomeActivity.Away.onTrim(background, false, 0, false) == HomeActivity.Away.ALL, "short of memory in the background: all of it");
+        truth(HomeActivity.Away.onTrim(complete, false, 0, false) == HomeActivity.Away.ALL, "and at the last level");
+        // With it on, Android keeps Vesper in the foreground and says RUNNING_* instead
+        truth(HomeActivity.Away.onTrim(low, false, 0, false) == HomeActivity.Away.ALL, "running low with no Vesper screen on the TV: all of it");
+        truth(HomeActivity.Away.onTrim(critical, false, 0, false) == HomeActivity.Away.ALL, "running critical, too");
+        truth(HomeActivity.Away.onTrim(low, false, 1, true) == HomeActivity.Away.TRIM_HALF, "Settings or the guide on the TV: only the older half");
+        truth(HomeActivity.Away.onTrim(low, true, 1, true) == HomeActivity.Away.TRIM_HALF, "Home on the TV: only the older half");
+        truth(HomeActivity.Away.onTrim(moderate, false, 0, true) == HomeActivity.Away.KEEP, "a moderate level keeps everything");
+        truth(HomeActivity.Away.whenHidden(true) == HomeActivity.Away.ALL, "no Vesper screen for a moment on a low-RAM TV: all of it");
+        truth(HomeActivity.Away.whenHidden(false) == HomeActivity.Away.CACHE, "on a 2 GB+ TV: the cache, as UI_HIDDEN did");
+        truth(HomeActivity.Away.HIDDEN_MS >= 1000 && HomeActivity.Away.HIDDEN_MS <= 10_000, "a few seconds' wait");
+        // Counting Vesper's screens
+        Screens.Count n = new Screens.Count();
+        n.started(); // Home
+        n.started(); // Settings over it
+        truth(!n.stopped(), "Home stopped behind Settings: a screen is still on the TV");
+        truth(n.stopped() && n.shown() == 0, "Settings left for a film: none");
+        truth(n.stopped() && n.shown() == 0, "a screen that started before the count can't take it below 0");
+        n.started();
+        truth(n.shown() == 1, "back on the TV");
+    }
+
+    private static void v150FourthReviewChecks() {
+        // Request headers an add-on gives a stream link: plain names, printable ASCII values, nothing that ends a line
+        truth(Stremio.headerOk("User-Agent", "Mozilla/5.0 (Linux; Android 11)"), "a normal user agent passes");
+        truth(Stremio.headerOk("Referer", "https://a.example/"), "a referrer passes");
+        truth(Stremio.headerOk("Origin", "https://a.example"), "an origin passes");
+        truth(Stremio.headerOk("Cookie", "a=1; b=2"), "a cookie passes");
+        truth(Stremio.headerOk("X-Custom_Header.v2", "x\ty"), "token characters in a name, a tab in a value");
+        truth(!Stremio.headerOk("Referer", "https://a.example\r\nX-Injected: 1"), "a line break can't add a header");
+        truth(!Stremio.headerOk("Referer", "https://a.example\nX: 1"), "nor a bare newline");
+        truth(!Stremio.headerOk("Referer", "a\u0000b"), "nor a NUL");
+        truth(!Stremio.headerOk("Referer", "caf\u00e9"), "non-ASCII, which Android's HTTP stack refuses");
+        truth(!Stremio.headerOk("Referer", "a\u007fb"), "DEL");
+        truth(!Stremio.headerOk("X-Bad:Name", "1"), "a colon in a name");
+        truth(!Stremio.headerOk("X Bad", "1"), "a space in a name");
+        truth(!Stremio.headerOk("", "1"), "an empty name");
+        truth(!Stremio.headerOk("Referer", null) && !Stremio.headerOk(null, "1"), "missing name or value");
+        StringBuilder longName = new StringBuilder(), longValue = new StringBuilder();
+        for (int i = 0; i <= Stremio.MAX_HEADER_NAME; i++) longName.append('a');
+        for (int i = 0; i <= Stremio.MAX_HEADER_VALUE; i++) longValue.append('a');
+        truth(!Stremio.headerOk(longName.toString(), "1"), "an overlong name");
+        truth(!Stremio.headerOk("X-A", longValue.toString()), "an overlong value");
+        truth(Stremio.headerOk("X-A", longValue.substring(1)), "a value at the limit");
+        truth(Stremio.MAX_HEADERS == 16, "at most 16 headers a link");
+    }
+
+    private static void v150ThirdReviewChecks() {
+        // A save under way is still found once its ids are filled in (the card pressed, by Details' own load)
+        Watchlist.Pending saves = new Watchlist.Pending();
+        Watchlist.ProfileSnapshot p1 = new Watchlist.ProfileSnapshot(1, "p1");
+        Nuvio.Item pressed = film("Dune", null);
+        saves.begin(true, pressed, p1, null);
+        pressed.tmdbId = 438631; // found on TMDB meanwhile...
+        pressed.imdbId = "tt1160419";
+        truth(saves.busy(true, film("Dune", null), p1), "the same title by name, pressed again, is still being saved");
+        truth(saves.busy(true, pressed, p1), "and the card pressed first");
+        truth(!saves.busy(true, film("Arrival", null), p1), "another title isn't");
+        Watchlist.Pending byImdb = new Watchlist.Pending();
+        byImdb.begin(true, film("Dune", "tt1160419"), p1, null);
+        truth(byImdb.busy(true, film("Dune: Part One", "tt1160419"), p1), "an IMDb id finds it under another name");
+        byImdb.end(byImdb.begin(true, film("Arrival", "tt2543164"), p1, null), Watchlist.Result.SAVED);
+        truth(byImdb.busy(true, film("Dune: Part One", "tt1160419"), p1), "end() ends only its own change, not another's");
+
+        // Ids from an add-on list: only real ones are kept
+        equal("tt1160419", Addons.imdbOf("tt1160419"), "an IMDb id");
+        equal("tt0903747", Addons.imdbOf("tt0903747:1:2"), "an episode opens its series");
+        truth(Addons.imdbOf("tt123/foo") == null && Addons.imdbOf("tt") == null && Addons.imdbOf("ttabc") == null
+                && Addons.imdbOf("tt1:2") == null && Addons.imdbOf(null) == null && Addons.imdbOf("xtt123") == null,
+                "a broken IMDb id is none: the title is found by name");
+        equal(438631L, Addons.tmdbOf("tmdb:438631"), "a TMDB id");
+        equal(1396L, Addons.tmdbOf("tmdb:1396:2:3"), "an episode's series");
+        equal(0L, Addons.tmdbOf("tmdb:0"), "tmdb:0 is no id");
+        equal(0L, Addons.tmdbOf("tmdb:00"), "nor tmdb:00");
+        truth(Addons.tmdbOf("tmdb:") == 0 && Addons.tmdbOf("tmdb:12x") == 0 && Addons.tmdbOf("tmdb:9999999999999") == 0
+                && Addons.tmdbOf("kitsu:12") == 0 && Addons.tmdbOf(null) == 0, "anything else is no TMDB id");
+
+        // A backup can't bring 1.5.0's shared settings back with the wrong type on a TV that never set them
+        truth(!Backup.Policy.typeFits(Addons.P_LIST, "i", null) && Backup.Policy.typeFits(Addons.P_LIST, "s", null),
+                "add-on list: text only");
+        truth(!Backup.Policy.typeFits(IconPacks.P_PACK, "b", null) && Backup.Policy.typeFits(IconPacks.P_PACK, "s", null),
+                "icon pack: text only");
+        truth(!Backup.Policy.typeFits(U.P_LIVE_HOME, "s", null) && Backup.Policy.typeFits(U.P_LIVE_HOME, "b", null),
+                "Live TV on Home: a switch only");
+
+        // An icon pack's file is read for a bounded time, whatever its tags
+        truth(IconPacks.MAX_EVENTS >= IconPacks.MAX_ITEMS * 3 && IconPacks.MAX_EVENTS <= IconPacks.MAX_ITEMS * 10,
+                "room for each item's tags and text, and a limit for a file of anything else");
+    }
+
+    private static List<String> pkgsOf(List<Streaming.Trailer.Try> tries) {
+        List<String> out = new ArrayList<>();
+        for (Streaming.Trailer.Try t : tries) out.add(t.pkg);
+        return out;
+    }
+
+    /** A Watchlist in memory for Watchlist.commitAdd, with what happened to it in order. */
+    private static final class FakeStore implements Watchlist.Store {
+        volatile int rev;
+        volatile String id;
+        volatile List<Nuvio.Item> list = new ArrayList<>();
+        final List<String> log = java.util.Collections.synchronizedList(new ArrayList<String>());
+        volatile Runnable onLoad;
+
+        @Override public int profileRevision() { return rev; }
+        @Override public String profileId() { return id; }
+        @Override public List<Nuvio.Item> load() {
+            log.add("load");
+            if (onLoad != null) onLoad.run();
+            return new ArrayList<>(list);
+        }
+        @Override public void save(List<Nuvio.Item> l) {
+            log.add("save");
+            list = new ArrayList<>(l);
+        }
+    }
+
+    private static Nuvio.Item film(String title, String imdb) {
+        Nuvio.Item it = new Nuvio.Item();
+        it.title = title;
+        it.imdbId = imdb;
+        it.type = "movie";
+        return it;
+    }
+
+    private static List<String> titles(List<Nuvio.Item> l) {
+        List<String> out = new ArrayList<>();
+        for (Nuvio.Item it : l) out.add(it.title);
+        return out;
+    }
+
+    /** Waits (up to 5 s) until {@code t} is waiting for a lock another thread holds. */
+    private static void waitBlocked(Thread t) {
+        long end = System.currentTimeMillis() + 5000;
+        while (t.getState() != Thread.State.BLOCKED) {
+            if (System.currentTimeMillis() > end) throw new AssertionError("the thread never waited for the lock");
+            try { Thread.sleep(1); } catch (InterruptedException e) { throw new AssertionError(e); }
+        }
+    }
+
+    private static Set<String> setOf(String... v) {
+        return new HashSet<>(Arrays.asList(v));
+    }
+
+    /** 1.5.0-beta.6: Continue watching from Nuvio, atmosphere pacing, the 2 GB picture budget, Live TV links, age ratings. */
+    private static void v150Beta6Checks() {
+        // ---- Progress known only as a share (Nuvio's 100,000 ms rows)
+        Nuvio.Item pct = new Nuvio.Item();
+        pct.title = "Synced Film";
+        pct.durationMs = Nuvio.PERCENT_ONLY_MS;
+        pct.positionMs = 40_000;
+        pct.shareOnly = Nuvio.Resume.shareOnly(U.Forks.matches("com.nuvio.tv.test"), pct.durationMs); // as read() does
+        truth(!pct.minutesKnown() && pct.leftMs() == 0, "only the share known: no minutes left to tell");
+        equal("40% watched", pct.percentLine(), "says how much instead");
+        truth(Math.abs(pct.progress() - 0.4f) < 1e-6, "the bar still shows it");
+        pct.positionMs = Nuvio.PERCENT_ONLY_MS;
+        equal("99% watched", pct.percentLine(), "never 100% while it's still on the row");
+        pct.positionMs = 0;
+        truth(pct.percentLine() == null, "nothing watched: no line");
+        Nuvio.Item real = new Nuvio.Item();
+        real.title = "Real Film";
+        real.durationMs = 7_200_000;
+        real.positionMs = 1_800_000;
+        truth(real.minutesKnown() && real.leftMs() == 5_400_000 && real.percentLine() == null, "a real length: minutes left as before");
+
+        // tidyContinue (the production filter): a film synced as a share stays; one really started for 2 minutes goes
+        long now = System.currentTimeMillis();
+        Nuvio.Item synced = new Nuvio.Item();
+        synced.title = "Synced Film";
+        synced.durationMs = Nuvio.PERCENT_ONLY_MS;
+        synced.positionMs = 4_000; // 4%
+        synced.shareOnly = Nuvio.Resume.shareOnly(U.Forks.matches("com.nuvio.tv.test"), synced.durationMs);
+        synced.engaged = now;
+        Nuvio.Item twoMin = new Nuvio.Item();
+        twoMin.title = "Two Minutes";
+        twoMin.durationMs = 7_200_000;
+        twoMin.positionMs = 120_000;
+        twoMin.engaged = now - 1000;
+        List<Nuvio.Item> cw = new ArrayList<>(Arrays.asList(twoMin, synced));
+        HomeActivity.tidyContinue(cw);
+        equal(Arrays.asList("Synced Film"), titles(cw), "the synced film stays, the 2-minute start doesn't");
+        v150ProgressChecks(now);
+
+        // ---- Next episodes Nuvio marks CONTINUE
+        int t = Nuvio.Resume.typeOf(Nuvio.Resume.CONTINUE, true, 0, 0);
+        equal(Nuvio.Resume.NEXT, t, "an episode not started (no position, no length): up next");
+        equal("Play next episode", Nuvio.Resume.label(t, 0, "Nuvio"), "and its button says so");
+        equal("Next episode", Nuvio.Resume.heroLabel(t), "and the hero");
+        equal(Nuvio.Resume.CONTINUE, Nuvio.Resume.typeOf(Nuvio.Resume.CONTINUE, true, 60_000, 2_400_000), "a started episode: continue");
+        equal(Nuvio.Resume.CONTINUE, Nuvio.Resume.typeOf(Nuvio.Resume.CONTINUE, false, 0, 0), "a film isn't an episode up next");
+        equal(Nuvio.Resume.NEW, Nuvio.Resume.typeOf(Nuvio.Resume.NEW, true, 0, 0), "other types as they are");
+        equal("Continue watching", Nuvio.Resume.heroLabel(Nuvio.Resume.CONTINUE), "a title half watched");
+        equal("New episode", Nuvio.Resume.heroLabel(Nuvio.Resume.NEW), "a new episode");
+
+        // ---- The exact title a Nuvio row names
+        Nuvio.Item a = new Nuvio.Item();
+        Nuvio.Resume.exactIds(a, "tt1160419", "movie", -1);
+        truth("tt1160419".equals(a.imdbId) && "movie".equals(a.type) && a.matchId == 0, "an IMDb id and its kind");
+        Nuvio.Item b = new Nuvio.Item();
+        Nuvio.Resume.exactIds(b, "tt0903747:1:2", "series", Nuvio.Resume.PROGRAM_EPISODE);
+        truth("tt0903747".equals(b.imdbId) && "series".equals(b.type), "an episode's id names its series");
+        Nuvio.Item c = new Nuvio.Item();
+        Nuvio.Resume.exactIds(c, "tmdb:1396", "series", -1);
+        truth(c.matchId == 1396 && "tv".equals(c.matchType) && "series".equals(c.type) && c.imdbId == null, "a TMDB id with its kind");
+        Nuvio.Item d = new Nuvio.Item();
+        Nuvio.Resume.exactIds(d, "tmdb:438631", null, Nuvio.Resume.PROGRAM_MOVIE);
+        truth(d.matchId == 438631 && "movie".equals(d.matchType), "the kind from the row's program type");
+        Nuvio.Item e = new Nuvio.Item();
+        Nuvio.Resume.exactIds(e, "tmdb:5", null, -1);
+        truth(e.matchId == 0 && e.type == null, "a TMDB id of no known kind: left out (films and series count apart)");
+        Nuvio.Item f = new Nuvio.Item();
+        Nuvio.Resume.exactIds(f, "kitsu:12", "series", -1);
+        truth(f.imdbId == null && f.matchId == 0 && "series".equals(f.type), "another id: found by name, of the kind given");
+        Nuvio.Item g = new Nuvio.Item();
+        Nuvio.Resume.exactIds(g, "tt12/../x", "movie", -1);
+        truth(g.imdbId == null, "a broken IMDb id is none");
+
+        // ---- Atmosphere pacing (the production decision Pace.due, refresh by refresh)
+        long p60 = 16_666_667L, p30 = 33_333_333L;
+        equal(60, drawn(p60, 60, AtmosphereView.FULL, false), "every refresh at 60 Hz");
+        equal(30, drawn(p60, 60, AtmosphereView.HALF, false), "about 30 a second on a low-memory TV or a 4K screen");
+        equal(20, drawn(p60, 60, AtmosphereView.LEAN, false), "about 20 at the lightest");
+        equal(15, drawn(p60, 60, AtmosphereView.FULL, true), "about 15 while Home moves");
+        equal(30, drawn(p30, 30, AtmosphereView.HALF, false), "a 30 Hz TV (the 4K30 Shield) draws every refresh");
+        equal(15, drawn(p30, 30, AtmosphereView.LEAN, false), "and half of them at the lightest");
+        equal(15, drawn(p30, 30, AtmosphereView.HALF, true), "about 15 while Home moves");
+
+        AtmosphereView.Pace pace = new AtmosphereView.Pace();
+        pace.periodNs = p60;
+        pace.reset(AtmosphereView.FULL);
+        long ts = 1_000_000_000L;
+        for (int i = 0; i < 130; i++) pace.frame(ts += p60); // 2 s and more, all on time
+        equal(AtmosphereView.FULL, pace.level(), "keeping up: as it is");
+        for (int i = 0; i < 130; i++) pace.frame(ts += (i % 3 == 0 ? 2 * p60 : p60)); // a third late
+        equal(AtmosphereView.HALF, pace.level(), "a third of the frames late: one level lighter");
+        for (int i = 0; i < 130; i++) pace.frame(ts += (i % 3 == 0 ? 2 * p60 : p60));
+        equal(AtmosphereView.LEAN, pace.level(), "still late: lighter again");
+        for (int i = 0; i < 130; i++) pace.frame(ts += (i % 3 == 0 ? 2 * p60 : p60));
+        equal(AtmosphereView.LEAN, pace.level(), "never lighter than the lightest");
+        pace.reset(AtmosphereView.HALF);
+        equal(AtmosphereView.HALF, pace.level(), "back on screen: starts at its base again");
+        for (int i = 0; i < 130; i++) pace.frame(ts += (i % 10 == 0 ? 20 * p60 : p60)); // stalls of 20 refreshes
+        equal(AtmosphereView.HALF, pace.level(), "Home stalling while it builds a row isn't counted against the particles");
+
+        // ---- The picture budget for the TV's memory
+        long mb = 1024;
+        equal(24 * 1024, Img.Budget.kb(Img.Budget.LOW, 256 * mb), "low-RAM: 24 MB");
+        equal(32 * 1024, Img.Budget.kb(Img.Budget.MID, 256 * mb), "a 2 GB TV: 32 MB");
+        equal(48 * 1024, Img.Budget.kb(Img.Budget.HIGH, 512 * mb), "others: 48 MB");
+        equal((int) (128 * mb / 7), Img.Budget.kb(Img.Budget.MID, 128 * mb), "never more than a share of a small heap");
+
+        // ---- Live TV: the link that worked first, the ones that failed last
+        GuideActivity.LinkMemory links = new GuideActivity.LinkMemory();
+        final long day = GuideActivity.LinkMemory.FAILED_MS;
+        List<String> urls = Arrays.asList("https://a.example/one.m3u8?token=1", "https://a.example/two.m3u8?token=1",
+                "https://a.example/three.m3u8?token=1");
+        equal("[0, 1, 2]", Arrays.toString(links.order("cc:1", urls, now)), "nothing known: as given");
+        links.failed("cc:1", urls.get(0), now);
+        equal("[1, 2, 0]", Arrays.toString(links.order("cc:1", urls, now)), "a link that just failed goes last");
+        equal("[1, 2, 0]", Arrays.toString(links.order("cc:1", urls, now + day - 1)), "for 3 hours");
+        equal("[0, 1, 2]", Arrays.toString(links.order("cc:1", urls, now + day)), "then as given again");
+        links.worked("cc:1", "https://a.example/three.m3u8?token=2");
+        equal("[2, 1, 0]", Arrays.toString(links.order("cc:1", urls, now)), "the one that worked first (with a new token too), the failed one last");
+        links.failed("cc:1", urls.get(1), now + 1000);
+        equal("[2, 0, 1]", Arrays.toString(links.order("cc:1", urls, now + 2000)), "failed ones by when: longest ago first");
+        links.failed("cc:1", urls.get(2), now + 1500);
+        equal("[0, 1, 2]", Arrays.toString(links.order("cc:1", urls, now + 3000)), "the one that worked fails too: no longer first");
+        links.worked("cc:1", urls.get(1));
+        equal("[1, 0, 2]", Arrays.toString(links.order("cc:1", urls, now + 3000)), "working again: first, and no longer a failure");
+        equal("[0, 1, 2]", Arrays.toString(links.order("cc:2", urls, now)), "another channel knows nothing of these");
+        GuideActivity.LinkMemory cap = new GuideActivity.LinkMemory();
+        List<String> lots = new ArrayList<>();
+        for (int i = 0; i <= GuideActivity.LinkMemory.MAX_FAILED + 1; i++) lots.add("https://b.example/" + i + ".ts");
+        for (int i = 0; i <= GuideActivity.LinkMemory.MAX_FAILED; i++) cap.failed("cc:9", lots.get(i), now + i);
+        int[] capped = cap.order("cc:9", lots, now + 100);
+        truth(capped[0] == 0 && capped[1] == GuideActivity.LinkMemory.MAX_FAILED + 1 && capped[2] == 1,
+                "at most 12 failures a channel: the oldest is let go (" + Arrays.toString(capped) + ")");
+        String key = GuideActivity.LinkMemory.linkKey("https://user:secret@host.example/live/user/pass/1.ts?token=abc");
+        truth(!key.contains("secret") && !key.contains("host") && !key.contains("pass") && !key.contains("abc"), "no part of a link is kept");
+        equal(GuideActivity.LinkMemory.linkKey("https://h.example/x.m3u8?t=1"), GuideActivity.LinkMemory.linkKey("https://h.example/x.m3u8?t=2#y"),
+                "known without its query");
+        GuideActivity.LinkMemory many = new GuideActivity.LinkMemory();
+        for (int i = 0; i <= GuideActivity.LinkMemory.MAX_CHANNELS; i++) many.failed("cc:" + i, urls.get(0), now);
+        equal("[0, 1, 2]", Arrays.toString(many.order("cc:0", urls, now)), "at most 300 channels: the oldest is let go");
+        equal("[1, 2, 0]", Arrays.toString(many.order("cc:" + GuideActivity.LinkMemory.MAX_CHANNELS, urls, now)), "the newest kept");
+
+        // ---- Age ratings
+        List<String[]> film = Arrays.asList(new String[] {"US", "PG-13", "3"}, new String[] {"BE", "", "3"},
+                new String[] {"BE", "12", "4"}, new String[] {"NL", "16", "1"}, new String[] {"NL", "12", "3"});
+        equal("12", Streaming.Ratings.pick(film, "BE"), "the region's, from any release when the cinema one has none");
+        equal("12", Streaming.Ratings.pick(film, "NL"), "the cinema release's first");
+        equal("PG-13", Streaming.Ratings.pick(film, "FR"), "none for the region: the US one");
+        truth(Streaming.Ratings.pick(java.util.Collections.singletonList(new String[] {"BE", "12", "3"}), "US") == null, "the US with none: none");
+        truth(Streaming.Ratings.pick(java.util.Collections.singletonList(new String[] {"BE", "12", "3"}), "") == null, "no region and no US one: none");
+        equal("TV-MA", Streaming.Ratings.pick(java.util.Collections.singletonList(new String[] {"US", "TV-MA", ""}), "us"), "a series' rating");
+        equal("12+", Streaming.Ratings.shown("12"), "an age reads 12+");
+        equal("PG-13", Streaming.Ratings.shown("PG-13"), "others as they are");
+        truth(Streaming.Ratings.shown("") == null && Streaming.Ratings.shown(null) == null, "none: nothing shown");
+    }
+
+    /** 1.5.0: what a live run against 24 public add-ons turned up (episode lists in catalog pages, IMDb posters). */
+    private static void v150AddonDataChecks() {
+        // Catalog pages are read without their items' episode lists ("videos"): a page of 20 series can be 10 MB
+        equal("{\"metas\":[{\"id\":\"tt1\",\"name\":\"A\",\"videos\":null,\"poster\":\"p\"}]}",
+                trim("{\"metas\":[{\"id\":\"tt1\",\"name\":\"A\",\"videos\":[{\"id\":\"tt1:1:1\",\"title\":\"Ep \\\"1\\\" [x] {y}\",\"released\":\"2020\"}],\"poster\":\"p\"}]}"),
+                "an episode list becomes null, the rest stays as sent");
+        equal("{\"videos\" :null , \"a\":1}", trim("{\"videos\" : [1, 2] , \"a\":1}"), "spaces around it stay");
+        equal("{\"videos\":null,\"c\":2}", trim("{\"videos\":{\"a\":[1,{\"b\":\"}]\"}]},\"c\":2}"), "brackets inside its texts don't end it early");
+        equal("{\"videos\":null,\"x\":true}", trim("{\"videos\":123,\"x\":true}"), "a number");
+        equal("{\"videos\":null,\"x\":1}", trim("{\"videos\":\"text with \\\" a quote, and ]\",\"x\":1}"), "a text");
+        equal("{\"a\":{\"videos\":null}}", trim("{\"a\":{\"videos\":false}}"), "true or false, at any depth");
+        equal("{\"videos\":null}", trim("{\"videos\":null}"), "null stays null");
+        equal("{\"name\":\"videos\",\"b\":[\"videos\"]}", trim("{\"name\":\"videos\",\"b\":[\"videos\"]}"), "\"videos\" as a value is kept");
+        equal("{\"videos2\":[1],\"myvideos\":[2],\"Videos\":[3]}", trim("{\"videos2\":[1],\"myvideos\":[2],\"Videos\":[3]}"), "other keys are kept");
+        equal("{\"vid\\u0065os\":[1]}", trim("{\"vid\\u0065os\":[1]}"), "an escaped key isn't recognised, so it's kept");
+        equal("{\"a\\\"\":\"videos\",\"videos\":null}", trim("{\"a\\\"\":\"videos\",\"videos\":[1]}"), "an escaped quote in an earlier key");
+        equal("{\"name\":\"Amélie ✓ 中\",\"videos\":null}", trim("{\"name\":\"Amélie ✓ 中\",\"videos\":[]}"), "other alphabets stay");
+        equal("{\"metas\":[{\"videos\":null", trim("{\"metas\":[{\"videos\":[1,2"), "a cut-off answer ends (the JSON reader then refuses it)");
+        equal("", trim(""), "an empty answer");
+        // 20 series with 600 episodes each: what's kept is the cards, small, and every one is there
+        StringBuilder big = new StringBuilder("{\"metas\":[");
+        for (int i = 0; i < 20; i++) {
+            if (i > 0) big.append(',');
+            big.append("{\"id\":\"tt").append(1000 + i).append("\",\"type\":\"series\",\"name\":\"Show ").append(i).append("\",\"videos\":[");
+            for (int e = 0; e < 600; e++) {
+                if (e > 0) big.append(',');
+                big.append("{\"id\":\"tt").append(1000 + i).append(':').append(e / 20 + 1).append(':').append(e % 20 + 1)
+                        .append("\",\"title\":\"Episode ").append(e).append("\",\"overview\":\"A long text about what happens, with \\\"quotes\\\" and [brackets].\"}");
+            }
+            big.append("],\"poster\":\"https://image.tmdb.org/t/p/w500/").append(i).append(".jpg\"}");
+        }
+        big.append("]}");
+        String bigIn = big.toString();
+        String kept;
+        try {
+            kept = Stremio.Trim.read(new java.io.StringReader(bigIn), "videos", 64 * 1024);
+        } catch (Exception e) {
+            throw new AssertionError("a 20-series page fits once its episodes are left out: " + e);
+        }
+        truth(bigIn.length() > 1_000_000 && kept.length() < 4_000, "the page shrinks from " + bigIn.length() + " to " + kept.length() + " characters");
+        for (int i = 0; i < 20; i++) truth(kept.contains("\"name\":\"Show " + i + "\""), "series " + i + " is kept");
+        // What's kept still has its cap, and so has what's read
+        try {
+            Stremio.Trim.read(new java.io.StringReader("{\"name\":\"" + new String(new char[200]).replace('\0', 'x') + "\"}"), "videos", 100);
+            throw new AssertionError("more kept than allowed is refused");
+        } catch (Stremio.Failure expected) {
+            truth(expected.getMessage().contains("too large") && !expected.temporary, "too large, and not worth trying again");
+        } catch (java.io.IOException e) {
+            throw new AssertionError("too much kept is a Failure, not a read error: " + e);
+        }
+        try {
+            Stremio.Trim.read(new java.io.ByteArrayInputStream(bigIn.getBytes(java.nio.charset.StandardCharsets.UTF_8)), "videos", 64 * 1024, 1_000_000);
+            throw new AssertionError("more read than allowed is refused");
+        } catch (Stremio.Trim.TooLarge expected) {
+            // fetch turns it into "the add-on's answer is too large"
+        } catch (Exception e) {
+            throw new AssertionError("too much read stops reading: " + e);
+        }
+        try {
+            String viaBytes = Stremio.Trim.read(new java.io.ByteArrayInputStream(
+                    "{\"name\":\"Amélie ✓\",\"videos\":[1]}".getBytes(java.nio.charset.StandardCharsets.UTF_8)), "videos", 1000, 1000);
+            equal("{\"name\":\"Amélie ✓\",\"videos\":null}", viaBytes, "read as UTF-8");
+        } catch (Exception e) {
+            throw new AssertionError("a small answer reads: " + e);
+        }
+
+        // Pictures a Watchlist save keeps: an '@' in the path is part of the name (all of IMDb's posters have one)
+        truth(Addons.publicArt("https://m.media-amazon.com/images/M/MV5BMTk2NjQ1NDk2N15BMl5BanBnXkFtZTcwMzY5NDE5Mw@@._V1_SX300.jpg"),
+                "an IMDb poster is kept");
+        truth(!Addons.publicArt("https://user@m.media-amazon.com/images/x.jpg"), "a login before the host: not kept");
+        truth(!Addons.publicArt("https://m.media-amazon.com@other.example/x.jpg"), "a public name as the login of another host: not kept");
+        truth(!Addons.publicArt("https://m.media-amazon.com\\@other.example/x.jpg"), "a backslash trick: not kept");
+        truth(!Addons.publicArt("https://image.tmdb.org:8443/t/p/w500/x.jpg"), "a port: not kept");
+        truth(!Addons.publicArt("https://image.tmdb.org/t/p/w500/x.jpg#key"), "a fragment: not kept");
+        truth(!Addons.publicArt("https://image.tmdb.org/t/p/w500/x.jpg?api_key=k"), "a query: not kept");
+        truth(!Addons.publicArt("https://image.tmdb.org.other.example/x.jpg"), "a longer host: not kept");
+        truth(!Addons.publicArt("https://other.example/image.tmdb.org/x.jpg"), "a public name in another host's path: not kept");
+        truth(!Addons.publicArt("http://image.tmdb.org/t/p/w500/x.jpg"), "plain http: not kept");
+        truth(Addons.publicArt("https://IMAGE.TMDB.ORG/t/p/w500/x.jpg"), "the host in capitals");
+        for (String host : new String[] {"live.metahub.space", "images.justwatch.com", "resizing.flixster.com", "s4.anilist.co",
+                "static.tvmaze.com", "upload.wikimedia.org"}) {
+            truth(Addons.publicArt("https://" + host + "/poster/x.jpg"), "a public picture service add-ons use: " + host);
+        }
+        truth(!Addons.publicArt("https://some-addon.pages.dev/poster/x.jpg"), "an add-on's own site: not kept");
+    }
+
+    /** HSV saturation at least the switch's and brightness at least 85%. */
+    private static boolean clearColour(int c) {
+        int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+        int max = Math.max(r, Math.max(g, b)), min = Math.min(r, Math.min(g, b));
+        return (c >>> 24) == 0xFF && max >= 216 && (max - min) >= V.SWITCH_SATURATION * max - 1;
+    }
+
+    /** The same hue, within 4 degrees. */
+    private static boolean sameHue(int a, int b) {
+        float d = Math.abs(hue(a) - hue(b));
+        return Math.min(d, 360 - d) <= 4;
+    }
+
+    private static float hue(int c) {
+        float r = ((c >> 16) & 0xFF) / 255f, g = ((c >> 8) & 0xFF) / 255f, b = (c & 0xFF) / 255f;
+        float max = Math.max(r, Math.max(g, b)), min = Math.min(r, Math.min(g, b)), d = max - min;
+        if (d == 0) return 0;
+        float h = max == r ? ((g - b) / d) % 6 : max == g ? (b - r) / d + 2 : (r - g) / d + 4;
+        h *= 60;
+        return h < 0 ? h + 360 : h;
+    }
+
+    /** WCAG contrast ratio of two opaque colours. */
+    private static double contrast(int a, int b) {
+        double la = luminance(a), lb = luminance(b);
+        return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+    }
+
+    private static double luminance(int c) {
+        double[] v = {((c >> 16) & 0xFF) / 255.0, ((c >> 8) & 0xFF) / 255.0, (c & 0xFF) / 255.0};
+        for (int i = 0; i < 3; i++) v[i] = v[i] <= 0.03928 ? v[i] / 12.92 : Math.pow((v[i] + 0.055) / 1.055, 2.4);
+        return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+    }
+
+    /** 1.5.0: a backdrop for add-on titles that only have a portrait poster (seen on the Shield: a blocky 182 px poster). */
+    /** 1.5.0: an add-on's lists for the Watchlist shelf, counted as the shelf picker offers them. */
+    private static void v150AddonListCountChecks() {
+        equal(0, Addons.homeCount(null), "no manifest has no lists");
+        Stremio.Manifest m = new Stremio.Manifest();
+        equal(0, Addons.homeCount(m), "no catalogs, no lists");
+        m.catalogs.add(cat("movie", false, false));
+        m.catalogs.add(cat("series", false, false));
+        m.catalogs.add(cat("tv", false, false));          // a channel list: Live TV, not the shelf
+        m.catalogs.add(cat("movie", true, false));        // needs a genre picked
+        m.catalogs.add(cat("series", false, true));       // needs a search text
+        m.catalogs.add(cat("anime", false, false));       // a type the shelf doesn't show
+        equal(2, Addons.homeCount(m), "films and series lists the shelf can show");
+        Stremio.Manifest tvOnly = new Stremio.Manifest();
+        tvOnly.catalogs.add(cat("tv", false, false));
+        equal(0, Addons.homeCount(tvOnly), "a TV add-on has no lists to pick (no Pick its lists option)");
+        // the remove confirmation names only what the add-on has
+        String both = "Removes its link from this TV: its channels leave Live TV and its lists leave the Watchlist shelf.";
+        equal(both, Addons.removeText(m), "channels and lists: both leave");
+        equal("Removes its link from this TV: its channels leave Live TV.", Addons.removeText(tvOnly), "a TV add-on: only channels");
+        Stremio.Manifest listsOnly = new Stremio.Manifest();
+        listsOnly.catalogs.add(cat("movie", false, false));
+        listsOnly.catalogs.add(cat("tv", false, true)); // a channel search it can't use: no channels in Live TV
+        equal("Removes its link from this TV: its lists leave the Watchlist shelf.", Addons.removeText(listsOnly), "a list add-on: no channels mentioned");
+        Stremio.Manifest neither = new Stremio.Manifest();
+        neither.catalogs.add(cat("anime", false, false));
+        equal("Removes its link from this TV.", Addons.removeText(neither), "nothing Vesper shows: just the link");
+        equal(both, Addons.removeText(null), "not read yet: everything it might have");
+    }
+
+    private static Stremio.Catalog cat(String type, boolean genreRequired, boolean otherRequired) {
+        Stremio.Catalog c = new Stremio.Catalog();
+        c.type = type;
+        c.id = type + (genreRequired ? "-g" : "") + (otherRequired ? "-o" : "");
+        c.name = c.id;
+        c.genreRequired = genreRequired;
+        c.otherRequired = otherRequired;
+        return c;
+    }
+
+    private static void v150WideBackdropChecks() {
+        String tall = "https://m.media-amazon.com/images/M/MV5BYjk@._V1_UX182_CR0,0,182,268_AL_.jpg";
+        Nuvio.Item it = new Nuvio.Item();
+        it.imdbId = "tt16995302";
+        it.poster = tall;
+        it.posterTall = tall; // what Addons.shelfItem gives without a background, and what a Watchlist save keeps
+        String wide = Addons.wideBackdrop(it);
+        equal("https://images.metahub.space/background/medium/tt16995302/img", wide, "a poster-only title gets Stremio's public backdrop");
+        truth(Addons.publicArt(wide), "that link holds only the IMDb id, on a public picture host");
+        it.imdbId = "tt16995302:1:2";
+        equal("https://images.metahub.space/background/medium/tt16995302/img", Addons.wideBackdrop(it), "an episode's id: its series' backdrop");
+        it.imdbId = "tt16995302";
+        it.poster = null;
+        truth(Addons.wideBackdrop(it) != null, "only a tall poster: the backdrop too");
+        it.posterTall = null;
+        truth(Addons.wideBackdrop(it) != null, "no picture at all: the backdrop too");
+        Nuvio.Item withBg = new Nuvio.Item();
+        withBg.imdbId = "tt16995302";
+        withBg.posterTall = tall;
+        withBg.poster = "https://images.metahub.space/background/medium/tt0133093/img";
+        truth(Addons.wideBackdrop(withBg) == null, "a title with a wide picture keeps its own");
+        withBg.poster = null;
+        withBg.thumb = "https://image.tmdb.org/t/p/w780/still.jpg";
+        truth(Addons.wideBackdrop(withBg) == null, "a title with a wide still keeps its own");
+        Nuvio.Item noTall = new Nuvio.Item();
+        noTall.imdbId = "tt16995302";
+        noTall.poster = "https://image.tmdb.org/t/p/w1280/backdrop.jpg";
+        truth(Addons.wideBackdrop(noTall) == null, "a wide picture without a tall poster is kept too");
+        Nuvio.Item byName = new Nuvio.Item();
+        byName.poster = tall;
+        byName.posterTall = tall;
+        truth(Addons.wideBackdrop(byName) == null, "no IMDb id: nothing to ask for");
+        byName.imdbId = "tmdb:123";
+        truth(Addons.wideBackdrop(byName) == null, "a TMDB id: nothing to ask for");
+        byName.imdbId = "tt12ab";
+        truth(Addons.wideBackdrop(byName) == null, "a broken IMDb id: nothing to ask for");
+        byName.imdbId = "tt1/../../x";
+        truth(Addons.wideBackdrop(byName) == null, "nothing but the id goes into the link");
+        truth(Addons.wideBackdrop(null) == null, "no title: nothing");
+    }
+
+    private static String trim(String json) {
+        try {
+            return Stremio.Trim.read(new java.io.StringReader(json), "videos", 1 << 20);
+        } catch (Exception e) {
+            throw new AssertionError("trim failed on a small answer: " + e);
+        }
+    }
+
+    /** 1.5.0 final check: a TMDB id keeps its kind, other apps' pictures, 1.4's "tmdb:0", atmosphere pacing while Home moves. */
+    private static void v150FinalChecks() {
+        // A TMDB id and its kind stay together (Streaming.classify and Resume.exactIds set them through Item.matched)
+        Nuvio.Item tvFilm = new Nuvio.Item();
+        tvFilm.title = "A TV Film";
+        Nuvio.Resume.exactIds(tvFilm, "tt0000001", "series", -1); // the row calls it a series
+        equal("series", tvFilm.type, "the row's kind first");
+        tvFilm.matched(4242, false); // TMDB has that IMDb id only as a film
+        truth(tvFilm.matchId == 4242 && "movie".equals(tvFilm.matchType) && "movie".equals(tvFilm.type),
+                "found as a film: its kind follows the id, so Details and a save look up /movie/4242, not /tv/4242");
+        Nuvio.Item saved = Watchlist.forSave(tvFilm);
+        truth("movie".equals(Watchlist.Ident.kindOf(saved)) && saved.matchId == 4242, "and a Watchlist save keeps them together");
+        Nuvio.Item byTmdb = new Nuvio.Item();
+        Nuvio.Resume.exactIds(byTmdb, "tmdb:1399", "series", -1);
+        truth(byTmdb.matchId == 1399 && "tv".equals(byTmdb.matchType) && "series".equals(byTmdb.type), "a TMDB id from the row: as said");
+
+        // Pictures on another app's row: only public picture hosts go into the Watchlist (and so into a backup)
+        Nuvio.Item row = new Nuvio.Item();
+        row.title = "From A Row";
+        row.addonArt = true; // as Nuvio.read marks every row from the TV provider
+        row.poster = "https://image.tmdb.org/t/p/w780/abc.jpg";
+        row.thumb = "https://posters.example.org/KEYVALUE/poster-default/tt1.jpg";
+        row.posterTall = "https://image.tmdb.org/t/p/w500/abc.jpg?v=horizontal_fix";
+        row.logo = "http://192.168.1.20:8096/Items/1/Images/Logo?api_key=KEYVALUE";
+        Nuvio.Item kept = Watchlist.forSave(row);
+        equal("https://image.tmdb.org/t/p/w780/abc.jpg", kept.poster, "a public picture stays");
+        truth(kept.thumb == null && kept.posterTall == null && kept.logo == null,
+                "a link that can hold a key, one with a query, or a media server's: not saved (TMDB's are looked up instead)");
+
+        // 1.4 saved "tmdb:0" for a title known only by name: none to open it by
+        equal("tt0111161", Watchlist.storedImdb("tt0111161", 278), "an IMDb id as saved");
+        equal("tmdb:278", Watchlist.storedImdb(null, 278), "none saved: its TMDB id");
+        equal("tmdb:278", Watchlist.storedImdb("tmdb:278", 278), "a TMDB id saved as one");
+        truth(Watchlist.storedImdb("tmdb:0", 0) == null, "1.4's tmdb:0: nothing (asked after a lookup instead)");
+        truth(Watchlist.storedImdb(null, 0) == null && Watchlist.storedImdb("", 0) == null, "no ids at all: nothing");
+
+        // Late frames while Home moves are Home's work, not the particles': they don't make it lighter
+        long p60 = 16_666_667L, ts = 5_000_000_000L;
+        AtmosphereView.Pace moving = new AtmosphereView.Pace();
+        moving.periodNs = p60;
+        moving.reset(AtmosphereView.FULL);
+        for (int i = 0; i < 400; i++) moving.frame(ts += (i % 2 == 0 ? 2 * p60 : p60), true); // half late, all while moving
+        equal(AtmosphereView.FULL, moving.level(), "late while Home moves: as it was");
+        for (int i = 0; i < 130; i++) moving.frame(ts += (i % 3 == 0 ? 2 * p60 : p60), false);
+        equal(AtmosphereView.HALF, moving.level(), "late while Home is still: lighter, as before");
+        AtmosphereView.Pace back = new AtmosphereView.Pace();
+        back.periodNs = p60;
+        back.reset(AtmosphereView.FULL);
+        back.frame(ts, true);
+        for (int i = 0; i < 130; i++) back.frame(ts += p60, false); // the first gap after moving is one refresh, not the whole move
+        equal(AtmosphereView.FULL, back.level(), "on time after moving: as it was");
+
+        // A switch that's on is filled with a clear colour (SettingsActivity.switchRow), never a pale or near-white one
+        for (String[] th : V.THEMES) {
+            int theme = (int) (0xFF000000L | Long.parseLong(th[3].substring(1), 16));
+            int on = V.switchOn(0xFFFFFFFF, theme); // grey or pale artwork: its accent comes out white
+            truth(clearColour(on), th[1] + ": on is a clear colour with pale artwork (" + Integer.toHexString(on) + ")");
+            if (!"mono".equals(th[0])) truth(sameHue(theme, on), th[1] + ": its own colour, made clear (" + Integer.toHexString(on) + ")");
+            truth(contrast(on, V.INK) >= 4.5, th[1] + ": the dark knob stands out on it (" + contrast(on, V.INK) + ")");
+        }
+        equal(0xFFFFA45C, V.switchOn(0xFFFFA45C, 0xFF8FD3FF), "a clear colour stays as it is (Ember's)");
+        equal(0xFFFF6B6B, V.switchOn(0xFFFF6B6B, 0xFFB9BEC7), "a clear colour from the artwork: that one");
+        equal(0xFFFFA45C, V.switchOn(0xFFF2F2F2, 0xFFB9BEC7), "Mono with grey artwork: Vesper's orange, not white");
+        equal(V.vivid(0xFF8FD3FF), V.switchOn(0xFFEDEFF5, 0xFF8FD3FF), "a barely tinted white from the artwork: the theme's");
+        int pale = V.switchOn(0xFFCBF0FF, 0xFFD9FF6B); // seen on the Shield: a pale blue artwork colour read as white
+        truth(clearColour(pale) && sameHue(0xFFCBF0FF, pale), "a pale blue from the artwork becomes a clear blue (" + Integer.toHexString(pale) + ")");
+        truth(contrast(pale, V.INK) >= 4.5, "the dark knob stands out on it");
+        equal(0xFFFF6B6B, V.switchOn(0x00FF6B6B, 0xFF8FD3FF), "always opaque");
+        truth(clearColour(V.switchOn(0xFF202A40, 0xFF8FD3FF)), "a dark artwork colour is brightened");
+        truth(!V.colourful(0xFFFFFFFF) && !V.colourful(0xFF808080) && !V.colourful(0xFFB9BEC7) && !V.colourful(0xFFEDEFF5)
+                && !V.colourful(0xFF000000) && V.colourful(0xFFC9B8FF) && V.colourful(0xFFCBF0FF),
+                "white, grey, black and Mono's accent aren't colours; Haze's lavender and a pale blue are");
+    }
+
+    /**
+     * Progress as Continue watching reads and shows it (1.5.0): exactly 100,000 ms means "only the share known" only
+     * on a row a Nuvio TV build published. Rows are made as Nuvio.read makes them: the owner's package decides
+     * (U.Forks.matches, the pure part of U.isNuvioPkg), then Item, tidyContinue and queuedMinutes run as on the TV.
+     */
+    private static void v150ProgressChecks(long now) {
+        final String arc = "com.nuvio.tv.test", nuvio = "com.nuvio.tv", other = "com.example.player";
+        // who published it decides, not the length alone
+        truth(Nuvio.Resume.shareOnly(U.Forks.matches(arc), Nuvio.PERCENT_ONLY_MS), "Arc's 100,000 ms: only the share known");
+        truth(Nuvio.Resume.shareOnly(U.Forks.matches(nuvio), Nuvio.PERCENT_ONLY_MS), "upstream Nuvio's too (it wrote it first)");
+        truth(!Nuvio.Resume.shareOnly(U.Forks.matches(other), Nuvio.PERCENT_ONLY_MS), "another app's 100 seconds are 100 seconds");
+        truth(!Nuvio.Resume.shareOnly(U.Forks.matches(arc), 99_999) && !Nuvio.Resume.shareOnly(U.Forks.matches(arc), 100_001),
+                "only exactly that length");
+        truth(!Nuvio.Resume.shareOnly(U.Forks.matches(arc), 0), "no length: not a share either");
+        truth(!Nuvio.Resume.shareOnly(U.Forks.matches(null), Nuvio.PERCENT_ONLY_MS), "no owner named: a real length");
+
+        // an ambiguous Arc row: the bar and the share, no minutes, and it still opens and resumes as before
+        Nuvio.Item share = progressRow(arc, "Share Film", null, Nuvio.PERCENT_ONLY_MS, 40_000, now);
+        truth(share.shareOnly && !share.minutesKnown() && share.leftMs() == 0, "Arc share: no minutes left to tell");
+        equal("40% watched", share.percentLine(), "Arc share: says how much");
+        truth(Math.abs(share.progress() - 0.4f) < 1e-6, "Arc share: the bar as it was");
+        equal(40_000L, share.positionMs, "Arc share: its position is kept as published (only ever read for the share)");
+        equal("Continue watching", Nuvio.Resume.label(Nuvio.Resume.CONTINUE, share.positionMs, "Nuvio Arc"), "Arc share: Continue watching");
+        truth(Nuvio.Resume.useOwnLink(true, share.positionMs, "intent:#Intent;end"), "Arc share: opened by its own resume link");
+
+        // the same length from another app: a real 100-second video, half watched
+        Nuvio.Item clip = progressRow(other, "Short Clip", null, Nuvio.PERCENT_ONLY_MS, 50_000, now);
+        truth(!clip.shareOnly && clip.minutesKnown() && clip.leftMs() == 50_000, "another app's 100 s: 50 s left");
+        truth(clip.percentLine() == null, "another app's 100 s: no share line");
+        equal("Under 1m left", clip.leftLine(), "under a minute left, not \"0m left\"");
+
+        // real lengths, from any app
+        Nuvio.Item film = progressRow(nuvio, "Long Film", null, 7_200_000, 1_800_000, now);
+        truth(film.minutesKnown() && film.percentLine() == null, "a real length from Nuvio: minutes");
+        equal("1h 30m left", film.leftLine(), "1h 30m left");
+        Nuvio.Item ep = progressRow(other, "Some Show", "S1 E2", 2_700_000, 900_000, now);
+        equal("30m left", ep.leftLine(), "another app's episode: 30m left");
+
+        // unknown or no length
+        Nuvio.Item none = progressRow(arc, "No Length", null, 0, 0, now);
+        truth(!none.minutesKnown() && none.leftMs() == 0 && none.percentLine() == null && none.progress() == 0f,
+                "no length, no position: nothing to tell");
+        Nuvio.Item noLen = progressRow(other, "Position Only", null, 0, 600_000, now);
+        truth(!noLen.minutesKnown() && noLen.leftMs() == 0 && noLen.progress() == 0f && noLen.percentLine() == null,
+                "a position but no length: no bar, no minutes");
+
+        // an episode up next from Arc: no progress at all
+        Nuvio.Item next = progressRow(arc, "Next Show", "S2 E1", 0, 0, now);
+        equal(Nuvio.Resume.NEXT, Nuvio.Resume.typeOf(Nuvio.Resume.CONTINUE, true, next.positionMs, next.durationMs), "up next");
+        truth(!next.shareOnly && next.leftMs() == 0 && next.percentLine() == null, "up next: no share, no minutes");
+        equal("Play next episode", Nuvio.Resume.label(Nuvio.Resume.NEXT, next.positionMs, "Nuvio Arc"), "up next: its button");
+
+        // "about … to catch up" (the production sum): only what's known in minutes
+        equal(120, HomeActivity.queuedMinutes(Arrays.asList(film, share, clip, none, noLen, next, ep)),
+                "90 + 30 minutes; the share, the 50 s and the unknown ones add nothing");
+
+        // tidyContinue: just started is dropped, short videos and shares aren't
+        Nuvio.Item[] rows = {
+                progressRow(arc, "Arc Share 4%", null, Nuvio.PERCENT_ONLY_MS, 4_000, now),
+                progressRow(other, "Two Hours At 2m", null, 7_200_000, 120_000, now - 1),
+                progressRow(other, "Clip At Half", null, Nuvio.PERCENT_ONLY_MS, 50_000, now - 2),
+                progressRow(arc, "Arc 90s At Half", null, 90_000, 45_000, now - 3),
+                progressRow(nuvio, "Ten Minutes At 2m", null, 600_000, 120_000, now - 4),
+                progressRow(other, "Short Film At 2m", null, 1_500_000, 120_000, now - 5),
+                progressRow(other, "No Length At 2m", null, 0, 120_000, now - 6),
+                progressRow(other, "Show At 1m", "S1 E1", 2_400_000, 60_000, now - 7),
+                progressRow(other, "Two Hours At 4m", null, 7_200_000, 240_000, now - 8),
+        };
+        List<Nuvio.Item> tidy = new ArrayList<>(Arrays.asList(rows));
+        HomeActivity.tidyContinue(tidy);
+        equal(Arrays.asList("Arc Share 4%", "Clip At Half", "Arc 90s At Half", "Ten Minutes At 2m", "Show At 1m", "Two Hours At 4m"),
+                titles(tidy), "kept: shares, short videos part watched, episodes, past 3 minutes; dropped: 2 min into a long film or one of no length");
+        truth(HomeActivity.barelyStarted(rows[1]) && HomeActivity.barelyStarted(rows[5]) && HomeActivity.barelyStarted(rows[6]),
+                "2 minutes into 2 hours, into 25 minutes (8%), or into an unknown length: barely started");
+        truth(!HomeActivity.barelyStarted(rows[0]) && !HomeActivity.barelyStarted(rows[2]) && !HomeActivity.barelyStarted(rows[3])
+                && !HomeActivity.barelyStarted(rows[4]), "a share, or a short video a tenth or more in: not");
+    }
+
+    /** A home-screen row as Nuvio.read makes it: {@code pkg} is the app the TV provider names as its owner. */
+    private static Nuvio.Item progressRow(String pkg, String title, String episode, long durationMs, long positionMs, long engaged) {
+        Nuvio.Item it = new Nuvio.Item();
+        it.pkg = pkg;
+        it.title = title;
+        it.episode = episode;
+        it.watchNext = true;
+        it.durationMs = durationMs;
+        it.positionMs = positionMs;
+        it.shareOnly = Nuvio.Resume.shareOnly(U.Forks.matches(pkg), durationMs);
+        it.engaged = engaged;
+        return it;
+    }
+
+    /** How many of {@code refreshes} the atmosphere draws (AtmosphereView.Pace.due, as its frame callback asks it). */
+    private static int drawn(long periodNs, int refreshes, int level, boolean resting) {
+        long last = 0;
+        int n = 0;
+        for (int i = 1; i <= refreshes; i++) {
+            long t = i * periodNs;
+            if (AtmosphereView.Pace.due(t, last, level, resting)) {
+                n++;
+                last = t;
+            }
+        }
+        return n;
+    }
+
+    /**
+     * A run of the TV's own Watchlist changes (Watchlist.Changes: the code Details and Home call) on threads of its
+     * own: a main thread that asks and is told, the writer, and lookups. Only the prefs are a Watchlist in memory
+     * (FakeStore: no lock of its own). Waits are latches; each wait gives up after 5 s and fails the check.
+     */
+    private static final class Rig {
+        final Object lock = new Object();
+        final FakeStore store = new FakeStore();
+        final java.util.concurrent.ExecutorService io = java.util.concurrent.Executors.newCachedThreadPool(daemon("test-io"));
+        final java.util.concurrent.ExecutorService writer = java.util.concurrent.Executors.newSingleThreadExecutor(daemon("test-writer"));
+        final java.util.concurrent.ExecutorService main = java.util.concurrent.Executors.newSingleThreadExecutor(daemon("test-main"));
+        /** Each lookup takes the next gate, if there is one, and waits for it. */
+        final java.util.concurrent.ConcurrentLinkedQueue<java.util.concurrent.CountDownLatch> gates = new java.util.concurrent.ConcurrentLinkedQueue<>();
+        final List<String> looked = java.util.Collections.synchronizedList(new ArrayList<String>());
+        /** A permit each time a lookup has taken its gate (or found none). */
+        final java.util.concurrent.Semaphore started = new java.util.concurrent.Semaphore(0);
+        volatile java.util.function.Consumer<Nuvio.Item> fill;
+        final java.util.concurrent.BlockingQueue<String> told = new java.util.concurrent.LinkedBlockingQueue<>();
+        final Watchlist.Changes ch;
+
+        Rig(int rev, String id) {
+            store.rev = rev;
+            store.id = id;
+            ch = new Watchlist.Changes(io, writer, main, lock, store, copy -> {
+                looked.add(copy.title);
+                java.util.concurrent.CountDownLatch g = gates.poll();
+                started.release();
+                if (g != null) await(g);
+                java.util.function.Consumer<Nuvio.Item> f = fill;
+                if (f != null) f.accept(copy);
+            });
+        }
+
+        /** Waits until the next lookup has taken its gate: the lookups run side by side, so each takes its own in turn. */
+        void lookupStarted() {
+            try {
+                if (!started.tryAcquire(5, java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("no lookup started");
+            } catch (InterruptedException e) {
+                throw new AssertionError(e);
+            }
+        }
+
+        /** A gate the next lookup waits for. */
+        java.util.concurrent.CountDownLatch gate() {
+            java.util.concurrent.CountDownLatch g = new java.util.concurrent.CountDownLatch(1);
+            gates.add(g);
+            return g;
+        }
+
+        Watchlist.ProfileSnapshot on() {
+            return new Watchlist.ProfileSnapshot(store.rev, store.id);
+        }
+
+        Watchlist.Done tell(String who) {
+            return x -> told.add(who + " " + x);
+        }
+
+        /** Saves on the main thread: the call itself comes back at once (within 5 s), whatever the change waits for. */
+        void add(final Nuvio.Item it, final Watchlist.ProfileSnapshot p, final String who) {
+            ask(() -> ch.add(it, p, tell(who)));
+        }
+
+        void remove(final Nuvio.Item it, final Watchlist.ProfileSnapshot p, final String who) {
+            ask(() -> ch.remove(it, p, tell(who)));
+        }
+
+        void ask(Runnable r) {
+            read(() -> {
+                r.run();
+                return null;
+            });
+        }
+
+        <T> T read(java.util.concurrent.Callable<T> c) {
+            try {
+                return main.submit(c).get(5, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (java.util.concurrent.TimeoutException e) {
+                throw new AssertionError("the main thread waited");
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+        }
+
+        /** The next {@code n} ends told, in the order told. */
+        List<String> ends(int n) {
+            List<String> out = new ArrayList<>();
+            try {
+                for (int i = 0; i < n; i++) {
+                    String s = told.poll(5, java.util.concurrent.TimeUnit.SECONDS);
+                    if (s == null) throw new AssertionError("only told " + out);
+                    out.add(s);
+                }
+            } catch (InterruptedException e) {
+                throw new AssertionError(e);
+            }
+            return out;
+        }
+
+        /** A profile switch or a restore, as Profiles and Backup make them: under the lock, with a new revision. */
+        void profile(int rev, String id, Nuvio.Item... list) {
+            synchronized (lock) {
+                store.rev = rev;
+                store.id = id;
+                store.list = new ArrayList<>(Arrays.asList(list));
+            }
+        }
+
+        int pending() {
+            return read(() -> ch.pending.size());
+        }
+
+        void close() {
+            io.shutdownNow();
+            writer.shutdownNow();
+            main.shutdownNow();
+        }
+    }
+
+    private static java.util.concurrent.ThreadFactory daemon(final String name) {
+        return r -> {
+            Thread t = new Thread(r, name);
+            t.setDaemon(true);
+            return t;
+        };
+    }
+
+    private static void await(java.util.concurrent.CountDownLatch l) {
+        try {
+            if (!l.await(5, java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("a latch never opened");
+        } catch (InterruptedException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static Nuvio.Item addonFilm(String title, String imdb, String year) {
+        Nuvio.Item it = film(title, imdb);
+        it.year = year;
+        it.addonArt = true;
+        return it;
+    }
+
+    private static List<String> sorted(List<String> l) {
+        List<String> out = new ArrayList<>(l);
+        java.util.Collections.sort(out);
+        return out;
+    }
+
+    /** Runs {@code r} once, the first time the store is read (on the writer, holding the lock). */
+    private static Runnable once(final Runnable r) {
+        final java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean();
+        return () -> {
+            if (done.compareAndSet(false, true)) r.run();
+        };
+    }
+
+    /** 1.5.0, Codex's beta.5 review: Watchlist changes made one at a time, per profile, and titles told apart by id. */
+    private static void v150WatchlistChecks() throws Exception {
+        // ---- Which titles are the same (pure helper checks: Watchlist.Ident, which every match goes through)
+        Nuvio.Item qa84 = film("QA Film", "tt1000001"), qa21 = film("QA Film", "tt1000002");
+        qa84.year = "1984";
+        qa21.year = "2021";
+        truth(!Watchlist.same(qa84, qa21), "same name, two IMDb ids: two films");
+        truth(Watchlist.same(film("Dune", "tt1160419"), film("Dune: Part One", "tt1160419")), "one IMDb id under two names: one film");
+        Nuvio.Item t1 = film("QA", null), t2 = film("QA", null);
+        t1.tmdbId = 1;
+        t2.tmdbId = 2;
+        truth(!Watchlist.same(t1, t2), "same name, two TMDB ids: two titles");
+        Nuvio.Item s1 = film("QA", null);
+        s1.type = "series";
+        s1.tmdbId = 1;
+        truth(!Watchlist.same(t1, s1), "TMDB film 1 and TMDB series 1 aren't one title");
+        Nuvio.Item filmQa = film("QA", null), seriesQa = film("QA", null);
+        seriesQa.type = "series";
+        truth(!Watchlist.same(filmQa, seriesQa), "by name: a film isn't the series of the same name");
+        Nuvio.Item aliasQa = film("QA", null), matchedQa = film("QA", null);
+        aliasQa.type = "tv";
+        matchedQa.type = null;
+        matchedQa.matchType = "tv";
+        truth(Watchlist.same(seriesQa, aliasQa) && Watchlist.same(seriesQa, matchedQa), "\"tv\", and a TMDB tv match, are series");
+        Nuvio.Item n84 = film("QA Film", null), n21 = film("QA Film", null), nNone = film(" qa film ", null);
+        n84.year = "1984";
+        n21.year = "2021-03-04";
+        truth(!Watchlist.same(n84, n21), "by name: two years are two films");
+        truth(Watchlist.same(n84, nNone), "by name: a year on one side only doesn't tell them apart");
+        Nuvio.Item imdbOnly = film("Dune", "tt0087182"), tmdbOnly = film("Dune", null);
+        imdbOnly.year = "1984";
+        tmdbOnly.tmdbId = 438631;
+        tmdbOnly.year = "2021";
+        truth(!Watchlist.same(imdbOnly, tmdbOnly), "an IMDb id on one, a TMDB id on the other: by name and year");
+        tmdbOnly.year = "1984";
+        truth(Watchlist.same(imdbOnly, tmdbOnly), "and the same name and year match");
+        Nuvio.Item both = film("Dune", "tt1160419");
+        both.tmdbId = 438631;
+        Nuvio.Item tmdbDune = film("Dune (2021)", null);
+        tmdbDune.tmdbId = 438631;
+        truth(Watchlist.same(both, tmdbDune), "the TMDB id decides when only that is on both");
+        equal("2021", Watchlist.Ident.yearOf("2021–2023"), "a series' years start with its first");
+        truth(Watchlist.Ident.yearOf("abcd") == null && Watchlist.Ident.yearOf("21") == null && Watchlist.Ident.yearOf(null) == null,
+                "no year");
+
+        // ---- The steps that write (production code with a Watchlist in memory): matching as above
+        final Object lock = new Object();
+        FakeStore one = new FakeStore();
+        one.rev = 1;
+        one.id = "p1";
+        one.list.add(qa84);
+        equal(Watchlist.Result.SAVED, Watchlist.commitAdd(lock, one, qa21, 1, "p1"), "the 2021 film isn't saved already because the 1984 one is");
+        equal(Arrays.asList("tt1000002", "tt1000001"), imdbs(one.list), "both kept");
+        equal(Watchlist.Result.REMOVED, Watchlist.commitRemove(lock, one, Watchlist.Ident.of(qa84), 1, "p1"), "removed");
+        equal(Arrays.asList("tt1000002"), imdbs(one.list), "only the 1984 film goes");
+        equal(Watchlist.Result.NOT_SAVED, Watchlist.commitRemove(lock, one, Watchlist.Ident.of(qa84), 1, "p1"), "gone already: nothing changes");
+        equal(Watchlist.Result.PROFILE_CHANGED, Watchlist.commitRemove(lock, one, Watchlist.Ident.of(qa21), 0, "p1"), "asked on another revision: nothing changes");
+        equal(Arrays.asList("tt1000002"), imdbs(one.list), "still there");
+
+        // ---- Finding 1: changes at the same time (the TV's change path; main, writer and lookup threads)
+        // 1. Codex's case: an add-on save has read [Seed] when Save is pressed for another title. The press comes back
+        // at once, its write waits for the add-on save's, and neither is lost.
+        {
+            final Rig r = new Rig(1, "p1");
+            try {
+                r.store.list.add(film("Seed", "tt10"));
+                final java.util.concurrent.CountDownLatch read = new java.util.concurrent.CountDownLatch(1), goOn = new java.util.concurrent.CountDownLatch(1);
+                r.store.onLoad = once(() -> {
+                    read.countDown();
+                    await(goOn);
+                });
+                r.add(addonFilm("Addon", "tt11", null), r.on(), "Addon");
+                await(read); // it has read [Seed] and holds the lock
+                r.add(film("Manual", "tt12"), r.on(), "Manual");
+                truth(r.read(() -> r.ch.pending.busy(true, film("Manual", "tt12"), r.on())) && r.told.isEmpty()
+                        && titles(r.store.list).equals(Arrays.asList("Seed")), "the press came back; its write waits for the save under way");
+                goOn.countDown();
+                equal(Arrays.asList("Addon SAVED", "Manual SAVED"), r.ends(2), "both saved, in the order they came");
+                equal(Arrays.asList("Manual", "Addon", "Seed"), titles(r.store.list), "neither lost");
+                equal(0, r.pending(), "nothing under way");
+            } finally {
+                r.close();
+            }
+        }
+
+        // 2. A removal while an add-on save holds its read: the removed title doesn't come back.
+        {
+            final Rig r = new Rig(1, "p1");
+            try {
+                r.store.list.add(film("X", "tt20"));
+                r.store.list.add(film("Y", "tt21"));
+                final java.util.concurrent.CountDownLatch read = new java.util.concurrent.CountDownLatch(1), goOn = new java.util.concurrent.CountDownLatch(1);
+                r.store.onLoad = once(() -> {
+                    read.countDown();
+                    await(goOn);
+                });
+                r.add(addonFilm("Addon", "tt22", null), r.on(), "Addon");
+                await(read);
+                r.remove(film("X", "tt20"), r.on(), "X");
+                truth(r.read(() -> r.ch.pending.state(film("X", "tt20"), r.on(), null)) == Watchlist.State.REMOVING,
+                        "Removing… until it's written");
+                goOn.countDown();
+                equal(Arrays.asList("Addon SAVED", "X REMOVED"), r.ends(2), "saved, then removed");
+                equal(Arrays.asList("Addon", "Y"), titles(r.store.list), "X stays gone, nothing else lost");
+            } finally {
+                r.close();
+            }
+        }
+
+        // 3. A restore holds the lock when a save and a removal are asked: the main thread doesn't wait for it, and
+        // neither lands in the restored Watchlist.
+        {
+            final Rig r = new Rig(5, "p1");
+            final Rig rr = r;
+            final java.util.concurrent.CountDownLatch held = new java.util.concurrent.CountDownLatch(1), restored = new java.util.concurrent.CountDownLatch(1);
+            Thread restore = new Thread(() -> {
+                synchronized (rr.lock) {
+                    held.countDown();
+                    await(restored);
+                    rr.store.rev = 6; // same profile id, new revision, its own Watchlist
+                    rr.store.list = new ArrayList<>(Arrays.asList(film("Restored", "tt9")));
+                }
+            });
+            try {
+                r.store.list.add(film("Old", "tt1"));
+                restore.start();
+                await(held);
+                Watchlist.ProfileSnapshot asked = r.on();
+                r.add(film("New", "tt2"), asked, "New");
+                r.remove(film("Old", "tt1"), asked, "Old");
+                equal(2, r.pending(), "both asked while the restore holds the lock, and the main thread went on");
+                restored.countDown();
+                equal(Arrays.asList("New PROFILE_CHANGED", "Old PROFILE_CHANGED"), r.ends(2), "after the restore: neither made");
+                equal(Arrays.asList("Restored"), titles(r.store.list), "the restored Watchlist is left as it is");
+                truth(!r.store.log.contains("save"), "nothing written");
+            } finally {
+                restored.countDown();
+                restore.join(5000);
+                r.close();
+            }
+        }
+
+        // 4. A restore that comes between a change's read and its write waits for the write (then replaces it).
+        {
+            final Rig r = new Rig(5, "p1");
+            try {
+                r.store.list.add(film("Old", "tt1"));
+                final Rig r4 = r;
+                final Thread[] late = new Thread[1];
+                r.store.onLoad = once(() -> {
+                    late[0] = new Thread(() -> {
+                        synchronized (r4.lock) {
+                            r4.store.log.add("restore");
+                            r4.store.rev = 6;
+                            r4.store.list = new ArrayList<>(Arrays.asList(film("Restored", "tt9")));
+                        }
+                    });
+                    late[0].start();
+                    waitBlocked(late[0]); // the restore waits while the change holds the lock
+                });
+                r.add(film("New", "tt2"), r.on(), "New");
+                equal(Arrays.asList("New SAVED"), r.ends(1), "saved before the restore");
+                late[0].join(5000);
+                equal(Arrays.asList("load", "save", "restore"), new ArrayList<>(r.store.log), "the restore came after the write, not between");
+                equal(Arrays.asList("Restored"), titles(r.store.list), "and its Watchlist is the one kept");
+            } finally {
+                r.close();
+            }
+        }
+
+        // ---- Finding 2: a save under way belongs to the profile it was asked on, as that was then
+        // A -> B: B's own press of the same title isn't A's; A's end (cancelled) leaves B's alone.
+        {
+            final Rig r = new Rig(1, "a");
+            try {
+                final Nuvio.Item qa = addonFilm("QA", "tt30", null);
+                java.util.concurrent.CountDownLatch gA = r.gate(), gB = r.gate();
+                r.add(qa, r.on(), "A");
+                r.lookupStarted();
+                r.profile(2, "b"); // switch to B
+                truth(!r.read(() -> r.ch.pending.busy(true, qa, r.on())), "on B, A's save isn't shown as B's");
+                r.add(qa, r.on(), "B");
+                r.lookupStarted();
+                equal(2, r.pending(), "B's press started its own save");
+                gA.countDown();
+                equal(Arrays.asList("A PROFILE_CHANGED"), r.ends(1), "A's: not saved anywhere");
+                truth(r.read(() -> r.ch.pending.state(qa, r.on(), null)) == Watchlist.State.SAVING, "B's is still under way: Saving…");
+                gB.countDown();
+                equal(Arrays.asList("B SAVED"), r.ends(1), "B's is saved");
+                equal(Arrays.asList("QA"), titles(r.store.list), "in B's Watchlist");
+                equal(0, r.pending(), "nothing under way");
+            } finally {
+                r.close();
+            }
+        }
+
+        // A -> B -> A: back on A (a new revision), a press doesn't join A's old save; it's saved, the old one isn't.
+        {
+            final Rig r = new Rig(1, "a");
+            try {
+                final Nuvio.Item qa = addonFilm("QA", "tt30", null);
+                java.util.concurrent.CountDownLatch gOld = r.gate();
+                r.add(qa, r.on(), "A1");
+                r.lookupStarted();
+                r.profile(2, "b");
+                r.profile(3, "a");
+                r.add(qa, r.on(), "A3");
+                equal(Arrays.asList("A3 SAVED"), r.ends(1), "the new press is saved while the old one still looks it up");
+                gOld.countDown();
+                equal(Arrays.asList("A1 PROFILE_CHANGED"), r.ends(1), "the old one isn't");
+                equal(Arrays.asList("QA"), titles(r.store.list), "saved once");
+                equal(2, r.looked.size(), "each looked up on its own");
+            } finally {
+                r.close();
+            }
+        }
+
+        // A restore with the same profile id and a new revision: the same.
+        {
+            final Rig r = new Rig(1, "a");
+            try {
+                final Nuvio.Item qa = addonFilm("QA", "tt30", null);
+                java.util.concurrent.CountDownLatch gOld = r.gate();
+                r.add(qa, r.on(), "before");
+                r.lookupStarted();
+                r.profile(2, "a", film("Restored", "tt9"));
+                truth(!r.read(() -> r.ch.pending.busy(true, qa, r.on())), "after the restore, the save from before isn't shown");
+                r.add(qa, r.on(), "after");
+                equal(Arrays.asList("after SAVED"), r.ends(1), "the press after the restore is saved");
+                gOld.countDown();
+                equal(Arrays.asList("before PROFILE_CHANGED"), r.ends(1), "the one from before isn't");
+                equal(Arrays.asList("QA", "Restored"), titles(r.store.list), "once, in the restored Watchlist");
+            } finally {
+                r.close();
+            }
+        }
+
+        // The same profile generation: a second press still joins the first (one lookup, both told)
+        {
+            final Rig r = new Rig(1, "a");
+            try {
+                final Nuvio.Item qa = addonFilm("QA", "tt30", null);
+                java.util.concurrent.CountDownLatch g = r.gate();
+                r.add(qa, r.on(), "first");
+                r.lookupStarted();
+                r.add(addonFilm("QA", "tt30", null), r.on(), "second");
+                equal(1, r.pending(), "the second press joined");
+                g.countDown();
+                equal(Arrays.asList("first SAVED", "second SAVED"), r.ends(2), "both told");
+                equal(1, r.looked.size(), "looked up once");
+            } finally {
+                r.close();
+            }
+        }
+
+        // ---- Finding 3: saves under way told apart as titles are (the change path)
+        // Same name, different IMDb ids and years: two saves.
+        {
+            final Rig r = new Rig(1, "a");
+            try {
+                java.util.concurrent.CountDownLatch g = r.gate(), g2 = r.gate();
+                r.add(addonFilm("QA Film", "tt1000001", "1984"), r.on(), "1984");
+                r.lookupStarted();
+                r.add(addonFilm("QA Film", "tt1000002", "2021"), r.on(), "2021");
+                r.lookupStarted();
+                equal(2, r.pending(), "the 2021 film doesn't join the 1984 one's save");
+                g.countDown();
+                g2.countDown();
+                equal(Arrays.asList("1984 SAVED", "2021 SAVED"), sorted(r.ends(2)), "both saved");
+                equal(Arrays.asList("tt1000001", "tt1000002"), sorted(imdbs(r.store.list)), "both in the Watchlist");
+            } finally {
+                r.close();
+            }
+        }
+
+        // Same IMDb id under another name: one save.
+        {
+            final Rig r = new Rig(1, "a");
+            try {
+                java.util.concurrent.CountDownLatch g = r.gate();
+                r.add(addonFilm("Dune", "tt1160419", null), r.on(), "Dune");
+                r.lookupStarted();
+                r.add(addonFilm("Dune: Part One", "tt1160419", null), r.on(), "Part One");
+                equal(1, r.pending(), "one save");
+                g.countDown();
+                equal(Arrays.asList("Dune SAVED", "Part One SAVED"), r.ends(2), "both told");
+                equal(1, r.store.list.size(), "saved once");
+            } finally {
+                r.close();
+            }
+        }
+
+        // Different TMDB ids under one name: two saves.
+        {
+            final Rig r = new Rig(1, "a");
+            try {
+                java.util.concurrent.CountDownLatch g = r.gate(), g2 = r.gate();
+                Nuvio.Item a1 = addonFilm("QA", null, null), a2 = addonFilm("QA", null, null);
+                a1.tmdbId = 101;
+                a2.tmdbId = 102;
+                r.add(a1, r.on(), "101");
+                r.lookupStarted();
+                r.add(a2, r.on(), "102");
+                r.lookupStarted();
+                equal(2, r.pending(), "two saves");
+                g.countDown();
+                g2.countDown();
+                equal(Arrays.asList("101 SAVED", "102 SAVED"), sorted(r.ends(2)), "both saved");
+                equal(2, r.store.list.size(), "both in the Watchlist");
+            } finally {
+                r.close();
+            }
+        }
+
+        // A film and the series of the same name, without ids: two saves.
+        {
+            final Rig r = new Rig(1, "a");
+            try {
+                java.util.concurrent.CountDownLatch g = r.gate(), g2 = r.gate();
+                Nuvio.Item f = addonFilm("QA", null, null), sr = addonFilm("QA", null, null);
+                sr.type = "series";
+                r.add(f, r.on(), "film");
+                r.lookupStarted();
+                r.add(sr, r.on(), "series");
+                r.lookupStarted();
+                equal(2, r.pending(), "two saves");
+                g.countDown();
+                g2.countDown();
+                equal(Arrays.asList("film SAVED", "series SAVED"), sorted(r.ends(2)), "both saved");
+                equal(2, r.store.list.size(), "both in the Watchlist");
+            } finally {
+                r.close();
+            }
+        }
+
+        // The lookup fills in the copy's ids after the first press (and Details' load the card's): presses of the
+        // same title still join, by name or by the card itself.
+        {
+            final Rig r = new Rig(1, "a");
+            try {
+                java.util.concurrent.CountDownLatch g = r.gate();
+                r.fill = copy -> {
+                    copy.tmdbId = 438631;
+                    copy.imdbId = "tt1160419";
+                };
+                final Nuvio.Item card = addonFilm("Dune", null, null);
+                r.add(card, r.on(), "first");
+                r.lookupStarted();
+                r.ask(() -> {
+                    card.tmdbId = 438631; // Details' own load, on the main thread
+                    card.imdbId = "tt1160419";
+                });
+                r.add(card, r.on(), "same card");
+                r.add(addonFilm("Dune", null, null), r.on(), "by name");
+                equal(1, r.pending(), "both joined the first");
+                g.countDown();
+                equal(Arrays.asList("first SAVED", "same card SAVED", "by name SAVED"), r.ends(3), "all told");
+                equal(1, r.looked.size(), "looked up once");
+                equal(Arrays.asList("tt1160419"), imdbs(r.store.list), "saved once, with the ids found");
+            } finally {
+                r.close();
+            }
+        }
+    }
+
+    private static List<String> imdbs(List<Nuvio.Item> l) {
+        List<String> out = new ArrayList<>();
+        for (Nuvio.Item it : l) out.add(it.imdbId);
+        return out;
+    }
+
+    /** 1.5.0, Codex's second review: Watchlist save vs restore, the Save label, shelf picks, shelf load order. */
+    private static void v150FollowUpChecks() throws Exception {
+        final Object lock = new Object();
+
+        // 1a. A restore holds the profile lock when the save's last step comes: the save waits, then sees the new
+        // profile revision and writes nothing (the old profile's title doesn't land in the restored Watchlist).
+        final FakeStore st = new FakeStore();
+        st.rev = 5;
+        st.id = "p1";
+        st.list.add(film("Old", "tt1"));
+        final Watchlist.Result[] got = new Watchlist.Result[1];
+        Thread commit = new Thread(() -> got[0] = Watchlist.commitAdd(lock, st, film("New", "tt2"), 5, "p1"));
+        synchronized (lock) {
+            commit.start();
+            waitBlocked(commit); // the save waits for the restore
+            st.rev = 6; // the restore: same profile id, new revision, its own Watchlist
+            st.list = new ArrayList<>(Arrays.asList(film("Restored", "tt9")));
+        }
+        commit.join(5000);
+        equal(Watchlist.Result.PROFILE_CHANGED, got[0], "a restore before the save's last step: not saved");
+        equal(Arrays.asList("Restored"), titles(st.list), "the restored Watchlist is left as it is");
+        truth(!st.log.contains("save"), "nothing written");
+
+        // 1b. The save's check, read and write are one step: a restore that comes in between waits for the write,
+        // so the save can't write back an old Watchlist over the restored one.
+        final FakeStore st2 = new FakeStore();
+        st2.rev = 5;
+        st2.id = "p1";
+        st2.list.add(film("Old", "tt1"));
+        final Thread[] restore = new Thread[1];
+        st2.onLoad = () -> {
+            restore[0] = new Thread(() -> {
+                synchronized (lock) {
+                    st2.log.add("restore");
+                    st2.rev = 6;
+                    st2.list = new ArrayList<>(Arrays.asList(film("Restored", "tt9")));
+                }
+            });
+            restore[0].start();
+            waitBlocked(restore[0]); // the restore waits while the save holds the lock
+        };
+        Watchlist.Result r = Watchlist.commitAdd(lock, st2, film("New", "tt2"), 5, "p1");
+        restore[0].join(5000);
+        equal(Watchlist.Result.SAVED, r, "saved before the restore");
+        equal(Arrays.asList("load", "save", "restore"), new ArrayList<>(st2.log), "the restore came after the write, not between");
+        equal(Arrays.asList("Restored"), titles(st2.list), "and its Watchlist is the one kept");
+
+        // 1c. Other ends: saved meanwhile, another profile, the newest first, at most 40
+        FakeStore st3 = new FakeStore();
+        st3.rev = 2;
+        st3.id = "p1";
+        st3.list.add(film("Film", "tt5"));
+        equal(Watchlist.Result.ALREADY_SAVED, Watchlist.commitAdd(lock, st3, film("Film (2024)", "tt5"), 2, "p1"), "saved meanwhile (same IMDb id)");
+        truth(!st3.log.contains("save"), "then nothing is written");
+        st3.id = "p2";
+        st3.rev = 3;
+        equal(Watchlist.Result.PROFILE_CHANGED, Watchlist.commitAdd(lock, st3, film("Other", "tt6"), 2, "p1"), "another profile is on");
+        FakeStore full = new FakeStore();
+        full.rev = 1;
+        full.id = "p1";
+        for (int i = 0; i < Watchlist.MAX; i++) full.list.add(film("T" + i, "tt" + (100 + i)));
+        equal(Watchlist.Result.SAVED, Watchlist.commitAdd(lock, full, film("Newest", "tt7"), 1, "p1"), "saved");
+        equal(Watchlist.MAX, full.list.size(), "at most " + Watchlist.MAX);
+        equal("Newest", full.list.get(0).title, "the newest first");
+
+        // 1d. The profile asked on, read as one: a switch while it's read is read again (never rev 7 with p2)
+        final int[] rev = {7};
+        final String[] id = {"p1"};
+        final int[] idReads = {0};
+        Watchlist.ProfileSnapshot snap = Watchlist.ProfileSnapshot.read(() -> rev[0], () -> {
+            String v = id[0];
+            if (idReads[0]++ == 0) { rev[0] = 8; id[0] = "p2"; } // the switch, right after the id was read
+            return v;
+        });
+        truth(snap.rev == 8 && "p2".equals(snap.id), "a switch while reading: read again (" + snap.rev + "/" + snap.id + ")");
+        final int[] moving = {0};
+        snap = Watchlist.ProfileSnapshot.read(() -> moving[0]++, () -> "p" + moving[0]);
+        truth(snap.rev == 6 && "p7".equals(snap.id) && moving[0] == 8,
+                "changes one after another: 4 tries, then the revision from before the last id (" + snap.rev + "/" + snap.id + ")");
+        truth(!ForYou.sameProfile(snap.rev, snap.id, 7, "p7"), "older than the one on by then: a change asked with it is refused");
+
+        // 5. The Save label and the save's end, in either order (a controlled run of Watchlist.Pending, the same
+        // bookkeeping Details and Home use; the label is Watchlist.saveLabel, as Details shows it)
+        final Watchlist.Pending saves = new Watchlist.Pending();
+        final Watchlist.ProfileSnapshot on = new Watchlist.ProfileSnapshot(3, "p1");
+        final Nuvio.Item shown = film("Film", "tt5");
+        final boolean[] inList = {false};
+        final java.util.function.Supplier<String> label = () -> {
+            Watchlist.State busy = saves.state(shown, on, null);
+            return Watchlist.saveLabel(busy != null ? busy : inList[0] ? Watchlist.State.SAVED : Watchlist.State.NOT_SAVED);
+        };
+        final List<String> told = new ArrayList<>();
+        Watchlist.Pending.Op op = saves.begin(true, shown, on, null);
+        equal(Watchlist.saveLabel(Watchlist.State.SAVING), label.get(), "pressed: Saving…, not Saved");
+        truth(saves.join(true, shown, on, x -> told.add(label.get())), "Details waits for the save under way");
+        equal(Watchlist.saveLabel(Watchlist.State.SAVING), label.get(), "Details' own load ends first: still Saving… (not + Watchlist)");
+        truth(saves.join(true, film("Film", "tt5"), on, x -> told.add("second " + x)), "a second press (another row, same title) starts nothing");
+        inList[0] = true;
+        saves.end(op, Watchlist.Result.SAVED);
+        equal(Arrays.asList(Watchlist.saveLabel(Watchlist.State.SAVED), "second SAVED"), told, "the end: Saved, and both are told");
+        truth(!saves.busy(true, shown, on), "no longer under way");
+        equal(Watchlist.saveLabel(Watchlist.State.SAVED), label.get(), "Details' load ending after the save: Saved");
+        told.clear();
+        inList[0] = false;
+        op = saves.begin(true, shown, on, x -> told.add(x + " " + label.get()));
+        saves.end(op, Watchlist.Result.PROFILE_CHANGED);
+        equal(Arrays.asList("PROFILE_CHANGED " + Watchlist.saveLabel(Watchlist.State.NOT_SAVED)), told, "another profile meanwhile: + Watchlist again");
+        truth(!saves.join(true, film("Else", "tt8"), on, null), "nothing under way for another title");
+        equal("\u2713 Saved", Watchlist.saveLabel(Watchlist.State.SAVED), "Saved only when written");
+        equal("Saving\u2026", Watchlist.saveLabel(Watchlist.State.SAVING), "while saving: Saving…");
+
+        // 2. Shelf picks: only a list known to be gone loses its place (Codex's case: B not read yet)
+        List<String> picked = Arrays.asList("A|movie|top", "B|series|new");
+        equal(picked, Addons.keepPicked(picked, setOf("A", "B"), setOf("A"), setOf("A|movie|top")), "B not read yet: its pick stays");
+        equal(picked, Addons.keepPicked(picked, setOf("A", "B"), setOf("A", "B"), setOf("A|movie|top", "B|series|new")), "both read: both stay");
+        equal(Arrays.asList("A|movie|top"), Addons.keepPicked(picked, setOf("A", "B"), setOf("A", "B"), setOf("A|movie|top")), "B read without that list: it goes");
+        equal(Arrays.asList("A|movie|top"), Addons.keepPicked(picked, setOf("A"), setOf("A"), setOf("A|movie|top")), "B removed: it goes");
+        equal(new ArrayList<String>(), Addons.keepPicked(Arrays.asList("junk"), setOf("A"), setOf("A"), setOf()), "a key of no add-on goes");
+
+        // 4. Shelf load order (HomeActivity.ShelfLoads, as Home uses it): Codex's slow add-on on a profile switch
+        HomeActivity.ShelfLoads loads = new HomeActivity.ShelfLoads();
+        int a = loads.begin();
+        truth(loads.startNet(), "profile A's load asks the add-ons (a slow one)");
+        truth(loads.savedWanted(a), "A's saved copies go up");
+        int b = loads.begin(); // switch to profile B
+        truth(!loads.startNet(), "B's load waits for A's turn with the add-ons");
+        truth(loads.savedWanted(b), "but B's saved copies go up at once");
+        truth(!loads.savedWanted(a), "A's saved copies, if late, don't");
+        truth(loads.netDone(), "A's add-ons answer: B asks next");
+        truth(!loads.netWanted(a), "A's answer isn't shown");
+        truth(loads.startNet(), "B's turn");
+        truth(loads.netWanted(b), "B's answer is shown");
+        loads.netShown(b);
+        truth(!loads.savedWanted(b), "B's saved copies after its fresh answer don't replace it");
+        truth(!loads.netDone(), "nothing waits after B");
+    }
+
+    /** A TV list served from memory for the paging checks: genre -> its pages, in order (ids only). */
+    private static Addons.Pager.Source pages(final java.util.Map<String, List<List<String>>> byGenre, final List<String> asked) {
+        return (genre, skip) -> {
+            asked.add(genre + "@" + skip);
+            List<List<String>> l = byGenre.get(genre);
+            int at = 0, page = 0;
+            while (l != null && page < l.size() && at < skip) at += l.get(page++).size();
+            return l == null || page >= l.size() ? new ArrayList<String>() : l.get(page);
+        };
+    }
+
+    /** 1.5.0, Codex review: genre paging, manifest lists, restore counter, TMDB pictures for known ids. */
+    private static void v150CodexChecks() throws Exception {
+        // Codex's case: Sports lists A; English lists A, then B on its second page. B must not go missing.
+        java.util.Map<String, List<List<String>>> byGenre = new java.util.HashMap<>();
+        byGenre.put("Sports", Arrays.asList(Arrays.asList("A")));
+        byGenre.put("English", Arrays.asList(Arrays.asList("A"), Arrays.asList("B")));
+        List<String> asked = new ArrayList<>();
+        Addons.Pager got = Addons.Pager.collect(Arrays.asList("Sports", "English"), true, 3000, pages(byGenre, asked), () -> false);
+        equal(Arrays.asList("A", "B"), new ArrayList<>(got.genresById.keySet()), "a channel on a later page of a later genre is read");
+        equal(Arrays.asList("Sports", "English"), new ArrayList<>(got.genresById.get("A")), "a channel listed under two genres keeps both");
+        equal(Arrays.asList("English"), new ArrayList<>(got.genresById.get("B")), "and the other its own");
+        truth(got.complete, "the whole list was read");
+        equal(Arrays.asList("Sports@0", "Sports@1", "English@0", "English@1", "English@2"), asked, "each genre is paged to its end");
+
+        // a list that ignores "skip" gives the same page again: one extra request, then it stops
+        java.util.Map<String, List<List<String>>> same = new java.util.HashMap<>();
+        List<String> pg = Arrays.asList("X", "Y");
+        same.put(null, Arrays.asList(pg, pg, pg, pg, pg));
+        asked.clear();
+        got = Addons.Pager.collect(Arrays.asList((String) null), true, 3000, pages(same, asked), () -> false);
+        equal(2, asked.size(), "a list that ignores skip is asked twice, not thirty times");
+        equal(Arrays.asList("X", "Y"), new ArrayList<>(got.genresById.keySet()), "its channels once");
+        truth(got.genresById.get("X").isEmpty(), "a list without genres gives none");
+
+        // no paging: one request per genre
+        asked.clear();
+        got = Addons.Pager.collect(Arrays.asList("Sports", "English"), false, 3000, pages(byGenre, asked), () -> false);
+        equal(Arrays.asList("Sports@0", "English@0"), asked, "a list without skip: the first page of each genre");
+
+        // the channel cap
+        java.util.Map<String, List<List<String>>> big = new java.util.HashMap<>();
+        big.put("G1", Arrays.asList(Arrays.asList("a", "b", "c")));
+        big.put("G2", Arrays.asList(Arrays.asList("a", "d", "e")));
+        got = Addons.Pager.collect(Arrays.asList("G1", "G2"), false, 4, pages(big, new ArrayList<>()), () -> false);
+        equal(Arrays.asList("a", "b", "c", "d"), new ArrayList<>(got.genresById.keySet()), "at most the cap of channels");
+        equal(Arrays.asList("G1", "G2"), new ArrayList<>(got.genresById.get("a")), "a known channel still gets its genre at the cap");
+
+        // stopping: cancelled, a server that never answers, one that falters twice
+        final int[] calls = {0};
+        got = Addons.Pager.collect(Arrays.asList("Sports", "English"), true, 3000, pages(byGenre, new ArrayList<>()), () -> ++calls[0] > 1);
+        truth(!got.complete && got.genresById.containsKey("A"), "cancelled: what came so far, not complete");
+        Addons.Pager.Source down = (g, skip) -> { throw new Stremio.Failure("down", true); };
+        boolean threw = false;
+        try { Addons.Pager.collect(Arrays.asList("a", "b", "c"), true, 3000, down, () -> false); } catch (Stremio.Failure f) { threw = true; }
+        truth(threw, "a server that doesn't answer at all is a failure at once");
+        final List<String> tries = new ArrayList<>();
+        Addons.Pager.Source falters = (g, skip) -> {
+            tries.add(g);
+            if (!"g1".equals(g)) throw new Stremio.Failure("busy", true);
+            return skip == 0 ? Arrays.asList("k") : new ArrayList<String>();
+        };
+        got = Addons.Pager.collect(Arrays.asList("g1", "g2", "g3", "g4", "g5"), true, 3000, falters, () -> false);
+        truth(!got.complete && got.genresById.containsKey("k"), "a faltering server: what came, not complete (the saved list is kept)");
+        equal(Arrays.asList("g1", "g1", "g2", "g3"), tries, "and it isn't asked for every other genre");
+
+        // manifest lists: each text once, in order, bounded, in one pass
+        equal(Arrays.asList("tv", "movie"), Stremio.distinct(Arrays.asList("tv", "", "movie", "tv", 7, null), 10), "texts once, in order");
+        List<Object> many = new ArrayList<>();
+        for (int i = 0; i < 80_000; i++) many.add("genre " + i);
+        long t0 = System.nanoTime();
+        List<String> kept = Stremio.distinct(many, Stremio.MAX_LIST);
+        List<Object> repeats = new ArrayList<>();
+        for (int i = 0; i < 80_000; i++) repeats.add(i % 2 == 0 ? "Sport" : "News");
+        List<String> two = Stremio.distinct(repeats, Stremio.MAX_LIST);
+        long ms = (System.nanoTime() - t0) / 1_000_000;
+        equal(Stremio.MAX_LIST, kept.size(), "80,000 genres: the first thousand are kept");
+        equal(Arrays.asList("Sport", "News"), two, "80,000 repeats: two genres");
+        truth(ms < 2000, "80,000 values are sorted out in a moment, not seconds (" + ms + " ms)");
+
+        // a restore always moves the add-on counter on, so the guide lets go of removed add-ons
+        equal(1, Backup.Policy.nextRevision(null), "no counter before: 1");
+        equal(6, Backup.Policy.nextRevision(5), "one more than before");
+        equal(1, Backup.Policy.nextRevision("5"), "not a number: 1");
+
+        // TMDB pictures for a title whose id is known, when its own couldn't be saved
+        Nuvio.Item bare = new Nuvio.Item();
+        truth(Streaming.Art.missing(bare), "no pictures");
+        truth(Streaming.Art.fill(bare, "/back.jpg", "/post.jpg"), "TMDB's pictures go in");
+        equal(Streaming.Art.BACKDROP + "/back.jpg", bare.poster, "the backdrop");
+        equal(Streaming.Art.POSTER + "/post.jpg", bare.posterTall, "the poster");
+        truth(!Streaming.Art.missing(bare), "nothing missing then");
+        Nuvio.Item own = new Nuvio.Item();
+        own.poster = "https://images.metahub.space/background/medium/tt1/img";
+        truth(Streaming.Art.fill(own, "/back.jpg", "/post.jpg") && own.poster.contains("metahub")
+                && own.posterTall.equals(Streaming.Art.POSTER + "/post.jpg"), "a picture it has stays; only the missing one is added");
+        Nuvio.Item none = new Nuvio.Item();
+        truth(!Streaming.Art.fill(none, "null", "") && none.poster == null && none.posterTall == null, "TMDB without pictures adds nothing");
+    }
+
+    /** 1.5.0 review: add-on redirects, and what a refreshed add-on list keeps of its channels. */
+    private static void v150ReviewChecks() throws Exception {
+        // redirects: http -> https and same scheme, relative ones too; never to http from https, nor anywhere else
+        equal("https://new.example.com/m/manifest.json",
+                Stremio.redirectTarget("http://old.example.com/m/manifest.json", "https://new.example.com/m/manifest.json"), "http to https is followed");
+        equal("https://h.example.com/v2/manifest.json",
+                Stremio.redirectTarget("https://h.example.com/m/manifest.json", "/v2/manifest.json"), "a relative redirect stays on its host");
+        equal("http://192.168.0.10:7000/x.json", Stremio.redirectTarget("http://192.168.0.10:7000/a.json", "x.json"), "http to http on a home server");
+        truth(Stremio.redirectTarget("https://h.example.com/a.json", "http://h.example.com/a.json") == null, "never from https back to http");
+        truth(Stremio.redirectTarget("https://h.example.com/a.json", "stremio://h.example.com/a.json") == null
+                && Stremio.redirectTarget("http://h.example.com/a.json", "file:///data/data/x") == null
+                && Stremio.redirectTarget("http://h.example.com/a.json", "javascript:alert(1)") == null, "only web links");
+        truth(Stremio.redirectTarget("https://h.example.com/a.json", "https://user:pw@evil.example.com/") == null, "no user:password");
+        truth(Stremio.redirectTarget("https://h.example.com/a.json", "  ") == null && Stremio.redirectTarget("https://h.example.com/a.json", null) == null,
+                "a redirect without a place");
+        truth(Stremio.isRedirect(301) && Stremio.isRedirect(302) && Stremio.isRedirect(303) && Stremio.isRedirect(307) && Stremio.isRedirect(308)
+                && !Stremio.isRedirect(200) && !Stremio.isRedirect(304) && !Stremio.isRedirect(404), "redirect codes");
+        truth(Stremio.MAX_REDIRECTS == 3, "at most 3 redirects");
+
+        // a refreshed add-on list keeps fresh schedules and links, and drops stale ones
+        long now = 10_000_000L;
+        Class<?> unsafeClass = Class.forName("sun.misc.Unsafe");
+        Field singleton = unsafeClass.getDeclaredField("theUnsafe");
+        singleton.setAccessible(true);
+        Object unsafe = singleton.get(null);
+        org.json.JSONArray links = (org.json.JSONArray) unsafeClass.getMethod("allocateInstance", Class.class).invoke(unsafe, org.json.JSONArray.class);
+        GuideActivity.Ch fresh = ch("ao.1", "a"), stale = ch("ao.1", "b"), gone = ch("ao.1", "c"), busy = ch("ao.1", "d");
+        fresh.full = true; fresh.fullAt = now - 60_000L; fresh.guide = true; fresh.progs.add(new GuideActivity.Prog());
+        fresh.streams = links; fresh.streamsAt = now - 9 * 60_000L;
+        stale.full = true; stale.fullAt = now - 16 * 60_000L; stale.guide = true; stale.progs.add(new GuideActivity.Prog());
+        stale.streams = links; stale.streamsAt = now - 11 * 60_000L;
+        busy.aoFailAt = now - 30_000L;
+        GuideActivity.Ch nFresh = ch("ao.1", "a"), nStale = ch("ao.1", "b"), nNew = ch("ao.1", "e"), nBusy = ch("ao.1", "d");
+        GuideActivity.carryOver(Arrays.asList(nFresh, nStale, nNew, nBusy), Arrays.asList(fresh, stale, gone, busy), now);
+        truth(nFresh.full && nFresh.guide && nFresh.progs == fresh.progs && nFresh.fullAt == fresh.fullAt, "a schedule loaded a minute ago stays");
+        truth(nFresh.streams == links && nFresh.streamsAt == fresh.streamsAt, "links fetched 9 minutes ago stay (Try another link)");
+        truth(!nStale.full && !nStale.guide && nStale.progs.isEmpty(), "a schedule older than 15 minutes is fetched again");
+        truth(nStale.streams == null, "links older than 10 minutes are fetched again");
+        truth(!nNew.full && nNew.streams == null, "a new channel starts empty");
+        equal(busy.aoFailAt, nBusy.aoFailAt, "a busy add-on keeps its minute");
+        GuideActivity.Ch other = ch("ao.2", "a");
+        GuideActivity.carryOver(Arrays.asList(other), Arrays.asList(fresh), now);
+        truth(!other.full && other.streams == null, "only the same channel of the same list");
+    }
+
+    private static GuideActivity.Ch ch(String cc, String id) {
+        GuideActivity.Ch c = new GuideActivity.Ch();
+        c.cc = cc;
+        c.id = id;
+        return c;
+    }
+
+    /** 1.5.0: Stremio add-ons (links, resource URLs, schedules), Live TV on Home, wallpapers and icon packs. */
+    private static void v150Checks() {
+        // add-on links: whatever people paste becomes the add-on's base link
+        equal("https://addon.example.com", Stremio.baseUrl("https://addon.example.com/manifest.json"), "a manifest link gives its base");
+        equal("https://abc.example.com/cfg", Stremio.baseUrl("stremio://abc.example.com/cfg/manifest.json"), "a stremio:// install link is read over https");
+        equal("https://abc.example.com/x", Stremio.baseUrl("  abc.example.com/x/manifest.json?y=1#z "), "no scheme, a query and a fragment are tidied");
+        equal("https://host.example.com", Stremio.baseUrl("https://host.example.com/configure"), "a bare configure page gives its add-on");
+        equal("https://host.example.com/a", Stremio.baseUrl("https://host.example.com/a///"), "trailing slashes go");
+        equal("https://localhost:7000", Stremio.baseUrl("https://localhost:7000/manifest.json"), "localhost with a port is a link");
+        equal("http://192.168.0.10:11470", Stremio.baseUrl("http://192.168.0.10:11470/manifest.json"), "a local add-on over http is kept");
+        truth(Stremio.baseUrl("https://user:pw@host.example.com/manifest.json") == null, "no user:password in front of the host");
+        truth(Stremio.baseUrl("notalink") == null, "one word isn't a link");
+        truth(Stremio.baseUrl("ftp://x.example.com/manifest.json") == null, "only web links");
+        truth(Stremio.baseUrl("https://exa mple.com/manifest.json") == null, "no spaces");
+        truth(Stremio.baseUrl("https://") == null && Stremio.baseUrl("") == null && Stremio.baseUrl(null) == null, "empty links are refused");
+        truth(Stremio.isConfigurePage("https://addon.example.com/configure?cfg=cfg-it"), "a settings page with choices isn't saved as the add-on");
+        truth(Stremio.isConfigurePage("https://h.example.com/configure/?a=b"), "with a slash too");
+        truth(!Stremio.isConfigurePage("https://h.example.com/configure"), "a bare configure page is fine");
+        truth(!Stremio.isConfigurePage("https://h.example.com/manifest.json?x=1"), "a manifest link with a query isn't a settings page");
+
+        // resource links, encoded like Stremio's own client
+        equal("a%20b%7Cc%3Ad", Stremio.enc("a b|c:d"), "ids are encoded like encodeURIComponent");
+        equal("it's%20(x)!~", Stremio.enc("it's (x)!~"), "encodeURIComponent leaves ' ( ) ! ~ alone");
+        equal("https://h.example.com/catalog/tv/live_it/genre=Sport%20%26%20News&skip=100.json",
+                Stremio.resourceUrl("https://h.example.com", "catalog", "tv", "live_it", "genre", "Sport & News", "skip", "100"),
+                "catalog link with genre and skip");
+        equal("https://h.example.com/catalog/movie/top.json", Stremio.resourceUrl("https://h.example.com", "catalog", "movie", "top", "skip", ""),
+                "an empty extra is left out");
+        equal("https://h.example.com/meta/tv/ch_NEWS%2520ONE%7Cgroup%3Ait.json",
+                Stremio.resourceUrl("https://h.example.com", "meta", "tv", "ch_NEWS%20ONE|group:it"),
+                "a channel id that is already percent-encoded is encoded once more, as Stremio does");
+
+        // schedule times and runtimes
+        long five = java.time.Instant.parse("2026-12-10T05:00:00Z").getEpochSecond();
+        equal(five, Stremio.epochSeconds("2026-12-10T05:00:00.000Z"), "ISO time with milliseconds");
+        equal(five, Stremio.epochSeconds("2026-12-10T06:00:00+01:00"), "ISO time with an offset");
+        equal(five, Stremio.epochSeconds("2026-12-10T05:00:00"), "a time without a zone is read as UTC");
+        equal(five, Stremio.epochSeconds(Long.toString(five)), "seconds");
+        equal(five, Stremio.epochSeconds(Long.toString(five * 1000)), "milliseconds");
+        equal(-1L, Stremio.epochSeconds("tonight"), "an unreadable time");
+        equal(-1L, Stremio.epochSeconds(null), "no time");
+        equal(55, Stremio.runtimeMinutes("55 min"), "runtime in minutes");
+        equal(90, Stremio.runtimeMinutes("1h 30m"), "runtime in hours and minutes");
+        equal(120, Stremio.runtimeMinutes("2 hours"), "runtime in hours");
+        equal(90, Stremio.runtimeMinutes("90"), "a bare number is minutes");
+        equal(0, Stremio.runtimeMinutes(""), "no runtime");
+        equal(24 * 60, Stremio.runtimeMinutes("5000"), "a runtime is at most a day");
+        equal(24 * 60, Stremio.runtimeMinutes("1702222200000"), "a timestamp sent as a runtime is no crash");
+        equal(24 * 60, Stremio.runtimeMinutes("99999999999999999999 min"), "nor are digits past any number");
+        equal(24 * 60, Stremio.runtimeMinutes("1h 99999999999m"), "nor hours with huge minutes");
+
+        // the guide's pseudo-countries for add-on channel lists
+        String cc = Addons.tvCc("0123456789abcdef", "tv", "live_it");
+        truth(cc.startsWith(Addons.CC_PREFIX) && cc.length() == Addons.CC_PREFIX.length() + 8, "an add-on list is 'ao.' and 8 hex digits");
+        truth(cc.indexOf(':') < 0, "no ':' (it separates a channel's key)");
+        equal(cc, Addons.tvCc("0123456789abcdef", "tv", "live_it"), "the same list keeps its place");
+        truth(!cc.equals(Addons.tvCc("0123456789abcdef", "tv", "live_de")), "another list gets another place");
+        truth(Addons.isTvCc(cc) && !Addons.isTvCc("it") && !Addons.isTvCc(null) && !Addons.isTvCc(Playlist.CC), "add-on lists are told apart from countries");
+        equal("fp|movie|top", Addons.homeKey("fp", "movie", "top"), "shelf list key");
+        equal(Arrays.asList("a", "b", "c"), Addons.parseShelf("a\n\n b \na\nc\nd"), "picked lists: no blanks or repeats, at most three");
+        equal(new ArrayList<String>(), Addons.parseShelf(null), "nothing picked");
+        truth(Addons.homeType("movie") && Addons.homeType("series") && !Addons.homeType("tv") && !Addons.homeType(null), "films and series go on Home");
+
+        // pictures an add-on title may take into the Watchlist (and so into backups)
+        truth(Addons.publicArt("https://image.tmdb.org/t/p/w342/abc.jpg"), "TMDB pictures can be saved");
+        truth(Addons.publicArt("https://images.metahub.space/poster/medium/tt0111161/img"), "Stremio's own pictures can be saved");
+        truth(!Addons.publicArt("https://api.ratingposterdb.com/t1-KEY123/imdb/poster-default/tt0111161.jpg"), "rating posters carry a key: not saved");
+        truth(!Addons.publicArt("https://lists.example.com/cfg-SECRET/poster/tt0111161.jpg"), "an add-on's own picture links aren't saved");
+        truth(!Addons.publicArt("https://image.tmdb.org.evil.example/t/p/x.jpg"), "a look-alike host isn't TMDB");
+        truth(!Addons.publicArt("https://image.tmdb.org@evil.example/x.jpg") && !Addons.publicArt("https://image.tmdb.org/x.jpg?key=1"),
+                "no user part or query");
+        truth(!Addons.publicArt("http://image.tmdb.org/t/p/x.jpg") && !Addons.publicArt(null), "https only");
+        truth(Addons.publicArt("https://IMAGE.TMDB.ORG/t/p/x.jpg"), "host names in any case");
+
+        // a 2 GB TV (which reports a little under 2 GB) isn't a low-RAM one; 1.5 GB is
+        truth((1900L << 20) >= U.LOW_RAM_BYTES && (1450L << 20) < U.LOW_RAM_BYTES, "low-RAM cut between 1.5 and 2 GB TVs");
+
+        // backups: add-on links are secrets, counters stay out, the new choices go along
+        truth(!Backup.Policy.shouldExportSharedKey(Addons.P_LIST, false), "add-on links left out of a backup by default");
+        truth(Backup.Policy.shouldExportSharedKey(Addons.P_LIST, true), "add-on links in the backup when asked");
+        truth(!Backup.Policy.shouldExportSharedKey(Addons.P_REV, true), "the add-on counter never goes in a backup");
+        truth(!Backup.Policy.shouldExportSharedKey(Wallpapers.P_REV, true), "the wallpaper counter never goes in a backup");
+        truth(Backup.Policy.shouldExportSharedKey(U.P_LIVE_HOME, false), "Live TV on Home goes in a backup");
+        truth(Backup.Policy.shouldExportSharedKey(IconPacks.P_PACK, false), "the icon pack goes in a backup");
+        equal("s", Backup.Policy.expectedType(Addons.P_SHELF), "picked shelf lists are per profile text");
+        equal("s", Backup.Policy.expectedType(Addons.P_SHELF_SIDE), "the shelf side is per profile text");
+        equal("s", Backup.Policy.expectedType(Wallpapers.P_MODE), "the backdrop choice is per profile text");
+
+        // wallpapers: cropped to fill the screen, decoded at a sane size
+        equal(Arrays.toString(new int[] {0, 375, 4000, 2625}), Arrays.toString(Wallpapers.coverCrop(4000, 3000, 1920, 1080)), "a 4:3 photo loses top and bottom");
+        equal(Arrays.toString(new int[] {960, 0, 2880, 1080}), Arrays.toString(Wallpapers.coverCrop(3840, 1080, 1920, 1080)), "a very wide picture loses its sides");
+        equal(Arrays.toString(new int[] {0, 0, 1920, 1080}), Arrays.toString(Wallpapers.coverCrop(1920, 1080, 1920, 1080)), "a 16:9 picture is kept whole");
+        int[] portrait = Wallpapers.coverCrop(1080, 1920, 1920, 1080);
+        equal(1080, portrait[2] - portrait[0], "a portrait photo keeps its width");
+        equal(608, portrait[3] - portrait[1], "and a 16:9 band from its middle");
+        truth(Wallpapers.coverCrop(0, 100, 1920, 1080) == null, "an empty picture has no crop");
+        equal(2, Wallpapers.sampleFor(4000, 3000, 1920, 1080), "a 12 MP photo is read at half size");
+        equal(1, Wallpapers.sampleFor(1920, 1080, 1920, 1080), "a screen-sized picture is read whole");
+        equal(16, Wallpapers.sampleFor(30000, 30000, 1920, 1080), "a huge picture is read small enough for memory");
+        truth(Wallpapers.isValidId("wp_0123456789ab"), "a wallpaper id");
+        truth(!Wallpapers.isValidId("wp_../../shared") && !Wallpapers.isValidId("wp_0123456789AB") && !Wallpapers.isValidId(null), "no other file names");
+        java.util.Random rnd = new java.util.Random(7);
+        equal("b", Wallpapers.next(Arrays.asList("a", "b"), "a", rnd), "the next wallpaper is another one");
+        equal("a", Wallpapers.next(Arrays.asList("a"), "a", rnd), "one wallpaper stays");
+        truth(Wallpapers.next(new ArrayList<String>(), null, rnd) == null, "no wallpapers");
+
+        // icon packs: appfilter entries
+        equal(Arrays.toString(new String[] {"com.netflix.ninja", "com.netflix.ninja.MainActivity"}),
+                Arrays.toString(IconPacks.componentOf("ComponentInfo{com.netflix.ninja/com.netflix.ninja.MainActivity}")), "an appfilter entry");
+        equal(Arrays.toString(new String[] {"com.app", "com.app.Main"}),
+                Arrays.toString(IconPacks.componentOf(" ComponentInfo{ com.app / .Main } ")), "a short class name and spaces");
+        truth(IconPacks.componentOf("ComponentInfo{:LAUNCHER_ACTION_APP_DRAWER}") == null, "launcher actions aren't apps");
+        truth(IconPacks.componentOf("com.app/com.app.Main") == null && IconPacks.componentOf("ComponentInfo{com.app/}") == null
+                && IconPacks.componentOf(null) == null, "broken entries are skipped");
+        truth(!IconPacks.componentKey("com.app", "com.app.Main").equals(IconPacks.packageKey("com.app")), "by activity and by package don't mix");
+    }
+
+    /** v1.4.1: the live TV picture sizes like VideoView did, and a stuck player is released off the main thread. */
+    private static void liveVideoChecks() throws Exception {
+        final int exactly = android.view.View.MeasureSpec.EXACTLY, atMost = android.view.View.MeasureSpec.AT_MOST;
+        final int unspecified = android.view.View.MeasureSpec.UNSPECIFIED;
+        equal("1920x1080", size(LiveVideo.fit(exactly, 1920, exactly, 1080, 1280, 720)), "16:9 fills a 16:9 box");
+        equal("1440x1080", size(LiveVideo.fit(exactly, 1920, exactly, 1080, 640, 480)), "4:3 is pillarboxed, not stretched");
+        equal("1000x562", size(LiveVideo.fit(exactly, 1000, exactly, 1000, 1920, 1080)), "wide picture is letterboxed");
+        equal("800x300", size(LiveVideo.fit(exactly, 800, atMost, 300, 1920, 1080)), "height capped by an at-most box");
+        equal("533x300", size(LiveVideo.fit(atMost, 1920, atMost, 300, 1920, 1080)), "both at-most keeps the aspect");
+        equal("1280x720", size(LiveVideo.fit(unspecified, 0, unspecified, 0, 1280, 720)), "unbounded uses the picture size");
+
+        // A reset that waits on the network (here 1.5 s) must not hold up the caller, i.e. Android's main thread.
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        final String[] ranOn = new String[1];
+        long t0 = System.nanoTime();
+        LiveVideo.releaseOffMain(() -> {
+            try { Thread.sleep(1500); } catch (InterruptedException ignored) {}
+            ranOn[0] = Thread.currentThread().getName();
+            done.countDown();
+        });
+        long waitedMs = (System.nanoTime() - t0) / 1_000_000L;
+        truth(waitedMs < 250, "handing a player over for release returns at once (" + waitedMs + " ms)");
+        // A second release isn't queued behind the stuck one.
+        final java.util.concurrent.CountDownLatch second = new java.util.concurrent.CountDownLatch(1);
+        LiveVideo.releaseOffMain(second::countDown);
+        truth(second.await(500, java.util.concurrent.TimeUnit.MILLISECONDS), "a second release doesn't wait for a stuck one");
+        truth(done.await(5, java.util.concurrent.TimeUnit.SECONDS), "the slow release still finishes");
+        equal("vesper-player-release", ranOn[0], "players are released on their own thread");
+    }
+
+    private static String size(int[] s) {
+        return s[0] + "x" + s[1];
     }
 
     /** v1.4.0: profiles model, migration, 24 avatars, and per-profile Continue watching ownership. */
@@ -293,11 +2644,12 @@ public final class RefreshRegression {
         equal("b", Backup.Policy.expectedType(U.P_FY_ON), "For you on/off must be restored as a switch");
         equal("ss", Backup.Policy.expectedType(GuideActivity.P_FAV), "Live TV favourites must be restored as a set");
         equal("s", Backup.Policy.expectedType(U.P_PROFILES), "the profile list must be restored as text");
-        truth(Backup.Policy.expectedType("wx_city") == null, "other keys go by the TV's own value");
+        equal("s", Backup.Policy.expectedType("wx_city"), "a manual weather city must be restored as text (typed since 1.5.0)");
+        truth(Backup.Policy.expectedType("a_key_no_version_wrote") == null, "other keys go by the TV's own value");
         truth(!Backup.Policy.typeFits("theme", "i", null), "a theme stored as a number is refused");
         truth(Backup.Policy.typeFits("theme", "s", null), "a theme stored as text is accepted");
-        truth(!Backup.Policy.typeFits("wx_city", "i", "Brussels"), "a key the TV holds as text can't come back as a number");
-        truth(Backup.Policy.typeFits("wx_city", "s", "Brussels"), "a key the TV holds as text comes back as text");
+        truth(!Backup.Policy.typeFits("a_key_no_version_wrote", "i", "Brussels"), "a key the TV holds as text can't come back as a number");
+        truth(Backup.Policy.typeFits("a_key_no_version_wrote", "s", "Brussels"), "a key the TV holds as text comes back as text");
         truth(Backup.Policy.typeFits("new_key", "l", null), "a key the TV doesn't know yet is accepted");
         equal("f", Backup.Policy.typeOf(1.5f), "float values are tagged f");
         equal("l", Backup.Policy.typeOf(5L), "long values are tagged l");
@@ -763,8 +3115,8 @@ public final class RefreshRegression {
         equal(Arrays.asList("smarttube", "nuvio", "tidal"),
                 Apps.dockPkgs("smarttube,nuvio,smarttube", Arrays.asList("tidal", "nuvio"), installed, seed),
                 "duplicates dropped, pins after the order");
-        equal(6, Apps.dockPkgs("nuvio,smarttube,tidal,nordvpn,netflix,youtube,kodi", null, installed, seed).size(),
-                "dock never holds more than 6 apps");
+        equal(7, Apps.dockPkgs("nuvio,smarttube,tidal,nordvpn,netflix,youtube,kodi", null, installed, seed).size(),
+                "1.5.0: seven of your apps all stay (the dock holds up to 8)");
     }
 
     /** Accessibility-list preservation and local-ADB command verification in Settings. */
@@ -867,13 +3219,29 @@ public final class RefreshRegression {
         equal("backup", catsDone.get(catsDone.size() - 1).id, "Backup & updates sits at bottom of rail");
         truth(catsDone.get(0).personal && catsDone.get(1).personal, "Look & Spotlight are personal categories");
         for (int i = 2; i < catsDone.size(); i++) truth(!catsDone.get(i).personal, "remaining categories are TV-wide: " + catsDone.get(i).id);
-        equal("setup", SettingsActivity.initialCategory(true, null, 4), "explicit checklist extra opens setup");
-        equal("setup", SettingsActivity.initialCategory(false, null, 2), "incomplete setup opens setup");
-        equal("profiles", SettingsActivity.initialCategory(false, "profiles", 4), "profiles extra opens profiles");
-        equal("profiles", SettingsActivity.initialCategory(false, "add_profile", 4), "add_profile extra opens profiles");
-        equal("look", SettingsActivity.initialCategory(false, null, 4), "normal entry opens Look & theme");
-        equal("look", SettingsActivity.initialCategory(false, null, 3), "one setup step left doesn't open the checklist every time");
-        equal("setup", SettingsActivity.initialCategory(false, null, 0), "a brand-new TV opens the checklist");
+        equal("setup", SettingsActivity.initialCategory(true, null, 4, null), "explicit checklist extra opens setup");
+        equal("setup", SettingsActivity.initialCategory(false, null, 2, null), "incomplete setup opens setup");
+        equal("profiles", SettingsActivity.initialCategory(false, "profiles", 4, null), "profiles extra opens profiles");
+        equal("profiles", SettingsActivity.initialCategory(false, "add_profile", 4, null), "add_profile extra opens profiles");
+        equal("setup", SettingsActivity.initialCategory(false, null, 0, null), "a brand-new TV opens the checklist");
+        // 1.5.0: Settings opens where it was left; the first time on Layout & weather, not the theme picker
+        equal("layout", SettingsActivity.initialCategory(false, null, 4, null), "the first time Settings opens on Layout & weather");
+        equal("layout", SettingsActivity.initialCategory(false, null, 3, null), "one setup step left doesn't open the checklist every time");
+        boolean firstIsCategory = false;
+        for (SettingsActivity.Cat c : catsDone) if (c.id.equals(SettingsActivity.FIRST_PAGE)) firstIsCategory = true;
+        truth(firstIsCategory && !SettingsActivity.isPeekCategory(SettingsActivity.FIRST_PAGE), "the first page is a rail category, not the theme peek");
+        for (SettingsActivity.Cat c : catsDone) {
+            equal(c.id, SettingsActivity.initialCategory(false, null, 4, c.id), "Settings opens again where it was left: " + c.id);
+        }
+        equal("look", SettingsActivity.initialCategory(false, null, 4, "look"), "left on Look & theme opens there again");
+        equal("setup", SettingsActivity.initialCategory(false, null, 3, "setup"), "left on an unfinished checklist opens it again");
+        equal("layout", SettingsActivity.initialCategory(false, null, 4, "setup"), "a finished checklist (gone from the rail) isn't opened again");
+        equal("layout", SettingsActivity.initialCategory(false, null, 4, "kids"), "a category that's gone opens the first page");
+        equal("layout", SettingsActivity.initialCategory(false, null, 4, ""), "an empty saved page opens the first page");
+        equal("setup", SettingsActivity.initialCategory(true, null, 4, "sources"), "the checklist extra wins over where it was left");
+        equal("profiles", SettingsActivity.initialCategory(false, "add_profile", 4, "sources"), "adding a profile wins over where it was left");
+        equal("setup", SettingsActivity.initialCategory(false, null, 1, "sources"), "an unfinished new TV still opens the checklist");
+        truth(Backup.Policy.isTransientKey(SettingsActivity.P_LAST_PAGE), "where Settings was left isn't in a backup");
         truth(SettingsActivity.isPeekCategory("look"), "Look & theme enables Live Theme Peek");
         truth(!SettingsActivity.isPeekCategory("device"), "non-Look categories keep centered glass sheet");
         equal("Personal to Sam", SettingsActivity.scopeBadgeText("look", true, "Sam"), "personal category badge names active profile");

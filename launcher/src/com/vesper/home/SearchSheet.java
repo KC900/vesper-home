@@ -212,10 +212,22 @@ final class SearchSheet {
             first.requestFocus();
             return true;
         };
-        voiceBtn.setOnKeyListener(downToResults);
+        // Typing (a keyboard, or a phone app used as a remote) while Voice or a button has focus goes into the
+        // field: the sheet opens on Voice, and the letters were lost until you moved to the field yourself.
+        final View.OnKeyListener barKeys = (v, code, ev) -> {
+            if (downToResults.onKey(v, code, ev)) return true;
+            if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+            int ch = ev.getUnicodeChar();
+            if (!typed(ch)) return false;
+            input.requestFocus();
+            input.append(new String(Character.toChars(ch)));
+            input.setSelection(input.length());
+            return true;
+        };
+        voiceBtn.setOnKeyListener(barKeys);
         input.setOnKeyListener(downToResults);
-        clearBtn.setOnKeyListener(downToResults);
-        closeBtn.setOnKeyListener(downToResults);
+        clearBtn.setOnKeyListener(barKeys);
+        closeBtn.setOnKeyListener(barKeys);
         content.addView(bar, new LinearLayout.LayoutParams(U.MATCH, U.WRAP));
 
         View div = new View(a);
@@ -373,6 +385,11 @@ final class SearchSheet {
             }
         }
         return null;
+    }
+
+    /** A character a key types into the search field: not a control key, and not Space (which presses a button). */
+    static boolean typed(int ch) {
+        return ch > 0 && !Character.isWhitespace(ch) && !Character.isISOControl(ch);
     }
 
     void setVoiceQuery(String q) {

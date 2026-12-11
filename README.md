@@ -10,7 +10,7 @@ Full-screen artwork, frosted-glass controls, a small dock for your own apps, and
 ![Android TV 8+](https://img.shields.io/badge/Android_TV-8%2B-3a7d44)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-4a4f5a)](LICENSE)
 
-[What's new in v1.4.0](CHANGELOG.md#v140) · [Install](#install) · [Screenshots](#screenshots) · [Privacy](#privacy)
+[What's new in v1.5.0](CHANGELOG.md#v150) · [Install](#install) · [Screenshots](#screenshots) · [Privacy](#privacy)
 
 <img src="screenshots/v5-home.png" alt="Vesper Home: the full-screen spotlight with the dock, and the profile avatar next to Search" width="100%">
 
@@ -18,16 +18,16 @@ Full-screen artwork, frosted-glass controls, a small dock for your own apps, and
 
 </div>
 
-Vesper uses [TMDB](https://www.themoviedb.org) for artwork and details, and pairs nicely with [Nuvio](https://nuvio.tv) (it works fine without it). No account, no ads, no telemetry. The launcher is about 400 KB of plain Java, and you can install it straight on the TV: no computer needed.
+Vesper uses [TMDB](https://www.themoviedb.org) for artwork and details, and pairs nicely with [Nuvio](https://nuvio.tv) (it works fine without it). No Vesper account, no ads, no telemetry. You can install it straight on the TV: no computer needed.
 
 ## What you get
 
 **Home**
 - **Spotlight:** trending, new and popular films and series full screen, with official title logos and "Because you watched…" picks. Set a content region (*Auto* uses the country your TV is in) and it also shows local releases and titles made in your country.
-- **Cinema Dock:** up to 6 of your apps, a Live TV tile and All apps. Long-press an app to move, remove or hide it.
+- **Cinema Dock:** up to 8 of your apps, a Live TV tile (you can hide it) and All apps. Long-press an app to move, remove or hide it.
 - **Shelves** (press Down from the dock):
-  - **Continue watching** from Nuvio, Jellyfin apps (Wholphin, Moonfin, Zerk Play) and other Watch Next apps. It resumes in the app each card came from and shows the time left. Long-press a card to hide it.
-  - **Watchlist / For you:** your saved titles, or on-device recommendations built from what you save and watch.
+  - **Continue watching** from Nuvio, Jellyfin apps (Wholphin, Moonfin, Zerk Play) and other Watch Next apps. It resumes in the app each card came from and shows the time left, or how much you've watched when that's all the app shares. Long-press a card to hide it.
+  - **Watchlist / For you:** your saved titles, or on-device recommendations built from what you save and watch. Add up to 3 film or series lists from your **Stremio-compatible add-ons** (MDBList, Trakt, AIOLists…) as more sides of this shelf, with up to 30 titles each. Pick them under **Settings → Apps & sources → Lists on the Watchlist shelf** or **Spotlight & For you → Lists from add-ons**.
   - **22 streaming services**, each with Top 10, popular, new and top-rated rows.
 - **Details and people:** logo, rating, synopsis, trailers, More like this, **Open with…** (Nuvio forks or Stremio), and cast and director pages with their full filmography.
 - **Search** by voice (the Shield remote's mic) or keyboard, across films, series, people and your apps.
@@ -35,13 +35,16 @@ Vesper uses [TMDB](https://www.themoviedb.org) for artwork and details, and pair
 **Look and feel**
 - **8 glass themes** (Ember, Veil, Aurora, Haze, Glacier, Bloom, Mono, Gilded), optionally tinted by the artwork.
 - **Atmosphere** effects (snow, rain, leaves, embers) that can follow your weather; **Evening mode** after sunset; an **Ambient** screensaver; a **Sleep timer**.
-- **Two-panel Settings** on the TV: categories on the left, their settings on the right. What follows your profile comes first (**Look & theme**, **Spotlight & For you**), then what the whole TV shares (**Profiles**, **Layout & weather**, **Apps & sources**, **Live TV**, **Device & storage**, **Backup & updates**).
+- **Your own wallpapers** as the backdrop instead of film art: upload up to 20 from your phone, and each profile picks **Settings → Look & theme → Backdrop**.
+- **Icon packs:** a compatible Android icon pack app (ADW / Nova format) re-skins your apps on Home; icons you upload from your phone still come first.
+- **Light on low-memory TVs:** on Fire TV Sticks and other low-memory TVs, Home lets go of its pictures while you watch something.
+- **Two-panel Settings** on the TV: categories on the left, their settings on the right. What follows your profile comes first (**Look & theme**, **Spotlight & For you**), then what the whole TV shares (**Profiles**, **Layout & weather**, **Apps & sources**, **Live TV**, **Device & storage**, **Backup & updates**). Settings remembers the last page; once setup is ready, its first page is **Layout & weather**.
 
 **Profiles** (optional)
 - **Who's watching?** Add the people in your home under **Settings → Profiles**. Each gets their own Watchlist, For you, Continue watching, Live TV favourites, theme, atmosphere, content language and spotlight settings: in Settings they sit under **For \<name\>**. Everything under **This TV** (TMDB key, region, weather, player app, playlist, apps) stays shared. Switch with the avatar next to Search, or let Vesper ask when the TV wakes up.
 - **Avatars:** a colour and initial, one of 24 built-in avatars, or a photo from your phone (kept on the TV).
 - **Continue watching per person:** a new title belongs to whoever was watching, and a title two people open shows on both rows. What you watched before adding profiles stays on everyone's row until you sort it. Hold OK on a card for **Not mine**, **It's \<name\>'s** or **Show for everyone**.
-- **Backup & Restore:** save all settings, profiles, watchlists and avatar photos to your phone as one file, and restore them on this TV or a new one, through **Settings → Backup & updates → Phone setup & backup (QR)**. Your TMDB key, NextDNS key and private playlist links stay out of the file unless you tick them in.
+- **Backup & Restore:** save all settings, profiles, watchlists and avatar photos to your phone as one file, and restore them on this TV or a new one, through **Settings → Backup & updates → Phone setup & backup (QR)**. Your TMDB key, NextDNS key, private playlist links and add-on links stay out of the file unless you tick them in. Wallpapers aren't in the file.
 
 **Shield fixes**
 - **A Home button that behaves:** it always opens Vesper, and keeps double-press for recent apps and hold for All apps (most custom launchers lose both). It uses an accessibility service that never reads the screen.
@@ -49,7 +52,7 @@ Vesper uses [TMDB](https://www.themoviedb.org) for artwork and details, and pair
 - **Storage page:** free space, a cache cleaner that keeps you signed in, and your biggest apps.
 - **TV tweaks:** NextDNS ad blocking, faster animations, Google TV recommendations off, and a way back to the stock launcher.
 
-**Live TV** (optional): a TV guide with live previews, from free public channels or **your own playlist**. See [Live TV](#live-tv-optional).
+**Live TV** (optional): a TV guide with live previews, from free public channels, **your own playlist** or **TV add-ons**. See [Live TV](#live-tv-optional).
 
 ## Screenshots
 
@@ -86,7 +89,7 @@ You need an **Android TV 8+ or Google TV** device and a free **[TMDB API key](ht
 2. Open **Vesper Home** and choose **Open setup checklist**. It has four steps:
    - **TMDB API key:** scan the QR code with your phone (same Wi-Fi) and paste the key. The same phone page uploads custom app icons.
    - **Default home app:** Android's own chooser, so the TV starts in Vesper. No ADB needed.
-   - **Home button:** switch on **Vesper Home button** in Accessibility. *(On Android 13+ Google TV, first allow "restricted settings" in Vesper's App info.)*
+   - **Home button:** switch on **Vesper Home button** in Accessibility. *(On Android 13+ Google TV, if Android keeps it off as a "restricted setting", use **Settings → Device & storage → Home screen** with Network debugging on, or the `use-vesper-home` script.)*
    - **Continue watching access:** lets Vesper read Continue watching from Nuvio, Jellyfin apps and other TV apps that share it with Android (Stremio doesn't, as of version 1.14).
 
 That's it. To remove Vesper cleanly, use **Settings → Device & storage → Uninstall Vesper**: it restores Google's home screen first.
@@ -150,7 +153,7 @@ The install scripts send your keys straight from your computer to your TV over l
 
 ## Live TV (optional)
 
-- **Free channels:** [`livetv-addon/`](livetv-addon/README.md) is a small Cloudflare Worker you host yourself for free. It brings about 15,500 public channels with guides: a full TV guide, an overlay guide while watching, and a live preview behind the Home tile.
+- **Free channels:** [`livetv-addon/`](livetv-addon/README.md) is a small Cloudflare Worker you host yourself. It brings public channels from community-maintained sources, with guides: a full TV guide, an overlay guide while watching, and a live preview behind the Home tile.
 - **Your own playlist:** have an IPTV subscription or your own M3U list? Add its link under **Settings → Backup & updates → Phone setup & backup (QR) → Advanced → My playlist**, with an optional XMLTV guide link. Its channels appear in the TV guide as **📺 My playlist**, with your groups as categories, favourites, zapping and the Home tile's "On now" preview.
 
 <details>
@@ -177,6 +180,24 @@ The install scripts send your keys straight from your computer to your TV over l
 
 </details>
 
+- **Stremio-compatible TV add-ons:** paste an add-on's link (it ends in `manifest.json`) under **Phone setup (QR) → Add-ons**. No Stremio app is needed. Each channel list appears under **My add-ons** in the guide, as **📡 \<name\>**.
+
+<details>
+<summary><b>How Stremio-compatible add-ons work</b></summary>
+
+<br>
+
+- **Pick lists from either page:** choose **Settings → Apps & sources → Lists on the Watchlist shelf**, or **Spotlight & For you → Lists from add-ons**. An add-on’s own menu also offers **Pick its lists for the Watchlist shelf** when it has film or series lists.
+- **One list for both uses:** up to 6 add-ons, shared by the whole TV. Channel lists (catalogs of type `tv`) go to Live TV; film and series lists can be picked per profile for the Watchlist shelf, with up to 30 cards per list. The Stremio and Nuvio add-on links work here without either app installed. An add-on that has neither (a stream-only add-on) isn't saved.
+- **Channels:** read page by page (up to 3,000 per list) and saved on the TV, with the add-on's groups as categories. A list that only answers per group is read group by group. A reload that fails or comes back with fewer channels keeps the ones saved last time.
+- **Guide:** from the add-on's `meta` for each channel (its `videos` with start and end times), loaded for the channel in focus and the next few.
+- **Playback:** the add-on's `stream` links are fetched when you tune in and reused for 10 minutes (an add-on's links often expire). `http(s)` links only, with the add-on's request headers.
+- **Links that need setting up:** an add-on whose manifest says it must be configured first is refused; set it up on its own page and paste the link its **Install** or **Copy link** button gives.
+- **Reloads:** each add-on's manifest is read again once a day; **Settings → Apps & sources → Add-ons** reloads or removes one right away.
+- **Privacy:** add-on links can hold an API key or password. They stay in Vesper's private storage, are never logged, aren't shown again after saving (Settings and the phone page only show the add-on's name), and stay out of backups unless you include secrets. A title you save from an add-on list is looked up on TMDB first; pictures from the add-on's own servers (rating posters, say, whose links can hold your key) aren't saved with it, as your Watchlist is part of every backup.
+
+</details>
+
 ## Privacy
 
 No accounts, no analytics, no crash reports. These are the network requests Vesper makes, or triggers through Android:
@@ -188,10 +209,11 @@ No accounts, no analytics, no crash reports. These are the network requests Vesp
 | **Open-Meteo**; **ipapi.co**, **geojs.io**, **ipwho.is** | While Weather is on. The IP lookups are skipped when you set a city (**Settings → Layout & weather → Weather location**). | Forecast and location |
 | Android speech recognition | When you use voice search | Your TV's speech provider (Google on Shield) may send the audio to its servers |
 | GitHub and Wikimedia | Showing service tiles | Service logos and covers |
-| YouTube or SmartTube | When you open a trailer | The trailer |
+| Your YouTube app (YouTube, SmartTube, TizenTube Cobalt…) | When you open a trailer | The trailer |
 | GitHub Releases API | At most once a day while **Check for updates** is on (toggleable in **Settings → Backup & updates**), or when you tap **About & updates** | Checking for a newer version (and downloading the verified APK when you tap **Install now**) |
 | Your Live TV worker (and its channel data on GitHub), NextDNS | Only if you set them up | Free channels and guides; DNS ad blocking |
 | Your playlist and guide links | Only if you add a playlist: daily, 30 minutes after a failed download, and on **Reload now**; streams and logos when you watch or preview | Your channels |
+| Your add-ons | Only if you add one: its manifest daily, picked lists every 3 hours, channel lists when you open them in the guide, guides for the channels in focus, streams when you watch | Channels, guides and lists |
 
 - **Continue watching** comes from Android's TV provider on the TV itself (where Nuvio and the other apps write it).
 - **Phone setup** runs a small web server on your local network only while its QR code is open. It is protected by a fresh random token, closes when you press Done, and never contacts outside servers. A backup goes straight from the TV to your phone, and a restore straight back.
@@ -207,6 +229,9 @@ No accounts, no analytics, no crash reports. These are the network requests Vesp
 - **No weather:** set your city in **Settings → Layout & weather → Weather location**. Some providers and ad blockers block IP location.
 - **Continue watching is empty:** check that **Continue watching access** is done in **Settings → Setup checklist**: it lets Vesper read Nuvio, Jellyfin apps and other TV apps that share their Continue watching with Android (Stremio doesn't). With Nuvio Arc, the row follows the active profile; switch profiles in Nuvio and Home catches up in a few seconds.
 - **The Home button opens Google TV again:** force-stopping Vesper turns its Home-button service off. Turn **Vesper Home button** back on in **Settings → Device & storage → Home button (Accessibility)**, or run `mac/use-vesper-home.command` / `windows/use-vesper-home.bat`.
+- **The Home button never switches to Vesper:**
+  - **Google TV (Android 13+):** if **Vesper Home button** is greyed out as a *restricted setting*, or turns straight back off, and Vesper's App info has no option to allow it, use **Settings → Device & storage → Home screen** (with Network debugging on), or run `mac/use-vesper-home.command` / `windows/use-vesper-home.bat`. Both allow the restricted setting first.
+  - **Fire TV:** Fire OS has no default home app setting, and Amazon blocks apps from taking over the Home button, so Home always opens Amazon's home screen. Vesper still works as an app: open it from **Your Apps & Channels** and move it to the front of the row.
 
 ## Mac toolkit
 

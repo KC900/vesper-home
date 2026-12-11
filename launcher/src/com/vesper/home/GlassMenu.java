@@ -2,6 +2,7 @@ package com.vesper.home;
 
 import android.app.Activity;
 import android.content.Context;
+import android.graphics.Canvas;
 import android.graphics.drawable.GradientDrawable;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -162,7 +163,17 @@ final class GlassMenu {
         }
 
         if (listBox != card) {
-            ScrollView sv = new ScrollView(act);
+            ScrollView sv = new ScrollView(act) {
+                // Clips its rows at the top and bottom: it doesn't clip its children (nor does the card), so the
+                // focused row's glow and zoom reach past its sides, but rows scrolled out of view would otherwise
+                // draw over the menu's title. The sides stay open.
+                @Override protected void dispatchDraw(Canvas c) {
+                    int save = c.save();
+                    c.clipRect(getScrollX() - getWidth(), getScrollY(), getScrollX() + 2 * getWidth(), getScrollY() + getHeight());
+                    super.dispatchDraw(c);
+                    c.restoreToCount(save);
+                }
+            };
             sv.setVerticalScrollBarEnabled(false);
             sv.setClipChildren(false);
             sv.setClipToPadding(false);

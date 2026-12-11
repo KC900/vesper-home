@@ -88,6 +88,8 @@ final class Streaming {
     private static final Map<String, String> memFallbackRegion = new HashMap<>();
     private static int memGen;
     private static volatile boolean stremioLaunching;
+    /** A title known only by name is being looked up before Nuvio opens it: a second OK meanwhile is ignored. */
+    private static volatile boolean nuvioLaunching;
 
     private Streaming() {}
 
@@ -100,8 +102,17 @@ final class Streaming {
 
     /** Pure TMDB language/region & player deep-link helpers (host-JVM testable without triggering Streaming.<clinit>). */
     static final class LocaleCfg {
-        static final String[] LANG_VALUES = {"", "en-US", "fr-FR", "es-ES", "es-MX", "pt-BR", "pt-PT", "nl-NL", "de-DE", "it-IT"};
-        static final String[] LANG_LABELS = {"Auto", "English", "Fran\u00e7ais", "Espa\u00f1ol (ES)", "Espa\u00f1ol (LATAM)", "Portugu\u00eas (BR)", "Portugu\u00eas (PT)", "Nederlands", "Deutsch", "Italiano"};
+        static final String[] LANG_VALUES = {"", "en-US", "fr-FR", "es-ES", "es-MX", "pt-BR", "pt-PT", "nl-NL", "de-DE", "it-IT",
+                "hi-IN", "bn-IN", "ta-IN", "te-IN", "ml-IN", "kn-IN", "mr-IN"};
+        /** India's languages read in English first, so the list stays readable on a TV without a font for the script. */
+        static final String[] LANG_LABELS = {"Auto", "English", "Fran\u00e7ais", "Espa\u00f1ol (ES)", "Espa\u00f1ol (LATAM)", "Portugu\u00eas (BR)", "Portugu\u00eas (PT)", "Nederlands", "Deutsch", "Italiano",
+                "Hindi (\u0939\u093f\u0928\u094d\u0926\u0940)", "Bengali (\u09ac\u09be\u0982\u09b2\u09be)",
+                "Tamil (\u0ba4\u0bae\u0bbf\u0bb4\u0bcd)", "Telugu (\u0c24\u0c46\u0c32\u0c41\u0c17\u0c41)",
+                "Malayalam (\u0d2e\u0d32\u0d2f\u0d3e\u0d33\u0d02)", "Kannada (\u0c95\u0ca8\u0ccd\u0ca8\u0ca1)",
+                "Marathi (\u092e\u0930\u093e\u0920\u0940)"};
+        /** India's languages on the Content language list (ISO 639-1, as TMDB's original language), and their names. */
+        static final String[] INDIA_LANGS = {"hi", "bn", "ta", "te", "ml", "kn", "mr"};
+        static final String[] INDIA_LANG_NAMES = {"Hindi", "Bengali", "Tamil", "Telugu", "Malayalam", "Kannada", "Marathi"};
         static final String[] REGION_VALUES = {"", "US", "GB", "CA", "BE", "NL", "FR", "DE", "ES", "PT", "BR", "IT", "AU", "MX", "JP", "IN"};
         static final String[] REGION_LABELS = {"Auto", "United States", "United Kingdom", "Canada", "Belgium", "Netherlands", "France", "Germany", "Spain", "Portugal", "Brazil", "Italy", "Australia", "Mexico", "Japan", "India"};
         private static final String LATAM = "MX,AR,CO,CL,PE,VE,EC,UY,PY,BO,CR,PA,GT,DO,HN,SV,NI,PR";
@@ -211,6 +222,26 @@ final class Streaming {
             return n;
         }
 
+        /**
+         * The original language that titles made in the region should be in: one of India's languages, when it was
+         * picked as Content language (not Auto) and the region is India. Null otherwise: then Auto, English or any
+         * other choice keeps all of the region's languages.
+         */
+        static String madeHereLanguage(String langPref, String region) {
+            if (langPref == null || !"IN".equals(region)) return null;
+            String p = langPref.trim();
+            if (!p.matches("[a-z]{2}-IN")) return null;
+            String code = p.substring(0, 2);
+            for (String l : INDIA_LANGS) if (l.equals(code)) return code;
+            return null;
+        }
+
+        /** English name of one of India's languages ("ta" -> "Tamil"), or the code. */
+        static String indiaLanguageName(String code) {
+            for (int i = 0; i < INDIA_LANGS.length; i++) if (INDIA_LANGS[i].equals(code)) return INDIA_LANG_NAMES[i];
+            return code;
+        }
+
         /** Spotlight label for titles made in the region, e.g. "From India". */
         static String fromLabel(String region) {
             return "From " + countryPhrase(region);
@@ -222,6 +253,12 @@ final class Streaming {
         /** Service page row title: "Series from India", "Movies from the Netherlands". */
         static String madeHereTitle(String type, String region) {
             return ("series".equals(type) ? "Series" : "Movies") + " from " + countryPhrase(region);
+        }
+
+        /** The same row in one language: "Tamil series from India", "Hindi movies from India". */
+        static String madeHereTitle(String type, String region, String langCode) {
+            if (langCode == null) return madeHereTitle(type, region);
+            return indiaLanguageName(langCode) + ("series".equals(type) ? " series" : " movies") + " from " + countryPhrase(region);
         }
     }
 
@@ -334,11 +371,12 @@ final class Streaming {
         String lang = contentLanguage(c);
         String userRegion = contentRegion(c);
         List<Row> madeHere = LocaleCfg.wantsLocal(userRegion) ? new ArrayList<>() : null;
-        List<Row> local = fetchRegionRows(c, s, k, userRegion, lang, madeHere);
+        String madeHereLang = c == null ? null : LocaleCfg.madeHereLanguage(U.prefs(c).getString(U.P_TMDB_LANG, ""), userRegion);
+        List<Row> local = fetchRegionRows(c, s, k, userRegion, lang, madeHere, madeHereLang);
         boolean fellBack = false;
         if (local.size() < 2 && !userRegion.equals(s.region)) {
             // Services like Hulu, Peacock, Starz or Tubi don't exist in every country: fall back cleanly to their home catalog.
-            List<Row> fallback = fetchRegionRows(c, s, k, s.region, lang, null);
+            List<Row> fallback = fetchRegionRows(c, s, k, s.region, lang, null, null);
             if (fallback.size() > local.size()) {
                 local = fallback;
                 fellBack = true;
@@ -358,9 +396,11 @@ final class Streaming {
 
     /**
      * The service's rows in one region. When madeHere isn't null, it also fetches the series and films made in that
-     * region and puts those rows there (only rows with enough titles to look like a row).
+     * region and puts those rows there (only rows with enough titles to look like a row). With madeHereLang (one of
+     * India's languages, see LocaleCfg#madeHereLanguage) those rows are in that language when it has enough titles.
      */
-    private static List<Row> fetchRegionRows(Context c, Service s, String k, String region, String lang, List<Row> madeHere) {
+    private static List<Row> fetchRegionRows(Context c, Service s, String k, String region, String lang, List<Row> madeHere,
+                                             String madeHereLang) {
         String base = "https://api.themoviedb.org/3";
         String prov = "&with_watch_providers=" + Uri.encode(s.providers) + "&watch_region=" + region + "&language=" + lang;
         String origin = "&with_origin_country=" + region;
@@ -372,13 +412,31 @@ final class Streaming {
                 base + "/discover/movie?api_key=" + k + prov + "&sort_by=vote_average.desc&vote_count.gte=300",
                 madeHere == null ? null : base + "/discover/tv?api_key=" + k + prov + origin + "&sort_by=popularity.desc&vote_count.gte=15",
                 madeHere == null ? null : base + "/discover/movie?api_key=" + k + prov + origin
+                        + "&sort_by=popularity.desc&vote_count.gte=25&with_runtime.gte=60&without_genres=99",
+                madeHere == null || madeHereLang == null ? null : base + "/discover/tv?api_key=" + k + prov + origin
+                        + "&with_original_language=" + madeHereLang + "&sort_by=popularity.desc&vote_count.gte=15",
+                madeHere == null || madeHereLang == null ? null : base + "/discover/movie?api_key=" + k + prov + origin
+                        + "&with_original_language=" + madeHereLang
                         + "&sort_by=popularity.desc&vote_count.gte=25&with_runtime.gte=60&without_genres=99"
         };
         JSONArray[] res = cachedGetAll(c, urls, "results");
         if (madeHere != null) {
             List<Nuvio.Item> tv = parseTmdb(res[5], "series", s), films = parseTmdb(res[6], "movie", s);
-            if (tv.size() >= LocaleCfg.MADE_HERE_MIN) madeHere.add(new Row(LocaleCfg.madeHereTitle("series", region), tv));
-            if (films.size() >= LocaleCfg.MADE_HERE_MIN) madeHere.add(new Row(LocaleCfg.madeHereTitle("movie", region), films));
+            String tvTitle = LocaleCfg.madeHereTitle("series", region), filmTitle = LocaleCfg.madeHereTitle("movie", region);
+            if (madeHereLang != null) {
+                // the picked language first; with too few titles in it, all of the region's languages as with Auto
+                List<Nuvio.Item> tvIn = parseTmdb(res[7], "series", s), filmsIn = parseTmdb(res[8], "movie", s);
+                if (tvIn.size() >= LocaleCfg.MADE_HERE_MIN) {
+                    tv = tvIn;
+                    tvTitle = LocaleCfg.madeHereTitle("series", region, madeHereLang);
+                }
+                if (filmsIn.size() >= LocaleCfg.MADE_HERE_MIN) {
+                    films = filmsIn;
+                    filmTitle = LocaleCfg.madeHereTitle("movie", region, madeHereLang);
+                }
+            }
+            if (tv.size() >= LocaleCfg.MADE_HERE_MIN) madeHere.add(new Row(tvTitle, tv));
+            if (films.size() >= LocaleCfg.MADE_HERE_MIN) madeHere.add(new Row(filmTitle, films));
         }
         List<Row> rows = new ArrayList<>();
         add(rows, "Popular Series", parseTmdb(res[0], "series", s));
@@ -473,29 +531,57 @@ final class Streaming {
 
     // ---------------------------------------------------------------- Continue watching helpers
 
-    /** Finds each Continue-watching title on TMDB (cached) and marks kids' titles: Kids or Animation, or Family first, never with Drama, Crime, Horror or Thriller. */
+    /**
+     * Finds each Continue-watching title on TMDB (cached) and marks kids' titles: Kids or Animation, or Family first,
+     * never with Drama, Crime, Horror or Thriller. A title its app named exactly (see Nuvio.Resume.exactIds) is
+     * found by its TMDB id, or its IMDb id; others by name.
+     */
     static void classify(Context c, List<Nuvio.Item> list) {
         String k = tmdbKey(c);
         if (TextUtils.isEmpty(k)) return;
         String base = "https://api.themoviedb.org/3/search/";
         for (Nuvio.Item it : list) {
             try {
-                boolean series = !TextUtils.isEmpty(it.episode) && it.episode.matches("^S\\d+ E\\d+.*");
-                JSONArray r = cachedGet(c, base + (series ? "tv" : "movie") + "?api_key=" + k + "&query=" + Uri.encode(it.title)
-                        + (!series && !TextUtils.isEmpty(it.year) ? "&year=" + it.year : ""), "results");
-                if ((r == null || r.length() == 0) && !series) {
-                    r = cachedGet(c, base + "tv?api_key=" + k + "&query=" + Uri.encode(it.title), "results");
-                    series = r != null && r.length() > 0;
+                List<Integer> genres = new ArrayList<>();
+                if (it.matchId > 0 && ("tv".equals(it.matchType) || "movie".equals(it.matchType))) {
+                    JSONObject d = cachedObj(c, "https://api.themoviedb.org/3/" + it.matchType + "/" + it.matchId + "?api_key=" + k);
+                    JSONArray g = d == null ? null : d.optJSONArray("genres");
+                    if (g != null) for (int i = 0; i < g.length(); i++) {
+                        JSONObject x = g.optJSONObject(i);
+                        if (x != null) genres.add(x.optInt("id"));
+                    }
+                } else {
+                    boolean series = (!TextUtils.isEmpty(it.episode) && it.episode.matches("^S\\d+ E\\d+.*")) || "series".equals(it.type);
+                    JSONObject o = null;
+                    if (!TextUtils.isEmpty(it.imdbId) && it.imdbId.matches("tt\\d+")) {
+                        JSONObject f = cachedObj(c, "https://api.themoviedb.org/3/find/" + it.imdbId + "?api_key=" + k + "&external_source=imdb_id");
+                        JSONArray want = f == null ? null : f.optJSONArray(series ? "tv_results" : "movie_results");
+                        JSONArray other = f == null ? null : f.optJSONArray(series ? "movie_results" : "tv_results");
+                        if (want != null && want.optJSONObject(0) != null) {
+                            o = want.optJSONObject(0);
+                        } else if (other != null && other.optJSONObject(0) != null) {
+                            o = other.optJSONObject(0);
+                            series = !series;
+                        }
+                        if (o != null && o.optLong("id", 0) <= 0) o = null;
+                    }
+                    if (o == null) {
+                        JSONArray r = cachedGet(c, base + (series ? "tv" : "movie") + "?api_key=" + k + "&query=" + Uri.encode(it.title)
+                                + (!series && !TextUtils.isEmpty(it.year) ? "&year=" + it.year : ""), "results");
+                        if ((r == null || r.length() == 0) && !series) {
+                            r = cachedGet(c, base + "tv?api_key=" + k + "&query=" + Uri.encode(it.title), "results");
+                            series = r != null && r.length() > 0;
+                        }
+                        o = r == null ? null : r.optJSONObject(0);
+                    }
+                    if (o == null) continue;
+                    it.matched(o.optLong("id"), series); // the kind it was found as, also when its row said the other
+                    JSONArray g = o.optJSONArray("genre_ids");
+                    if (g != null) for (int i = 0; i < g.length(); i++) genres.add(g.optInt(i));
                 }
-                JSONObject o = r == null ? null : r.optJSONObject(0);
-                if (o == null) continue;
-                it.matchId = o.optLong("id");
-                it.matchType = series ? "tv" : "movie";
-                JSONArray g = o.optJSONArray("genre_ids");
-                Set<Integer> gs = new HashSet<>();
-                if (g != null) for (int i = 0; i < g.length(); i++) gs.add(g.optInt(i));
+                Set<Integer> gs = new HashSet<>(genres);
                 boolean grown = gs.contains(18) || gs.contains(80) || gs.contains(27) || gs.contains(53) || gs.contains(10768);
-                boolean familyFirst = g != null && g.length() > 0 && g.optInt(0) == 10751;
+                boolean familyFirst = !genres.isEmpty() && genres.get(0) == 10751;
                 it.kids = !grown && (gs.contains(10762) || gs.contains(16) || familyFirst);
             } catch (Throwable ignored) {}
         }
@@ -613,6 +699,16 @@ final class Streaming {
          */
         static String[] urls(String api, String k, String lang, String region, int typeMode,
                              String from, String to, String aired, String localFrom) {
+            return urls(api, k, lang, region, typeMode, from, to, aired, localFrom, null);
+        }
+
+        /**
+         * As above; with madeHereLang (one of India's languages, see LocaleCfg#madeHereLanguage) lists 7 and 8 keep
+         * to titles in that language, and 9 and 10 are the region's titles in every language, to fill in when the
+         * language has too few.
+         */
+        static String[] urls(String api, String k, String lang, String region, int typeMode,
+                             String from, String to, String aired, String localFrom, String madeHereLang) {
             boolean films = typeMode != 2, series = typeMode != 1;
             String seg = typeMode == 1 ? "movie" : (typeMode == 2 ? "tv" : "all");
             String lp = "&language=" + lang;
@@ -647,7 +743,14 @@ final class Streaming {
             u[8] = series ? api + "discover/tv?api_key=" + k + lp + "&with_origin_country=" + region
                     + "&air_date.gte=" + aired + "&air_date.lte=" + to
                     + "&sort_by=popularity.desc&vote_count.gte=10" + TV_SKIP : null;
-            return u;
+            if (madeHereLang == null || !madeHereLang.matches("[a-z]{2}")) return u;
+            String only = "&with_original_language=" + madeHereLang;
+            String[] w = java.util.Arrays.copyOf(u, 11);
+            w[9] = u[7];
+            w[10] = u[8];
+            w[7] = u[7] == null ? null : u[7] + only;
+            w[8] = u[8] == null ? null : u[8] + only;
+            return w;
         }
 
         /** Trending, new, trending, popular. With titles made in the region: trending, local, new, trending, local, popular. */
@@ -704,7 +807,7 @@ final class Streaming {
         if (TextUtils.isEmpty(k)) return out;
         android.content.SharedPreferences p = U.prefs(c);
         final int typeMode, minTenths, refreshMin;
-        final String lang, region;
+        final String lang, region, madeHereLang;
         synchronized (Profiles.class) {
             if (!ForYou.sameProfile(expectedProfileRev, expectedProfileId, Profiles.revision(c), Profiles.activeId(c))) {
                 return out;
@@ -714,6 +817,7 @@ final class Streaming {
             refreshMin = Math.max(60, p.getInt(U.P_SPOT_REFRESH, 360));
             lang = contentLanguage(c);
             region = contentRegion(c);
+            madeHereLang = LocaleCfg.madeHereLanguage(p.getString(U.P_TMDB_LANG, ""), region);
         }
         long batch = Spot.currentBatch(refreshMin);
         long maxAgeMs = Math.min(6 * 3600_000L, refreshMin * 60_000L);
@@ -727,7 +831,7 @@ final class Streaming {
         String aired = day.format(new java.util.Date(now - 365L * 86_400_000L));
         String localFrom = day.format(new java.util.Date(now - 730L * 86_400_000L));
 
-        String[] urls = Spot.urls(api, k, lang, region, typeMode, from, to, aired, localFrom);
+        String[] urls = Spot.urls(api, k, lang, region, typeMode, from, to, aired, localFrom, madeHereLang);
         JSONArray[] res = cachedGetAll(c, urls, "results", maxAgeMs);
 
         List<Nuvio.Item> none = new ArrayList<>();
@@ -751,6 +855,15 @@ final class Streaming {
         List<Nuvio.Item> localBase = alternate(
                 films ? spotList(parseTmdb(res[7], "movie", null), fromLabel, minTenths) : none,
                 series ? spotList(parseTmdb(res[8], "series", null), fromLabel, minTenths) : none);
+        if (res.length > 10 && localBase.size() < LocaleCfg.MADE_HERE_MIN) {
+            // Too few in the picked language: its titles plus the region's others, as with Auto.
+            List<Nuvio.Item> all = alternate(
+                    films ? spotList(parseTmdb(res[9], "movie", null), fromLabel, minTenths) : none,
+                    series ? spotList(parseTmdb(res[10], "series", null), fromLabel, minTenths) : none);
+            List<Nuvio.Item> both = new ArrayList<>(localBase);
+            both.addAll(all);
+            localBase = Spot.dedupe(both);
+        }
 
         synchronized (SPOT_LOCK) {
             synchronized (Profiles.class) {
@@ -885,6 +998,7 @@ final class Streaming {
 
     static final class Details {
         String overview, tagline, runtimeText, credit, voteText, genres, year, trailerKey, imdbId;
+        String ageRating; // see Ratings
         long creditId;
         int voteCount;
         final List<CastMember> cast = new ArrayList<>();
@@ -916,7 +1030,40 @@ final class Streaming {
         return best;
     }
 
-    /** Full TMDB details (synopsis, runtime/seasons, credits, YouTube trailer, external IDs, recommendations) in one cached call. */
+    /** A title's age rating, from what TMDB gives per country. Plain Java, for the host checks. */
+    static final class Ratings {
+        private Ratings() {}
+
+        /**
+         * The rating for {@code region} (a film's cinema release first, then any of its releases there), else the
+         * US one; null when neither has one. {@code rows}: {country, rating, release type ("" for a series)}.
+         */
+        static String pick(List<String[]> rows, String region) {
+            String r = region == null || region.isEmpty() ? null : forCountry(rows, region);
+            return r != null || "US".equalsIgnoreCase(region) ? r : forCountry(rows, "US");
+        }
+
+        private static String forCountry(List<String[]> rows, String country) {
+            String any = null;
+            for (String[] x : rows) {
+                if (x == null || x.length < 3 || !country.equalsIgnoreCase(x[0])) continue;
+                String r = x[1] == null ? "" : x[1].trim();
+                if (r.isEmpty() || r.length() > 12) continue;
+                if ("3".equals(x[2])) return r; // TMDB's type 3: in cinemas
+                if (any == null) any = r;
+            }
+            return any;
+        }
+
+        /** As it's shown: an age alone gets a "+" ("12+"), others stay as they are ("PG-13", "TV-MA"). */
+        static String shown(String r) {
+            if (r == null || r.isEmpty()) return null;
+            for (int i = 0; i < r.length(); i++) if (r.charAt(i) < '0' || r.charAt(i) > '9') return r;
+            return r + "+";
+        }
+    }
+
+    /** Full TMDB details (synopsis, runtime/seasons, credits, YouTube trailer, external IDs, recommendations, age rating) in one cached call. */
     static Details tmdbDetails(Context c, Nuvio.Item it) {
         String k = tmdbKey(c);
         if (TextUtils.isEmpty(k) || it == null || it.tmdbId <= 0) return null;
@@ -925,10 +1072,28 @@ final class Streaming {
         String url = "https://api.themoviedb.org/3/" + (series ? "tv" : "movie") + "/" + it.tmdbId
                 + "?api_key=" + k + "&language=" + lang
                 + "&include_video_language=" + LocaleCfg.logoLanguages(lang)
-                + "&append_to_response=credits,videos,recommendations,external_ids";
+                + "&append_to_response=credits,videos,recommendations,external_ids," + (series ? "content_ratings" : "release_dates");
         JSONObject o = cachedObj(c, url);
         if (o == null) return null;
         Details d = new Details();
+        List<String[]> ratings = new ArrayList<>();
+        JSONObject rel = o.optJSONObject(series ? "content_ratings" : "release_dates");
+        JSONArray byCountry = rel == null ? null : rel.optJSONArray("results");
+        if (byCountry != null) for (int i = 0; i < byCountry.length(); i++) {
+            JSONObject x = byCountry.optJSONObject(i);
+            if (x == null) continue;
+            String cc = x.optString("iso_3166_1", "");
+            if (series) {
+                ratings.add(new String[] {cc, x.optString("rating", ""), ""});
+                continue;
+            }
+            JSONArray dates = x.optJSONArray("release_dates");
+            if (dates != null) for (int j = 0; j < dates.length(); j++) {
+                JSONObject y = dates.optJSONObject(j);
+                if (y != null) ratings.add(new String[] {cc, y.optString("certification", ""), String.valueOf(y.optInt("type", 0))});
+            }
+        }
+        d.ageRating = Ratings.shown(Ratings.pick(ratings, contentRegion(c)));
         d.overview = o.optString("overview", "");
         d.tagline = o.optString("tagline", "");
         JSONObject ext = o.optJSONObject("external_ids");
@@ -1261,48 +1426,166 @@ final class Streaming {
         if (it == null || it.tmdbId > 0) return;
         if (it.matchId > 0) {
             it.tmdbId = it.matchId;
-            if (TextUtils.isEmpty(it.type)) it.type = "tv".equals(it.matchType) ? "series" : "movie";
+            // the kind TMDB knows that id as, whatever its row said: an id of one kind looked up as the other is another title
+            if ("tv".equals(it.matchType) || "movie".equals(it.matchType)) it.type = "tv".equals(it.matchType) ? "series" : "movie";
+            else if (TextUtils.isEmpty(it.type)) it.type = "movie";
             return;
         }
         String k = tmdbKey(c);
         if (TextUtils.isEmpty(k) || TextUtils.isEmpty(it.title)) return;
-        boolean series = !TextUtils.isEmpty(it.episode) && it.episode.matches("^S\\d+ E\\d+.*");
-        String base = "https://api.themoviedb.org/3/search/";
-        JSONArray r = cachedGet(c, base + (series ? "tv" : "movie") + "?api_key=" + k + "&query=" + Uri.encode(it.title), "results");
-        if ((r == null || r.length() == 0) && !series) {
-            r = cachedGet(c, base + "tv?api_key=" + k + "&query=" + Uri.encode(it.title), "results");
-            series = r != null && r.length() > 0;
+        boolean episode = !TextUtils.isEmpty(it.episode) && it.episode.matches("^S\\d+ E\\d+.*");
+        // an episode is a series; otherwise the item's own type (an add-on list says film or series) goes first
+        boolean series = episode || "series".equals(it.type);
+        JSONObject o = null;
+        if (!TextUtils.isEmpty(it.imdbId) && it.imdbId.matches("tt\\d+")) {
+            // An IMDb id (a title from a Stremio add-on list) finds the exact title; a search by name can pick a namesake.
+            JSONObject f = cachedObj(c, "https://api.themoviedb.org/3/find/" + it.imdbId + "?api_key=" + k + "&external_source=imdb_id");
+            boolean tv = "series".equals(it.type);
+            JSONArray want = f == null ? null : f.optJSONArray(tv ? "tv_results" : "movie_results");
+            JSONArray other = f == null ? null : f.optJSONArray(tv ? "movie_results" : "tv_results");
+            if (want != null && want.length() > 0 && want.optJSONObject(0) != null) {
+                o = want.optJSONObject(0);
+                series = tv;
+            } else if (other != null && other.length() > 0 && other.optJSONObject(0) != null) {
+                o = other.optJSONObject(0);
+                series = !tv;
+            }
+            if (o != null && o.optLong("id", 0) <= 0) o = null;
         }
-        JSONObject o = r == null ? null : r.optJSONObject(0);
+        if (o == null) {
+            String base = "https://api.themoviedb.org/3/search/";
+            JSONArray r = cachedGet(c, base + (series ? "tv" : "movie") + "?api_key=" + k + "&query=" + Uri.encode(it.title), "results");
+            if ((r == null || r.length() == 0) && !episode) {
+                // nothing by that name: try the other kind
+                JSONArray other = cachedGet(c, base + (series ? "movie" : "tv") + "?api_key=" + k + "&query=" + Uri.encode(it.title), "results");
+                if (other != null && other.length() > 0) {
+                    r = other;
+                    series = !series;
+                }
+            }
+            o = r == null ? null : r.optJSONObject(0);
+        }
         if (o == null) return;
         it.tmdbId = o.optLong("id", 0);
         it.matchId = it.tmdbId;
         it.matchType = series ? "tv" : "movie";
         it.type = series ? "series" : "movie";
         if (TextUtils.isEmpty(it.imdbId) && it.tmdbId > 0) it.imdbId = "tmdb:" + it.tmdbId;
-        if (TextUtils.isEmpty(it.poster)) {
-            String bd = o.optString("backdrop_path", "");
-            if (!TextUtils.isEmpty(bd) && !"null".equals(bd)) it.poster = "https://image.tmdb.org/t/p/original" + bd;
+        Art.fill(it, o.optString("backdrop_path", null), o.optString("poster_path", null));
+    }
+
+    /**
+     * TMDB's pictures for a title whose TMDB id is known but that has none (or not all) of its own: an add-on title
+     * whose own pictures can't be saved, say. By the title's own type (TMDB's film and series ids overlap). Network:
+     * on a background thread.
+     */
+    static void fillTmdbArt(Context c, Nuvio.Item it) {
+        if (it == null || it.tmdbId <= 0 || !Art.missing(it)) return;
+        String k = tmdbKey(c);
+        if (TextUtils.isEmpty(k)) return;
+        boolean tv = !TextUtils.isEmpty(it.type) ? "series".equals(it.type) : "tv".equals(it.matchType);
+        JSONObject o = cachedObj(c, "https://api.themoviedb.org/3/" + (tv ? "tv/" : "movie/") + it.tmdbId + "?api_key=" + k);
+        if (o != null) Art.fill(it, o.optString("backdrop_path", null), o.optString("poster_path", null));
+    }
+
+    /** Filling in TMDB's pictures; plain Java, so it's checked on the host JVM without Streaming's own setup. */
+    static final class Art {
+        static final String BACKDROP = "https://image.tmdb.org/t/p/original", POSTER = "https://image.tmdb.org/t/p/w342";
+
+        /** Puts TMDB's backdrop and poster in where the title has none; true when it added any. */
+        static boolean fill(Nuvio.Item it, String backdropPath, String posterPath) {
+            boolean added = false;
+            if (empty(it.poster) && usable(backdropPath)) { it.poster = BACKDROP + backdropPath; added = true; }
+            if (empty(it.posterTall) && usable(posterPath)) { it.posterTall = POSTER + posterPath; added = true; }
+            return added;
         }
-        if (TextUtils.isEmpty(it.posterTall)) {
-            String ps = o.optString("poster_path", "");
-            if (!TextUtils.isEmpty(ps) && !"null".equals(ps)) it.posterTall = "https://image.tmdb.org/t/p/w342" + ps;
+
+        static boolean missing(Nuvio.Item it) {
+            return empty(it.poster) || empty(it.posterTall);
+        }
+
+        private static boolean empty(String s) {
+            return s == null || s.isEmpty();
+        }
+
+        /** A TMDB picture path ("/abc.jpg"); TMDB sends null (read as "null") when there's none. */
+        private static boolean usable(String path) {
+            return path != null && path.startsWith("/") && path.length() > 1;
         }
     }
 
-    /** Opens a YouTube trailer, preferring SmartTube if installed, else the system YouTube app. */
+    /**
+     * Opens a YouTube trailer in the first app that takes it (see {@link Trailer}). Says so with a short message when
+     * no app on the TV can, instead of doing nothing.
+     */
     static boolean openTrailer(Context c, String youtubeKey) {
-        if (TextUtils.isEmpty(youtubeKey)) return false;
-        Uri uri = Uri.parse("https://www.youtube.com/watch?v=" + youtubeKey);
-        String[] preferred = {"com.teamsmart.videomanager.tv", "com.liskovsoft.smarttubetv2.beta", "com.liskovsoft.smarttubetv.beta", "com.google.android.youtube.tv"};
         android.content.pm.PackageManager pm = c.getPackageManager();
-        for (String pkg : preferred) {
-            if (U.isInstalled(pm, pkg)) {
-                Intent i = new Intent(Intent.ACTION_VIEW, uri).setPackage(pkg);
-                if (Apps.start(c, i)) return true;
+        Set<String> installed = new HashSet<>();
+        for (String pkg : Trailer.APPS) if (U.isInstalled(pm, pkg)) installed.add(pkg);
+        for (Trailer.Try t : Trailer.tries(youtubeKey, installed)) {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(t.uri));
+            if (t.pkg != null) i.setPackage(t.pkg);
+            if (Apps.start(c, i)) return true;
+        }
+        android.widget.Toast.makeText(c.getApplicationContext(), Trailer.NO_APP, android.widget.Toast.LENGTH_SHORT).show();
+        return false;
+    }
+
+    /** Which app gets a trailer, and with which link. Plain Java, so the host tests can run it. */
+    static final class Trailer {
+        private Trailer() {}
+
+        /**
+         * YouTube players, in the order a trailer tries them: SmartTube (its current, F-Droid and older package
+         * names), TizenTube Cobalt, then YouTube for Android TV / Google TV and YouTube for Fire TV.
+         */
+        static final String[] APPS = {
+                "org.smarttube.stable", "org.smarttube.beta", "app.smarttube.fdroid",
+                "com.teamsmart.videomanager.tv", "com.liskovsoft.smarttubetv.beta", "com.liskovsoft.smarttubetv2.beta",
+                "com.liskovsoft.smarttubetv",
+                "io.gh.reisxd.tizentube.cobalt",
+                "com.google.android.youtube.tv", "com.amazon.firetv.youtube"};
+
+        static final String NO_APP = "No app on this TV can play YouTube trailers";
+
+        /** One attempt: a link, for one app ({@code pkg}) or for whichever app the TV picks (null). */
+        static final class Try {
+            final String pkg, uri;
+
+            Try(String pkg, String uri) {
+                this.pkg = pkg;
+                this.uri = uri;
             }
         }
-        return Apps.start(c, new Intent(Intent.ACTION_VIEW, uri));
+
+        /**
+         * The attempts for {@code key}, in order: each installed player with the web link, then with the YouTube app
+         * link ({@code vnd.youtube:}); then either link for any app on the TV. None for a key that isn't a YouTube
+         * id (from TMDB, but checked: it goes into a link).
+         */
+        static List<Try> tries(String key, Set<String> installed) {
+            List<Try> out = new ArrayList<>();
+            if (!validKey(key)) return out;
+            String web = "https://www.youtube.com/watch?v=" + key, app = "vnd.youtube:" + key;
+            for (String pkg : APPS) {
+                if (installed == null || !installed.contains(pkg)) continue;
+                out.add(new Try(pkg, web));
+                out.add(new Try(pkg, app));
+            }
+            out.add(new Try(null, app));
+            out.add(new Try(null, web));
+            return out;
+        }
+
+        static boolean validKey(String key) {
+            if (key == null || key.isEmpty() || key.length() > 64) return false;
+            for (int i = 0; i < key.length(); i++) {
+                char ch = key.charAt(i);
+                boolean ok = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-';
+                if (!ok) return false;
+            }
+            return true;
+        }
     }
 
     // ---------------------------------------------------------------- open in player (Nuvio forks + Stremio)
@@ -1347,6 +1630,33 @@ final class Streaming {
         if (!U.isNuvioPkg(target)) {
             return Apps.launchPackage(c, target);
         }
+        if (it.tmdbId <= 0 && TextUtils.isEmpty(it.imdbId)) {
+            // Known only by name (a title from a Stremio add-on list with the add-on's own id): find it on TMDB first.
+            if (nuvioLaunching) return true;
+            nuvioLaunching = true;
+            final Context app = c.getApplicationContext();
+            U.MAIN.post(() -> android.widget.Toast.makeText(app, "Opening in " + U.playerLabel(app, target) + "\u2026",
+                    android.widget.Toast.LENGTH_SHORT).show());
+            U.IO.execute(() -> {
+                try {
+                    resolveTmdb(app, it);
+                } catch (Throwable ignored) {
+                    // opened by name in the app below
+                } finally {
+                    U.MAIN.post(() -> {
+                        nuvioLaunching = false;
+                        if (it.tmdbId > 0) launchNuvio(app, it, target);
+                        else Apps.launchPackage(app, target);
+                    });
+                }
+            });
+            return true;
+        }
+        return launchNuvio(c, it, target);
+    }
+
+    /** Opens a title in a Nuvio app by its TMDB id, else its IMDb id; the app itself when neither link works. */
+    private static boolean launchNuvio(Context c, Nuvio.Item it, String target) {
         List<String> links = new ArrayList<>();
         if (it.tmdbId > 0) {
             links.add("nuvio://tmdb/" + it.type + "/" + it.tmdbId);
@@ -1366,8 +1676,16 @@ final class Streaming {
         if (uri != null) {
             Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setPackage(pkg);
             if (Apps.start(c, i)) { Apps.noteLaunch(c, pkg); return true; }
-            Intent any = new Intent(Intent.ACTION_VIEW, Uri.parse(uri));
-            if (Apps.start(c, any)) { Apps.noteLaunch(c, pkg); return true; }
+            // Another Stremio app that takes the link, never any app: a Nuvio app takes stremio:// links too, but
+            // only to install add-ons, and would just open.
+            try {
+                Intent any = new Intent(Intent.ACTION_VIEW, Uri.parse(uri));
+                for (android.content.pm.ResolveInfo ri : c.getPackageManager().queryIntentActivities(any, 0)) {
+                    String p = ri.activityInfo == null ? null : ri.activityInfo.packageName;
+                    if (p == null || p.equals(pkg) || !U.isStremioPkg(p)) continue;
+                    if (Apps.start(c, new Intent(any).setPackage(p))) { Apps.noteLaunch(c, p); return true; }
+                }
+            } catch (Throwable ignored) {}
         }
         return Apps.launchPackage(c, pkg);
     }

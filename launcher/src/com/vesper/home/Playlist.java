@@ -433,8 +433,11 @@ final class Playlist {
         HttpURLConnection con = null;
         try {
             con = open(url, 30000);
-            InputStream in = PlaylistParser.maybeGunzip(new PlaylistParser.Capped(guard(con.getInputStream(), gen, mine), MAX_LIST));
-            PlaylistParser.Result r = PlaylistParser.parseM3u(new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8), 65536));
+            PlaylistParser.Result r;
+            // closed, not only disconnected: a gzipped list holds an Inflater that only close() lets go of
+            try (InputStream in = PlaylistParser.maybeGunzip(new PlaylistParser.Capped(guard(con.getInputStream(), gen, mine), MAX_LIST))) {
+                r = PlaylistParser.parseM3u(new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8), 65536));
+            }
             if (r.notPlaylist) throw new Failure("That link isn't an M3U playlist", false);
             if (r.hlsStream) throw new Failure("That link is a single video stream, not a list of channels", false);
             if (r.channels.isEmpty()) throw new Failure(r.skippedVod > 0 ? "It only has films and series, no live channels" : "No live channels found in it", false);
@@ -670,9 +673,10 @@ final class Playlist {
         Map<String, List<PlaylistParser.Prog>> g;
         String[] cut = {null};
         HttpURLConnection con = open(gUrl, 60000);
-        try (InputStream raw = guard(con.getInputStream(), GUIDE_GEN, gen)) {
-            // caps on what is sent and on the unpacked XML: a plain (not gzipped) guide may be several hundred MB
-            InputStream in = new PlaylistParser.Capped(PlaylistParser.maybeGunzip(new PlaylistParser.Capped(raw, MAX_GUIDE_RAW)), MAX_GUIDE_XML);
+        // caps on what is sent and on the unpacked XML: a plain (not gzipped) guide may be several hundred MB.
+        // Both closed: the gzip layer holds an Inflater that only its own close() lets go of.
+        try (InputStream raw = guard(con.getInputStream(), GUIDE_GEN, gen);
+             InputStream in = new PlaylistParser.Capped(PlaylistParser.maybeGunzip(new PlaylistParser.Capped(raw, MAX_GUIDE_RAW)), MAX_GUIDE_XML)) {
             XmlPullParser xp = Xml.newPullParser();
             try { xp.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false); } catch (Exception ignored) {}
             // tolerate stray HTML entities (&nbsp; ...) that some guides contain

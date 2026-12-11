@@ -83,6 +83,8 @@ final class U {
     static final String P_TEMP_F = "temp_f";
     static final String P_WX_REV = "wx_rev";
     static final String P_DOCK_ORDER = "dock_order";
+    /** Live TV has a tile on Home (the dock, or the services row in Classic layout). Shared by every profile. */
+    static final String P_LIVE_HOME = "live_home";
     static final String P_ATMOSPHERE = "atmosphere";
     static final String P_POSTER_LABELS = "poster_labels";
     static final String P_ICON_REV = "icon_rev";
@@ -115,6 +117,41 @@ final class U {
 
     static boolean isXgimi() {
         return Build.MANUFACTURER != null && Build.MANUFACTURER.toLowerCase(Locale.ROOT).contains("xgimi");
+    }
+
+    private static Boolean lowRam;
+    private static long totalMem;
+    static final long LOW_RAM_BYTES = 1600L << 20;
+    /** Under this (as Android reports it), a TV that isn't low-RAM has about 2 GB: see {@link #midRam}. */
+    static final long MID_RAM_BYTES = 2300L << 20;
+
+    /**
+     * A TV with under 2 GB of memory (Fire TV Sticks with 1 or 1.5 GB, Chromecast with Google TV HD) or one Android
+     * calls low-RAM. Home keeps less in memory there: a smaller picture cache, and its pictures go while a film plays.
+     * Android leaves memory the system keeps for itself out of totalMem, so a 2 GB TV reports a little under 2 GB
+     * and a 1.5 GB one a little under 1.5: hence the cut at 1.6 GB, which keeps 2 GB TVs out.
+     */
+    static boolean lowRam(Context c) {
+        if (lowRam == null) {
+            boolean low = true;
+            try {
+                android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
+                android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+                am.getMemoryInfo(mi);
+                totalMem = mi.totalMem;
+                low = am.isLowRamDevice() || mi.totalMem < LOW_RAM_BYTES;
+            } catch (Throwable ignored) {}
+            lowRam = low;
+        }
+        return lowRam;
+    }
+
+    /**
+     * A TV with about 2 GB of memory that isn't low-RAM (a Fire TV Stick 4K Max, say): a middle-sized picture cache
+     * there (see Img.Budget), where a 3 GB Shield keeps the full one.
+     */
+    static boolean midRam(Context c) {
+        return !lowRam(c) && totalMem > 0 && totalMem < MID_RAM_BYTES;
     }
 
     static boolean isShield() {
@@ -291,6 +328,7 @@ final class U {
     }
 
     static void init(Activity a) {
+        Screens.watch(a.getApplication()); // every screen calls this first: counts what's on the TV (see Screens)
         DisplayMetrics dm = new DisplayMetrics();
         a.getWindowManager().getDefaultDisplay().getRealMetrics(dm);
         W = Math.max(dm.widthPixels, dm.heightPixels);

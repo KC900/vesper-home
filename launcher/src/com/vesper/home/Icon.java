@@ -12,7 +12,8 @@ final class Icon extends View {
     static final int WIFI = 1, WIFI_OFF = 2, ETHERNET = 3, HDMI = 4, GEAR = 5, SLIDERS = 6, WALL = 7,
             SEARCH = 8, PLAY = 9, INFO = 10, PREV = 11, NEXT = 12, EYE = 13, APPS = 14, CHECK = 15, NUVIO = 16,
             SUN = 17, MOON = 18, CLOUD = 19, RAIN = 20, SHIELD = 21, SHIELD_OFF = 22, CHEVRON_DOWN = 23, ORBIT = 25, MIC = 26, CLOSE = 27, GRID9 = 28,
-            USER = 29, TV = 30, STORAGE = 31, BACKUP = 32, VESPER_STAR = 33;
+            USER = 29, TV = 30, STORAGE = 31, BACKUP = 32, VESPER_STAR = 33,
+            LIVE = 34, LIST = 35, BOLT = 36, ICON_PACK = 37;
 
     private int type;
     private int level = 4;
@@ -240,6 +241,33 @@ final class Icon extends View {
                 path.reset();
                 path.moveTo(9.5f, 14); path.lineTo(12, 11.5f); path.lineTo(14.5f, 14);
                 c.drawPath(path, p);
+                break;
+            case LIVE: // a TV with an antenna: live channels
+                r.set(3.5f, 8, 20.5f, 19.5f);
+                c.drawRoundRect(r, 2.2f, 2.2f, p);
+                c.drawLine(8.5f, 3.5f, 12, 7.6f, p);
+                c.drawLine(15.5f, 3.5f, 12, 7.6f, p);
+                c.drawCircle(16.6f, 11.6f, 1.25f, fill);
+                break;
+            case LIST: // a list: three rows with bullets
+                for (int i = 0; i < 3; i++) {
+                    float y = 6.5f + i * 5.5f;
+                    c.drawCircle(5, y, 1.35f, fill);
+                    c.drawLine(9, y, 20, y, p);
+                }
+                break;
+            case BOLT: // lightning: lighter, faster
+                path.reset();
+                path.moveTo(13.2f, 2.8f); path.lineTo(5.8f, 13.4f); path.lineTo(11.4f, 13.4f);
+                path.lineTo(10.6f, 21.2f); path.lineTo(18.2f, 10.4f); path.lineTo(12.6f, 10.4f); path.close();
+                c.drawPath(path, p);
+                break;
+            case ICON_PACK: // four app icons
+                for (int iy = 0; iy < 2; iy++) for (int ix = 0; ix < 2; ix++) {
+                    float x0 = 4 + ix * 9.2f, y0 = 4 + iy * 9.2f;
+                    r.set(x0, y0, x0 + 6.8f, y0 + 6.8f);
+                    c.drawRoundRect(r, 2.1f, 2.1f, p);
+                }
                 break;
             case VESPER_STAR: // the brand mark, filled (same curve as branding/vesper-mark.svg)
                 path.reset();

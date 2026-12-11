@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- build.sh derives versionCode from versionName: 1.4.0 -> 104000, test build 1.4.0-beta.N -> 103990 + N (beta.9 and later: 103999).
-     Test builds for the TV are 1.4.0-beta.N (the 1st, 574d887, went out as 1.4.0 / 10400); the release is 1.4.0. -->
+<!-- build.sh derives versionCode from versionName: 1.5.0 -> 105000, test build 1.5.0-beta.N -> 104990 + N (beta.9 and later: 104999).
+     Test builds for the TV are 1.5.0-beta.N; the release is 1.5.0. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.vesper.home"
-    android:versionCode="103999"
-    android:versionName="1.4.0">
+    android:versionCode="105000"
+    android:versionName="1.5.0">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
 
@@ -23,6 +23,8 @@
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Uninstall Vesper: Android's uninstall screen closes at once for apps targeting Android 9+ without it -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
     <queries>
         <intent>

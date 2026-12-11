@@ -111,10 +111,16 @@ final class Apps {
         if ("com.xgimi.atmosphere".equals(pkg)) a.label = "XGIMI Wall";
         if ("com.android.tv.settings".equals(pkg)) a.label = "Settings";
         Bitmap custom = loadCustomIconBitmap(c, pkg);
+        Drawable packed = custom == null ? IconPacks.icon(c, a.component) : null;
         if (custom != null) {
             BitmapDrawable cd = new BitmapDrawable(c.getResources(), custom);
             a.icon = cd;
             a.banner = custom.getWidth() > custom.getHeight() * 1.45f ? cd : null;
+        } else if (packed != null) {
+            // the icon pack's picture: a wide one (a TV pack's banner) fills the tile, a square one is the icon
+            a.icon = packed;
+            int w = packed.getIntrinsicWidth(), h = packed.getIntrinsicHeight();
+            a.banner = w > 0 && h > 0 && w > h * 1.45f ? packed : null;
         } else {
             try { a.banner = ri.activityInfo.loadBanner(pm); } catch (Throwable ignored) {}
             if (a.banner == null) {
@@ -151,8 +157,13 @@ final class Apps {
         return OTHER;
     }
 
-    /** Most apps the Cinema Dock holds (Live TV and All apps come on top of these). */
-    static final int DOCK_MAX = 6;
+    /**
+     * Most apps the Cinema Dock holds (Live TV and All apps come on top of these). Eight still leave the centred
+     * glass pill at about 510 of the screen's 960 dp, clear of the edges.
+     */
+    static final int DOCK_MAX = 8;
+    /** How many most-used apps a dock you never changed starts with (as before 1.5.0). */
+    static final int DOCK_SEED = 6;
 
     /**
      * Which packages the dock shows, in order. Pure list logic, so it can be tested off the device.
@@ -173,7 +184,7 @@ final class Apps {
             for (String p : pins) if (available.contains(p) && !out.contains(p) && out.size() < DOCK_MAX) out.add(p);
         }
         if (order == null && out.isEmpty() && seed != null) {
-            for (String p : seed) if (available.contains(p) && !out.contains(p) && out.size() < DOCK_MAX) out.add(p);
+            for (String p : seed) if (available.contains(p) && !out.contains(p) && out.size() < DOCK_SEED) out.add(p);
         }
         return out;
     }
@@ -189,7 +200,7 @@ final class Apps {
         List<String> seed = null;
         if (order == null && pins.isEmpty()) {
             seed = new ArrayList<>();
-            for (App a : favourites(c, all, DOCK_MAX)) seed.add(a.pkg);
+            for (App a : favourites(c, all, DOCK_SEED)) seed.add(a.pkg);
         }
         List<App> out = new ArrayList<>();
         for (String pkg : dockPkgs(order, pins, byPkg.keySet(), seed)) out.add(byPkg.get(pkg));
@@ -426,6 +437,13 @@ final class Apps {
             int sz = 96;
             if (d == null && (ICON_LIVETV.equals(pkg) || ICON_ALLAPPS.equals(pkg) || ICON_SETTINGS.equals(pkg))) {
                 return defaultTilePng(pkg, sz);
+            }
+            if (d == null) {
+                // the icon pack's, as Home shows it
+                PackageManager pm = c.getPackageManager();
+                Intent li = pm.getLeanbackLaunchIntentForPackage(pkg);
+                if (li == null) li = pm.getLaunchIntentForPackage(pkg);
+                if (li != null) d = IconPacks.icon(c, li.getComponent());
             }
             if (d == null) d = c.getPackageManager().getApplicationIcon(pkg);
             if (d == null) return null;

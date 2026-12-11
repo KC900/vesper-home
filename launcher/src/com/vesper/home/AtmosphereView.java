@@ -12,9 +12,11 @@ import java.util.Random;
 
 /**
  * Lightweight Canvas ambient atmosphere layer inspired by Nuvio Arc, upgraded with live Open-Meteo
- * weather sync and seasonal Special Days. It draws on every screen refresh and moves particles by the
- * time that actually passed, so motion stays even when a frame comes late. Zero per-frame allocations;
- * it fades out (never freezes mid-air) under full-screen sheets and stops when Home goes to the background.
+ * weather sync and seasonal Special Days. It moves particles by the time that actually passed, so motion
+ * stays even when a frame comes late or is skipped. Zero per-frame allocations; it fades out (never
+ * freezes mid-air) under full-screen sheets and stops when Home goes to the background. It draws on every
+ * screen refresh where the TV keeps up; less often on a low-memory TV or a 4K screen, while Home moves, and
+ * when frames come late (see {@link Pace}).
  */
 final class AtmosphereView extends View {
     // Preference values for U.P_ATMOSPHERE
@@ -67,18 +69,123 @@ final class AtmosphereView extends View {
 
     private long lastFrameNs;
 
+    /** How lightly it draws: every refresh, about 30 a second, or about 20 a second with half the particles. */
+    static final int FULL = 0, HALF = 1, LEAN = 2;
+    /** While Home moves (rows scrolling after a D-pad press), about 15 frames a second, so the scroll gets the time. */
+    private static final long REST_MS = 450;
+
+    private final Pace pace = new Pace();
+    private boolean lowRam;
+    private long restUntilMs;
+
     private final Choreographer.FrameCallback frame = new Choreographer.FrameCallback() {
         @Override public void doFrame(long frameTimeNanos) {
             if (!running) return;
+            Choreographer.getInstance().postFrameCallback(this);
+            boolean resting = android.os.SystemClock.uptimeMillis() < restUntilMs;
+            int level = pace.frame(frameTimeNanos, resting);
+            if (!Pace.due(frameTimeNanos, lastFrameNs, level, resting)) return; // not this refresh
             if (lastFrameNs != 0) {
                 // A long stall (or the first frame back) moves at most three ticks so nothing jumps.
                 float f = Math.min(3f, (frameTimeNanos - lastFrameNs) / TICK_NS);
                 if (f > 0f) { step(f); invalidate(); }
             }
             lastFrameNs = frameTimeNanos;
-            Choreographer.getInstance().postFrameCallback(this);
         }
     };
+
+    /**
+     * Watches whether the screen keeps up. Over each 2 s, when at least a quarter of the frames came late (the main
+     * thread missed the display's refresh), it draws one level lighter, until it starts again (Home back on screen,
+     * another effect). A stall of several frames (Home building a row) isn't counted: that isn't the particles.
+     * Plain Java, so the host checks can run it.
+     */
+    static final class Pace {
+        static final long WINDOW_NS = 2_000_000_000L;
+        /** Least time between drawn frames at each level (a little under 2 and 3 refreshes at 60 Hz). */
+        private static final long[] GAP_NS = {0L, 1_000_000_000L / 32, 1_000_000_000L / 21};
+        private static final long REST_GAP_NS = 1_000_000_000L / 16;
+
+        /** The display's time between refreshes. */
+        long periodNs = 16_666_667L;
+        private long lastNs, windowStartNs;
+        private int frames, late, level;
+
+        void reset(int base) {
+            level = Math.max(FULL, Math.min(LEAN, base));
+            lastNs = 0;
+            windowStartNs = 0;
+            frames = 0;
+            late = 0;
+        }
+
+        int level() {
+            return level;
+        }
+
+        /** A refresh at {@code now}; the level to draw at. */
+        int frame(long now) {
+            return frame(now, false);
+        }
+
+        /**
+         * A refresh at {@code now}, while Home moves ({@code resting}) or not; the level to draw at. Frames that come
+         * late while Home moves are Home's own work (building a row, scrolling), not the particles', so they don't count.
+         */
+        int frame(long now, boolean resting) {
+            if (lastNs != 0 && !resting) {
+                long d = now - lastNs;
+                if (d > 0 && d <= periodNs * 4) {
+                    frames++;
+                    if (d * 2 > periodNs * 3) late++;
+                }
+            }
+            lastNs = now;
+            if (windowStartNs == 0) {
+                windowStartNs = now;
+            } else if (now - windowStartNs >= WINDOW_NS) {
+                if (frames >= 20 && late * 4 >= frames && level < LEAN) level++;
+                frames = 0;
+                late = 0;
+                windowStartNs = now;
+            }
+            return level;
+        }
+
+        /** The least time between drawn frames: the level's, or longer while Home moves. */
+        static long gapNs(int level, boolean resting) {
+            long g = GAP_NS[Math.max(FULL, Math.min(LEAN, level))];
+            return resting ? Math.max(g, REST_GAP_NS) : g;
+        }
+
+        /** Whether to draw at the refresh {@code now}, the last drawn at {@code lastDrawnNs} (0: none yet). */
+        static boolean due(long now, long lastDrawnNs, int level, boolean resting) {
+            return lastDrawnNs == 0 || now - lastDrawnNs >= gapNs(level, resting);
+        }
+    }
+
+    /** Where it starts: about 30 frames a second on a low-memory TV or a 4K screen, else every refresh. */
+    private int baseLevel() {
+        return lowRam || viewW >= 2560 ? HALF : FULL;
+    }
+
+    /** A low-memory TV: fewer particles, drawn less often. Set before the first effect. */
+    void setLowRam(boolean low) {
+        if (lowRam == low) return;
+        lowRam = low;
+        if (effect != EFF_NONE) seed();
+        pace.reset(baseLevel());
+    }
+
+    /** Home is moving (a D-pad press): draw less often for a moment. */
+    void rest() {
+        restUntilMs = android.os.SystemClock.uptimeMillis() + REST_MS; // not the wall clock: a clock correction can't stretch it
+    }
+
+    /** The particles that move and are drawn: half of them at the lightest level. */
+    private int shown() {
+        return pace.level() >= LEAN ? (count + 1) / 2 : count;
+    }
 
     AtmosphereView(Context c) {
         super(c);
@@ -162,6 +269,7 @@ final class AtmosphereView extends View {
         this.effect = eff;
         checkAnimScale();
         seed();
+        pace.reset(baseLevel());
         setVisibility(eff == EFF_NONE ? GONE : VISIBLE);
         updateLoop();
         invalidate();
@@ -191,6 +299,8 @@ final class AtmosphereView extends View {
         if (shouldRun && !running) {
             running = true;
             lastFrameNs = 0;
+            readRefreshRate(); // the TV may have switched rate (to a film's and back) since Home was attached
+            pace.reset(baseLevel()); // Home is back: as light as it starts
             Choreographer.getInstance().removeFrameCallback(frame);
             Choreographer.getInstance().postFrameCallback(frame);
         } else if (!shouldRun && running) {
@@ -201,7 +311,17 @@ final class AtmosphereView extends View {
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        readRefreshRate();
         updateLoop();
+    }
+
+    /** How often the screen refreshes now, for {@link Pace}: a frame later than one and a half of these is late. */
+    private void readRefreshRate() {
+        try {
+            android.view.Display d = getDisplay();
+            float hz = d == null ? 0f : d.getRefreshRate();
+            if (hz > 10f) pace.periodNs = (long) (1_000_000_000d / hz);
+        } catch (Throwable ignored) {}
     }
 
     @Override protected void onDetachedFromWindow() {
@@ -215,6 +335,7 @@ final class AtmosphereView extends View {
         viewW = w;
         viewH = h;
         if (effect != EFF_NONE) seed();
+        pace.reset(baseLevel()); // a 4K screen is known from here
     }
 
     private void seed() {
@@ -232,6 +353,7 @@ final class AtmosphereView extends View {
             case EFF_SAKURA:  count = 28; break;
             default:          count = 0;  break;
         }
+        if (lowRam) count = count * 2 / 3;
         nextFlashAt = System.currentTimeMillis() + 3600 + rng.nextInt(4500);
         flashStartAt = 0;
 
@@ -312,7 +434,8 @@ final class AtmosphereView extends View {
             nextFlashAt = now + 4500 + rng.nextInt(6500);
         }
 
-        for (int i = 0; i < count; i++) {
+        final int n = shown();
+        for (int i = 0; i < n; i++) {
             phase[i] += 0.045f * f;
             float sway = (effect == EFF_SNOW || effect == EFF_COSY || effect == EFF_AUTUMN
                     || effect == EFF_SAKURA || effect == EFF_NEWYEAR)
@@ -346,7 +469,8 @@ final class AtmosphereView extends View {
             }
         }
 
-        for (int i = 0; i < count; i++) {
+        final int n = shown();
+        for (int i = 0; i < n; i++) {
             int base = tone[i];
             int a = Math.max(0, Math.min(255, Math.round(alpha[i] * 255f)));
             if (effect == EFF_NEWYEAR) {

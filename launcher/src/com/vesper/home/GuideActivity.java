@@ -29,7 +29,6 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
-import android.widget.VideoView;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -168,6 +167,9 @@ public class GuideActivity extends Activity {
             // the guide was last on your playlist: what's on there (nothing when it has no guide)
             if (Playlist.CC.equals(p.getString(P_CC, null)) && Playlist.configured(c)) return playlistOnNow(c, p);
             String cc = firstCountry(c);
+            // the guide was last on a Stremio add-on: its schedules come one channel at a time, so Home shows the
+            // plain Live TV tile (or your Live TV addon's first country)
+            if (TextUtils.isEmpty(cc) && Addons.isTvCc(p.getString(P_CC, null))) return null;
             if (TextUtils.isEmpty(cc)) cc = p.getString(P_CC, null);
             if (TextUtils.isEmpty(cc) || Playlist.CC.equals(cc)) cc = "in";
             File fc = new File(c.getCacheDir(), "guide_c_" + cc + ".json");
@@ -391,6 +393,11 @@ public class GuideActivity extends Activity {
         boolean full; // full schedule (with descriptions) loaded
         long fullAt;  // when the full schedule was fetched
         String epgKey; // My playlist: where its programmes are in the playlist's guide
+        // A Stremio add-on's channel: its add-on (the link stays in memory only), whether the add-on gives a schedule
+        // and links, the add-on's own text about it, and when its links (which carry expiring tokens) were fetched
+        String aoBase, about;
+        boolean aoMeta, aoStream, loadingFull;
+        long streamsAt, aoFailAt; // aoFailAt: when its schedule last failed for a passing reason (a busy add-on)
         String key() { return cc + ":" + id; }
     }
 
@@ -401,7 +408,19 @@ public class GuideActivity extends Activity {
     private Set<String> favs = new HashSet<>();
     private String cat = "news", lang = "hin", country = "in", srcF = "working";
     private final Map<String, String[]> countries = new LinkedHashMap<>(); // cc -> {flag, name, channels, guide}
-    private int loadToken;
+    /** TV channel lists of your Stremio add-ons, each one more choice in the country chip (see {@link Addons}). */
+    private List<Addons.TvList> tvLists = new ArrayList<>(); // main thread only
+    private int shownAddonRev, shownRestoreGen;
+    /**
+     * Whether the add-ons' saved manifests are in memory. On a cold start they're read in the background first
+     * (never on the main thread); until then an add-on list waits instead of looking removed.
+     */
+    private boolean addonsReady;
+    /** An intent for an add-on channel that came before the add-ons were read: handled once they are. */
+    private Intent waitingIntent;
+    /** An add-on list was asked for before the add-ons were read: addonsRead loads it. */
+    private boolean loadWaiting;
+    private volatile int loadToken; // also read by add-on loads on other threads, to stop when it changes
     static final Map<String, String> LANGS = new LinkedHashMap<>();
     static {
         String[] l = {"hin","Hindi","eng","English","ben","Bengali","tam","Tamil","tel","Telugu","mar","Marathi","kan","Kannada",
@@ -415,7 +434,7 @@ public class GuideActivity extends Activity {
     private static final int GRID = 0, PLAYER = 1, OVERLAY = 2;
     private int mode = GRID;
     private FrameLayout root, videoBox;
-    private VideoView video;
+    private LiveVideo video;
     private LinearLayout panel, info, menu;
     private View previewHole;
     private Grid grid;
@@ -436,11 +455,14 @@ public class GuideActivity extends Activity {
     private TextView statusSub;
     /** The current link has shown its first frame. */
     private boolean rendered;
-    private static final int COVER_NONE = 0, COVER_TUNING = 1, COVER_BUFFERING = 2, COVER_ERROR = 3, COVER_AUDIO = 4;
-    private MediaPlayer preparedMp;
+    /** What covers the picture now (COVER_NONE … COVER_AUDIO). */
+    private int coverKind;
+    /** How long a link may stay on "Tuning…" (or buffer before its first frame) before the next one is tried. */
+    static final long TUNE_LIMIT_MS = 15_000;
+    static final int COVER_NONE = 0, COVER_TUNING = 1, COVER_BUFFERING = 2, COVER_ERROR = 3, COVER_AUDIO = 4;
     private final Runnable audioCheck = () -> {
-        int h = -1;
-        try { if (preparedMp != null) h = preparedMp.getVideoHeight(); } catch (RuntimeException ignored) {}
+        // From the view, not the player: a player being released on another thread would block this call.
+        int h = video.videoHeight();
         if (rendered || playing == null || !video.isPlaying()) return;
         if (h == 0) showCover(COVER_AUDIO, playing.name, "Audio only");
         // a stream that never reports its first frame but plays with a picture: don't keep it covered
@@ -473,27 +495,82 @@ public class GuideActivity extends Activity {
             prefs.edit().putBoolean("guide_home_v1", true).apply();
         }
         country = prefs.getString(P_CC, "in");
-        if (Playlist.CC.equals(country) && !Playlist.configured(this)) {
+        shownAddonRev = Addons.revision(this);
+        shownRestoreGen = Backup.restoreGeneration();
+        addonsReady = Addons.warmed(this);
+        tvLists = Addons.tvLists(this); // what's in memory: all of it, unless this is a cold start
+        if (sourceGone()) {
             String cc0 = firstCountry(this);
             country = TextUtils.isEmpty(cc0) ? "in" : cc0;
         }
+        final Context app = getApplicationContext();
+        U.IO.execute(() -> Addons.refreshStale(app)); // a day-old manifest: new lists show next time
         srcF = savedSrcF();
         loadFilters();
         build();
         handle(getIntent());
-        load();
+        load(); // an add-on list waits for addonsRead
+        if (!addonsReady) Addons.warmThen(this, this::addonsRead);
+    }
+
+    /** The playlist or add-on list on screen is gone (only said of an add-on list once the add-ons are read). */
+    private boolean sourceGone() {
+        return (Playlist.CC.equals(country) && !Playlist.configured(this))
+                || (addonsReady && Addons.isTvCc(country) && Addons.find(tvLists, country) == null);
+    }
+
+    /** The add-ons' manifests are in memory now (a cold start): the add-on lists, and what waited for them. */
+    private void addonsRead() {
+        if (isFinishing() || isDestroyed() || addonsReady) return;
+        if (!Addons.warmed(this)) { // the add-ons changed while they were read (a restore): read the new ones too
+            Addons.warmThen(this, this::addonsRead);
+            return;
+        }
+        addonsReady = true;
+        tvLists = Addons.tvLists(this);
+        Intent i = waitingIntent;
+        waitingIntent = null;
+        int before = loadToken;
+        if (i != null) handle(i); // may switch to its add-on list
+        if (sourceGone()) { // the add-on list it was on was removed meanwhile: back to a country (and load it)
+            reloadAfterPlaylistChange();
+            return;
+        }
+        updateChips();
+        if (loadToken == before && loadWaiting) load();
     }
 
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
-        if (playlistChanged()) reloadAfterPlaylistChange();
+        if (sourceChanged()) reloadAfterPlaylistChange();
         handle(i);
         if (!all.isEmpty()) { applyGroup(); focusPending(); }
     }
 
-    /** This screen stays alive in the background: the playlist it shows may have been removed or replaced since. */
-    private boolean playlistChanged() {
+    /**
+     * This screen stays alive in the background: the playlist or add-on it shows may have been removed or replaced
+     * since. Also picks up the add-on lists as they are now.
+     */
+    private boolean sourceChanged() {
+        int rev = Addons.revision(this), restoreGen = Backup.restoreGeneration();
+        // a restore can replace the add-ons too, and it starts their counter afresh: either one changing counts
+        if (rev != shownAddonRev || restoreGen != shownRestoreGen) {
+            shownAddonRev = rev;
+            shownRestoreGen = restoreGen;
+            if (addonsReady) {
+                if (Addons.warmed(this)) {
+                    tvLists = Addons.tvLists(this);
+                } else {
+                    // New add-ons (a restore) whose saved copies aren't read yet: wait for them as on a cold start
+                    // (addonsRead loads what waited). Their lists would be missing meanwhile, and the list on screen
+                    // would look removed and be swapped for a country.
+                    addonsReady = false;
+                    Addons.warmThen(this, this::addonsRead);
+                }
+            }
+            if (Addons.isTvCc(country)) return true; // removed, or reloaded with other lists
+        }
         return Playlist.CC.equals(country) && !Playlist.id(this).equals(shownPlId);
     }
 
@@ -501,10 +578,10 @@ public class GuideActivity extends Activity {
         stopVideo();
         playing = null;
         favs = new HashSet<>(prefs.getStringSet(P_FAV, new HashSet<>()));
-        if (!Playlist.configured(this)) {
+        if (sourceGone()) {
             // removed: back to the country it replaced (Remove put that back), else your Live TV addon's first one
             String cc = prefs.getString(P_CC, null);
-            if (TextUtils.isEmpty(cc) || Playlist.CC.equals(cc)) cc = firstCountry(this);
+            if (TextUtils.isEmpty(cc) || Playlist.CC.equals(cc) || Addons.isTvCc(cc)) cc = firstCountry(this);
             country = TextUtils.isEmpty(cc) ? "in" : cc;
         }
         srcF = savedSrcF();
@@ -525,12 +602,23 @@ public class GuideActivity extends Activity {
             all.clear();
         }
         String cc = d.getQueryParameter("cc"), ch = d.getQueryParameter("ch");
+        // Only the newest channel asked for counts: one that waited for the add-ons to be read (a cold start) is
+        // dropped when another one comes (onNewIntent), and so is a channel to focus or play from before.
+        if (cc != null || ch != null) waitingIntent = null;
         // a channel from a playlist that was removed or replaced since Home picked it
         if (Playlist.CC.equals(cc) && !Playlist.configured(this)) cc = null;
+        if (Addons.isTvCc(cc) && !addonsReady) { // not read yet (a cold start): handled again by addonsRead
+            waitingIntent = i;
+            pendingCh = null;
+            pendingWatch = false;
+            cc = null;
+        }
+        if (Addons.isTvCc(cc) && Addons.find(tvLists, cc) == null) cc = null; // an add-on that was removed
         if (cc != null && ch != null) {
             pendingCh = cc + ":" + ch; softPending = false;
             pendingWatch = "1".equals(d.getQueryParameter("play"));
-            if (!cc.equals(country)) { country = cc; prefs.edit().putString(P_CC, country).apply(); loadFilters(); if (loadToken > 0) { all.clear(); load(); } }
+            // loaded here once something was (or waited to be: an add-on list on a cold start); onCreate loads the first
+            if (!cc.equals(country)) { country = cc; prefs.edit().putString(P_CC, country).apply(); loadFilters(); if (loadToken > 0 || loadWaiting) { all.clear(); load(); } }
         }
         setMode(GRID);
     }
@@ -556,10 +644,11 @@ public class GuideActivity extends Activity {
     protected void onRestart() {
         super.onRestart();
         if (mode != GRID) setMode(GRID);
-        if (playlistChanged()) { reloadAfterPlaylistChange(); return; }
+        if (sourceChanged()) { reloadAfterPlaylistChange(); return; }
         favs = new HashSet<>(prefs.getStringSet(P_FAV, new HashSet<>()));
         if (loadedAt > 0 && System.currentTimeMillis() - loadedAt > STALE_GUIDE_MS) {
-            for (Ch c : all) if (!Playlist.CC.equals(c.cc)) { c.full = false; c.fullAt = 0; }
+            // schedules are fetched again (an add-on channel only when its add-on has them)
+            for (Ch c : all) if (!Playlist.CC.equals(c.cc) && (!Addons.isTvCc(c.cc) || c.aoMeta)) { c.full = false; c.fullAt = 0; }
             load();
         }
         schedulePreview(600);
@@ -568,6 +657,7 @@ public class GuideActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        scheduleWanted = new ArrayList<>(); // schedules still queued are skipped, and let go of this screen
         U.MAIN.removeCallbacks(previewTask);
         U.MAIN.removeCallbacks(infoTask);
         U.MAIN.removeCallbacks(hideBanner);
@@ -585,7 +675,7 @@ public class GuideActivity extends Activity {
 
         videoBox = new FrameLayout(this);
         videoBox.setBackgroundColor(0xFF000000);
-        video = new VideoView(this);
+        video = new LiveVideo(this);
         videoBox.addView(video, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
         // over the picture: black while tuning (so the last channel's frame doesn't linger), and the error state
         cover = new LinearLayout(this);
@@ -608,14 +698,17 @@ public class GuideActivity extends Activity {
         video.setOnPreparedListener(mp -> {
             mp.setLooping(false);
             // radio and other audio-only links never show a first frame: say so instead of a black box
-            preparedMp = mp;
             U.MAIN.removeCallbacks(audioCheck);
             U.MAIN.postDelayed(audioCheck, 3000);
         });
-        video.setOnErrorListener((mp, what, extra) -> { nextStream(); return true; });
+        video.setOnErrorListener((mp, what, extra) -> { failStream(); return true; });
         video.setOnCompletionListener(mp -> { if (playing != null) play(playing, streamIdx); });
         video.setOnInfoListener((mp, what, extra) -> {
-            if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) { rendered = true; showCover(COVER_NONE, null, null); }
+            if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
+                rendered = true;
+                showCover(COVER_NONE, null, null);
+                if (playing != null) LINKS.worked(playing.key(), urlAt(playing, streamIdx)); // first next time
+            }
             else if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START) showCover(rendered ? COVER_BUFFERING : COVER_TUNING, "Buffering…", null);
             else if (what == MediaPlayer.MEDIA_INFO_BUFFERING_END && rendered) showCover(COVER_NONE, null, null);
             return false;
@@ -810,8 +903,8 @@ public class GuideActivity extends Activity {
     private File cacheFile(String name) { return new File(getCacheDir(), "guide_" + name + ".json"); }
 
     private void loadFilters() {
-        if (Playlist.CC.equals(country)) {
-            // your playlist's groups are its categories; playlists rarely say which language a channel is in
+        if (Playlist.CC.equals(country) || Addons.isTvCc(country)) {
+            // your playlist's groups (an add-on's genres) are its categories; neither says which language a channel is in
             cat = prefs.getString(P_CAT + "_" + country, "all");
             lang = "all";
             return;
@@ -823,11 +916,19 @@ public class GuideActivity extends Activity {
 
     private void load() {
         final String cc = country;
+        if (Addons.isTvCc(cc) && !addonsReady) { // addonsRead loads it
+            loadWaiting = true;
+            return;
+        }
+        loadWaiting = false;
         final int token = ++loadToken;
         loadedAt = System.currentTimeMillis();
         if (Playlist.CC.equals(cc)) shownPlId = Playlist.id(this);
+        // which add-on list: looked up here, as tvLists is only read and replaced on the main thread
+        final Addons.TvList addon = Addons.isTvCc(cc) ? Addons.find(tvLists, cc) : null;
         U.IO.execute(() -> {
             if (Playlist.CC.equals(cc)) loadPlaylist(cc, token);
+            else if (Addons.isTvCc(cc)) loadAddon(cc, addon, token);
             else loadCountry(cc, token);
             loadMeta();
         });
@@ -1020,13 +1121,242 @@ public class GuideActivity extends Activity {
         return out;
     }
 
-    /** The country chip's choices: your playlist first (when set), then the countries. */
+    // ------------------------------------------------------------------ Stremio TV add-ons
+
+    /**
+     * A TV list of one of your Stremio add-ons: the saved copy at once, then a fresh one. Links aren't in the list
+     * (TV add-ons hand out links with short-lived tokens): they're fetched when a channel is tuned.
+     */
+    private void loadAddon(final String cc, final Addons.TvList t, final int token) {
+        if (t == null) {
+            U.MAIN.post(() -> {
+                if (token != loadToken) return;
+                iTitle.setText("This add-on was removed");
+                iMeta.setText("Pick another list at the top.");
+            });
+            return;
+        }
+        File f = cacheFile(cc);
+        int savedCount = 0;
+        try {
+            if (f.exists()) {
+                final List<Ch> saved = addonChannels(t, new JSONArray(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8)));
+                savedCount = saved.size();
+                U.MAIN.post(() -> { if (token == loadToken) setChannels(cc, saved); });
+            }
+        } catch (Throwable ignored) {}
+        String failed;
+        try {
+            Addons.Channels got = Addons.channels(t, () -> token != loadToken || isDestroyed());
+            if (token != loadToken || isDestroyed()) return; // another list (or none) meanwhile
+            final List<Ch> list = addonChannels(t, got.metas);
+            // An add-on that answers with nothing, or only part of its list (a server having a bad moment),
+            // doesn't replace the channels saved last time.
+            if (savedCount > 0 && (list.isEmpty() || (!got.complete && list.size() < savedCount))) return;
+            write(f, got.metas.toString());
+            Addons.noteCount(cc, list.size());
+            U.MAIN.post(() -> { if (token == loadToken) setChannels(cc, list); });
+            return;
+        } catch (Stremio.Failure e) {
+            failed = e.getMessage(); // never contains the link
+        } catch (Throwable e) { // a list too big for this TV's memory, say
+            failed = "the add-on sent a list Vesper can't read";
+        }
+        final String why = failed;
+        U.MAIN.post(() -> {
+            if (token != loadToken || !all.isEmpty()) return;
+            iTitle.setText("Couldn't load " + t.label);
+            iMeta.setText(Character.toUpperCase(why.charAt(0)) + why.substring(1)
+                    + ". Check the add-on in Settings \u2192 Apps & sources, or pick another list at the top.");
+        });
+    }
+
+    /** An add-on's channels in the add-on's own order; its genres are the categories. */
+    private static List<Ch> addonChannels(Addons.TvList t, JSONArray metas) {
+        List<Ch> list = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (int i = 0; i < metas.length(); i++) {
+            JSONObject o = metas.optJSONObject(i);
+            if (o == null) continue;
+            String id = o.optString("id", "");
+            String name = clean(o.optString("name", ""));
+            if (id.isEmpty() || name.isEmpty() || !seen.add(id)) continue;
+            Ch c = new Ch();
+            c.cc = t.cc;
+            c.id = id;
+            c.name = name;
+            String logo = o.optString("logo", "");
+            if (!logo.startsWith("http")) logo = o.optString("poster", "");
+            c.logo = logo.startsWith("http") ? logo : null;
+            // the genres the add-on listed it under (a list it only gives per genre) first, then its own
+            List<String> names = new ArrayList<>();
+            JSONArray asked = o.optJSONArray("_genres");
+            if (asked != null) for (int k = 0; k < asked.length(); k++) names.add(asked.optString(k, ""));
+            names.add(o.optString("_genre", "")); // how a list saved by an earlier beta says it
+            JSONArray g = o.optJSONArray("genres");
+            if (g != null) for (int k = 0; k < g.length(); k++) names.add(g.optString(k, ""));
+            List<String> cats = new ArrayList<>();
+            for (String v : names) {
+                v = v.trim();
+                if (!v.isEmpty() && !cats.contains("g:" + v)) cats.add("g:" + v);
+            }
+            if (cats.isEmpty()) cats.add(OTHER);
+            c.cats = cats.toArray(new String[0]);
+            c.srcs = new String[] {Addons.SRC};
+            c.works = true;   // no health check to go by
+            c.aoBase = t.base;
+            c.aoMeta = t.meta;
+            c.aoStream = t.stream;
+            c.full = !t.meta; // nothing more to fetch when the add-on has no schedules
+            String about = o.optString("description", "").trim();
+            c.about = about.isEmpty() || "null".equals(about) ? null : about;
+            c.num = list.size() + 1;
+            list.add(c);
+        }
+        return list;
+    }
+
+    /** A busy add-on (or one that timed out) isn't asked for that channel's schedule again for this long. */
+    private static final long SCHEDULE_RETRY_MS = 60_000L;
+
+    /**
+     * The channels whose schedules are wanted now: the focused one and the next few. Schedules queued for channels
+     * that have scrolled away are skipped, so a long scroll through a slow add-on doesn't leave a queue behind.
+     */
+    private volatile List<Ch> scheduleWanted = new ArrayList<>();
+
+    private boolean scheduleWanted(Ch c) {
+        for (Ch w : scheduleWanted) if (w == c) return true;
+        return false;
+    }
+
+    /** The schedule of an add-on channel from its meta (TV add-ons with an EPG list programmes as "videos"). */
+    private void loadAddonSchedule(final Ch c) {
+        if (c.loadingFull || c.aoBase == null) return;
+        if (System.currentTimeMillis() - c.aoFailAt < SCHEDULE_RETRY_MS) return;
+        c.loadingFull = true;
+        final String base = c.aoBase, id = c.id;
+        SCHEDULES.execute(() -> {
+            if (!scheduleWanted(c)) {
+                U.MAIN.post(() -> {
+                    c.loadingFull = false;
+                    // back in view before this was skipped: ask again
+                    if (!isDestroyed() && scheduleWanted(c)) loadAddonSchedule(c);
+                });
+                return;
+            }
+            List<Stremio.Show> got = null;
+            boolean passing = false;
+            try {
+                got = Stremio.schedule(base, "tv", id);
+            } catch (Stremio.Failure f) {
+                passing = f.temporary;
+            }
+            final List<Prog> l = new ArrayList<>();
+            if (got != null) for (Stremio.Show sh : got) {
+                Prog p = new Prog();
+                p.s = sh.s; p.e = sh.e; p.t = sh.title; p.desc = sh.desc; p.img = sh.img;
+                l.add(p);
+            }
+            final boolean retry = passing;
+            U.MAIN.post(() -> {
+                c.loadingFull = false;
+                // a refresh of the list meanwhile put a new copy of this channel on screen: it gets the schedule too
+                Ch copy = current(c);
+                long at = System.currentTimeMillis();
+                for (Ch t : copy == c ? new Ch[] {c} : new Ch[] {c, copy}) {
+                    if (retry) {
+                        t.aoFailAt = at;
+                    } else {
+                        t.full = true;
+                        t.fullAt = at;
+                        if (!l.isEmpty()) { t.progs = l; t.guide = true; }
+                    }
+                }
+                if (isFinishing() || isDestroyed()) return;
+                if (retry) {
+                    // asked again in a minute while it's still in view (the guide's text says so)
+                    U.MAIN.postDelayed(() -> {
+                        Ch t = current(c);
+                        if (!isDestroyed() && !t.full && (scheduleWanted(t) || scheduleWanted(c))) loadAddonSchedule(t);
+                    }, SCHEDULE_RETRY_MS + 500);
+                }
+                grid.invalidate();
+                if (grid.sel() == c || grid.sel() == copy) updateInfo();
+                updateCount();
+            });
+        });
+    }
+
+    /** Add-on schedules load one at a time, so a quick scroll doesn't flood the add-on (or the shared pool). */
+    private static final java.util.concurrent.ExecutorService SCHEDULES = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread th = new Thread(r, "vesper-addon-epg");
+        th.setDaemon(true);
+        return th;
+    });
+
+    /** Add-on links carry tokens that run out (often within the hour): fetch them again after this long. */
+    private static final long ADDON_LINKS_MS = 10 * 60_000L;
+
+    private static boolean needsLinks(Ch c) {
+        return Addons.isTvCc(c.cc) && (c.streams == null || System.currentTimeMillis() - c.streamsAt > ADDON_LINKS_MS);
+    }
+
+    /** Fetches an add-on channel's links, then tunes it ({@link #play}). */
+    private void tuneAddon(final Ch c, final int idx) {
+        // New links start again at the first one: the old ones (and their order) may have run out
+        playing = c; streamIdx = 0;
+        final int token = ++playToken;
+        rendered = false;
+        U.MAIN.removeCallbacks(audioCheck);
+        try { video.stopPlayback(); } catch (Exception ignored) {}
+        if (c.aoBase == null || !c.aoStream) {
+            showCover(COVER_ERROR, "No link for this channel", "This add-on doesn't give links to play its channels.");
+            return;
+        }
+        showCover(COVER_TUNING, "Tuning " + c.name + "\u2026", null);
+        if (mode == PLAYER) showBanner();
+        final String base = c.aoBase, id = c.id;
+        U.IO.execute(() -> {
+            JSONArray got = null;
+            String err = null;
+            try {
+                got = Stremio.streams(base, "tv", id);
+            } catch (Stremio.Failure f) {
+                err = f.getMessage(); // never contains the link
+            }
+            final JSONArray links = got;
+            final String why = err;
+            U.MAIN.post(() -> {
+                if (token != playToken || stopped || isFinishing()) return;
+                if (links == null) {
+                    String tip = mode == GRID ? " Press OK to try again." : " Press \u25B2 or \u25BC for another channel.";
+                    showCover(COVER_ERROR, "Couldn't get this channel from the add-on",
+                            Character.toUpperCase(why.charAt(0)) + why.substring(1) + "." + tip);
+                    return;
+                }
+                // a refreshed list may have put a new copy of this channel on screen meanwhile
+                Ch cur = playing != null && playing.key().equals(c.key()) ? playing : c;
+                cur.streams = links;
+                cur.streamsAt = System.currentTimeMillis();
+                play(cur, 0);
+            });
+        });
+    }
+
+    /** The country chip's choices: your playlist first (when set), then your add-ons' TV lists, then the countries. */
     private Map<String, String[]> countryOptions() {
-        if (!Playlist.configured(this)) return countries;
+        if (!Playlist.configured(this) && tvLists.isEmpty()) return countries;
         Map<String, String[]> m = new LinkedHashMap<>();
-        int n = Playlist.CC.equals(country) && !all.isEmpty() ? all.size() : Playlist.count(this);
-        int g = Playlist.CC.equals(country) && !all.isEmpty() ? plGuideCount : Playlist.guideCount(this);
-        m.put(Playlist.CC, new String[] {"\uD83D\uDCFA", Playlist.NAME, String.valueOf(n), String.valueOf(g)});
+        if (Playlist.configured(this)) {
+            int n = Playlist.CC.equals(country) && !all.isEmpty() ? all.size() : Playlist.count(this);
+            int g = Playlist.CC.equals(country) && !all.isEmpty() ? plGuideCount : Playlist.guideCount(this);
+            m.put(Playlist.CC, new String[] {"\uD83D\uDCFA", Playlist.NAME, String.valueOf(n), String.valueOf(g)});
+        }
+        for (Addons.TvList t : tvLists) {
+            int n = t.cc.equals(country) && !all.isEmpty() ? all.size() : Addons.knownCount(t.cc);
+            m.put(t.cc, new String[] {"\uD83D\uDCE1", t.label, n >= 0 ? String.valueOf(n) : "add-on", "0"});
+        }
         m.putAll(countries);
         return m;
     }
@@ -1081,6 +1411,7 @@ public class GuideActivity extends Activity {
     private void setChannels(String cc, List<Ch> list) {
         if (!cc.equals(country)) return;
         Ch keepFocus = grid.sel();
+        if (Addons.isTvCc(cc)) carryOver(list, all, System.currentTimeMillis());
         all.clear();
         all.addAll(list);
         // a refreshed copy of the same list: keep the preview running instead of tuning it again
@@ -1095,6 +1426,40 @@ public class GuideActivity extends Activity {
         loadFilters();
         applyGroup();
         focusPending();
+    }
+
+    /**
+     * A refreshed add-on list brings new copies of its channels (the saved list first, then the add-on's). The new
+     * copies keep what the old ones already fetched while it's fresh: links for {@link #ADDON_LINKS_MS} (so the
+     * channel playing keeps "Try another link") and schedules for {@link #STALE_GUIDE_MS} (so the guide doesn't go
+     * back to "Loading the guide…"), as {@link #apply} does for the free channels.
+     */
+    static void carryOver(List<Ch> fresh, List<Ch> old, long now) {
+        if (old == null || old.isEmpty() || fresh == null) return;
+        Map<String, Ch> byKey = new HashMap<>();
+        for (Ch c : old) byKey.put(c.key(), c);
+        for (Ch c : fresh) {
+            Ch prev = byKey.get(c.key());
+            if (prev == null || prev == c) continue;
+            if (prev.streams != null && prev.streamsAt > 0 && now - prev.streamsAt < ADDON_LINKS_MS) {
+                c.streams = prev.streams;
+                c.streamsAt = prev.streamsAt;
+            }
+            if (prev.full && prev.fullAt > 0 && now - prev.fullAt < STALE_GUIDE_MS) {
+                c.progs = prev.progs;
+                c.guide = prev.guide;
+                c.full = true;
+                c.fullAt = prev.fullAt;
+            }
+            c.aoFailAt = Math.max(c.aoFailAt, prev.aoFailAt); // a busy add-on stays left alone for its minute
+        }
+    }
+
+    /** The channel on screen now with the same key as {@code c} (a refresh may have replaced it), or {@code c}. */
+    private Ch current(Ch c) {
+        String k = c.key();
+        for (Ch x : all) if (x != c && x.key().equals(k)) return x;
+        return c;
     }
 
     /** Drops iptv-org style tags such as "(1080p)", "[Not 24/7]" and "[Geo-blocked]" from channel names. */
@@ -1197,6 +1562,8 @@ public class GuideActivity extends Activity {
         int g = 0;
         for (Ch c : rows) if (c.guide) g++;
         String s = rows.size() + " channels  ·  " + g + " with guide";
+        Addons.TvList ao = Addons.isTvCc(country) ? Addons.find(tvLists, country) : null;
+        if (ao != null) s = rows.size() + " channels  ·  from " + ao.addonName + (g > 0 ? "  ·  " + g + " with guide" : "");
         if (Playlist.CC.equals(country)) {
             if (plGuideLoading) s = rows.size() + " channels  ·  loading guide…";
             long at = Playlist.updatedAt(this);
@@ -1211,18 +1578,18 @@ public class GuideActivity extends Activity {
         chipCat.setText(catName(cat) + "  ▾");
         chipLang.setText(langName(lang) + "  ▾");
         chipSrc.setText(srcName(srcF) + "  ▾");
-        // a playlist rarely says which language a channel is in, and has no health check to filter on
-        int v = Playlist.CC.equals(country) ? View.GONE : View.VISIBLE;
+        // a playlist or add-on rarely says which language a channel is in, and has no health check to filter on
+        int v = Playlist.CC.equals(country) || Addons.isTvCc(country) ? View.GONE : View.VISIBLE;
         chipLang.setVisibility(v);
         chipSrc.setVisibility(v);
     }
 
     /**
-     * The source filter to start from: "all" on your playlist (it has one source and no health check, and isn't
-     * saved, so the free countries keep theirs), else what you picked for the free channels.
+     * The source filter to start from: "all" on your playlist or an add-on (one source and no health check, and
+     * isn't saved, so the free countries keep theirs), else what you picked for the free channels.
      */
     private String savedSrcF() {
-        if (Playlist.CC.equals(country)) return "all";
+        if (Playlist.CC.equals(country) || Addons.isTvCc(country)) return "all";
         String s = prefs.getString(P_SRC_F, "working");
         return Playlist.SRC.equals(s) ? "working" : s;
     }
@@ -1230,6 +1597,7 @@ public class GuideActivity extends Activity {
     private String srcName(String k) {
         if ("all".equals(k)) return "All sources";
         if ("working".equals(k)) return "✓ Working";
+        if (Addons.SRC.equals(k)) return "My add-ons"; // like "My playlist"
         String n = SOURCES.get(k);
         return n != null ? n : k;
     }
@@ -1341,7 +1709,7 @@ public class GuideActivity extends Activity {
             r.setOnFocusChangeListener((v, has) -> v.setBackground(has ? V.shape(0x29FFFFFF, 10, 0) : null));
             r.setOnClickListener(v -> {
                 srcF = e.getKey();
-                if (!Playlist.CC.equals(country)) prefs.edit().putString(P_SRC_F, srcF).apply();
+                if (!Playlist.CC.equals(country) && !Addons.isTvCc(country)) prefs.edit().putString(P_SRC_F, srcF).apply();
                 Ch keep = grid.sel();
                 applyGroup();
                 if (keep != null) grid.focus(keep);
@@ -1374,6 +1742,7 @@ public class GuideActivity extends Activity {
             r.setOnClickListener(v -> {
                 closeDrop();
                 if (e.getKey().equals(country)) return;
+                waitingIntent = null; // picked here: a channel that waited for the add-ons (a cold start) is dropped
                 country = e.getKey();
                 prefs.edit().putString(P_CC, country).apply();
                 srcF = savedSrcF();
@@ -1418,9 +1787,11 @@ public class GuideActivity extends Activity {
             grid.invalidate();
         });
         menuItem("▶  Watch full screen", () -> watch(c));
-        if (!Playlist.CC.equals(c.cc)) menuItem("◆  Open in Nuvio", () -> openInNuvio(c));
+        // the Nuvio link and languages are the free channels' (Vesper's own Live TV add-on)
+        boolean free = !Playlist.CC.equals(c.cc) && !Addons.isTvCc(c.cc);
+        if (free) menuItem("◆  Open in Nuvio", () -> openInNuvio(c));
         menuItem("☰  Category", () -> { focusChips(); openDrop(chipCat); });
-        if (!Playlist.CC.equals(c.cc)) menuItem("文  Language", () -> { focusChips(); chipLang.requestFocus(); openDrop(chipLang); });
+        if (free) menuItem("文  Language", () -> { focusChips(); chipLang.requestFocus(); openDrop(chipLang); });
         if (c.streams != null && c.streams.length() > 1)
             menuItem("⇄  Try another link (" + c.streams.length() + ")", () -> { if (playing == c) nextStream(); else play(c, 1); });
         menu.setVisibility(View.VISIBLE);
@@ -1462,6 +1833,8 @@ public class GuideActivity extends Activity {
     private String playingQuality;
 
     private void play(Ch c, int idx) {
+        if (needsLinks(c)) { tuneAddon(c, idx); return; }
+        if (idx == 0) c.streams = tryOrder(c); // a new tune: the link that worked last first, ones that just failed last
         if (c.streams == null || idx >= c.streams.length()) {
             U.MAIN.removeCallbacks(audioCheck);
             video.stopPlayback();
@@ -1484,10 +1857,10 @@ public class GuideActivity extends Activity {
         try { video.stopPlayback(); } catch (Exception ignored) {}
         // Android's built-in player starts HLS on the lowest quality and rarely steps up,
         // so pick the sharpest variant (up to 1080p) ourselves and play that directly.
-        // Your playlist's other links (.ts, Xtream /live/ ...) go straight to the player: paid lists often allow
-        // one connection at a time or hand out one-time redirect tokens, so an extra look first could break them.
+        // Your playlist's (and add-ons') other links (.ts, Xtream /live/ ...) go straight to the player: paid lists
+        // often allow one connection at a time or hand out one-time redirect tokens, so an extra look could break them.
         final boolean probe = shouldProbe(c.cc, url);
-        final boolean own = Playlist.CC.equals(c.cc);
+        final boolean own = Playlist.CC.equals(c.cc) || Addons.isTvCc(c.cc);
         U.IO.execute(() -> {
             String[] best = probe ? bestVariant(url, h, Math.max(1088, U.H + 32), own) : new String[] {url, null};
             U.MAIN.post(() -> {
@@ -1496,7 +1869,11 @@ public class GuideActivity extends Activity {
                 try {
                     video.setVideoURI(Uri.parse(best[0]), h);
                     video.start();
-                } catch (Exception e) { nextStream(); }
+                    // a link that connects but never sends a picture would say "Tuning…" for ever
+                    U.MAIN.postDelayed(() -> {
+                        if (token == playToken && !stopped && !isFinishing() && tuneStuck(rendered, coverKind)) failStream();
+                    }, TUNE_LIMIT_MS);
+                } catch (Exception e) { failStream(); }
                 if (mode == PLAYER) showBanner();
             });
         });
@@ -1508,15 +1885,21 @@ public class GuideActivity extends Activity {
         Map<String, String> h = new HashMap<>();
         if (s == null) return h;
         JSONObject x = s.optJSONObject("h");
-        if (x != null) for (java.util.Iterator<String> it = x.keys(); it.hasNext(); ) { String k = it.next(); h.put(k, x.optString(k)); }
-        if (s.has("a")) h.put("User-Agent", s.optString("a"));
-        if (s.has("r")) h.put("Referer", s.optString("r"));
+        if (x != null) {
+            for (java.util.Iterator<String> it = x.keys(); it.hasNext() && h.size() < Stremio.MAX_HEADERS; ) {
+                String k = it.next(), v = x.optString(k);
+                if (Stremio.headerOk(k, v)) h.put(k, v);
+            }
+        }
+        // a header Android's HTTP stack would refuse is left out, rather than the channel failing to tune
+        if (s.has("a") && Stremio.headerOk("User-Agent", s.optString("a"))) h.put("User-Agent", s.optString("a"));
+        if (s.has("r") && Stremio.headerOk("Referer", s.optString("r"))) h.put("Referer", s.optString("r"));
         return h;
     }
 
-    /** Whether to look inside a link for HLS variants first: always for the free lists, only HLS links for your playlist. */
+    /** Whether to look inside a link for HLS variants first: always for the free lists, only HLS links for your playlist or an add-on. */
     static boolean shouldProbe(String cc, String url) {
-        return !Playlist.CC.equals(cc) || PlaylistParser.looksHls(url);
+        return (!Playlist.CC.equals(cc) && !Addons.isTvCc(cc)) || PlaylistParser.looksHls(url);
     }
 
     /** {url to play, quality label} for the sharpest variant no taller than maxH; falls back to the original link. */
@@ -1530,6 +1913,7 @@ public class GuideActivity extends Activity {
      */
     static String[] bestVariant(String url, Map<String, String> headers, int maxH, boolean keepOriginal) {
         java.net.HttpURLConnection conn = null;
+        java.io.InputStream in = null;
         try {
             conn = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
             conn.setConnectTimeout(5000);
@@ -1545,7 +1929,7 @@ public class GuideActivity extends Activity {
             String ct = conn.getContentType();
             ct = ct == null ? "" : ct.toLowerCase(Locale.ROOT);
             if ((ct.startsWith("video/") || ct.startsWith("audio/")) && !ct.contains("mpegurl")) return new String[] {url, null};
-            java.io.InputStream in = conn.getInputStream();
+            in = conn.getInputStream();
             byte[] buf = new byte[131072];
             int n = 0, r;
             while (n < 16 && (r = in.read(buf, n, 16 - n)) > 0) n += r;
@@ -1584,6 +1968,9 @@ public class GuideActivity extends Activity {
         } catch (Exception e) {
             return new String[] {url, null};
         } finally {
+            // closed, not only disconnected: a gzipped answer holds an Inflater that only close() lets go of
+            if (in != null) try { in.close(); } catch (Exception ignored) {}
+            else if (conn != null) try { java.io.InputStream err = conn.getErrorStream(); if (err != null) err.close(); } catch (Exception ignored) {}
             if (conn != null) conn.disconnect();
         }
     }
@@ -1593,8 +1980,134 @@ public class GuideActivity extends Activity {
         play(playing, streamIdx + 1);
     }
 
+    /** The link on now failed (an error, or no picture in time): remembered (see {@link LinkMemory}), then the next. */
+    private void failStream() {
+        if (playing == null) return;
+        LINKS.failed(playing.key(), urlAt(playing, streamIdx), android.os.SystemClock.elapsedRealtime()); // not the wall clock (see LinkMemory)
+        nextStream();
+    }
+
+    private static String urlAt(Ch c, int idx) {
+        JSONObject s = c.streams == null ? null : c.streams.optJSONObject(idx);
+        return s == null ? "" : s.optString("u");
+    }
+
+    /** A channel's links in the order to try them (see {@link LinkMemory}); the same array when nothing moves. */
+    private static JSONArray tryOrder(Ch c) {
+        if (c.streams == null || c.streams.length() < 2) return c.streams;
+        List<String> urls = new ArrayList<>();
+        for (int i = 0; i < c.streams.length(); i++) urls.add(urlAt(c, i));
+        int[] order = LINKS.order(c.key(), urls, android.os.SystemClock.elapsedRealtime());
+        boolean moved = false;
+        for (int i = 0; i < order.length; i++) if (order[i] != i) moved = true;
+        if (!moved) return c.streams;
+        JSONArray out = new JSONArray();
+        for (int i : order) out.put(c.streams.opt(i));
+        return out;
+    }
+
+    private static final LinkMemory LINKS = new LinkMemory();
+
+    /**
+     * What tuning learned about each channel's links while Vesper runs: the link that last showed a picture is tried
+     * first next time, and one that failed in the last {@link #FAILED_MS} is tried last (the one that failed longest
+     * ago first), so a channel doesn't start on a dead link on every visit. A link is known by a hash of it without
+     * its query (an add-on's links carry tokens that change with every fetch), so no link, and no playlist login in
+     * one, is kept; in memory only, for at most {@link #MAX_CHANNELS} channels. Times are the TV's uptime
+     * (SystemClock.elapsedRealtime), which a clock correction after boot can't move. A failed link stays behind the
+     * others until the channel's links are read again, also once its 3 hours are up. Plain Java, so the host checks
+     * run it; main thread.
+     */
+    static final class LinkMemory {
+        static final long FAILED_MS = 3 * 60 * 60_000L;
+        static final int MAX_CHANNELS = 300, MAX_FAILED = 12;
+
+        private static final class Seen {
+            String good;
+            final java.util.LinkedHashMap<String, Long> failed = new java.util.LinkedHashMap<>();
+        }
+
+        private final java.util.LinkedHashMap<String, Seen> byChannel = new java.util.LinkedHashMap<String, Seen>(16, 0.75f, true) {
+            @Override protected boolean removeEldestEntry(Map.Entry<String, Seen> e) {
+                return size() > MAX_CHANNELS;
+            }
+        };
+
+        /** A link as it's remembered: a hash of it up to its query, and its length. */
+        static String linkKey(String url) {
+            if (url == null) url = "";
+            int end = url.length(), q = url.indexOf('?'), h = url.indexOf('#');
+            if (q >= 0) end = q;
+            if (h >= 0 && h < end) end = h;
+            String bare = url.substring(0, end);
+            return Integer.toHexString(bare.hashCode()) + ":" + bare.length();
+        }
+
+        private Seen seen(String channel) {
+            Seen s = byChannel.get(channel);
+            if (s == null) {
+                s = new Seen();
+                byChannel.put(channel, s);
+            }
+            return s;
+        }
+
+        void worked(String channel, String url) {
+            Seen s = seen(channel);
+            String k = linkKey(url);
+            s.good = k;
+            s.failed.remove(k);
+        }
+
+        void failed(String channel, String url, long now) {
+            Seen s = seen(channel);
+            String k = linkKey(url);
+            if (k.equals(s.good)) s.good = null;
+            s.failed.remove(k); // to the end: the newest failure
+            s.failed.put(k, now);
+            while (s.failed.size() > MAX_FAILED) {
+                java.util.Iterator<String> it = s.failed.keySet().iterator();
+                it.next();
+                it.remove();
+            }
+        }
+
+        /** The order to try {@code urls} in, as their indices. */
+        int[] order(String channel, List<String> urls, long now) {
+            int n = urls.size();
+            Seen s = byChannel.get(channel);
+            List<Integer> first = new ArrayList<>(), rest = new ArrayList<>(), last = new ArrayList<>();
+            final long[] failedAt = new long[n];
+            for (int i = 0; i < n; i++) {
+                String k = linkKey(urls.get(i));
+                Long f = s == null ? null : s.failed.get(k);
+                if (f != null && now - f < FAILED_MS) {
+                    failedAt[i] = f;
+                    last.add(i);
+                } else if (s != null && k.equals(s.good) && first.isEmpty()) {
+                    first.add(i);
+                } else {
+                    rest.add(i);
+                }
+            }
+            java.util.Collections.sort(last, (a, b) -> Long.compare(failedAt[a], failedAt[b]));
+            int[] out = new int[n];
+            int j = 0;
+            for (int i : first) out[j++] = i;
+            for (int i : rest) out[j++] = i;
+            for (int i : last) out[j++] = i;
+            return out;
+        }
+    }
+
     /** What covers the picture: nothing, a black tuning screen, "Buffering…" over the picture, an error or "Audio only". */
+    /** After {@link #TUNE_LIMIT_MS}: still no first frame, and it isn't a radio station playing its sound. */
+    static boolean tuneStuck(boolean rendered, int coverKind) {
+        return !rendered && coverKind != COVER_AUDIO && coverKind != COVER_ERROR;
+    }
+
     private void showCover(int kind, String title, String sub) {
+        coverKind = kind;
         if (kind == COVER_NONE) { cover.setVisibility(View.GONE); return; }
         boolean big = kind == COVER_ERROR || kind == COVER_AUDIO;
         cover.setBackgroundColor(kind == COVER_BUFFERING ? 0x00000000 : kind == COVER_ERROR ? 0xFF07080B : 0xFF000000);
@@ -1691,7 +2204,19 @@ public class GuideActivity extends Activity {
 
     private void loadFullForFocus() {
         final Ch c = grid.sel();
-        if (c == null || c.full || !c.guide) return;
+        if (c == null) return;
+        if (Addons.isTvCc(c.cc)) {
+            // the focused channel first, then the next few on screen, so their rows fill in as well
+            int at = rows.indexOf(c);
+            List<Ch> want = new ArrayList<>();
+            for (int i = Math.max(0, at); i >= 0 && i < rows.size() && i <= at + 6; i++) want.add(rows.get(i));
+            if (want.isEmpty()) want.add(c);
+            scheduleWanted = want;
+            for (Ch r : want) if (!r.full && r.aoMeta) loadAddonSchedule(r);
+            return;
+        }
+        if (!scheduleWanted.isEmpty()) scheduleWanted = new ArrayList<>(); // another list now: skip what's queued
+        if (c.full || !c.guide) return;
         final String url = RAW + "g/" + c.cc + "/" + enc(c.id) + ".json";
         U.IO.execute(() -> {
             try {
@@ -1722,9 +2247,13 @@ public class GuideActivity extends Activity {
             String cat1 = c.cats.length > 0 ? catName(c.cats[0]) : null;
             iChan.setText(c.num + (cat1 != null && !"Other".equals(cat1) ? "  ·  " + cat1 : "") + (favs.contains(c.key()) ? "  ★" : ""));
             iTitle.setText(c.name);
-            boolean loadingGuide = plGuideLoading && Playlist.CC.equals(c.cc) && !c.guide;
-            iMeta.setText(loadingGuide ? "Loading the guide…" : c.guide ? "No listing for this time" : "No TV guide for this channel");
-            iDesc.setText("");
+            boolean aoBusy = Addons.isTvCc(c.cc) && !c.full && !c.loadingFull
+                    && System.currentTimeMillis() - c.aoFailAt < SCHEDULE_RETRY_MS;
+            boolean loadingGuide = (plGuideLoading && Playlist.CC.equals(c.cc) && !c.guide)
+                    || (Addons.isTvCc(c.cc) && !c.full && !aoBusy);
+            iMeta.setText(aoBusy ? "The add-on's guide didn't answer. It's asked again in a minute."
+                    : loadingGuide ? "Loading the guide…" : c.guide ? "No listing for this time" : "No TV guide for this channel");
+            iDesc.setText(c.about != null ? c.about : ""); // an add-on's own text: often what's on now and next
             int links = c.streams == null ? 0 : c.streams.length();
             iNext.setText(links > 1 ? links + " links  ·  hold OK to try another" : "");
             iBar.setVisibility(View.INVISIBLE);
@@ -1732,7 +2261,7 @@ public class GuideActivity extends Activity {
             iChan.setText(c.num + "  ·  " + c.name + (favs.contains(c.key()) ? "  ★" : ""));
             iTitle.setText(p.t);
             String when = p.s <= t && p.e > t ? "On now  ·  " + Math.max(1, (p.e - t) / 60) + " min left"
-                    : (p.s > t ? (sameDay(p.s, t) ? "Today" : DAY.format(p.s * 1000)) + "  ·  " + fmt(p.s) : "Ended");
+                    : (p.s > t ? (sameDay(p.s, t) ? "Today" : DAY.format(p.s * 1000)) : "Ended"); // the times follow
             iMeta.setText(when + "  ·  " + fmt(p.s) + " – " + fmt(p.e) + (p.cat != null ? "  ·  " + p.cat : ""));
             iDesc.setText(p.desc != null ? p.desc : (p.sub != null ? p.sub : ""));
             Prog n = after(c, p);

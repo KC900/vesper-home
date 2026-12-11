@@ -37,7 +37,7 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Temporary local-Wi-Fi web server for phone-based setup (TMDB key, Weather city, Live TV URL,
- * your own playlist, NextDNS, and custom app icons). Runs only while the Setup from phone dialog is open, gated by a
+ * your own playlist, Stremio add-ons, NextDNS, and custom app icons). Runs only while the Setup from phone dialog is open, gated by a
  * per-session random URL token, and never exposes keys outside your home network.
  */
 final class PhoneSetup {
@@ -69,6 +69,10 @@ final class PhoneSetup {
         final Socket socket;
         ConnTask(Socket socket) { this.socket = socket; }
         @Override public void run() { handle(socket); }
+        void reject() {
+            synchronized (activeSockets) { activeSockets.remove(socket); }
+            closeQuietly(socket);
+        }
     }
 
     private final Context app;
@@ -91,7 +95,7 @@ final class PhoneSetup {
                 8, 12, 30, TimeUnit.SECONDS,
                 new LinkedBlockingQueue<>(64),
                 r -> { Thread t = new Thread(r, namePrefix); t.setDaemon(true); return t; },
-                (r, ex) -> { if (r instanceof ConnTask) closeQuietly(((ConnTask) r).socket); });
+                (r, ex) -> { if (r instanceof ConnTask) ((ConnTask) r).reject(); });
         p.allowCoreThreadTimeOut(true);
         return p;
     }
@@ -231,6 +235,37 @@ final class PhoneSetup {
                     sendJson(out, 200, "{\"ok\":true}");
                 } else {
                     sendJson(out, 400, "{\"error\":\"Invalid package\"}");
+                }
+            } else if ("GET".equals(method) && "/wallpapers".equals(sub)) {
+                JSONArray ids = new JSONArray();
+                for (String id : Wallpapers.ids(app)) ids.put(id);
+                sendJson(out, 200, new JSONObject().put("ids", ids).put("max", Wallpapers.MAX).toString());
+            } else if ("GET".equals(method) && "/wallpaper".equals(sub)) {
+                byte[] jpg = Wallpapers.thumb(app, queryParam(query, "id"));
+                if (jpg == null) sendText(out, 404, "text/plain", "No wallpaper");
+                else sendBytes(out, 200, "image/jpeg", jpg);
+            } else if ("POST".equals(method) && "/wallpaper".equals(sub)) {
+                byte[] body = readBody(in, contentLen);
+                if (Wallpapers.count(app) >= Wallpapers.MAX) {
+                    sendJson(out, 409, "{\"error\":" + JSONObject.quote("There are already " + Wallpapers.MAX
+                            + " wallpapers on this TV: remove one first") + "}");
+                } else {
+                    try {
+                        String id = Wallpapers.save(app, body);
+                        emit("Added a wallpaper");
+                        sendJson(out, 200, "{\"ok\":true,\"id\":" + JSONObject.quote(id) + "}");
+                    } catch (Throwable t) {
+                        String msg = t.getMessage();
+                        if (msg == null || msg.trim().isEmpty()) msg = "Could not read that picture (use JPG, PNG or WebP)";
+                        sendJson(out, 400, "{\"error\":" + JSONObject.quote(msg) + "}");
+                    }
+                }
+            } else if ("POST".equals(method) && "/wallpaper-remove".equals(sub)) {
+                if (Wallpapers.remove(app, queryParam(query, "id"))) {
+                    emit("Removed a wallpaper");
+                    sendJson(out, 200, "{\"ok\":true}");
+                } else {
+                    sendJson(out, 404, "{\"error\":\"That wallpaper is already gone\"}");
                 }
             } else if ("GET".equals(method) && "/profiles".equals(sub)) {
                 sendJson(out, 200, buildProfilesJson());
@@ -485,6 +520,25 @@ final class PhoneSetup {
                 }
             }
         }
+        // A Stremio add-on (its own button on the page). Its manifest is read first: only an add-on Vesper can use is
+        // saved. Like a playlist link, the link is never sent back to the page.
+        if (o.has("addon")) {
+            String raw = o.optString("addon", "").trim();
+            if (!raw.isEmpty()) {
+                try {
+                    Addons.Addon a = Addons.add(app, raw);
+                    Stremio.Manifest m = Addons.manifest(app, a);
+                    String use = m == null ? "" : Addons.uses(m);
+                    updated.add("add-on " + a.name + (use.isEmpty() ? "" : " (" + use + ")"));
+                    // the lists are picked on the TV, in another place than where add-ons are: say where
+                    if (Addons.homeCount(m) > 0) {
+                        notes.add("Pick which of its lists show on the Watchlist shelf on your TV: Settings \u2192 Apps & sources \u2192 Lists on the Watchlist shelf.");
+                    }
+                } catch (Stremio.Failure f) {
+                    errors.add("Add-on not added: " + f.getMessage() + "."); // never contains the link
+                }
+            }
+        }
         if (o.has("nextdns_id")) {
             String v = o.optString("nextdns_id", "").trim().toLowerCase(Locale.ROOT);
             if (v.isEmpty() || U.isValidNextDnsId(v)) {
@@ -567,11 +621,33 @@ final class PhoneSetup {
         sendJson(out, 200, resp.toString());
     }
 
-    /** What the page shows about the playlist after a save: whether one and a guide link are set, and its size. */
+    /**
+     * What the page shows about the playlist after a save (whether one and a guide link are set, and its size) and
+     * the add-ons on the TV (names and what they're used for; never their links).
+     */
     private JSONObject playlistState(JSONObject o) throws org.json.JSONException {
+        JSONArray addons = new JSONArray();
+        for (Addons.Addon a : Addons.list(app)) {
+            Stremio.Manifest m = Addons.manifest(app, a);
+            addons.put(new JSONObject().put("n", a.name).put("u", m == null ? "" : Addons.uses(m)));
+        }
         return o.put("pl_set", Playlist.configured(app))
                 .put("pl_label", Playlist.label(app))
-                .put("xmltv_set", !Playlist.guideUrl(app).isEmpty());
+                .put("xmltv_set", !Playlist.guideUrl(app).isEmpty())
+                .put("addons", addons);
+    }
+
+    /** The add-ons on the TV for the page (names only), escaped. */
+    private String addonListHtml() {
+        StringBuilder sb = new StringBuilder();
+        for (Addons.Addon a : Addons.list(app)) {
+            Stremio.Manifest m = Addons.manifest(app, a);
+            String use = m == null ? "" : Addons.uses(m);
+            sb.append("<div class=aoi>\u2713 ").append(escHtml(a.name));
+            if (!use.isEmpty()) sb.append(" \u00b7 ").append(escHtml(use));
+            sb.append("</div>");
+        }
+        return sb.length() == 0 ? "No add-ons on this TV yet." : sb.toString();
     }
 
     /** "That link isn't…" -> "that link isn't…", for a reason that follows a colon. */
@@ -762,6 +838,10 @@ final class PhoneSetup {
                 + ".badge{display:inline-block;font-size:10px;padding:2px 6px;border-radius:6px;background:rgba(255,179,107,.2);color:#ffb36b;margin-left:6px;vertical-align:middle}"
                 + ".acts{display:flex;gap:6px;align-items:center}.filebtn{position:relative;overflow:hidden}"
                 + ".filebtn input{position:absolute;inset:0;opacity:0;cursor:pointer}"
+                + ".aoi{font-size:13px;color:#c9d1e0;padding:3px 0}"
+                + ".wpgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:4px 0 12px}"
+                + ".wp{position:relative}.wp img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:8px;display:block;background:#1a2030}"
+                + ".wp button{position:absolute;right:6px;top:6px}"
                 + "</style></head><body><div class=wrap>"
                 + "<h1>Vesper Home</h1><p class=sub>Local Wi-Fi setup — stays on your home network.</p>"
                 + "<div class=card><h2>Setup</h2>"
@@ -797,6 +877,26 @@ final class PhoneSetup {
                 + "</details>"
                 + "<div style='margin-top:14px'><button id=savebtn onclick='saveCfg()'>Save settings</button></div>"
                 + "<div id=cmsg class=msg></div></div>"
+                + "<div class=card><h2>Add-ons</h2>"
+                + "<p class=sub style='margin-bottom:10px'>Paste a Stremio-compatible add-on\u2019s link (it ends in <b>manifest.json</b>; its install page or Stremio\u2019s "
+                + "<b>Copy link</b> gives it). The links Stremio and Nuvio use work here too, without the Stremio app. "
+                + "TV add-ons add their channels to Live TV. List add-ons such as MDBList, Trakt or AIOLists "
+                + "can show their lists on the Watchlist shelf: pick them on your TV in <b>Settings &rarr; Apps &amp; sources &rarr; Lists on the Watchlist shelf</b>. "
+                + "Links stay on this TV and aren\u2019t shown again, as they often hold an API key.</p>"
+                + "<div id=aol class=hint style='margin:0 0 4px'>" + addonListHtml() + "</div>"
+                + "<label>Add-on link</label>"
+                + "<input id=ao type=text autocomplete=off autocapitalize=none autocorrect=off spellcheck=false placeholder='https://\u2026/manifest.json'>"
+                + "<div style='margin-top:12px'><button id=aobtn type=button onclick='addAddon()'>Add add-on</button></div>"
+                + "<div class=hint>Remove an add-on on your TV: Settings &rarr; Apps &amp; sources &rarr; Add-ons.</div>"
+                + "<div id=aomsg class=msg></div></div>"
+                + "<div class=card><h2>Wallpapers</h2>"
+                + "<p class=sub style='margin-bottom:10px'>Your own pictures as Home\u2019s backdrop instead of film art, up to " + Wallpapers.MAX
+                + ". They\u2019re cropped to fill the screen and stay on your TV. Turn them on on your TV: "
+                + "<b>Settings &rarr; Look &amp; theme &rarr; Backdrop</b> (each profile picks its own).</p>"
+                + "<div id=wps class=wpgrid></div>"
+                + "<button type=button class='filebtn'>Add pictures<input type=file accept='image/png,image/jpeg,image/webp' multiple "
+                + "onchange='addWps(this.files);this.value=\"\"'></button>"
+                + "<div id=wpmsg class=msg></div></div>"
                 + "<div class=card><h2>Profiles &amp; Photos</h2>"
                 + "<p class=sub style='margin-bottom:10px'>Rename profiles or upload a circular avatar photo from your phone. Photos stay locally on your TV.</p>"
                 + "<div id=profs>Loading profiles\u2026</div></div>"
@@ -815,7 +915,16 @@ final class PhoneSetup {
                 + "</div><script>"
                 + "const B='" + base + "';"
                 + "let plSet=" + plSet + ";"
-                + "function plState(d){if(d.pl_set===undefined)return;plSet=d.pl_set;"
+                + "function aoState(d){if(!d.addons)return;aol.innerHTML='';if(!d.addons.length){aol.textContent='No add-ons on this TV yet.';return;}"
+                + "d.addons.forEach(a=>{const r=document.createElement('div');r.className='aoi';r.textContent='\u2713 '+a.n+(a.u?' \u00b7 '+a.u:'');aol.appendChild(r);});}"
+                + "async function addAddon(){const m=document.getElementById('aomsg'),btn=document.getElementById('aobtn');"
+                + "if(btn.disabled)return;if(!ao.value.trim()){m.className='msg err';m.textContent='Paste an add-on link first';return;}"
+                + "btn.disabled=true;btn.style.opacity='.6';m.className='msg';m.textContent='Checking the add-on on the TV\u2026';"
+                + "try{const r=await fetch(B+'/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({addon:ao.value})});"
+                + "const d=await r.json();aoState(d);if(!r.ok){m.className='msg err';m.textContent=d.error||'Failed';return;}"
+                + "ao.value='';m.textContent=d.note||'Added! Press Done on your TV.';}catch(e){m.className='msg err';m.textContent='Could not reach TV';}"
+                + "finally{btn.disabled=false;btn.style.opacity='';}}"
+                + "function plState(d){aoState(d);if(d.pl_set===undefined)return;plSet=d.pl_set;"
                 + "plb.textContent=d.pl_set?'\u2713 Saved'+(d.pl_label?' \u00b7 '+d.pl_label:''):'';plb.style.display=d.pl_set?'':'none';"
                 + "pl.placeholder=d.pl_set?'Paste a new link to replace':'http://\u2026 or https://\u2026/playlist.m3u';"
                 + "xb.style.display=d.xmltv_set?'':'none';xcw.style.display=d.xmltv_set?'':'none';guideField();"
@@ -921,7 +1030,38 @@ final class PhoneSetup {
                 + "const d=await r.json();if(!r.ok){m.className='msg err';m.textContent=d.error||'Restore failed';return;}"
                 + "m.textContent=d.note||'Restored! Press Done on your TV.';loadProfiles();}"
                 + "catch(e){m.className='msg err';m.textContent='Could not restore backup';}}"
-                + "pl.addEventListener('input',guideField);loadProfiles();loadApps();</script></body></html>";
+                + "async function loadWps(){const g=document.getElementById('wps');"
+                + "try{const d=await (await fetch(B+'/wallpapers')).json();g.innerHTML='';"
+                + "if(!d.ids.length){g.style.display='block';g.className='hint';g.textContent='No wallpapers on this TV yet.';return;}"
+                + "g.style.display='';g.className='wpgrid';"
+                + "d.ids.forEach(id=>{const w=document.createElement('div');w.className='wp';"
+                + "const im=document.createElement('img');im.loading='lazy';im.alt='';im.src=B+'/wallpaper?id='+encodeURIComponent(id);"
+                + "const x=document.createElement('button');x.type='button';x.className='ghost';x.textContent='Remove';"
+                + "x.onclick=async()=>{x.disabled=true;try{const r=await fetch(B+'/wallpaper-remove?id='+encodeURIComponent(id),{method:'POST'});"
+                + "if(r.ok||r.status===404){w.remove();if(!g.children.length)loadWps();}else x.disabled=false;}catch(e){x.disabled=false;}};"
+                + "w.appendChild(im);w.appendChild(x);g.appendChild(w);});}catch(e){g.textContent='Could not load wallpapers.';}}"
+                // cropped to 16:9 and sized for the TV on the phone: a small upload, and the picture as the phone shows it
+                // The decoded photo and the canvas are let go of after each picture (also for one that's too small):
+                // Safari on a phone runs out of picture memory after a few 12 MP photos otherwise.
+                + "async function wpBlob(file){let bmp;try{bmp=await createImageBitmap(file);}catch(e){return file;}"
+                + "let cv=null;try{if(bmp.width<640||bmp.height<360)throw new Error('small');"
+                + "try{const W=1920,H=1080,s=Math.max(W/bmp.width,H/bmp.height),sw=W/s,sh=H/s;"
+                + "cv=document.createElement('canvas');cv.width=W;cv.height=H;const g=cv.getContext('2d');"
+                + "g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';"
+                + "g.drawImage(bmp,(bmp.width-sw)/2,(bmp.height-sh)/2,sw,sh,0,0,W,H);"
+                + "const b=await new Promise(res=>cv.toBlob(res,'image/jpeg',0.9));return b||file;}catch(e){return file;}}"
+                + "finally{try{if(bmp.close)bmp.close();}catch(e){}if(cv){cv.width=0;cv.height=0;}}}"
+                + "async function addWps(files){const m=document.getElementById('wpmsg');if(!files||!files.length)return;"
+                + "const list=Array.from(files);let ok=0,err='';"
+                + "for(let i=0;i<list.length;i++){m.className='msg';m.textContent='Adding '+(i+1)+' of '+list.length+'\u2026';"
+                + "try{const body=await wpBlob(list[i]);const r=await fetch(B+'/wallpaper',{method:'POST',body:body});"
+                + "let d={};try{d=await r.json();}catch(e){}"
+                + "if(r.ok)ok++;else{err=d.error||'Upload failed';if(r.status===409)break;}}"
+                + "catch(e){err=e&&e.message==='small'?'That picture is too small for a TV (at least 640x360)':'Could not reach TV';}}"
+                + "loadWps();m.className=err?'msg err':'msg';"
+                + "m.textContent=(ok?ok+(ok===1?' wallpaper':' wallpapers')+' added.':'')+(err?(ok?' ':'')+err:'')"
+                + "+(ok&&!err?' Turn them on with Settings \u2192 Look & theme \u2192 Backdrop on your TV.':'');}"
+                + "pl.addEventListener('input',guideField);loadProfiles();loadApps();loadWps();</script></body></html>";
     }
 
     private String buildProfilesJson() {

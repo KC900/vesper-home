@@ -7,6 +7,7 @@ What changed in each release of **Vesper Home** (`com.vesper.home`).
 
 | Version | Date | In short |
 |---|---|---|
+| [v1.5.0](#v150) | 11 Dec 2026 | Stremio-compatible add-ons in Live TV and on the Watchlist shelf, your own wallpapers, icon packs, hide Live TV, an 8-app dock, India's languages, lighter on Fire TV Sticks |
 | [v1.4.0](#v140) | 9 Dec 2026 | Household profiles, 24 avatars & phone photos, For you in the spotlight, Backup & Restore, two-panel Settings, a new look |
 | [v1.3.3](#v133) | 8 Dec 2026 | 1-click in-app updates, regional spotlight & catalogs, stability fixes |
 | [v1.3.2](#v132) | 7 Dec 2026 | Fix tapping Open sending Nuvio to its home screen instead of the title page |
@@ -19,6 +20,76 @@ What changed in each release of **Vesper Home** (`com.vesper.home`).
 | [v1.1.1](#v111) | 5 Dec 2026 | Custom icons for Vesper's tiles, safe uninstall, setup checklist, update check |
 | [v1.1.0](#v110) | 5 Dec 2026 | Phone setup (QR), °C / °F, Nuvio forks |
 | [v1.0.0](#v100) | 3 Dec 2026 | First release |
+
+---
+
+## v1.5.0
+
+*11 December 2026*
+
+**In short:** Stremio-compatible add-ons for Live TV and for the Watchlist shelf, your own wallpapers as the backdrop, Android icon packs, a switch to hide Live TV from Home, room for 8 apps in the dock, India's languages for Content language, trailers on more TVs, and a lighter Home on Fire TV Sticks and other low-memory TVs. All from community requests.
+
+### Stremio-compatible add-ons
+- **Add an add-on with your phone:** paste its link (it ends in `manifest.json`) under **Phone setup (QR) → Add-ons**. Up to 6, shared by everyone on the TV. The phone card is called **Add-ons**: links used by Stremio and Nuvio work here without the Stremio app. Vesper reads what the add-on offers and uses what it can show; an add-on that only gives stream links (a torrent add-on, say) is turned away with the reason.
+- **TV add-ons in Live TV:** an add-on's channel lists appear under **My add-ons** in the guide’s list picker as **📡 \<name\>**, next to My playlist, with their groups as categories, favourites, zapping and the live preview. When the add-on has a programme guide, the guide shows what's on. Stream links are fetched when you tune in (an add-on's links expire), and are reused for up to 10 minutes.
+- **List add-ons on the Watchlist shelf:** pick up to 3 film or series lists from your add-ons (MDBList, Trakt, AIOLists…) under **Settings → Spotlight & For you → Lists from add-ons**. They become more sides of the Watchlist shelf, and its first tile goes round Watchlist, For you and your lists. Each profile picks its own, with up to 30 cards per list. The same picker is under **Settings → Apps & sources → Lists on the Watchlist shelf** and in an add-on’s own menu as **Pick its lists for the Watchlist shelf**. Hold OK on a title for **Details**, **Open**, **Open with…** or **+ Add to Watchlist** (it's looked up on TMDB first, so For you can use it too).
+- **Manage them on the TV:** **Settings → Apps & sources → Add-ons** (also under **Live TV → TV add-ons**) lists your add-ons; pick one to reload or remove it.
+- **Links stay private:** an add-on link often holds an API key, so like a playlist link it stays in Vesper's private storage, is never logged or shown again, and stays out of a backup unless you tick secrets in. Pictures from an add-on's own servers (rating posters, say) aren't saved with a Watchlist title either, as their links can hold your key. A link to an add-on's settings page (`…/configure?…`) is turned away with a hint to use its **Install** or **Copy link** button instead.
+- **Large series catalogs:** lists that include every episode now load; Vesper skips episode lists while reading catalog pages, while keeping them for channel schedules.
+- **Public posters stay:** IMDb posters and other supported public-host artwork are kept on Watchlist saves; private artwork links are excluded, and Vesper tries to fill missing pictures from TMDB.
+- **The right title in Details:** a title with an IMDb id (as add-on lists give) is looked up on TMDB by that id instead of by its name.
+
+### Home & look
+- **Hide Live TV from Home:** switch off **Settings → Live TV → Live TV on Home**, or hold OK on the Live TV tile and choose **Hide from Home**. The TV guide still opens from Settings.
+- **Your own wallpapers:** add up to 20 pictures under **Phone setup (QR) → Wallpapers** (your phone crops them to 16:9; the TV saves them again without the photo's location data), then pick **Settings → Look & theme → Backdrop → Your wallpapers**. The backdrop stays on your pictures while you browse (a new one every 30 minutes), the glass takes its colours from them, and Ambient mode's Art-Frame turns through them. Each profile picks its own backdrop; the pictures are shared and aren't part of a backup.
+- **What's new:** after an update, Home shows the release's highlights once on a glass card (not after a first install, which goes straight to the setup checklist). **Settings → Backup & updates → What's new** opens it again.
+- **Room for 8 apps in the dock:** the Cinema Dock (and Pin to Home in the Classic layout) now holds 8 of your apps instead of 6, next to Live TV and All apps. A dock you never changed still starts with your 6 most-used apps.
+- **Classic layout with four rows:** with Continue watching, the Watchlist shelf, Apps and Streaming services all on Home, the spotlight title no longer rides up over the clock. The gaps tighten, the title turns compact (as over the Cinema Dock's open shelves), and if it still doesn't fit it gets a little smaller instead of reaching the clock.
+- **Icon packs:** **Settings → Apps & sources → Icon pack** lists the icon pack apps on the TV (the ADW, Nova, GO and Apex format most packs use). Its icons replace your apps' own on Home and in All apps. An icon you uploaded with your phone still comes first, and an app the pack doesn't cover keeps its own. A wide picture from a TV icon pack fills the tile like a banner.
+
+### Lighter on Fire TV Sticks
+- **Home lets go of its pictures while you watch:** on a low-memory TV (such as a 1 GB or 1.5 GB Fire TV Stick), or whenever Android says memory is short, Home releases its backdrop and poster pictures once a film or another app is in front, and loads them again from the TV's storage when you come back. Its picture cache is also smaller there (capped at 24 MB instead of 48 MB, and lower when the app heap requires it), to leave more memory for the player. A 2 GB TV keeps up to 32 MB, also limited by the app heap.
+- **Atmospheres that go easy on the TV:** on a low-memory TV the atmosphere draws fewer particles about 30 times a second, as it does on a 4K screen. While you move around Home it draws less often, so the rows scroll smoothly, and when the TV can't keep up (a quarter of the frames late) it steps down until Home is back on screen.
+
+### Trailers and languages
+- **Watch Trailer on more TVs:** trailers now also open in YouTube for Fire TV, TizenTube Cobalt and every SmartTube version (stable, beta, F-Droid and older names), and an app that only takes YouTube's own links gets one. When no app on the TV can play a trailer, a short message says so instead of nothing happening.
+- **India's languages:** **Settings → Spotlight & For you → Content language** adds Hindi, Bengali, Tamil, Telugu, Malayalam, Kannada and Marathi. With the region on India, titles made in India (the spotlight's *From India* titles and the service pages' rows, which then read *Tamil series from India* and so on) come in the language you picked; when it has too few, the others fill in. **Auto** and **English** keep all of India's languages.
+
+### Continue watching, Live TV and Details
+- **Films with progress from a tracking service stay in Continue watching:** when Nuvio only knows how far you got as a share (progress synced from a tracking service), the film was taken for one started for under 3 minutes and left out. It now shows, with its bar and *40% watched* instead of a made-up *1m left*. Only Nuvio's own rows are read this way. A short video you've watched part of stays too, instead of counting as one barely started.
+- **Next episodes say so:** an episode Nuvio lines up next (not started yet) reads **Play next episode** and *Next episode* on Home instead of *Continue watching*.
+- **The right title from Nuvio:** Nuvio's rows name the exact title (its IMDb or TMDB id), so Vesper uses that for Details and the Kids check instead of a search by name, which could pick a namesake.
+- **Open in Stremio stays in Stremio:** when the Stremio app picked doesn't take a title's link, Vesper tries another Stremio app, never a Nuvio app (which takes such links only to install add-ons and would just open).
+- **Live TV starts on a link that works:** a channel starts on the link that last showed a picture, and a link that failed in the last 3 hours is tried last. Vesper keeps this only while it runs, as a fingerprint of each link without its query, never the link itself.
+- **Age ratings in Details:** a title's age rating for your content region (else the US one) sits after its year, as *12+*, *PG-13* or *TV-MA*.
+
+### Fixes
+- **Home screen on Google TV:** **Settings → Device & storage → Home screen** works on Google TV boxes such as the onn. 4K. It keeps Google TV's own launcher switched on instead of Android TV's, which Google TV doesn't have, and on Android 13 and later it allows the Home button's *restricted setting* before switching it on. Going back to Google's home screen and **Uninstall Vesper** restore Google TV's launcher too. If Android still refuses, the message says whether the home screen or the Home button didn't take.
+- **Home screen on the Shield:** where the TV's own launcher keeps priority for Home, as on the Shield, **Device & storage → Home screen** offers **Go back** while the Home button brings up Vesper, and *Make Vesper your home screen* no longer reports a failure when it worked. **Default home app** and the setup checklist show Vesper once it's the home app.
+- **Uninstall Vesper** reaches Android's uninstall screen: Android closed it at once because Vesper didn't declare the permission apps need for it. It also goes there only once Google's home screen is really back, so the TV keeps a working one.
+- **Settings remembers its page:** after setup, it starts on **Layout & weather** the first time and then returns to where you left it. The unfinished setup checklist and explicit profile shortcuts still take priority.
+- **Back after What’s new:** Settings returns to the row you opened it from. On Home, the same card restores normal focus and atmosphere when dismissed.
+- **Long menus:** scrolling rows stay inside their visible area instead of drawing over the title; focus outlines still have room at the sides.
+- **Poster-only titles:** add-on titles with an IMDb ID show a proper wide backdrop instead of a blown-up poster. The poster is used only when there's no backdrop, and a missing backdrop isn't requested again on every visit.
+- **Catalog memory cap:** the retained catalog limit counts UTF-8 bytes, including non-Latin titles, rather than characters.
+- **Safer restores and phone setup:** wrong types are rejected even for never-configured settings, Settings navigation history is ignored on restore, and rejected phone connections are removed from the active set.
+- **Watchlist changes never undo each other:** saving or removing a title while another save is still looking a title up could lose one of the two changes. Every change is now made one after another, off the main thread, and a save that's under way shows **Saving…** (a removal **Removing…**) until it's written.
+- **A Watchlist save belongs to its profile:** a title pressed on one profile while the same title was still being saved for another profile (or before a backup was restored) is now saved for the profile on screen, instead of being dropped with the other one.
+- **Two films with the same name are two films:** saving *Dune* (1984) while *Dune* (2021) was still being saved no longer saves only one of them. Titles are told apart by their IMDb or TMDB id first, and by name only when neither has one (then also by film or series, and year).
+- **No keys in a saved title's pictures:** a title saved from Continue watching (or another app's row) keeps only pictures from public picture hosts and gets TMDB's for the rest, as other apps' picture links can hold a key (a rating poster's, a media server's) and the Watchlist is part of every backup.
+- **Watchlist titles saved without an id:** a title 1.4 saved with neither an IMDb nor a TMDB id opens after a lookup again, instead of sending the player app a link it can't open.
+- **Live TV preview after a channel that hangs:** a channel stuck on "Tuning…" could leave the guide's preview black for the channels after it, until you reopened the guide. The preview now takes a fresh picture surface when the old player still holds its own.
+- **No more endless "Tuning…":** a link that connects but sends no picture for 15 seconds moves on to the channel's next link, and after the last one the guide says the channel isn't working.
+- **Settings switches you can read:** a setting that's on now shows a filled, coloured switch with a dark knob, and one that's off an empty outline with a dim knob. Pale artwork keeps a clear colour, and changes to artwork colours, theme or profile refresh the switch fill immediately.
+- **Look & theme:** the **Backdrop** and **Your wallpapers** rows below the atmosphere tiles can be reached with the remote again.
+- **Service pages:** a title without its own picture shows the service's backdrop instead of keeping the previous title's.
+- **Search:** typing on a keyboard (or a phone used as a remote) goes into the search field, even while **Voice** has focus.
+- **Details:** *‹ Back to* adds the year when the previous title has the same name as the one on screen (a remake under More like this), and on a short title Top Cast and More Like This sit at the bottom of the card instead of over an empty band.
+- **TV guide:** an upcoming programme reads *Today · 15:00 – 18:00*, without the start time twice.
+
+### Fixes (first in the 1.4.1 beta)
+- **No freeze after Live TV:** leaving the TV guide while a channel was still connecting ("Buffering…") could freeze Vesper for up to ~20 seconds, so Back seemed not to work. Old players are now released in the background.
+- **Focus after a profile switch:** after picking another profile in *Who's watching?*, focus goes to the spotlight, so the first Down reaches the shelves.
 
 ---
 

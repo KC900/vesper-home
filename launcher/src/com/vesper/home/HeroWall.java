@@ -116,6 +116,25 @@ final class HeroWall extends FrameLayout implements Glass.Source {
         }
     }
 
+    /**
+     * Lets go of the pictures (Home is out of sight on a low-RAM TV): the plain gradient shows until the next
+     * {@link #show}, which fades in as on a first start.
+     */
+    void release() {
+        removeCallbacks(driftTick);
+        showGen++; // a cross-fade still running mustn't touch the layers afterwards
+        for (ImageView v : iv) {
+            v.animate().cancel();
+            v.setAlpha(0f);
+            v.setImageDrawable(null);
+        }
+        fallback.setVisibility(View.VISIBLE);
+        front = -1;
+        currentBitmap = null;
+        driftView = null;
+        Glass.markDirty();
+    }
+
     private ImageView driftView;
     private long driftStart;
     private boolean paused;

@@ -16,7 +16,8 @@ import java.util.Set;
 /**
  * Single-file JSON backup & restore for Vesper Home settings, profiles, watchlists, Live TV
  * favourites, and custom avatar photos (exported/restored locally through Phone setup).
- * Secrets (TMDB key, NextDNS ID and API key, My playlist links) are excluded by default unless opted in.
+ * Secrets (TMDB key, NextDNS ID and API key, My playlist links, Stremio add-on links) are excluded by default
+ * unless opted in.
  */
 final class Backup {
     static final String FORMAT = "vesper-home-backup";
@@ -27,7 +28,8 @@ final class Backup {
             "nextdns_id",
             "nextdns_key", // NextDnsStats' API key
             Playlist.P_URL,
-            Playlist.P_GUIDE
+            Playlist.P_GUIDE,
+            Addons.P_LIST // Stremio add-on links often hold an API key or a password in their config
     ));
 
     private static final Set<String> TRANSIENT_KEYS = new HashSet<>(Arrays.asList(
@@ -35,7 +37,9 @@ final class Backup {
             "wx_code", "wx_day", "wx_temp", "wx_at", "wx_lat", "wx_lon", "wx_name", Weather.P_CC,
             "pl_count", "pl_at", "pl_fp", "pl_guide_at", "pl_guide_fp", "pl_guide_n",
             "pl_err", "pl_guide_err", "pl_guide_try",
-            U.P_PROFILE_REV, U.P_ICON_REV, U.P_WX_REV, U.P_CW_SEEN
+            U.P_PROFILE_REV, U.P_ICON_REV, U.P_WX_REV, U.P_CW_SEEN, Addons.P_REV,
+            Wallpapers.P_REV, // the pictures themselves aren't in a backup
+            SettingsActivity.P_LAST_PAGE // where Settings was left: this TV's, not a setting
     ));
 
     private static final Set<String> MANUAL_CITY_KEYS = new HashSet<>(Arrays.asList("wx_lat", "wx_lon", Weather.P_CC));
@@ -44,6 +48,11 @@ final class Backup {
 
     /** Pure host-JVM testable key classification & format validation helpers. */
     static final class Policy {
+        /** A counter after a restore: one more than it was, whatever the backup held (it's never in one). */
+        static int nextRevision(Object before) {
+            return (before instanceof Integer ? (Integer) before : 0) + 1;
+        }
+
         private Policy() {}
 
         static boolean isSecretKey(String key) {
@@ -62,6 +71,11 @@ final class Backup {
             return true;
         }
 
+        /** The Settings navigation position belongs to this session, even in an older or hand-edited backup. */
+        static boolean shouldRestoreKey(String key) {
+            return !SettingsActivity.P_LAST_PAGE.equals(key);
+        }
+
         /**
          * Where a city picked by hand is (wx_lat, wx_lon, wx_cc) is part of that setting, so a backup keeps it.
          * The same keys are only a cache for an automatic location and stay out.
@@ -73,7 +87,46 @@ final class Backup {
 
         /** The value type a key must have, from its personal-key list; null when only the TV's own value can tell. */
         static String expectedType(String key) {
+            // Optional settings may never have been written on this TV. Their stored value cannot tell us
+            // their type then; accepting a different backup type would make the next typed getter crash.
+            if (key == null) return null;
+            switch (key) {
+                case "ambient_art": case "ambient_clock": case "apps_first": case "art_colours":
+                case "auto_upd_check": case "bright_svc": case "cinema_dock": case "clock_24h":
+                case "evening": case "fy_on": case "guide_home_v1": case "hero_fill":
+                case "home_in_front": case "live_home": case "profile_wake": case "quiet_netflix":
+                case "spot_mix_fy": case "temp_f": case "v41_artframe": case "v4_ambient_off":
+                case "weather": case "wl_fy": case "wx_day": case "wx_manual": return "b";
+                case "addons_rev": case "ambient_min": case "atmosphere": case "edge":
+                case "hero_secs": case "icon_rev": case "pl_count": case "pl_guide_n":
+                case "poster_labels": case "profile_rev": case "sleep_boots": case "sleep_mode":
+                case "spot_batch_min": case "spot_min_rating": case "spot_refresh_min": case "spot_type":
+                case "sun_rise_min": case "sun_set_min": case "wp_rev": case "wx_code":
+                case "wx_rev": case "wx_temp": return "i";
+                case "pl_at": case "pl_guide_at": case "pl_guide_try": case "self_update_at":
+                case "sleep_at": case "sleep_boot": case "sleep_up": case "upd_checked_at":
+                case "wx_lat": case "wx_loc_at": case "wx_lon": return "l";
+                case "addon_shelf_side": case "addon_shelf_v1": case "addons_v1": case "cw_hidden_v1":
+                case "cw_owners_v1": case "dock_order": case "fy_cache_v1": case "fy_hidden_v1":
+                case "guide_cc": case "guide_last": case "guide_src": case "guide_srcf":
+                case "icon_pack": case "last_seen_ver": case "name": case "nextdns_id":
+                case "nextdns_key": case "nuvio_pkg": case "pl_err": case "pl_fp":
+                case "pl_guide_err": case "pl_guide_fp": case "pl_guide_url": case "pl_prev_cc":
+                case "pl_url": case "player_pkg": case "profile_active": case "profiles_v1":
+                case "recent_searches_v1": case "settings_page": case "sleep_label": case "spot_batch_key": case "spot_cur_keys":
+                case "spot_prev_keys": case "theme": case "tmdb_key": case "tmdb_lang":
+                case "tmdb_region": case "upd_apk_sha": case "upd_apk_url": case "upd_latest":
+                case "wall_mode": case "watchlist_v1": case "wx_cc": case "wx_city": case "wx_fail": return "s";
+                case "cw_seen_v1": case "guide_fav": return "ss";
+            }
+            if (key.startsWith("hide_") || key.startsWith("pin_") || key.startsWith("svc_hide_") || key.startsWith("svc_pin_")) return "b";
+            if (key.startsWith("cat_") || key.startsWith("guide_cat_") || key.startsWith("guide_lang_")) return "s";
+            if (key.startsWith("last_")) return "l";
+            if (key.startsWith("count_")) return "i";
             if (U.P_PROFILES.equals(key) || U.P_PROFILE_ACTIVE.equals(key)) return "s";
+            // shared settings new in 1.5.0: a TV that never set them has no value to compare a backup's with
+            if (Addons.P_LIST.equals(key) || IconPacks.P_PACK.equals(key)) return "s";
+            if (U.P_LIVE_HOME.equals(key)) return "b";
             for (String k : Profiles.PERSONAL_STRINGS) if (k.equals(key)) return "s";
             for (String k : Profiles.PERSONAL_BOOLEANS) if (k.equals(key)) return "b";
             for (String k : Profiles.PERSONAL_INTS) if (k.equals(key)) return "i";
@@ -330,6 +383,9 @@ final class Backup {
         // Apply restored active profile's personal store into "home" and bump revision counters.
         hed.putInt(U.P_PROFILE_REV, ((prevAll.get(U.P_PROFILE_REV) instanceof Integer) ? (Integer) prevAll.get(U.P_PROFILE_REV) : 0) + 1);
         hed.putInt(U.P_ICON_REV, ((prevAll.get(U.P_ICON_REV) instanceof Integer) ? (Integer) prevAll.get(U.P_ICON_REV) : 0) + 1);
+        // The add-on list may be another one now: its counter (never in a backup) goes up too, so a TV guide left
+        // open on a removed add-on's channels lets them go.
+        hed.putInt(Addons.P_REV, Policy.nextRevision(prevAll.get(Addons.P_REV)));
         hed.commit();
 
         // The restored active profile's own store wins for its personal keys, as on a profile switch: a key its
@@ -371,6 +427,7 @@ final class Backup {
     private static void applyTypedObject(JSONObject src, SharedPreferences.Editor ed) {
         for (Iterator<String> it = src.keys(); it.hasNext(); ) {
             String k = it.next();
+            if (!Policy.shouldRestoreKey(k)) continue;
             JSONObject box = src.optJSONObject(k);
             if (box == null) continue;
             String t = box.optString("t", "");
