@@ -55,6 +55,11 @@ final class Nuvio {
 
         String cardArt() { return !TextUtils.isEmpty(thumb) ? thumb : poster; }
 
+        /** The picture a poster tile in Details shows: the tall poster, else the card's (plain Java, for host checks). */
+        String tileArt() { return filled(posterTall) ? posterTall : filled(thumb) ? thumb : poster; }
+
+        private static boolean filled(String s) { return s != null && !s.isEmpty(); }
+
         String key() { return pkg + "|" + title + "|" + episode; }
 
         String meta() {

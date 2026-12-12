@@ -6,7 +6,7 @@ import android.content.Intent;
 import android.util.Log;
 import android.widget.Toast;
 
-/** Fires the sleep timer's one-minute notice and then puts the Shield to sleep. */
+/** Fires the sleep timer's one-minute notice and then puts the device (and with it the TV) to sleep. */
 public final class SleepReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context context, Intent intent) {
         final Context c = context.getApplicationContext();
@@ -14,7 +14,7 @@ public final class SleepReceiver extends BroadcastReceiver {
         long at = Sleep.at(c);
         if (at == 0) return; // timer was cancelled
         if (Sleep.WARN.equals(action)) {
-            Toast.makeText(c, "The Shield goes to sleep in 1 minute", Toast.LENGTH_LONG).show();
+            Toast.makeText(c, "Sleep timer: going to sleep in 1 minute", Toast.LENGTH_LONG).show();
             return;
         }
         if (!Sleep.NOW.equals(action)) return;

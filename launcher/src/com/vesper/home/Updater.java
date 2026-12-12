@@ -42,6 +42,12 @@ final class Updater {
     private static final String K_APK_URL = "upd_apk_url";
     private static final String K_APK_SHA = "upd_apk_sha";
     private static final String K_CHECKED_AT = "upd_checked_at";
+    /**
+     * The newest version Home has offered (1.6.0): each version is offered once per TV. Kept in a file of this TV's own
+     * ({@link #OFFERS}): not in a backup, and a restore can't bring an offer back or hold one off (Codex, RC4).
+     * Before RC5 it was in Home's settings, which a backup replaces.
+     */
+    static final String K_OFFERED = "upd_offered", OFFERS = "updates";
 
     private static volatile boolean checking;
     private static volatile boolean downloading;
@@ -66,22 +72,32 @@ final class Updater {
 
         private Meta() {}
 
-        /** Extracts a dotted version like "1.3.3" from GitHub's release JSON (top-level "name" or "tag_name"). */
+        /**
+         * A release title that is a version and nothing else: "Vesper Home v1.5.1", "v1.6.0" or "1.6.0". Anything
+         * more (a test build's "-beta.1", a date, a sentence) isn't taken for a version (Codex, RC4). The whole title
+         * has to match ({@link Matcher#matches()}).
+         */
+        static final Pattern TITLE = Pattern.compile("(?:Vesper Home )?v?(\\d{1,3}\\.\\d{1,3}\\.\\d{1,3})");
+
+        /** The version in GitHub's release JSON: its top-level "name" (the title), else "tag_name"; "" when neither is one. */
         static String parseVersion(String json) {
             if (json == null || json.isEmpty()) return "";
-            Pattern verPat = Pattern.compile("(\\d+\\.\\d+(?:\\.\\d+)?)");
             for (String field : new String[] {"name", "tag_name"}) {
                 String val = topLevelString(json, field);
                 if (val != null) {
-                    Matcher m = verPat.matcher(val);
-                    if (m.find()) return m.group(1);
+                    Matcher m = TITLE.matcher(val.trim());
+                    if (m.matches()) return m.group(1);
                 }
             }
             return "";
         }
 
-        /** Parses version and the VesperHome.apk asset (URL, size, sha256 digest) from GitHub release JSON. */
+        /**
+         * Parses version and the VesperHome.apk asset (URL, size, sha256 digest) from GitHub release JSON. A draft or
+         * a pre-release is never one to install (null), nor is a release without a plain version for a title.
+         */
         static Release parseRelease(String json) {
+            if ("true".equals(trimmed(topLevelRaw(json, "prerelease"))) || "true".equals(trimmed(topLevelRaw(json, "draft")))) return null;
             String ver = parseVersion(json);
             if (ver.isEmpty()) return null;
             String apkUrl = DEFAULT_APK_URL;
@@ -106,6 +122,10 @@ final class Updater {
                 }
             }
             return new Release(ver, apkUrl, sha, size);
+        }
+
+        private static String trimmed(String raw) {
+            return raw == null ? null : raw.trim();
         }
 
         /** Returns the decoded value of a top-level string field in a JSON object, or null. */
@@ -262,6 +282,58 @@ final class Updater {
             return current.indexOf('-') >= 0 && latest.indexOf('-') < 0;
         }
 
+        /**
+         * Whether Home offers {@code latest} now (1.6.0): update checks are on, it's newer than this version, and newer
+         * than the newest this TV was offered ({@code offered}, "" = none). Each version is offered once, and a
+         * release taken back (latest goes down) isn't offered again.
+         */
+        static boolean offerDue(boolean checksOn, String current, String latest, String offered) {
+            return checksOn && isNewerVersion(current, latest)
+                    && (offered == null || offered.isEmpty() || isNewerVersion(offered, latest));
+        }
+
+        /** The newer of two versions ("" counts as none). */
+        static String highest(String a, String b) {
+            if (a == null || a.isEmpty()) return b == null ? "" : b;
+            if (b == null || b.isEmpty()) return a;
+            return isNewerVersion(a, b) ? b : a;
+        }
+
+        /**
+         * How long the update notice still waits (0: it may show), {@code sinceKey} ms after the last button: it
+         * waits for a remote that has been still for {@code quiet} ms, so an OK meant for a card isn't Install now.
+         */
+        static long offerWait(long sinceKey, long quiet) {
+            return sinceKey >= 0 && sinceKey >= quiet ? 0 : quiet - Math.max(0, sinceKey) + 100;
+        }
+
+        /**
+         * Why Install now downloads nothing (null: it may go on), with GitHub's version just read: this Vesper's own
+         * version can't be read (then it can't tell what's newer: try again), or what GitHub has isn't newer.
+         */
+        static String downloadBlock(String current, String latest) {
+            if (current == null || current.isEmpty()) return upToDate(current);
+            if (latest == null || latest.isEmpty()) return "GitHub has no version to install right now. Try again later";
+            if (!isNewerVersion(current, latest)) return upToDate(current);
+            return null;
+        }
+
+        /**
+         * What a check that found nothing newer says: the version this Vesper is on, or that it couldn't be read (then
+         * nothing newer can be told either: try again). Never a made-up version (Codex, RC5: Settings said "v1.0").
+         */
+        static String upToDate(String current) {
+            if (current == null || current.isEmpty()) return "Couldn't read this Vesper's version. Try again in a moment";
+            return "You're on the latest version (v" + current + ")";
+        }
+
+        /** Only a plain version ("1.6.0") is kept as GitHub's latest; anything else (a hand-edited or older value) is none. */
+        static String plainVersion(String v) {
+            return v != null && PLAIN.matcher(v).matches() ? v : "";
+        }
+
+        private static final Pattern PLAIN = Pattern.compile("\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}");
+
         /** "1.4.0-beta.2" -> "1.4.0" */
         private static String coreVersion(String v) {
             int dash = v.indexOf('-');
@@ -333,12 +405,70 @@ final class Updater {
     }
 
     static String latestRelease(Context c) {
-        return U.prefs(c).getString(K_LATEST, "");
+        return Meta.plainVersion(U.prefs(c).getString(K_LATEST, ""));
+    }
+
+    /**
+     * GitHub answered, but not with a release to install (a pre-release, a draft, or a title without a plain version):
+     * what was found before goes, so Home doesn't offer what the download would then refuse. The day's check counts.
+     */
+    private static void forgetRelease(Context app) {
+        U.prefs(app).edit().remove(K_LATEST).remove(K_APK_URL).remove(K_APK_SHA)
+                .putLong(K_CHECKED_AT, System.currentTimeMillis()).apply();
     }
 
     static boolean hasUpdate(Context c) {
         if (!U.prefs(c).getBoolean(U.P_AUTO_UPD_CHECK, true) && TextUtils.isEmpty(latestRelease(c))) return false;
         return Meta.isNewerVersion(currentVersion(c), latestRelease(c));
+    }
+
+    /**
+     * adb only (ConfigReceiver, behind the DUMP permission), to see Home's update notice before a newer release
+     * exists: "9.9.9" acts as if that version had been found (and not offered yet), "clear" forgets what the last
+     * check found, so the next check asks GitHub again.
+     */
+    static void fromAdb(Context c, String value) {
+        String v = value == null ? "" : value.trim();
+        SharedPreferences.Editor e = U.prefs(c).edit();
+        if ("clear".equals(v)) e.remove(K_LATEST).remove(K_CHECKED_AT);
+        else if (v.matches("\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}")) e.putString(K_LATEST, v);
+        else return;
+        offers(c).edit().remove(K_OFFERED).apply(); // offered again
+        e.apply();
+    }
+
+    private static SharedPreferences offers(Context c) {
+        return c.getSharedPreferences(OFFERS, Context.MODE_PRIVATE);
+    }
+
+    static String offered(Context c) {
+        return offers(c).getString(K_OFFERED, "");
+    }
+
+    /** Home has shown the notice for {@code version}: the newest one offered is kept. */
+    static void markOffered(Context c, String version) {
+        offers(c).edit().putString(K_OFFERED, Meta.highest(offered(c), version)).apply();
+    }
+
+    /**
+     * Home's Install now hands Settings this one-use ticket (1.6.0 RC5, Codex's review of RC4): other apps can open
+     * Vesper's Settings, and without it they could have it start a download. 0 is never a ticket.
+     */
+    private static long installTicket;
+
+    static synchronized long issueInstallTicket() {
+        long t = 0;
+        java.security.SecureRandom r = new java.security.SecureRandom();
+        while (t == 0) t = r.nextLong();
+        installTicket = t;
+        return t;
+    }
+
+    /** True once for the ticket Home gave out last; then it's used up. */
+    static synchronized boolean takeInstallTicket(long ticket) {
+        if (ticket == 0 || ticket != installTicket) return false;
+        installTicket = 0;
+        return true;
     }
 
     static boolean isChecking() { return checking; }
@@ -358,10 +488,14 @@ final class Updater {
         checking = true;
         U.IO.execute(() -> {
             Meta.Release rel = null;
+            boolean got = false;
             try {
-                rel = Meta.parseRelease(Http.get(RELEASE_API));
+                String body = Http.get(RELEASE_API); // only a 200 from GitHub gets here
+                got = true;
+                rel = Meta.parseRelease(body);
             } catch (Throwable ignored) {}
             final Meta.Release found = rel;
+            final boolean answered = got;
             U.MAIN.post(() -> {
                 checking = false;
                 SharedPreferences prefs = U.prefs(app);
@@ -372,6 +506,8 @@ final class Updater {
                             .putString(K_APK_SHA, found.sha256)
                             .putLong(K_CHECKED_AT, System.currentTimeMillis())
                             .apply();
+                } else if (answered) {
+                    forgetRelease(app); // GitHub has nothing to install now: no offer of what it had before (Codex, RC5)
                 } else if (!manual) {
                     prefs.edit().putLong(K_CHECKED_AT, System.currentTimeMillis()).apply();
                 }
@@ -403,9 +539,15 @@ final class Updater {
                 // "latest" tag never fails integrity verification against an older cached checksum.
                 String dlUrl = cachedUrl;
                 String expectedSha = cachedSha;
+                String block = null;
                 try {
                     Meta.Release fresh = Meta.parseRelease(Http.get(RELEASE_API));
-                    if (fresh != null && !fresh.version.isEmpty() && Meta.isAllowedDownloadUrl(fresh.apkUrl)) {
+                    // GitHub answered, but not with a release to install (a pre-release, or no plain version)
+                    if (fresh == null) {
+                        block = Meta.downloadBlock(currentVersion(app), "");
+                        forgetRelease(app); // and Home doesn't offer it again
+                    }
+                    else if (Meta.isAllowedDownloadUrl(fresh.apkUrl)) {
                         dlUrl = fresh.apkUrl;
                         expectedSha = fresh.sha256;
                         U.prefs(app).edit()
@@ -414,8 +556,12 @@ final class Updater {
                                 .putString(K_APK_SHA, fresh.sha256)
                                 .putLong(K_CHECKED_AT, System.currentTimeMillis())
                                 .apply();
+                        block = Meta.downloadBlock(currentVersion(app), fresh.version);
                     }
-                } catch (Throwable ignored) {}
+                } catch (Throwable ignored) {} // no answer from GitHub: the release found earlier, checked as before
+                // 1.6.0: what GitHub has now isn't newer (a release taken back, or a test value), or this Vesper's own
+                // version couldn't be read (RC5): nothing to install
+                if (block != null) throw new IOException(block);
                 if (!Meta.isAllowedDownloadUrl(dlUrl)) {
                     throw new IOException("Unexpected download link — use Downloader code 4975548");
                 }

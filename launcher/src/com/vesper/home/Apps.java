@@ -13,7 +13,9 @@ import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.widget.Toast;
 
 import java.io.ByteArrayOutputStream;
@@ -126,6 +128,7 @@ final class Apps {
             if (a.banner == null) {
                 try { a.banner = pm.getApplicationBanner(pkg); } catch (Throwable ignored) {}
             }
+            if (plainBanner(a.banner)) a.banner = null; // its name and icon instead of a blank tile
             try { a.icon = ri.loadIcon(pm); } catch (Throwable ignored) {}
         }
         a.category = prefs.getString("cat_" + pkg, null);
@@ -507,6 +510,14 @@ final class Apps {
         bm.compress(Bitmap.CompressFormat.PNG, 90, out);
         bm.recycle();
         return out.toByteArray();
+    }
+
+    /**
+     * A banner that's only a colour or a gradient has no name or picture in it, so its tile would be blank. Seen on a
+     * Fire TV: Amazon's troubleshooting stub ships a {@code <shape><gradient>} as its banner (12 Dec).
+     */
+    static boolean plainBanner(Drawable d) {
+        return d instanceof ColorDrawable || d instanceof GradientDrawable;
     }
 
     static int dominant(Drawable d) {

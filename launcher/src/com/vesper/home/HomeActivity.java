@@ -83,6 +83,11 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     private String wpShownId;
     private long wpShownAt;
     private boolean wpActive;
+    /**
+     * A wallpaper is asked for and not up yet. Leaving wallpapers then must bring the film back too: the film in focus
+     * wasn't asked for while wallpapers were on (1.6.0-beta.7: Codex's review of beta.6).
+     */
+    private boolean wpAsked;
     private int wpToken;
     private final java.util.Random wpRandom = new java.util.Random();
 
@@ -95,6 +100,15 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     // hero
     private LinearLayout hero;
     private View heroScrim, shelvesScrim;
+    /** 1.6.0: the one focus ring of the content shelves (see Glide), and Reduced motion for this profile. */
+    private FocusRing focusRing;
+    private boolean reducedMotion;
+    /** When the last D-pad key went down, and its repeat count: a run of presses doesn't glide. */
+    private long lastDpadAt;
+    /** 1.6.0: a soft scrim behind the top bar, only over a bright top band (see Tone). */
+    private View topScrim;
+    /** How much extra shade the backdrop on screen needs behind the hero's text and the top bar. */
+    private Tone.Levels tone = Tone.NONE;
     private TextView heroLabel, heroTitle, heroLine, heroRemaining;
     private ImageView heroLogo;
     private LinearLayout heroProgRow;
@@ -228,6 +242,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     // state
     private boolean ambient, started, swallowUp, receiversOn, hasStartedOnce;
     private long lastInput = System.currentTimeMillis();
+    /** The last button (or Home coming to the front), on the clock that never jumps: the update notice waits on it. */
+    private long lastKeyAt = SystemClock.elapsedRealtime();
     private long trendAt, trendBatch = -1, trendFailAt;
     private int trendRefreshMin = -1;
     private boolean trendInFlight, trendReloadQueued;
@@ -271,12 +287,33 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         return true;
     }
 
+    /** A sheet or card is over Home: profiles, What's new, a menu, Details or search. They sit outside {@code ui}. */
+    private boolean sheetOpen() {
+        return introUp()
+                || (profileOverlay != null && profileOverlay.isOpen())
+                || (whatsNew != null && whatsNew.isOpen())
+                || (glassMenu != null && glassMenu.isOpen())
+                || (detailsSheet != null && detailsSheet.isOpen())
+                || (searchSheet != null && searchSheet.isOpen());
+    }
+
+    /**
+     * Whether the art frame starts now: switched on, idle long enough, and only while Home itself is in front. Behind
+     * Settings (a glass panel, so Home is still started) it would come up around the panel, and Settings' keys don't
+     * count as input here (1.6.0-beta.5). Nor while a sheet is open ({@code reading}, 1.6.0-beta.7).
+     */
+    static boolean ambientDue(boolean ambient, boolean reading, boolean resumed, boolean settingsOver, int mins, long idleMs) {
+        return !ambient && !reading && resumed && !settingsOver && mins > 0 && idleMs > mins * 60000L;
+    }
+
     private final Runnable idleTick = new Runnable() {
         @Override public void run() {
             if (!started) return;
             int mins = prefs.getInt(U.P_AMBIENT_MIN, 0);
-            boolean reading = whatsNew != null && whatsNew.isOpen(); // the card waits for Continue
-            if (!ambient && !reading && mins > 0 && System.currentTimeMillis() - lastInput > mins * 60000L) enterAmbient();
+            // a sheet over Home waits for you: the art frame would come up around it (1.6.0-beta.7: Codex's review
+            // of beta.6), and What's new waits for Continue
+            boolean reading = sheetOpen();
+            if (ambientDue(ambient, reading, resumed, settingsOver, mins, System.currentTimeMillis() - lastInput)) enterAmbient();
             if (weatherDue()) loadWeather();
             if (!ambient && needsTrendBatch()) loadTrending();
             if (!ambient && prefs.getBoolean(U.P_FY_ON, true) && fyDayIndex >= 0 && ForYou.currentDayIndex() != fyDayIndex) loadForYou();
@@ -288,7 +325,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     };
 
     private final Runnable resumeWall = () -> {
-        if (started && !ambient) {
+        if (started && !ambient && !introUp()) {
             if (wall != null) wall.resume();
             updateAtmospherePause();
         }
@@ -330,9 +367,32 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         return true;
     }
 
+    /** Set when this copy stepped aside for the plain screen in onCreate: nothing of Home was set up. */
+    private boolean heldBack;
+
+    /**
+     * Home stopped again and again in this version ({@link CrashGuard}): show the plain screen instead and close,
+     * before anything of Home is set up. The plain screen that's already there is reused, so pressing Home again
+     * doesn't stack them.
+     */
+    private boolean heldBack() {
+        if (!CrashGuard.holds(this)) return false;
+        try {
+            startActivity(new Intent(this, SafeActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NO_ANIMATION));
+        } catch (Throwable t) {
+            return false; // no plain screen: a Home that may stop is still better than an empty screen
+        }
+        heldBack = true;
+        finish();
+        return true;
+    }
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         if (strayCopy()) return;
+        if (heldBack()) return;
+        CrashGuard.homeUp(this, true);
         U.init(this);
         Screens.setOnNoneShown(noneShown);
         V.init(this);
@@ -355,6 +415,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             // (killed in the background, an update, an adb install) and shouldn't ask who's watching.
             long now = SystemClock.elapsedRealtime();
             if (Profiles.Wake.isBootStart(now)) wakeAt = Math.max(1L, now);
+            if (IntroSky.bootStart(now)) introAt = Math.max(1L, now); // the welcome: only right after the box started
         }
         try {
             registerReceiver(screenOnRx, new IntentFilter(Intent.ACTION_SCREEN_ON));
@@ -383,7 +444,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         super.onStart();
         started = true;
         U.MAIN.removeCallbacks(awayCheck);
-        lastInput = System.currentTimeMillis();
+        noteInput();
         U.MAIN.removeCallbacks(staggerNuvio);
         U.MAIN.removeCallbacks(staggerTrend);
         U.MAIN.removeCallbacks(staggerLiveWeather);
@@ -413,8 +474,9 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     @Override protected void onResume() {
         super.onResume();
+        CrashGuard.homeUp(this, true);
         HomeButtonService.noteHomeInFront(this, true);
-        lastInput = System.currentTimeMillis();
+        noteInput();
         updateAtmospherePause();
         if (hasStartedOnce && nuvioAt > 0 && System.currentTimeMillis() - nuvioAt > 45000) {
             U.MAIN.removeCallbacks(staggerNuvio);
@@ -431,9 +493,14 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             U.MAIN.postDelayed(staggerLiveWeather, 600);
         }
         refreshUpdateBadge();
-        Updater.check(this, false, (ok, hasNew, ver) -> { if (!isDestroyed()) refreshUpdateBadge(); });
+        Updater.check(this, false, (ok, hasNew, ver) -> {
+            if (isDestroyed()) return;
+            refreshUpdateBadge();
+            if (hasNew) offerUpdateSoon(1500);
+        });
         U.MAIN.removeCallbacks(whatsNewCheck);
         U.MAIN.postDelayed(whatsNewCheck, 1200); // after the first frames (and a profile picker that asks on a start)
+        offerUpdateSoon(2500); // a version found earlier, not offered yet: after What's new had its turn
         if (shownProfileRev != Profiles.revision(this) || shownRestoreGen != Backup.restoreGeneration()) {
             // Switched in Settings (or restored from the phone) while Home was away: Settings already said so.
             handleProfileChange(false);
@@ -441,13 +508,58 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             refreshProfileChip();
         }
         resumed = true;
+        if (settingsOver) { // back from Settings: Home's own things return
+            settingsOver = false;
+            U.MAIN.removeCallbacks(settingsDidntOpen);
+            if (ambient) exitAmbient(true); // came up anyway (it can't any more): coming back is input
+            else fadeUi(true);
+        }
         if (wakeAt != 0) U.MAIN.post(wakePicker);
+    }
+
+    /**
+     * Settings floats over Home as a glass panel. While it's open, Home's own clock, buttons, spotlight text and
+     * shelves step back, so only the backdrop and atmosphere show around the panel, not a second, sharper copy of Home
+     * peeking out at its edges (1.6.0-beta.4). They come back when Home is in front again.
+     */
+    private boolean settingsOver;
+    /** Settings didn't open after all (Home was never left): Home's things come back. */
+    private final Runnable settingsDidntOpen = this::settingsDidntOpen;
+
+    private void settingsDidntOpen() {
+        if (!resumed || !settingsOver) return;
+        settingsOver = false;
+        if (!ambient) fadeUi(true);
+    }
+
+    private void openSettings(Intent i) {
+        settingsOver = true;
+        fadeUi(false);
+        U.MAIN.removeCallbacks(settingsDidntOpen);
+        try {
+            startActivity(i);
+        } catch (Throwable t) {
+            settingsOver = false;
+            fadeUi(true);
+            return;
+        }
+        U.MAIN.postDelayed(settingsDidntOpen, 1500);
+    }
+
+    /** Home's own layer (clock, buttons, spotlight text, dock, shelves) in or out; the backdrop stays. */
+    private void fadeUi(boolean in) {
+        if (ui == null) return;
+        ui.animate().cancel();
+        if (reducedMotion) { ui.setAlpha(in ? 1f : 0f); return; }
+        ui.animate().alpha(in ? 1f : 0f).setDuration(in ? 260 : 180).withLayer().start();
     }
 
     @Override protected void onPause() {
         super.onPause();
+        CrashGuard.homeUp(this, false); // from here on only a fault in Home's own code counts as Home's
         resumed = false;
         U.MAIN.removeCallbacks(wakePicker);
+        U.MAIN.removeCallbacks(updateOffer);
         HomeButtonService.noteHomeInFront(this, false);
         stopLivePreview();
         stopDockMove(); // leaving Home ends moving an app
@@ -456,6 +568,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     @Override protected void onStop() {
         super.onStop();
+        CrashGuard.homeUp(this, false); // a newer copy of Home already up stays up
         started = false;
         if (wall != null) wall.pause();
         if (atmosphere != null) atmosphere.setPaused(true, false);
@@ -470,6 +583,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         Glass.stop();
         unregisterReceivers();
         if (ambient) exitAmbient(false);
+        dropIntro(); // the TV went to sleep (or another app came up) with the welcome still up
     }
 
     @Override public void onTrimMemory(int level) {
@@ -502,10 +616,12 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         pictureGen++;
         if (wall != null) wall.release();
         wpActive = false;
+        wpAsked = false;
         wpToken++; // a wallpaper still loading isn't put up behind the film
         liveWallBitmap = null; // drawn again when Live TV has focus
         for (ImageView iv : cardArt.keySet()) iv.setImageDrawable(null);
         if (heroLogo != null) heroLogo.setImageDrawable(null); // the title's logo: heroLogoUrl brings it back
+        Img.cancel(this); // pictures still on their way: restorePictures asks again
         Img.clear();
         android.util.Log.i("VesperHome", "Out of sight: pictures handed back");
         // Their memory goes back at the next garbage collection, which a Home sitting idle behind a film may not
@@ -542,7 +658,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             // the title's logo (also one that arrived while Home was away)
             final int token = heroToken, w = heroLogoW;
             final String url = heroLogoUrl;
-            Img.load(this, url, w, bm -> {
+            Img.load(this, url, w, Img.Lane.HERO, this, null, bm -> {
                 if (token != heroToken || !url.equals(heroLogoUrl) || heroLogo.getDrawable() != null || picturesAway()) return;
                 if (bm != null) {
                     showHeroLogo(url, w, bm);
@@ -559,7 +675,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             showLiveBackdrop();
         } else if (lastArt != null) {
             final int token = heroToken;
-            Img.load(this, lastArt, WALL_W, bm -> {
+            Img.load(this, lastArt, WALL_W, Img.Lane.HERO, this, null, bm -> {
                 if (token == heroToken && bm != null && wall != null && !wall.hasImage() && !picturesAway()) wall.show(bm);
             });
         }
@@ -567,9 +683,13 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     @Override protected void onDestroy() {
         super.onDestroy();
+        CrashGuard.homeUp(this, false); // a copy that's gone is never left marked (the guard keeps no closed Home)
+        if (heldBack) return; // nothing was set up, and nothing of Home may run while it's held back
         Screens.clearOnNoneShown(noneShown);
+        Img.cancel(this);
         U.MAIN.removeCallbacks(awayCheck);
         U.MAIN.removeCallbacks(wakePicker);
+        dropIntro();
         if (screenOnReg) {
             screenOnReg = false;
             try { unregisterReceiver(screenOnRx); } catch (Throwable ignored) {}
@@ -582,6 +702,9 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         boolean wakeAsk = intent != null && intent.getBooleanExtra(EXTRA_WAKE_PICKER, false);
+        // Home pressed on the welcome lifts it (the remote's Home never reaches its window). Not the helper's wake
+        // intent: that's the same TV start, and the welcome asks who's watching when it lifts.
+        if (!wakeAsk && introUp()) intro.skip();
         applyIntentExtras(intent);
         // Home pressed while "Who's watching?" is open closes it (keeps the profile), like the other sheets.
         // Not on the wake intent itself: that's the one asking.
@@ -620,7 +743,9 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
-        lastInput = System.currentTimeMillis();
+        noteInput();
+        // The button that skipped the welcome, still held after it has gone: its repeats and release aren't Home's
+        if (introKeys.swallow(e.getAction(), e.getKeyCode(), e.getDeviceId(), e.getDownTime())) return true;
         if (e.getAction() == KeyEvent.ACTION_DOWN) { firstKeyDone = true; inputVersion++; }
         if (atmosphere != null && e.getAction() == KeyEvent.ACTION_DOWN) {
             int k = e.getKeyCode();
@@ -637,6 +762,11 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             return true;
         }
         if (U.isNetflixButton(e)) return true; // see U.isNetflixButton
+        if (e.getAction() == KeyEvent.ACTION_DOWN && isDpad(e.getKeyCode())) {
+            long now = android.os.SystemClock.uptimeMillis();
+            lastDpadRun = Glide.repeating(e.getRepeatCount(), lastDpadAt == 0 ? -1 : now - lastDpadAt);
+            lastDpadAt = now;
+        }
         if (swallowUp && e.getAction() == KeyEvent.ACTION_UP) { swallowUp = false; return true; }
         if (e.getAction() == KeyEvent.ACTION_DOWN) {
             if (wall != null) wall.pause();
@@ -644,13 +774,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             U.MAIN.postDelayed(resumeWall, 1500);
         }
         if (e.getAction() == KeyEvent.ACTION_DOWN) {
-            if ((profileOverlay != null && profileOverlay.isOpen())
-                    || (whatsNew != null && whatsNew.isOpen())
-                    || (glassMenu != null && glassMenu.isOpen())
-                    || (detailsSheet != null && detailsSheet.isOpen())
-                    || (searchSheet != null && searchSheet.isOpen())) {
-                return super.dispatchKeyEvent(e);
-            }
+            if (sheetOpen()) return super.dispatchKeyEvent(e);
             int code = e.getKeyCode();
             View f = getCurrentFocus();
             if (movingPkg != null && dockMoveKey(code, f)) return true;
@@ -724,8 +848,57 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
                     return true;
                 }
             }
+            if ((code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) && isShelfCard(f)
+                    && moveByColumn(f, code == KeyEvent.KEYCODE_DPAD_DOWN)) {
+                return true;
+            }
         }
         return super.dispatchKeyEvent(e);
+    }
+
+    private static boolean isDpad(int k) {
+        return k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN
+                || k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT;
+    }
+
+    /**
+     * Up or Down from a shelf card: to the row above or below on screen, onto the card under this one (by where its
+     * middle is), not wherever Android's search lands after a row has scrolled. False when there's no such row
+     * (the usual routes, to the spotlight or the dock, take over).
+     */
+    private boolean moveByColumn(View f, boolean down) {
+        List<LinearLayout> rows = new ArrayList<>();
+        for (LinearLayout r : new LinearLayout[] {cwRow, wlRow, svcRow, appsRow}) {
+            if (r != null && r.getChildCount() > 0 && r.isShown()) rows.add(r);
+        }
+        int current = rows.indexOf((LinearLayout) f.getParent());
+        if (current < 0) return false;
+        int[] tops = new int[rows.size()];
+        for (int i = 0; i < rows.size(); i++) {
+            rows.get(i).getLocationInWindow(locA);
+            tops[i] = locA[1];
+        }
+        int next = Glide.nextRow(tops, current, down);
+        if (next < 0) return false;
+        LinearLayout row = rows.get(next);
+        List<View> cards = new ArrayList<>();
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View c = row.getChildAt(i);
+            if (c.isFocusable() && c.getVisibility() == View.VISIBLE) cards.add(c);
+        }
+        if (cards.isEmpty()) return false;
+        int[] lefts = new int[cards.size()], rights = new int[cards.size()];
+        for (int i = 0; i < cards.size(); i++) {
+            View c = cards.get(i);
+            c.getLocationInWindow(locA);
+            // where the card sits, without its own zoom
+            lefts[i] = Math.round(locA[0] + (c.getScaleX() - 1f) * c.getPivotX());
+            rights[i] = lefts[i] + c.getWidth();
+        }
+        f.getLocationInWindow(locB);
+        int centre = Math.round(locB[0] + f.getWidth() * f.getScaleX() / 2f);
+        int pick = Glide.column(lefts, rights, centre);
+        return pick >= 0 && cards.get(pick).requestFocus();
     }
 
     @Override public void onSharedPreferenceChanged(SharedPreferences p, String key) {
@@ -838,7 +1011,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             if (wlRow != null) V.unclip(wlRow);
             loadForYou();
         } else if (U.P_DOCK_ORDER.equals(key)) {
-            fillApps();
+            if (cinemaDock) fillApps(); // the dock keeps its own focus
+            else refillKeepingFocus(appsRow, this::fillApps);
         } else if (Wallpapers.P_MODE.equals(key) || Wallpapers.P_REV.equals(key)) {
             wallpapersChanged();
         } else if (Addons.P_SHELF.equals(key) || Addons.P_REV.equals(key)) {
@@ -851,8 +1025,12 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         } else if (key.startsWith("cat_") || key.startsWith("hide_")) {
             loadApps();
         } else if (key.startsWith("svc_hide_") || key.startsWith("svc_pin_")) {
-            fillServices();
-            V.unclip(svcRow);
+            refillKeepingFocus(svcRow, () -> {
+                fillServices();
+                V.unclip(svcRow);
+            });
+        } else if (U.P_REDUCED_MOTION.equals(key)) {
+            applyReducedMotion();
         }
     }
 
@@ -867,7 +1045,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         }
         if (i.getBooleanExtra(EXTRA_WAKE_PICKER, false)) {
             i.removeExtra(EXTRA_WAKE_PICKER);
-            wakeAt = Math.max(1L, SystemClock.elapsedRealtime()); // shown from onResume, which follows
+            wakeAt = introAt = Math.max(1L, SystemClock.elapsedRealtime()); // shown from onResume, which follows
         }
     }
 
@@ -905,7 +1083,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         EDGE = V.edge(this);
         stopLivePreview();
         final boolean keep = restyle && !ambient && wall != null && wall.hasImage()
-                && shade != null && heroScrim != null && atmosphere != null;
+                && shade != null && heroScrim != null && topScrim != null && atmosphere != null;
         final HeroState replay = keep ? lastHero : null;
         // Settings is opened from the gear: after a restyle, focus goes back to the same top-bar button
         // (not to More info, which would start the spotlight turning behind the Settings panel).
@@ -918,13 +1096,14 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         if (keep) {
             for (int i = root.getChildCount() - 1; i >= 0; i--) {
                 View c = root.getChildAt(i);
-                if (c != wall && c != shade && c != heroScrim && c != atmosphere) root.removeViewAt(i);
+                if (c != wall && c != shade && c != heroScrim && c != topScrim && c != atmosphere) root.removeViewAt(i);
             }
         } else {
             root.removeAllViews();
             root.setBackgroundColor(V.BG);
             wall = null;
             shadeLevel = 1f;
+            tone = Tone.NONE;
         }
         heroKey = null;
         displayedHeroKey = null;
@@ -949,6 +1128,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         livePlaying = false;
         evening = eveningNow();
         wall.setTone(evening ? 1f : 0f);
+        reducedMotion = prefs.getBoolean(U.P_REDUCED_MOTION, false);
+        wall.setDriftOff(reducedMotion);
 
         if (!keep) {
             shade = new Shade(this);
@@ -956,11 +1137,20 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             shade.set(V.BG, null);
 
             // Localized soft scrim behind hero text when brighter service backdrops are active
-            heroScrim = new View(this);
-            heroScrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.BL_TR,
-                    new int[] {0xB80A0C10, 0x550A0C10, 0x000A0C10}));
+            // (baked with soft top and right edges: a plain gradient box drew straight lines across bright art)
+            ImageView scrim = new ImageView(this);
+            scrim.setScaleType(ImageView.ScaleType.FIT_XY);
+            scrim.setImageBitmap(Bitmap.createBitmap(Tone.scrimPixels(Tone.SCRIM_PX_W, Tone.SCRIM_PX_H, 0x0A0C10),
+                    Tone.SCRIM_PX_W, Tone.SCRIM_PX_H, Bitmap.Config.ARGB_8888));
+            heroScrim = scrim;
             heroScrim.setAlpha(0f);
-            root.addView(heroScrim, U.flp(V.dp(660), V.dp(340), Gravity.BOTTOM | Gravity.START));
+            root.addView(heroScrim, U.flp(V.dp(Tone.SCRIM_W_DP), V.dp(Tone.SCRIM_H_DP), Gravity.BOTTOM | Gravity.START));
+            // ... and behind the clock and buttons when the top of the picture is bright (snow, a white sky)
+            topScrim = new View(this);
+            topScrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[] {0x8C0A0C10, 0x400A0C10, 0x000A0C10}));
+            topScrim.setAlpha(0f);
+            root.addView(topScrim, U.flp(U.MATCH, V.dp(130), Gravity.TOP));
 
             // 30fps Canvas ambient weather & seasonal Atmosphere layer (behind UI pills & text)
             atmosphere = new AtmosphereView(this);
@@ -969,6 +1159,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         }
 
         ui = new FrameLayout(this);
+        if (settingsOver) ui.setAlpha(0f); // rebuilt behind Settings (a theme or layout change): stays out of its way
         root.addView(ui, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
         // Clear over the top half, then darkening under the hero and shelves so their text stays readable.
         shelvesScrim = new View(this);
@@ -986,6 +1177,9 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         col.setClipChildren(false);
         col.setClipToPadding(false);
         ui.addView(col, U.flp(U.MATCH, U.WRAP, Gravity.BOTTOM, 0, 0, 0, 0));
+        // over the shelves: one ring that follows focus from card to card (1.6.0)
+        focusRing = new FocusRing(this);
+        ui.addView(focusRing, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
         col.setPadding(0, 0, 0, V.dp(22 + (EDGE - 48) / 2));
         cinemaDock = prefs.getBoolean(U.P_CINEMA_DOCK, true);
         // Classic: the column stops below the clock, and the hero gets what the rows leave (FitHero)
@@ -1055,6 +1249,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             @Override public void onSelected(Profiles.Profile profile, boolean changed) {
                 updateAtmospherePause();
                 U.MAIN.postDelayed(whatsNewCheck, 600); // "What's new" waited for the picker
+                offerUpdateSoon(1400); // and so did an update notice
                 if (changed) handleProfileChange(true);
                 // A new profile's Home starts on the spotlight too. After a switch, build() gave focus back to the
                 // top-bar button Android picked when the picker closed, so the first Down only reached More info.
@@ -1064,17 +1259,18 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
                 updateAtmospherePause();
                 Intent i = new Intent(HomeActivity.this, SettingsActivity.class);
                 i.putExtra(SettingsActivity.EXTRA_PAGE, "profiles");
-                startActivity(i);
+                openSettings(i);
             }
             @Override public void onAdd() {
                 updateAtmospherePause();
                 Intent i = new Intent(HomeActivity.this, SettingsActivity.class);
                 i.putExtra(SettingsActivity.EXTRA_PAGE, "add_profile");
-                startActivity(i);
+                openSettings(i);
             }
             @Override public void onClosed() {
                 updateAtmospherePause();
                 U.MAIN.postDelayed(whatsNewCheck, 600);
+                offerUpdateSoon(1400);
                 if (profileBtn != null && profileBtn.getVisibility() == View.VISIBLE) profileBtn.post(profileBtn::requestFocus);
                 else focusDefault();
             }
@@ -1151,7 +1347,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     private void updateAtmospherePause() {
         if (atmosphere == null) return;
-        boolean pause = !started || ambient
+        boolean pause = !started || ambient || introUp()
                 || (profileOverlay != null && profileOverlay.isOpen())
                 || (whatsNew != null && whatsNew.isOpen())
                 || (detailsSheet != null && detailsSheet.isOpen())
@@ -1237,7 +1433,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         sleepChip.setBackground(sleepGlass);
         sleepChip.setOnFocusChangeListener((v, has) -> {
             sleepChip.setBackground(has ? focusGlass(V.dpf(barH / 2f)) : sleepGlass);
-            sleepChip.animate().scaleX(has ? V.FOCUS_ZOOM : 1f).scaleY(has ? V.FOCUS_ZOOM : 1f).setDuration(V.FOCUS_MS).start();
+            sleepChip.animate().scaleX(cardZoom(sleepChip, has)).scaleY(cardZoom(sleepChip, has)).setDuration(focusMs()).start();
         });
         sleepChip.setOnClickListener(v -> openSleepMenu());
         Icon moonIcon = new Icon(this, Icon.MOON);
@@ -1280,7 +1476,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             right.addView(hdmiBtn, lp(V.dp(barH), V.dp(barH), 8, 0, 0, 0));
         }
         settingsGearIcon = new Icon(this, Icon.GEAR);
-        View settingsBtn = glassIconButton(settingsGearIcon, "Vesper settings", barH, v -> startActivity(new Intent(this, SettingsActivity.class)));
+        View settingsBtn = glassIconButton(settingsGearIcon, "Vesper settings", barH, v -> openSettings(new Intent(this, SettingsActivity.class)));
         settingsBtnView = (FrameLayout) settingsBtn;
         settingsCustomIcon = V.image(this, ImageView.ScaleType.CENTER_CROP);
         settingsCustomIcon.setVisibility(View.GONE);
@@ -1314,7 +1510,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
      */
     private void maybeShowWhatsNew() {
         if (whatsNewChecked || !resumed || isFinishing() || isDestroyed() || root == null || ambient) return;
-        if (wakeAt != 0 || (profileOverlay != null && profileOverlay.isOpen()) || (glassMenu != null && glassMenu.isOpen())
+        if (wakeAt != 0 || introUp() || (profileOverlay != null && profileOverlay.isOpen()) || (glassMenu != null && glassMenu.isOpen())
                 || (detailsSheet != null && detailsSheet.isOpen()) || (searchSheet != null && searchSheet.isOpen())) return;
         whatsNewChecked = true;
         if (!WhatsNew.due(this)) return;
@@ -1325,6 +1521,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     private void openWhatsNew() {
         whatsNew = new WhatsNew.Card(this, root, false, () -> {
             updateAtmospherePause();
+            offerUpdateSoon(800);
             focusDefault();
         });
         whatsNew.show();
@@ -1345,7 +1542,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     private final BroadcastReceiver screenOnRx = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             if (!Intent.ACTION_SCREEN_ON.equals(i.getAction())) return;
-            wakeAt = Math.max(1L, SystemClock.elapsedRealtime());
+            wakeAt = introAt = Math.max(1L, SystemClock.elapsedRealtime());
             // Home may already be resumed when the broadcast lands (it can come after onResume): ask now.
             if (resumed) {
                 U.MAIN.removeCallbacks(wakePicker);
@@ -1353,16 +1550,170 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             }
         }
     };
-    /** Shows "Who's watching?" once per TV start/wake, only while Home is in front and the wake is recent. */
+    /** The welcome when the TV starts (IntroSky), while it's up. */
+    private IntroSky.Intro intro;
+    /**
+     * When the TV started in a way that gets the welcome (elapsedRealtime, 0 = none): the screen came on, the
+     * helper's wake intent, or Vesper's first Home right after the box started ({@link IntroSky#bootStart}).
+     */
+    private long introAt;
+    /** The start the welcome is up for: who's watching is asked for it when Home is back, if it lifted while Home was away. */
+    private long introWake;
+    /** The button that skipped the welcome, while it's held: Home drops its repeats and its release. */
+    private final IntroSky.KeyGate introKeys = new IntroSky.KeyGate();
+    /** The welcome's note of when it last showed ({@link IntroSky#lastShown}): this TV's own file, kept when Android restarts Vesper. */
+    static final String INTRO_PREFS = "intro", K_INTRO_SHOWN = "shown";
+
+    /**
+     * Once per TV start/wake, only while Home is in front and the wake is recent: the welcome (1.6.0) if it's due,
+     * then "Who's watching?" once it has lifted (or at once without it).
+     */
     private final Runnable wakePicker = () -> {
         if (wakeAt == 0 || !resumed || isFinishing() || isDestroyed()) return; // not in front: next onResume
-        boolean fresh = Profiles.Wake.isFresh(wakeAt, SystemClock.elapsedRealtime());
+        long now = SystemClock.elapsedRealtime(), at = wakeAt, introStart = introAt;
+        boolean fresh = Profiles.Wake.isFresh(at, now);
         wakeAt = 0;
-        if (!fresh || !Profiles.isMultiProfile(this) || !prefs.getBoolean(U.P_PROFILE_WAKE, false)) return;
-        if (profileOverlay == null || profileOverlay.isOpen()) return;
+        introAt = 0;
+        if (introUp()) return; // the same start told twice (the screen, then the helper): the welcome asks when it lifts
+        if (!fresh) return;
+        if (IntroSky.due(prefs.getBoolean(U.P_INTRO, true), introStart, now, introLastShown(now)) && showIntro(at)) return;
+        askWhosWatching();
+    };
+
+    /** "Who's watching?" after a TV start, if this TV asks; false when it doesn't. */
+    private boolean askWhosWatching() {
+        if (!Profiles.isMultiProfile(this) || !prefs.getBoolean(U.P_PROFILE_WAKE, false)) return false;
+        if (profileOverlay == null || profileOverlay.isOpen()) return false;
         profileOverlay.show(true);
         updateAtmospherePause();
-    };
+        return true;
+    }
+
+    private boolean introUp() {
+        return intro != null && intro.isShowing();
+    }
+
+    /** The welcome over Home, in its own window, for the start at {@code wake}; false when it couldn't open (Home goes on without it). */
+    private boolean showIntro(long wake) {
+        IntroSky.Intro in = new IntroSky.Intro(this, reducedMotion, U.lowRam(this), introKeys, this::introGone);
+        if (!in.show()) return false;
+        intro = in;
+        introWake = wake;
+        getSharedPreferences(INTRO_PREFS, MODE_PRIVATE).edit()
+                .putString(K_INTRO_SHOWN, IntroSky.shownNote(CrashGuard.bootId(this), SystemClock.elapsedRealtime())).apply();
+        restUnderIntro(true);
+        updateAtmospherePause();
+        return true;
+    }
+
+    /**
+     * While the welcome covers Home, Home's own motion rests: the backdrop's drift and the glass blur. On a Fire TV
+     * Stick they kept the graphics busy behind the sky (RC3 on the Fire TV, 12 Dec). They pick up again when it lifts.
+     */
+    private void restUnderIntro(boolean rest) {
+        if (rest) {
+            if (wall != null) wall.pause();
+            Glass.stop();
+        } else if (started && !ambient && wall != null) {
+            wall.resume();
+            Glass.start();
+        }
+    }
+
+    /** When the welcome last showed this start of the box (elapsedRealtime, 0 = not since it started). */
+    private long introLastShown(long now) {
+        return IntroSky.lastShown(getSharedPreferences(INTRO_PREFS, MODE_PRIVATE).getString(K_INTRO_SHOWN, null),
+                CrashGuard.bootId(this), now);
+    }
+
+    /** The welcome has lifted: "Who's watching?" if this TV asks, else What's new (and an update notice) may come. */
+    private void introGone() {
+        intro = null;
+        restUnderIntro(false);
+        noteInput(); // it was just in front: no art frame straight away, and the update notice waits a moment
+        updateAtmospherePause();
+        if (!resumed || isFinishing() || isDestroyed()) {
+            keepWakeForLater(); // Home is away: who's watching is asked when it's back
+            return;
+        }
+        introWake = 0;
+        if (!askWhosWatching()) {
+            U.MAIN.removeCallbacks(whatsNewCheck);
+            U.MAIN.postDelayed(whatsNewCheck, 500);
+            offerUpdateSoon(1300);
+        }
+    }
+
+    private final Runnable updateOffer = this::maybeOfferUpdate;
+
+    private void offerUpdateSoon(long delayMs) {
+        U.MAIN.removeCallbacks(updateOffer);
+        U.MAIN.postDelayed(updateOffer, delayMs);
+    }
+
+    /**
+     * A newer Vesper is out (1.6.0): Home offers it once per version, when Home is in front with nothing else open
+     * (the welcome, the picker and What's new go first). Later keeps the dot on the Settings button and the row in
+     * Settings › Backup &amp; updates; Install now opens that row and starts the one-click update there.
+     */
+    private void maybeOfferUpdate() {
+        if (!resumed || isFinishing() || isDestroyed() || ambient || settingsOver || wakeAt != 0 || sheetOpen() || glassMenu == null) return;
+        final String latest = Updater.latestRelease(this);
+        if (!Updater.Meta.offerDue(prefs.getBoolean(U.P_AUTO_UPD_CHECK, true), Updater.currentVersion(this), latest,
+                Updater.offered(this))) return;
+        long wait = Updater.Meta.offerWait(SystemClock.elapsedRealtime() - lastKeyAt, OFFER_QUIET_MS);
+        if (wait > 0) { // someone is pressing buttons: an OK meant for a card mustn't land on Install now
+            offerUpdateSoon(wait);
+            return;
+        }
+        if (!hasWindowFocus()) { // something of Android's is over Home (or Home is still coming to the front)
+            offerUpdateSoon(2000);
+            return;
+        }
+        // Later has the focus, and a press that began before the notice could be seen picks nothing (Codex, RC4)
+        // Offered once it's there to see (also when Home is left while it's open): not when it goes before it has faded in
+        glassMenu.offer("Vesper Home " + latest + " is here", UPDATE_OFFER_TEXT, new String[] {"Install now", "Later"}, 1,
+                () -> Updater.markOffered(this, latest), which -> {
+                    if (which == 0) {
+                        Intent i = new Intent(this, SettingsActivity.class);
+                        i.putExtra(SettingsActivity.EXTRA_INSTALL_UPDATE, Updater.issueInstallTicket()); // only Home's Install now starts it
+                        openSettings(i);
+                    }
+                });
+    }
+
+    /** The update notice waits until the remote has been still this long. */
+    static final long OFFER_QUIET_MS = 4000;
+
+    static final String UPDATE_OFFER_TEXT = "Install it now, or later from Settings \u203a Backup & updates. Your settings stay as they are.";
+
+    /**
+     * Home is going away (the TV sleeps, another app comes up, Home is rebuilt): the welcome goes at once, without
+     * what follows it. Who's watching is still asked when Home is back in front soon enough after that start.
+     */
+    private void dropIntro() {
+        if (intro == null) return;
+        intro.dismissNow();
+        intro = null;
+        introKeys.clear();
+        keepWakeForLater();
+    }
+
+    /**
+     * The welcome went while Home wasn't in front, so who's watching wasn't asked (Codex, RC4): the start it was up
+     * for waits for Home's next onResume, which asks if that start is still recent ({@link Profiles.Wake#isFresh}).
+     * A newer start (the screen on again) comes first. The welcome isn't shown twice: it has no start of its own now.
+     */
+    private void keepWakeForLater() {
+        if (wakeAt == 0) wakeAt = introWake;
+        introWake = 0;
+    }
+
+    /** A button, or Home coming to the front. */
+    private void noteInput() {
+        lastInput = System.currentTimeMillis();
+        lastKeyAt = SystemClock.elapsedRealtime();
+    }
 
     private FrameLayout glassProfileButton(AvatarArt.AvatarView av, float barH, View.OnClickListener click) {
         final FrameLayout b = new FrameLayout(this);
@@ -1379,7 +1730,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         b.addView(av, U.flp(V.dp(avDp), V.dp(avDp), Gravity.CENTER));
         b.setOnFocusChangeListener((v, has) -> {
             b.setBackground(has ? focusGlass(V.dpf(barH / 2f)) : gp);
-            b.animate().scaleX(has ? V.FOCUS_ZOOM : 1f).scaleY(has ? V.FOCUS_ZOOM : 1f).setDuration(V.FOCUS_MS).start();
+            b.animate().scaleX(cardZoom(b, has)).scaleY(cardZoom(b, has)).setDuration(focusMs()).start();
         });
         b.setOnClickListener(click);
         return b;
@@ -1444,11 +1795,12 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         trendBatch = -1;
         trendFailAt = 0;
         nuvioSig = null;
+        Img.cancel(this); // the last profile's pictures still on their way (cards, backdrop): the new one asks for its own
         build(true);
         if (started) startBackground();
         fillRows();
         // the new profile picked films and series while the last one had wallpapers: don't leave its picture up
-        if (wpActive && !wallpaperMode()) leaveWallpapers();
+        if (leavingWallpapers(wallpaperMode(), wpActive, wpAsked)) leaveWallpapers();
         loadNuvio();
         if (trendInFlight) trendReloadQueued = true;
         else loadTrending();
@@ -1561,7 +1913,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         icon.setShadow(V.dpf(3), V.dpf(1), 0x80000000); // same shadow as the clock text
         b.setOnFocusChangeListener((v, has) -> {
             b.setBackground(has ? focusGlass(V.dpf(r)) : glassBg);
-            b.animate().scaleX(has ? V.FOCUS_ZOOM : 1f).scaleY(has ? V.FOCUS_ZOOM : 1f).setDuration(V.FOCUS_MS).start();
+            b.animate().scaleX(cardZoom(b, has)).scaleY(cardZoom(b, has)).setDuration(focusMs()).start();
         });
         b.setOnClickListener(onClick);
         return b;
@@ -1715,7 +2067,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             if (TextUtils.isEmpty(effectiveLogo) && isTrend) effectiveLogo = trendLogo(key);
             if (!TextUtils.isEmpty(effectiveLogo)) {
                 final String logoAt = effectiveLogo;
-                Img.load(this, logoAt, V.dp(440), bm -> {
+                Img.load(this, logoAt, V.dp(440), Img.Lane.HERO, this, null, bm -> {
                     if (token != heroToken || bm == null) return;
                     showHeroLogo(logoAt, V.dp(440), bm);
                 });
@@ -1751,24 +2103,29 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         final String uri = Wallpapers.uri(this, id);
         if (uri == null) return;
         final int token = ++wpToken;
+        wpAsked = true;
         wpShownId = id;
         wpShownAt = System.currentTimeMillis();
         final boolean useArtColours = prefs.getBoolean("art_colours", true);
-        final Context app = getApplicationContext();
-        U.IMG.execute(() -> {
-            final Bitmap bm = Img.loadSync(app, uri, WALL_W);
-            if (bm == null) return;
-            final Integer rawColor = useArtColours ? ArtColor.extract(bm) : null;
-            final Bitmap glowBm = rawColor == null ? null : Shade.bakeGlow(Shade.GLOW_W, Shade.GLOW_H, ArtColor.asGlow(rawColor));
-            U.MAIN.post(() -> {
-                if (token != wpToken || wall == null || !wallpaperMode() || isDestroyed() || picturesAway()) return;
-                if (ambient && ambientArtShown) return; // the Art-Frame has the backdrop
-                wall.show(bm);
-                wpActive = true;
-                if (root.getBackground() != null) root.setBackground(null);
-                setShadeLevel(1f);
-                if (useArtColours) setAccent(rawColor, glowBm);
-                else lastArtRaw = null;
+        // through the picture lanes like the films' backdrops: first in line, and a newer one replaces it
+        Img.load(this, uri, WALL_W, Img.Lane.HERO, this, backdropSlot, bm -> {
+            if (bm == null || token != wpToken) return;
+            U.ART.execute(() -> {
+                final Integer rawColor = useArtColours ? ArtColor.extract(bm) : null;
+                final Bitmap glowBm = rawColor == null ? null : Shade.bakeGlow(Shade.GLOW_W, Shade.GLOW_H, ArtColor.asGlow(rawColor));
+                final Tone.Levels t = sampleTone(bm);
+                U.MAIN.post(() -> {
+                    if (token != wpToken || wall == null || !wallpaperMode() || isDestroyed() || picturesAway()) return;
+                    if (ambient && ambientArtShown) return; // the Art-Frame has the backdrop
+                    wall.show(bm);
+                    wpActive = true;
+                    wpAsked = false;
+                    if (root.getBackground() != null) root.setBackground(null);
+                    setShadeLevel(1f);
+                    setTextShade(t);
+                    if (useArtColours) setAccent(rawColor, glowBm);
+                    else lastArtRaw = null;
+                });
             });
         });
     }
@@ -1787,15 +2144,21 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             }
             if (added != null) showWallpaperId(added); // see it at once
             else if (!wpActive || !wallpapers.contains(wpShownId)) showWallpaper(false);
-        } else if (wpActive) {
+        } else if (leavingWallpapers(false, wpActive, wpAsked)) {
             leaveWallpapers();
         }
+    }
+
+    /** Wallpapers are off now and one is up or still on its way: back to the film (or Live TV) in focus. */
+    static boolean leavingWallpapers(boolean wallpaperMode, boolean shown, boolean asked) {
+        return !wallpaperMode && (shown || asked);
     }
 
     /** Back to the films and series after wallpapers: the backdrop of the title (or Live TV) in focus. */
     private void leaveWallpapers() {
         wpToken++;
         wpActive = false;
+        wpAsked = false;
         if ("svc:live".equals(heroKey)) showLiveBackdrop();
         else if (lastHero != null && !TextUtils.isEmpty(lastHero.art)) showBackdrop(lastHero.key, lastHero.art, heroToken);
     }
@@ -1810,36 +2173,36 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         final boolean useArtColours = prefs.getBoolean("art_colours", true);
         final boolean brightSvc = prefs.getBoolean(U.P_BRIGHT_SVC, false)
                 && key instanceof String && ((String) key).startsWith("svc:");
-        final Context app = getApplicationContext();
         U.MAIN.postDelayed(() -> {
-            if (token != heroToken) return;
-            U.IMG.execute(() -> {
-                final String instead = backdropFallback.get(art);
-                final boolean retry = instead == null || backdropFailures.retry(art, android.os.SystemClock.elapsedRealtime());
-                final boolean[] tried = {false};
-                boolean found = backdropPictures(art, instead, retry, new BackdropSource<Bitmap>() {
-                    @Override public boolean cached(String url) {
-                        try {
-                            java.io.File f = Img.file(app, url);
-                            return f.isFile() && f.length() > 0;
-                        } catch (Exception e) { return false; }
-                    }
-                    @Override public Bitmap load(String url) {
-                        if (art.equals(url)) tried[0] = true;
-                        return Img.loadSync(app, url, WALL_W);
-                    }
-                    @Override public void show(Bitmap bm) {
-                        postBackdrop(bm, token, useArtColours, brightSvc);
-                    }
-                });
-                if (instead != null && tried[0]) backdropFailures.record(art, android.os.SystemClock.elapsedRealtime(), found);
+            // Wallpapers turned on while this waited (a profile switch, Look & theme): asking now would take the
+            // wallpaper's place in the shared slot and leave the old picture up (1.6.0-beta.5)
+            if (token != heroToken || wallpaperMode()) return;
+            // Through the picture lanes (1.6.0-beta.3): first in line, from disk without waiting behind downloads,
+            // a newer backdrop or wallpaper replaces this request, and a profile switch or Home closing drops it.
+            final String instead = backdropFallback.get(art);
+            final long now = android.os.SystemClock.elapsedRealtime();
+            final boolean retry = instead == null || backdropFailures.retry(art, now);
+            backdropPictures(art, instead, retry, new BackdropSource<Bitmap>() {
+                @Override public void load(String url, boolean download, java.util.function.Consumer<Bitmap> done) {
+                    Img.load(HomeActivity.this, url, WALL_W, Img.Lane.HERO, HomeActivity.this, backdropSlot, download, bm -> {
+                        if (token == heroToken) done.accept(bm);
+                    });
+                }
+                @Override public void show(Bitmap bm) {
+                    U.ART.execute(() -> postBackdrop(bm, token, useArtColours, brightSvc));
+                }
+            }, found -> {
+                if (instead != null && (retry || found)) backdropFailures.record(art, now, found);
             });
         }, first ? 0 : 420);
     }
 
+    /** The one full-screen picture on its way (a backdrop or a wallpaper): a newer request replaces it in the lanes. */
+    private final Object backdropSlot = new Object();
+
     interface BackdropSource<T> {
-        boolean cached(String url);
-        T load(String url);
+        /** {@code url}'s picture, or null; {@code download} false: only one already on the TV. */
+        void load(String url, boolean download, java.util.function.Consumer<T> done);
         void show(T picture);
     }
 
@@ -1847,15 +2210,19 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
      * The backdrop (from disk, or the network unless it failed in the last five minutes); the poster only when there
      * is none. Not the poster first: a 182 px poster shown full screen and then replaced is the blocky flash this
      * backdrop is meant to avoid, and HeroWall.show snaps a half-faded layer to full before the next fade.
+     * {@code found} hears whether the backdrop itself came.
      */
-    static <T> boolean backdropPictures(String primary, String fallback, boolean retry, BackdropSource<T> source) {
-        T picture = retry || source.cached(primary) ? source.load(primary) : null;
-        if (picture != null) { source.show(picture); return true; }
-        if (fallback != null) {
-            T poster = source.load(fallback);
-            if (poster != null) source.show(poster);
-        }
-        return false;
+    static <T> void backdropPictures(String primary, final String fallback, boolean retry, final BackdropSource<T> source,
+                                     final java.util.function.Consumer<Boolean> found) {
+        source.load(primary, retry, picture -> {
+            if (picture != null) {
+                source.show(picture);
+                found.accept(true);
+                return;
+            }
+            if (fallback != null) source.load(fallback, true, poster -> { if (poster != null) source.show(poster); });
+            found.accept(false);
+        });
     }
 
     /** Bounded, memory-only retry suppression for optional public backdrops. */
@@ -1876,17 +2243,20 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     private final BackdropFailures backdropFailures = new BackdropFailures();
 
-    /** On the picture worker; every UI publication retains the hero and lifecycle guards. */
+    /** On U.ART; every UI publication retains the hero and lifecycle guards. */
     private void postBackdrop(final Bitmap bm, final int token, boolean useArtColours, boolean brightSvc) {
         final Integer rawColor = useArtColours ? ArtColor.extract(bm) : null;
         final Bitmap glowBm = rawColor == null ? null : Shade.bakeGlow(Shade.GLOW_W, Shade.GLOW_H, ArtColor.asGlow(rawColor));
+        final Tone.Levels t = sampleTone(bm);
         U.MAIN.post(() -> {
             if (token != heroToken || wallpaperMode() || picturesAway()) return;
             if (wall != null) {
                 wall.show(bm);
                 wpActive = false;
+                wpAsked = false;
                 if (root.getBackground() != null) root.setBackground(null);
                 setShadeLevel(brightSvc ? 0.55f : 1f);
+                setTextShade(t);
             }
             if (useArtColours) setAccent(rawColor, glowBm);
             else lastArtRaw = null;
@@ -1901,7 +2271,39 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         shade.animate().alpha(level).setDuration(700).start();
         if (heroScrim != null) {
             heroScrim.animate().cancel();
-            heroScrim.animate().alpha(level < 0.9f ? 1f : 0f).setDuration(700).start();
+            heroScrim.animate().alpha(heroScrimAlpha()).setDuration(700).start();
+        }
+    }
+
+    /** The hero's scrim: full behind a brighter service wall, else as much as the backdrop's brightness asks. */
+    private float heroScrimAlpha() {
+        return Math.max(shadeLevel < 0.9f ? 1f : 0f, tone.hero);
+    }
+
+    /** The backdrop on screen changed: give the hero's text and the top bar the extra shade it needs (often none). */
+    private void setTextShade(Tone.Levels t) {
+        tone = t == null ? Tone.NONE : t;
+        if (ambient) return;
+        if (heroScrim != null) {
+            heroScrim.animate().cancel();
+            heroScrim.animate().alpha(heroScrimAlpha()).setDuration(700).start();
+        }
+        if (topScrim != null) {
+            topScrim.animate().cancel();
+            topScrim.animate().alpha(tone.top).setDuration(700).start();
+        }
+    }
+
+    /** On the picture worker: how bright the picture is where Home's text goes, from a 48 x 27 copy. */
+    private static Tone.Levels sampleTone(Bitmap bm) {
+        try {
+            Bitmap small = Bitmap.createScaledBitmap(bm, Tone.SAMPLE_W, Tone.SAMPLE_H, true);
+            int[] px = new int[Tone.SAMPLE_W * Tone.SAMPLE_H];
+            small.getPixels(px, 0, Tone.SAMPLE_W, 0, 0, Tone.SAMPLE_W, Tone.SAMPLE_H);
+            if (small != bm) small.recycle();
+            return Tone.of(px, Tone.SAMPLE_W, Tone.SAMPLE_H);
+        } catch (Throwable t) {
+            return Tone.NONE;
         }
     }
 
@@ -2002,12 +2404,48 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
      * Loads {@code uri} into {@code iv}. A picture already in memory shows at once (no flicker when a shelf is
      * rebuilt); one that has to come from disk or the network fades in instead of popping in.
      */
-    private void loadArt(final ImageView iv, String uri, int reqW) {
+    private void loadArt(final ImageView iv, final String uri, final int reqW) {
+        if (!cardArt.containsKey(iv)) iv.addOnAttachStateChangeListener(artInRow);
         cardArt.put(iv, new Object[] {uri, reqW});
+        artFailed.remove(iv);
         if (picturesAway()) return; // a card filled while Home is away gets its picture in restorePictures
+        if (!iv.isAttachedToWindow()) {
+            // A new card, not in its row yet. In memory, it shows at once; else it asks once it's in its row
+            // (artInRow), so cards further along wait their turn and can be dropped. Before 1.6.0-beta.3 every new
+            // card asked as if it were on screen.
+            Bitmap hit = Img.cached(uri, reqW);
+            if (hit != null) {
+                Img.forget(iv);
+                iv.setImageBitmap(hit);
+            }
+            return;
+        }
+        askArt(iv, uri, reqW);
+    }
+
+    /**
+     * A card's way into and out of its row: in it, it asks for its picture if it has none (its place in the row says
+     * how soon); taken off (refilled, another side, another profile), it lets go of what it asked for.
+     */
+    private final View.OnAttachStateChangeListener artInRow = new View.OnAttachStateChangeListener() {
+        @Override public void onViewAttachedToWindow(View v) {
+            Object[] want = cardArt.get(v);
+            if (want == null || !(v instanceof ImageView) || ((ImageView) v).getDrawable() != null || artFailed.containsKey(v)) return;
+            askArt((ImageView) v, (String) want[0], (Integer) want[1]);
+        }
+
+        @Override public void onViewDetachedFromWindow(View v) {
+            Img.forget(v);
+        }
+    };
+
+    private void askArt(final ImageView iv, String uri, int reqW) {
+        if (picturesAway()) return;
         final int gen = pictureGen;
         final boolean[] later = {false};
-        Img.load(this, uri, reqW, b -> {
+        // cards on screen first; ones further along their row wait, and may be dropped until their row scrolls there
+        Img.load(this, uri, reqW, cardPrio(iv), this, iv, b -> {
+            if (b == null) artFailed.put(iv, Boolean.TRUE); // a broken link: not asked for again on every scroll
             // asked for before Home let go of its pictures: restorePictures asks again when it's back
             if (b == null || gen != pictureGen || picturesAway()) return;
             iv.setImageBitmap(b);
@@ -2016,13 +2454,53 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         later[0] = true;
     }
 
+    /** Cards whose picture couldn't be had (no answer from its link). */
+    private final Map<ImageView, Boolean> artFailed = new WeakHashMap<>();
+
+    /** How soon a card's picture is wanted: on screen, or further along its row (see Img.Lane#cardPrio). */
+    private static int cardPrio(View iv) {
+        View child = iv;
+        android.view.ViewParent parent = iv.getParent();
+        while (parent instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) parent;
+            if (g.getParent() instanceof AnchoredRow) {
+                AnchoredRow hs = (AnchoredRow) g.getParent();
+                boolean laidOut = hs.getWidth() > 0 && child.getWidth() > 0;
+                int sx = hs.getScrollX();
+                boolean visible = laidOut && Img.Lane.onScreen(child.getLeft(), child.getRight(), sx, sx + hs.getWidth(), hs.getWidth() / 3);
+                return Img.Lane.cardPrio(laidOut, visible, g.indexOfChild(child));
+            }
+            child = g;
+            parent = g.getParent();
+        }
+        return Img.Lane.SHOWN;
+    }
+
+    /** A row came to rest: cards now on screen that still have no picture ask for it (again), on screen first. */
+    private void refillRow(AnchoredRow hs) {
+        if (picturesAway() || !hs.isAttachedToWindow()) return;
+        for (Map.Entry<ImageView, Object[]> e : new ArrayList<>(cardArt.entrySet())) {
+            ImageView iv = e.getKey();
+            if (iv == null || iv.getDrawable() != null || artFailed.containsKey(iv) || !iv.isAttachedToWindow()) continue;
+            if (!isInside(iv, hs) || cardPrio(iv) != Img.Lane.SHOWN) continue;
+            loadArt(iv, (String) e.getValue()[0], (Integer) e.getValue()[1]);
+        }
+    }
+
+    private static boolean isInside(View v, View ancestor) {
+        for (android.view.ViewParent p = v.getParent(); p instanceof View; p = p.getParent()) if (p == ancestor) return true;
+        return false;
+    }
+
     private static void fadeIn(View v) {
         v.setAlpha(0f);
         v.animate().alpha(1f).setDuration(V.FADE_MS).start();
     }
 
     private LinearLayout row(LinearLayout block, float gapDp, float insetDp) {
-        HorizontalScrollView hs = new AnchoredRow(this);
+        final AnchoredRow hs = new AnchoredRow(this);
+        hs.onSettled = () -> refillRow(hs);
+        hs.setSmoothScrollingEnabled(!reducedMotion);
         hs.setHorizontalScrollBarEnabled(false);
         hs.setHorizontalFadingEdgeEnabled(true);
         // The fade covers just the peek in the margin, so whole cards are never dimmed.
@@ -2282,6 +2760,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         if (!cinemaDock || shelvesBox == null || dockArea == null || shelvesOpen == open) return;
         shelvesOpen = open;
         updateHeroCompact(open);
+        final float rise = shelfRise(); // Reduced motion: the shelves and dock fade in place, no slide
         if (shelvesScrim != null) {
             shelvesScrim.animate().cancel();
             shelvesScrim.animate().alpha(open ? 1f : 0f).setDuration(open ? 260 : 180).start();
@@ -2290,12 +2769,12 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             dockArea.animate().cancel();
             shelvesBox.animate().cancel();
             if (animate) {
-                dockArea.animate().alpha(0f).translationY(V.dpf(22)).setDuration(180).withEndAction(() -> {
+                dockArea.animate().alpha(0f).translationY(V.dpf(22) * rise).setDuration(180).withEndAction(() -> {
                     if (shelvesOpen) dockArea.setVisibility(View.GONE);
                 }).start();
                 shelvesBox.setVisibility(View.VISIBLE);
                 shelvesBox.setAlpha(0f);
-                shelvesBox.setTranslationY(V.dpf(24));
+                shelvesBox.setTranslationY(V.dpf(24) * rise);
                 shelvesBox.animate().alpha(1f).translationY(0f).setDuration(260)
                         .setInterpolator(new DecelerateInterpolator(1.5f)).start();
             } else {
@@ -2308,15 +2787,18 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             final View target = firstShelfItem();
             if (target != null) target.post(target::requestFocus);
         } else {
+            // The shared ring goes with them at once (1.6.0-beta.10): waiting for another card and then fading, it
+            // stayed behind as an empty frame over the spotlight for a moment after the shelves had gone.
+            if (focusRing != null) focusRing.hide(0);
             dockArea.animate().cancel();
             shelvesBox.animate().cancel();
             if (animate) {
-                shelvesBox.animate().alpha(0f).translationY(V.dpf(22)).setDuration(180).withEndAction(() -> {
+                shelvesBox.animate().alpha(0f).translationY(V.dpf(22) * rise).setDuration(180).withEndAction(() -> {
                     if (!shelvesOpen) shelvesBox.setVisibility(View.GONE);
                 }).start();
                 dockArea.setVisibility(View.VISIBLE);
                 dockArea.setAlpha(0f);
-                dockArea.setTranslationY(V.dpf(18));
+                dockArea.setTranslationY(V.dpf(18) * rise);
                 dockArea.animate().alpha(1f).translationY(0f).setDuration(240)
                         .setInterpolator(new DecelerateInterpolator(1.5f)).start();
             } else {
@@ -2334,6 +2816,11 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             final View target = dockRow != null && dockRow.getChildCount() > 0 ? dockRow.getChildAt(0) : spotBtn;
             if (target != null) target.post(target::requestFocus);
         }
+    }
+
+    /** How far the shelves and dock slide as they swap: all the way, or not at all with Reduced motion (1.6.0-beta.2). */
+    private float shelfRise() {
+        return reducedMotion ? 0f : 1f;
     }
 
     private void updateDockCaption(String focusedName) {
@@ -2469,6 +2956,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             p.addView(tx, lp(U.WRAP, U.WRAP, 10, 0, 0, 0));
             p.setOnFocusChangeListener((v, has) -> {
                 styleCw(p, has);
+                glideFocus(p, has);
                 V.marquee(t, has);
                 V.marquee(s, has);
                 if (has) {
@@ -2494,10 +2982,82 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     /** Dark glass fill with Cinema Glass's equal widths and neutral focus edge. */
     private void styleCw(LinearLayout p, boolean focused) {
         GradientDrawable surface = V.shape(focused ? CW_GLASS_FOCUS : CW_GLASS, 14, 0);
-        surface.setStroke(Math.max(1, V.dp(focused ? 1.5f : 1f)), focused ? V.FOCUS : V.LINE);
+        // on its shelf the gliding ring is the focus edge
+        boolean ownEdge = focused && (focusRing == null || !glideRow(p));
+        surface.setStroke(Math.max(1, V.dp(ownEdge ? 1.5f : 1f)), ownEdge ? V.FOCUS : V.LINE);
         p.setBackground(surface);
-        p.animate().scaleX(focused ? V.FOCUS_ZOOM : 1f).scaleY(focused ? V.FOCUS_ZOOM : 1f)
-                .setDuration(V.FOCUS_MS).setInterpolator(new DecelerateInterpolator()).start();
+        p.animate().scaleX(cardZoom(p, focused)).scaleY(cardZoom(p, focused))
+                .setDuration(focusMs()).setInterpolator(new DecelerateInterpolator()).start();
+    }
+
+    /** The content shelves, whose cards share the gliding ring (the dock and the apps row keep their own). */
+    private boolean glideRow(View card) {
+        Object p = card.getParent();
+        return p != null && (p == cwRow || p == wlRow || p == svcRow);
+    }
+
+    /**
+     * A focused card's zoom: subtler on the content shelves, where the ring shows focus (none there with Reduced
+     * motion); the top bar, dock and apps keep theirs, as it is their focus mark.
+     */
+    private float cardZoom(View v, boolean has) {
+        if (!has) return 1f;
+        if (!glideRow(v)) return V.FOCUS_ZOOM;
+        return reducedMotion ? 1f : Glide.ZOOM;
+    }
+
+    /** Focus fades and zooms: at once with Reduced motion. */
+    private int focusMs() {
+        return reducedMotion ? 0 : V.FOCUS_MS;
+    }
+
+    /**
+     * Focus came to (or left) a card. On a content shelf the shared ring glides to it, or fades once focus has
+     * left the shelves; false for other cards, which show their own ring. Focus itself has already moved.
+     */
+    private boolean glideFocus(View card, boolean has) {
+        if (focusRing == null || !glideRow(card)) return false;
+        if (has) {
+            View from = focusRing.target();
+            focusRing.glideTo(card, Glide.glideMs(reducedMotion, focusRing.isShowing(), lastDpadRun,
+                    centreDistance(from, card), card.getWidth()), reducedMotion);
+        } else if (focusRing.target() == card) {
+            focusRing.lose(focusMs()); // the next card on a shelf cancels this; elsewhere the ring fades
+        }
+        return true;
+    }
+
+    /** True when the key that moved focus came within a run of presses (see dispatchKeyEvent). */
+    private boolean lastDpadRun;
+
+    /** Reduced motion changed (Settings, or a profile switch): the backdrop, the rows' scrolling and the ring. */
+    private void applyReducedMotion() {
+        boolean on = prefs.getBoolean(U.P_REDUCED_MOTION, false);
+        if (on == reducedMotion) return;
+        reducedMotion = on;
+        if (wall != null) wall.setDriftOff(on);
+        for (LinearLayout r : new LinearLayout[] {cwRow, wlRow, svcRow, appsRow}) {
+            if (r != null && r.getParent() instanceof HorizontalScrollView) {
+                ((HorizontalScrollView) r.getParent()).setSmoothScrollingEnabled(!on);
+            }
+        }
+        View f = getCurrentFocus();
+        if (f != null && f.isFocused()) {
+            f.setScaleX(cardZoom(f, true));
+            f.setScaleY(cardZoom(f, true));
+        }
+    }
+
+    private final int[] locA = new int[2], locB = new int[2];
+
+    /** How far apart two cards' centres are on screen (0 if one is missing). */
+    private float centreDistance(View a, View b) {
+        if (a == null || b == null) return 0f;
+        a.getLocationInWindow(locA);
+        b.getLocationInWindow(locB);
+        float dx = (locA[0] + a.getWidth() / 2f) - (locB[0] + b.getWidth() / 2f);
+        float dy = (locA[1] + a.getHeight() / 2f) - (locB[1] + b.getHeight() / 2f);
+        return (float) Math.hypot(dx, dy);
     }
 
     /** Shared 16:9 landscape poster card (one grid column, see tileW) used by Watchlist and For you shelves. */
@@ -2556,12 +3116,12 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
         wrap.setContentDescription(it.title);
         wrap.setOnFocusChangeListener((v, has) -> {
-            wrap.animate().scaleX(has ? V.FOCUS_ZOOM : 1f).scaleY(has ? V.FOCUS_ZOOM : 1f)
-                    .setDuration(V.FOCUS_MS).setInterpolator(new DecelerateInterpolator()).start();
-            ring.animate().alpha(has ? 1f : 0f).setDuration(V.FOCUS_MS).start();
+            wrap.animate().scaleX(cardZoom(wrap, has)).scaleY(cardZoom(wrap, has))
+                    .setDuration(focusMs()).setInterpolator(new DecelerateInterpolator()).start();
+            if (!glideFocus(wrap, has)) ring.animate().alpha(has ? 1f : 0f).setDuration(focusMs()).start();
             if (lblMode == 1) {
-                scrim.animate().alpha(has ? 1f : 0f).setDuration(V.FOCUS_MS).start();
-                name.animate().alpha(has ? 1f : 0f).setDuration(V.FOCUS_MS).start();
+                scrim.animate().alpha(has ? 1f : 0f).setDuration(focusMs()).start();
+                name.animate().alpha(has ? 1f : 0f).setDuration(focusMs()).start();
             }
             if (has) {
                 showItem(it, heroLabel);
@@ -2776,9 +3336,9 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
         wrap.setContentDescription("Show " + name);
         wrap.setOnFocusChangeListener((v, has) -> {
-            wrap.animate().scaleX(has ? V.FOCUS_ZOOM : 1f).scaleY(has ? V.FOCUS_ZOOM : 1f)
-                    .setDuration(V.FOCUS_MS).setInterpolator(new DecelerateInterpolator()).start();
-            ring.animate().alpha(has ? 1f : 0f).setDuration(V.FOCUS_MS).start();
+            wrap.animate().scaleX(cardZoom(wrap, has)).scaleY(cardZoom(wrap, has))
+                    .setDuration(focusMs()).setInterpolator(new DecelerateInterpolator()).start();
+            if (!glideFocus(wrap, has)) ring.animate().alpha(has ? 1f : 0f).setDuration(focusMs()).start();
             if (!has) applyFyPendingOnLeave();
         });
         wrap.setOnClickListener(v -> {
@@ -3266,7 +3826,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
                 String l = Streaming.tmdbLogo(getApplicationContext(), it);
                 if (l != null) U.MAIN.post(() -> {
                     it.logo = l;
-                    if (k.equals(heroKey)) Img.load(this, l, V.dp(420), bm -> {
+                    if (k.equals(heroKey)) Img.load(this, l, V.dp(420), Img.Lane.HERO, this, null, bm -> {
                         if (bm != null && k.equals(heroKey)) showHeroLogo(l, V.dp(420), bm);
                     });
                 });
@@ -3339,15 +3899,16 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             wrap.setContentDescription(sv.name);
             // Focus keeps the logo as it is (no brand animation): a lighter tile and the ring, like the other cards.
             wrap.setOnFocusChangeListener((v, has) -> {
-                wrap.animate().scaleX(has ? V.FOCUS_ZOOM : 1f).scaleY(has ? V.FOCUS_ZOOM : 1f)
-                        .setDuration(V.FOCUS_MS).setInterpolator(new DecelerateInterpolator()).start();
-                ring.animate().alpha(has ? 1f : 0f).setDuration(V.FOCUS_MS).start();
+                wrap.animate().scaleX(cardZoom(wrap, has)).scaleY(cardZoom(wrap, has))
+                        .setDuration(focusMs()).setInterpolator(new DecelerateInterpolator()).start();
+                if (!glideFocus(wrap, has)) ring.animate().alpha(has ? 1f : 0f).setDuration(focusMs()).start();
                 tileBg.setColor(tileFill[has ? 1 : 0]);
                 if (has) {
                     setHero("svc:" + sv.key, "Streaming on Nuvio", sv.name, sv.logo,
                             "Top 10 movies · Popular series · New releases", 0, null, sv.hero);
                 }
             });
+            wrap.setTag("svc:" + sv.key); // focus and Details' return find the same service after a refill
             wrap.setOnClickListener(v -> openService(sv.key));
             wrap.setOnLongClickListener(v -> { serviceMenu(sv); return true; });
             addToRow(svcRow, wrap);
@@ -3432,9 +3993,9 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
         wrap.setContentDescription("Live TV guide");
         wrap.setOnFocusChangeListener((v, has) -> {
-            wrap.animate().scaleX(has ? V.FOCUS_ZOOM : 1f).scaleY(has ? V.FOCUS_ZOOM : 1f)
-                    .setDuration(V.FOCUS_MS).setInterpolator(new DecelerateInterpolator()).start();
-            ring.animate().alpha(has ? 1f : 0f).setDuration(V.FOCUS_MS).start();
+            wrap.animate().scaleX(cardZoom(wrap, has)).scaleY(cardZoom(wrap, has))
+                    .setDuration(focusMs()).setInterpolator(new DecelerateInterpolator()).start();
+            if (!glideFocus(wrap, has)) ring.animate().alpha(has ? 1f : 0f).setDuration(focusMs()).start();
             if (has) {
                 showLiveHero();
                 showLiveBackdrop();
@@ -3444,6 +4005,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
                 stopLivePreview();
             }
         });
+        wrap.setTag("svc:live");
         wrap.setOnClickListener(v -> openLiveGuide());
         wrap.setOnLongClickListener(v -> { liveTileMenu(); return true; });
         addToRow(svcRow, wrap);
@@ -3494,6 +4056,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
                 wall.show(liveWallBitmap);
                 wpActive = false;
                 if (root.getBackground() != null) root.setBackground(null);
+                setTextShade(Tone.NONE); // Vesper's own dark picture
             }
             if (prefs.getBoolean("art_colours", true)) setAccent(0xFFFF5A5A);
             return;
@@ -3508,6 +4071,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
                     wall.show(bm);
                     wpActive = false;
                     if (root.getBackground() != null) root.setBackground(null);
+                    setTextShade(Tone.NONE);
                 }
                 if (prefs.getBoolean("art_colours", true)) setAccent(0xFFFF5A5A);
             });
@@ -3792,6 +4356,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             p.addView(ic, new LinearLayout.LayoutParams(V.dp(30), V.dp(30)));
             p.addView(V.text(this, a.label, 11.5f, 600, V.TEXT), lp(U.WRAP, U.WRAP, 10, 0, 0, 0));
             p.setContentDescription(a.label);
+            p.setTag("app:" + a.pkg);
             p.setOnClickListener(v -> Apps.launch(this, a));
             p.setOnLongClickListener(v -> { appMenu(a); return true; });
             addToRow(appsRow, p);
@@ -3804,6 +4369,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         all.addView(dot, new LinearLayout.LayoutParams(V.dp(30), V.dp(30)));
         all.addView(V.text(this, "All apps", 11.5f, 600, V.TEXT), lp(U.WRAP, U.WRAP, 10, 0, 0, 0));
         V.tint(all, V.TEXT);
+        all.setTag("app:*all");
         all.setOnClickListener(v -> startActivity(new Intent(this, AllAppsActivity.class)));
         addToRow(appsRow, all);
     }
@@ -3948,14 +4514,42 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             return;
         }
         if (svcRow == null) return;
+        refillKeepingFocus(svcRow, () -> {
+            fillServices();
+            V.unclip(svcRow);
+        });
+    }
+
+    /**
+     * Refills {@code row}; if a card in it had focus, focus stays with the same one (by its tag) wherever it
+     * is now, or goes to the card that took its place.
+     */
+    private void refillKeepingFocus(LinearLayout row, Runnable fill) {
         View f = getCurrentFocus();
-        int at = f != null && f.getParent() == svcRow ? svcRow.indexOfChild(f) : -1;
-        fillServices();
-        V.unclip(svcRow);
-        if (at >= 0 && svcRow.getChildCount() > 0) {
-            View t = svcRow.getChildAt(Math.min(at, svcRow.getChildCount() - 1));
+        boolean had = row != null && f != null && f.getParent() == row;
+        String tag = had && f.getTag() instanceof String ? (String) f.getTag() : null;
+        int at = had ? focusableCards(row, null).indexOf(f) : -1;
+        fill.run();
+        if (!had) return;
+        List<String> keys = new ArrayList<>();
+        List<View> cards = focusableCards(row, keys);
+        int i = preservedIndex(keys, tag, at);
+        if (i >= 0) {
+            View t = cards.get(i);
             t.post(t::requestFocus);
         }
+    }
+
+    /** A row's focusable cards in order, and their tags ("" for none) into {@code tags} when given. */
+    private static List<View> focusableCards(LinearLayout row, List<String> tags) {
+        List<View> out = new ArrayList<>();
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View c = row.getChildAt(i);
+            if (!c.isFocusable() || c.getVisibility() != View.VISIBLE) continue;
+            out.add(c);
+            if (tags != null) tags.add(c.getTag() instanceof String ? (String) c.getTag() : "");
+        }
+        return out;
     }
 
     /**
@@ -4021,12 +4615,12 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         wrap.addView(ring, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
 
         wrap.setOnFocusChangeListener((v, has) -> {
-            wrap.animate().scaleX(has ? V.FOCUS_ZOOM : 1f).scaleY(has ? V.FOCUS_ZOOM : 1f)
+            wrap.animate().scaleX(cardZoom(wrap, has)).scaleY(cardZoom(wrap, has))
                     .translationY(has ? -V.dpf(2) : 0f)
-                    .setDuration(V.FOCUS_MS).setInterpolator(new DecelerateInterpolator()).start();
-            inner.animate().alpha(has ? 1f : 0.82f).setDuration(V.FOCUS_MS).start();
-            glassCap.animate().alpha(has ? 0.40f : 1f).setDuration(V.FOCUS_MS).start();
-            ring.animate().alpha(has ? 1f : 0f).setDuration(V.FOCUS_MS).start();
+                    .setDuration(focusMs()).setInterpolator(new DecelerateInterpolator()).start();
+            inner.animate().alpha(has ? 1f : 0.82f).setDuration(focusMs()).start();
+            glassCap.animate().alpha(has ? 0.40f : 1f).setDuration(focusMs()).start();
+            if (!glideFocus(wrap, has)) ring.animate().alpha(has ? 1f : 0f).setDuration(focusMs()).start();
             if (has) {
                 updateDockCaption(label);
                 if (extraOnFocus != null) extraOnFocus.run();
@@ -4057,7 +4651,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     }
 
     /** A short sideways bump on the focused card when its row has nothing further that way. */
-    private static void nudge(final View v, boolean right) {
+    private void nudge(final View v, boolean right) {
+        if (reducedMotion) return;
         v.animate().translationX(V.dpf(right ? 3 : -3)).setDuration(70).setInterpolator(new DecelerateInterpolator())
                 .withEndAction(() -> v.animate().translationX(0f).setDuration(140)
                         .setInterpolator(new DecelerateInterpolator()).start())
@@ -4397,7 +4992,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     // ================================================================== background
 
     private void startBackground() {
-        if (wall != null) wall.resume();
+        if (wall != null && !introUp()) wall.resume(); // the welcome keeps it resting until it lifts
         loadNuvio();
     }
 
@@ -4423,7 +5018,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             if (!started || spotBtn == null || !spotBtn.hasFocus()) return;
             if (ambient || trend.isEmpty() || (detailsSheet != null && detailsSheet.isOpen())
                     || (searchSheet != null && searchSheet.isOpen())
-                    || (glassMenu != null && glassMenu.isOpen())) {
+                    || (glassMenu != null && glassMenu.isOpen())
+                    || introUp()) { // no new picture behind the welcome either
                 U.MAIN.postDelayed(this, trendMs());
                 return;
             }
@@ -4614,7 +5210,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         btn.setContentDescription("More info (long-press for Details or Open)");
         btn.setOnClickListener(v -> {
             if (trend.isEmpty() && needsSetup()) {
-                startActivity(new Intent(this, SettingsActivity.class).putExtra(SettingsActivity.EXTRA_SETUP_CHECKLIST, true));
+                openSettings(new Intent(this, SettingsActivity.class).putExtra(SettingsActivity.EXTRA_SETUP_CHECKLIST, true));
                 return;
             }
             // The selection can advance before its fade completes. Act on the title still visible.
@@ -4641,8 +5237,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         });
         btn.setOnFocusChangeListener((v, has) -> {
             styleSpotBtn(has);
-            btn.animate().scaleX(has ? V.FOCUS_ZOOM : 1f).scaleY(has ? V.FOCUS_ZOOM : 1f)
-                    .setDuration(V.FOCUS_MS).setInterpolator(new DecelerateInterpolator()).start();
+            btn.animate().scaleX(cardZoom(btn, has)).scaleY(cardZoom(btn, has))
+                    .setDuration(focusMs()).setInterpolator(new DecelerateInterpolator()).start();
             U.MAIN.removeCallbacks(trendTick);
             if (has) { updateDockCaption(null); showTrend(trendIdx); }
         });
@@ -4777,7 +5373,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         if (idx < 0 || idx >= trend.size()) return;
         final Nuvio.Item it = trend.get(idx);
         if (it.logo != null) {
-            Img.load(this, it.logo, V.dp(440), bm -> {});
+            Img.load(this, it.logo, V.dp(440), Img.Lane.AHEAD, this, null, bm -> {}); // the next title's logo, ahead
             return;
         }
         final String key = trendKey(it);
@@ -4813,7 +5409,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         if (displayedTrendItem != null && trendKey(displayedTrendItem).equals(key)) displayedTrendItem.logo = logo;
         if (!key.equals(displayedHeroKey) || !key.equals(heroKey)) return;
         final int token = heroToken;
-        Img.load(this, logo, V.dp(440), bm -> {
+        Img.load(this, logo, V.dp(440), Img.Lane.HERO, this, null, bm -> {
             if (bm != null && token == heroToken && key.equals(displayedHeroKey) && key.equals(heroKey)) {
                 showHeroLogo(logo, V.dp(440), bm);
             }
@@ -4884,6 +5480,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         ui.animate().alpha(0f).setDuration(900).withLayer().start();
         shade.animate().alpha(0.32f).setDuration(900).start();
         if (heroScrim != null) { heroScrim.animate().cancel(); heroScrim.animate().alpha(0f).setDuration(900).start(); }
+        if (topScrim != null) { topScrim.animate().cancel(); topScrim.animate().alpha(0f).setDuration(900).start(); }
         if (ambientOverlay != null && prefs.getBoolean(U.P_AMBIENT_CLOCK, true)) {
             updateClock();
             ambientOverlay.setVisibility(View.VISIBLE);
@@ -4933,7 +5530,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
                 if (wallpapers.size() > 1) {
                     final String id = Wallpapers.next(wallpapers, wpShownId, wpRandom);
                     final int token = ambientArtToken;
-                    Img.load(HomeActivity.this, Wallpapers.uri(HomeActivity.this, id), WALL_W, bm -> {
+                    Img.load(HomeActivity.this, Wallpapers.uri(HomeActivity.this, id), WALL_W, Img.Lane.HERO, HomeActivity.this, null, bm -> {
                         if (!ambient || token != ambientArtToken || bm == null || wall == null || !wallpaperMode()) return;
                         wall.show(bm, AMBIENT_FADE_MS);
                         wpShownId = id;
@@ -4954,7 +5551,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             final Nuvio.Item next = ambientArt.remove(0);
             final String url = Img.sized(next.poster, tmdbWallSize());
             final int token = ambientArtToken;
-            Img.load(HomeActivity.this, url, WALL_W, bm -> {
+            Img.load(HomeActivity.this, url, WALL_W, Img.Lane.HERO, HomeActivity.this, null, bm -> {
                 if (!ambient || token != ambientArtToken || bm == null || wall == null) return;
                 wall.show(bm, AMBIENT_FADE_MS);
                 ambientArtShown = true;
@@ -4980,7 +5577,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         }
         if (lastArt == null || wall == null) return;
         final int token = heroToken;
-        Img.load(this, lastArt, WALL_W, bm -> { if (!ambient && token == heroToken && bm != null && wall != null && !picturesAway()) wall.show(bm); });
+        Img.load(this, lastArt, WALL_W, Img.Lane.HERO, this, null, bm -> { if (!ambient && token == heroToken && bm != null && wall != null && !picturesAway()) wall.show(bm); });
     }
 
     private void exitAmbient(boolean animate) {
@@ -5005,10 +5602,11 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         if (started && wall != null) Glass.start();
         int d = animate ? 420 : 0;
         ui.animate().cancel();
-        ui.animate().alpha(1f).setDuration(d).withLayer().start();
+        ui.animate().alpha(settingsOver ? 0f : 1f).setDuration(d).withLayer().start(); // still out of Settings' way
         hero.setAlpha(1f);
         shade.animate().alpha(shadeLevel).setDuration(d).start();
-        if (heroScrim != null) heroScrim.animate().alpha(shadeLevel < 0.9f ? 1f : 0f).setDuration(d).start();
+        if (heroScrim != null) heroScrim.animate().alpha(heroScrimAlpha()).setDuration(d).start();
+        if (topScrim != null) topScrim.animate().alpha(tone.top).setDuration(d).start();
         if (getCurrentFocus() == null) focusDefault();
     }
 
@@ -5269,6 +5867,17 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         private java.util.function.BooleanSupplier restoreAllowed;
         private boolean restoringFocus;
         AnchoredRow(Context c) { super(c); setSmoothScrollingEnabled(true); }
+
+        /** Run once the row stops scrolling (cards that came on screen get their pictures). */
+        Runnable onSettled;
+        private final Runnable settle = () -> { if (onSettled != null) onSettled.run(); };
+
+        @Override protected void onScrollChanged(int l, int t, int oldl, int oldt) {
+            super.onScrollChanged(l, t, oldl, oldt);
+            if (onSettled == null) return;
+            removeCallbacks(settle);
+            postDelayed(settle, 90);
+        }
 
         void restoreFocusAfterRefresh(View target, int scrollX, java.util.function.BooleanSupplier allowed) {
             restoreTarget = target;

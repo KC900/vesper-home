@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- build.sh derives versionCode from versionName: 1.5.1 -> 105010, test build 1.5.1-beta.N -> 105000 + N (beta.9 and later: 105009).
-     Test builds for the TV are 1.5.1-beta.N; the release is 1.5.1. -->
+<!-- build.sh derives versionCode from versionName: 1.6.0 -> 106000, test build 1.6.0-beta.N -> 105990 + N (beta.9 and later: 105999).
+     Test builds for the TV are 1.6.0-beta.N; the release is 1.6.0. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.vesper.home"
-    android:versionCode="105010"
-    android:versionName="1.5.1">
+    android:versionCode="106000"
+    android:versionName="1.6.0">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
 
@@ -60,6 +60,7 @@
     </queries>
 
     <application
+        android:name=".App"
         android:label="Vesper Home"
         android:icon="@drawable/icon"
         android:banner="@drawable/banner"
@@ -91,6 +92,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Stands in for Home after it stopped again and again (CrashGuard). Only Home opens it. -->
+        <activity
+            android:name=".SafeActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:screenOrientation="landscape"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|fontScale|locale|layoutDirection" />
         <receiver
             android:name=".SleepReceiver"
             android:exported="false" />

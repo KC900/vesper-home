@@ -32,6 +32,8 @@ import java.util.List;
 final class GlassMenu {
     interface Pick { void onPick(int index); }
     interface Text { void onText(String text); }
+    /** Search's results for what's typed so far, as the rows to show (at most a handful). */
+    interface Finder { List<CharSequence> find(String query); }
 
     private final Activity act;
     private final FrameLayout host;
@@ -69,6 +71,57 @@ final class GlassMenu {
         showInternal(title, null, options, initialFocus, -1, colors, pick);
     }
 
+    /**
+     * A menu that comes up by itself, not from a press (Home's update notice): the focus starts on
+     * {@code initialFocus}, and OK picks nothing until the menu is there to see. A press that began before then
+     * (while it faded in, or a button already held) does nothing, so an OK meant for what was behind it never lands
+     * on an option (Codex's review of RC4). "There to see" is when its fade-in has really reached the screen, not a
+     * fixed time: on a TV slow to draw it, OK waits longer (Codex, RC5). {@code onSeen} runs then, once; not if the
+     * menu goes first.
+     */
+    void offer(String title, String message, String[] options, int initialFocus, final Runnable onSeen, final Pick pick) {
+        showInternal(title, message, options, initialFocus, -1, pick);
+        final FrameLayout ov = overlay;
+        if (ov == null) return;
+        final long openedAt = android.os.SystemClock.uptimeMillis();
+        armedAt = Long.MAX_VALUE; // no OK counts yet
+        ov.postOnAnimation(new Runnable() {
+            @Override public void run() {
+                if (overlay != ov) return; // closed or replaced before it was seen
+                long at = armAt(openedAt, android.os.SystemClock.uptimeMillis(), ov.getAlpha());
+                if (at == Long.MAX_VALUE) {
+                    ov.postOnAnimation(this); // next frame
+                    return;
+                }
+                armedAt = at;
+                if (onSeen != null) onSeen.run();
+            }
+        });
+    }
+
+    /** The least time after an offered menu opens before OK works in it: its fade-in (160 ms) and grow (190 ms), and a little. */
+    static final long ARM_MS = 300;
+    /** How far an offered menu has faded in when it counts as seen. */
+    static final float SEEN_ALPHA = 0.98f;
+    /** Presses that began before this (uptime) pick nothing; 0 for a menu opened by a press (no press began before 0). */
+    private long armedAt;
+
+    /**
+     * From when OK counts in an offered menu opened at {@code openedAt}, checked on a frame at {@code now} with the
+     * menu faded in to {@code alpha}: once it's fully there, and never sooner than {@link #ARM_MS} after it opened.
+     * {@code Long.MAX_VALUE}: not yet (check again next frame).
+     */
+    static long armAt(long openedAt, long now, float alpha) {
+        return alpha >= SEEN_ALPHA ? Math.max(openedAt + ARM_MS, now) : Long.MAX_VALUE;
+    }
+
+    /** Whether a key is an OK that began too early to count ({@code downTime} before {@code armedAt}). */
+    static boolean early(int code, long downTime, long armedAt) {
+        boolean ok = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER
+                || code == KeyEvent.KEYCODE_SPACE || code == KeyEvent.KEYCODE_BUTTON_A;
+        return ok && downTime < armedAt;
+    }
+
     /** A menu with a short status line under its title; {@code danger} (or -1) is the option shown in red. */
     void show(String title, String message, String[] options, int danger, final Pick pick) {
         showInternal(title, message, options, 0, danger, pick);
@@ -96,6 +149,7 @@ final class GlassMenu {
     private void showInternal(String title, String message, String[] options, int initialFocus, final int danger,
                               final int[] swatches, final Pick pick) {
         dismissImmediate(false);
+        armedAt = 0; // offer() arms its own after this
         returnFocus = act.getCurrentFocus();
         blockSiblings();
         final FrameLayout ov = newOverlay();
@@ -140,8 +194,9 @@ final class GlassMenu {
                 row.setCompoundDrawablePadding(V.dp(10));
             }
             row.setOnKeyListener((v, code, ev) ->
-                    ev.getAction() == KeyEvent.ACTION_DOWN
-                            && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT));
+                    (ev.getAction() == KeyEvent.ACTION_DOWN
+                            && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT))
+                            || early(code, ev.getDownTime(), armedAt)); // its press and its release: no pick
             row.setOnClickListener(v -> {
                 View prev = returnFocus;
                 // Hand focus back before the overlay goes: when the focused button is removed, Android moves
@@ -206,25 +261,8 @@ final class GlassMenu {
             card.addView(tt, tp);
         }
 
-        final EditText input = new EditText(act);
-        input.setSingleLine(true);
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
-        input.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);
-        input.setTextSize(TypedValue.COMPLEX_UNIT_PX, V.dpf(13.5f));
-        input.setTypeface(V.font(act, 600));
-        input.setTextColor(V.TEXT);
-        input.setHintTextColor(U.alpha(V.TEXT, 0.42f));
-        input.setHint(hint == null ? "" : hint);
-        input.setText(initial == null ? "" : initial);
-        input.setSelection(input.getText().length());
-        input.setPadding(V.dp(14), V.dp(11), V.dp(14), V.dp(11));
-        input.setIncludeFontPadding(false);
-        final GradientDrawable fieldIdle = V.shape(0x1FFFFFFF, 12, 0);
-        fieldIdle.setStroke(Math.max(1, V.dp(0.8f)), 0x33FFFFFF);
-        final GradientDrawable fieldFocus = V.shape(0x29FFFFFF, 12, 0);
-        fieldFocus.setStroke(Math.max(1, V.dp(1.5f)), V.FOCUS);
-        input.setBackground(fieldIdle);
-        input.setOnFocusChangeListener((v, has) -> input.setBackground(has ? fieldFocus : fieldIdle));
+        final EditText input = newField(hint, initial, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS,
+                EditorInfo.IME_ACTION_DONE);
         card.addView(input, new LinearLayout.LayoutParams(U.MATCH, U.WRAP));
 
         final boolean[] done = {false};
@@ -266,21 +304,164 @@ final class GlassMenu {
                     && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT));
         }
 
-        // Keep the window as it is while the keyboard is up (no resize of the drawer behind the prompt).
+        holdWindowForKeyboard(input);
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(V.dp(380), U.WRAP, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        cp.topMargin = V.dp(64);
+        present(ov, card, cp, input);
+        showKeyboardSoon(input);
+    }
+
+    /** The glass text field of the prompt and of search. */
+    private EditText newField(String hint, String initial, int inputType, int imeAction) {
+        final EditText input = new EditText(act);
+        input.setSingleLine(true);
+        input.setInputType(inputType);
+        input.setImeOptions(imeAction | EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);
+        input.setTextSize(TypedValue.COMPLEX_UNIT_PX, V.dpf(13.5f));
+        input.setTypeface(V.font(act, 600));
+        input.setTextColor(V.TEXT);
+        input.setHintTextColor(U.alpha(V.TEXT, 0.42f));
+        input.setHint(hint == null ? "" : hint);
+        input.setText(initial == null ? "" : initial);
+        input.setSelection(input.getText().length());
+        input.setPadding(V.dp(14), V.dp(11), V.dp(14), V.dp(11));
+        input.setIncludeFontPadding(false);
+        final GradientDrawable fieldIdle = V.shape(0x1FFFFFFF, 12, 0);
+        fieldIdle.setStroke(Math.max(1, V.dp(0.8f)), 0x33FFFFFF);
+        final GradientDrawable fieldFocus = V.shape(0x29FFFFFF, 12, 0);
+        fieldFocus.setStroke(Math.max(1, V.dp(1.5f)), V.FOCUS);
+        input.setBackground(fieldIdle);
+        input.setOnFocusChangeListener((v, has) -> input.setBackground(has ? fieldFocus : fieldIdle));
+        return input;
+    }
+
+    /** Keep the window as it is while the keyboard is up (no resize of the drawer behind the card). */
+    private void holdWindowForKeyboard(EditText input) {
         WindowManager.LayoutParams wl = act.getWindow().getAttributes();
         savedSoftInput = wl.softInputMode;
         act.getWindow().setSoftInputMode((wl.softInputMode & WindowManager.LayoutParams.SOFT_INPUT_MASK_STATE)
                 | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
         promptInput = input;
+    }
 
-        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(V.dp(380), U.WRAP, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        cp.topMargin = V.dp(64);
-        present(ov, card, cp, input);
+    private void showKeyboardSoon(final EditText input) {
         input.postDelayed(() -> {
             if (promptInput != input || !input.hasFocus()) return;
             InputMethodManager imm = (InputMethodManager) act.getSystemService(Context.INPUT_METHOD_SERVICE);
             if (imm != null) imm.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
         }, 220);
+    }
+
+    /** Search's field and results while the search card is open (for a voice result); null otherwise. */
+    private EditText searchInput;
+    private LinearLayout searchResults;
+
+    /**
+     * A search card: a field at the top, live results under it as you type (the keyboard's mic works too), OK on
+     * a result closes the card and hands its index to {@code pick}. {@code idle} is the line shown before anything
+     * is typed. {@code voice}: the keyboard isn't raised (a voice prompt is about to cover it).
+     */
+    void search(String title, String hint, final String idle, boolean voice, final Finder finder, final Pick pick) {
+        dismissImmediate(false);
+        returnFocus = act.getCurrentFocus();
+        blockSiblings();
+        final FrameLayout ov = newOverlay();
+        final LinearLayout card = newCard();
+
+        TextView tt = V.text(act, title, 14.5f, 700, V.TEXT);
+        tt.setSingleLine(true);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(U.MATCH, U.WRAP);
+        tp.bottomMargin = V.dp(12);
+        card.addView(tt, tp);
+
+        final EditText input = newField(hint, "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+                EditorInfo.IME_ACTION_SEARCH);
+        card.addView(input, new LinearLayout.LayoutParams(U.MATCH, U.WRAP));
+
+        final TextView note = V.text(act, idle, 10.5f, 400, U.alpha(V.TEXT, 0.62f));
+        note.setPadding(V.dp(4), 0, V.dp(4), 0);
+        card.addView(note, U.llp(U.MATCH, U.WRAP, 0, 10, 0, 0));
+        final LinearLayout results = U.col(act);
+        results.setClipChildren(false);
+        results.setClipToPadding(false);
+        card.addView(results, U.llp(U.MATCH, U.WRAP, 0, 4, 0, 0));
+
+        final Runnable update = () -> {
+            if (searchInput != input) return;
+            String q = input.getText().toString().trim();
+            List<CharSequence> rows = q.isEmpty() ? new ArrayList<CharSequence>() : finder.find(q);
+            results.removeAllViews();
+            for (int i = 0; i < rows.size(); i++) {
+                final int idx = i;
+                TextView row = optionRow("", false);
+                row.setText(rows.get(i));
+                row.setMaxLines(2);
+                row.setEllipsize(TextUtils.TruncateAt.END);
+                row.setPadding(V.dp(14), V.dp(7), V.dp(14), V.dp(7));
+                row.setOnKeyListener((v, code, ev) -> ev.getAction() == KeyEvent.ACTION_DOWN
+                        && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
+                        || (code == KeyEvent.KEYCODE_DPAD_DOWN && idx == rows.size() - 1)));
+                row.setOnClickListener(v -> {
+                    View prev = returnFocus;
+                    restoreSiblings();
+                    if (prev != null && prev.isAttachedToWindow()) prev.requestFocus();
+                    dismissImmediate(false);
+                    if (pick != null) pick.onPick(idx);
+                });
+                results.addView(row, U.llp(U.MATCH, U.WRAP, 0, 6, 0, 0));
+            }
+            String n = q.isEmpty() ? idle : rows.isEmpty() ? "Nothing found for \u201c" + q + "\u201d" : "";
+            note.setText(n);
+            note.setVisibility(n.isEmpty() ? View.GONE : View.VISIBLE);
+        };
+        input.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(android.text.Editable e) { update.run(); }
+        });
+        // the keyboard's Search (or Enter): put the keyboard away and go to the first result
+        input.setOnEditorActionListener((v, actionId, ev) -> {
+            boolean enterKey = ev != null && (ev.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                    || ev.getKeyCode() == KeyEvent.KEYCODE_NUMPAD_ENTER);
+            if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE
+                    || actionId == EditorInfo.IME_ACTION_GO || (enterKey && ev.getAction() == KeyEvent.ACTION_DOWN)) {
+                InputMethodManager imm = (InputMethodManager) act.getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (imm != null) imm.hideSoftInputFromWindow(input.getWindowToken(), 0);
+                if (results.getChildCount() > 0) results.getChildAt(0).requestFocus();
+                return true;
+            }
+            return enterKey;
+        });
+        input.setOnKeyListener((v, code, ev) -> ev.getAction() == KeyEvent.ACTION_DOWN
+                && code == KeyEvent.KEYCODE_DPAD_DOWN && results.getChildCount() > 0 && results.getChildAt(0).requestFocus());
+
+        holdWindowForKeyboard(input);
+        searchInput = input;
+        searchResults = results;
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(V.dp(470), U.WRAP, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        cp.topMargin = V.dp(36);
+        present(ov, card, cp, input);
+        if (!voice) showKeyboardSoon(input);
+    }
+
+    boolean isSearching() {
+        return searchInput != null && isOpen();
+    }
+
+    /** Raises the keyboard for the open search card (voice wasn't there, or was cancelled). */
+    void searchKeyboard() {
+        if (!isSearching()) return;
+        searchInput.requestFocus();
+        showKeyboardSoon(searchInput);
+    }
+
+    /** Puts {@code text} (what was said) in the open search card's field and goes to its first result. */
+    boolean searchFor(String text) {
+        if (!isSearching()) return false;
+        searchInput.setText(text == null ? "" : text); // the results update as it changes
+        searchInput.setSelection(searchInput.getText().length());
+        if (searchResults != null && searchResults.getChildCount() > 0) searchResults.getChildAt(0).requestFocus();
+        return true;
     }
 
     private void blockSiblings() {
@@ -404,6 +585,8 @@ final class GlassMenu {
 
     /** Hides the keyboard and gives the window its keyboard mode back after a text prompt. */
     private void closePrompt() {
+        searchInput = null;
+        searchResults = null;
         if (promptInput != null) {
             InputMethodManager imm = (InputMethodManager) act.getSystemService(Context.INPUT_METHOD_SERVICE);
             if (imm != null) imm.hideSoftInputFromWindow(promptInput.getWindowToken(), 0);

@@ -45,6 +45,8 @@ final class U {
     static final ExecutorService IMG = Executors.newFixedThreadPool(3);
     static final ExecutorService ADB = Executors.newSingleThreadExecutor();
     static final ExecutorService BLUR = Executors.newSingleThreadExecutor();
+    /** A backdrop that just came in: its colour and brightness, off the main thread and never behind a download. */
+    static final ExecutorService ART = Executors.newSingleThreadExecutor();
 
     static final Typeface THIN = Typeface.create("sans-serif-thin", Typeface.NORMAL);
     static final Typeface LIGHT = Typeface.create("sans-serif-light", Typeface.NORMAL);
@@ -79,7 +81,11 @@ final class U {
     static final String P_SPOT_MIN_RATING = "spot_min_rating";
     static final String P_SPOT_REFRESH = "spot_refresh_min";
     static final String P_SPOT_MIX_FY = "spot_mix_fy";
+    /** Reduced motion (1.6.0, per profile): no gliding ring, card zoom, sliding shelves, smooth row scrolling or drifting backdrop. */
+    static final String P_REDUCED_MOTION = "reduced_motion";
     static final String P_CLOCK_24H = "clock_24h";
+    /** The welcome when the TV starts (1.6.0, IntroSky). Shared by every profile: it shows before one is picked. */
+    static final String P_INTRO = "intro_on";
     static final String P_TEMP_F = "temp_f";
     static final String P_WX_REV = "wx_rev";
     static final String P_DOCK_ORDER = "dock_order";

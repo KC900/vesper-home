@@ -85,6 +85,17 @@ final class DetailsSheet {
     private final LinearLayout titlePage;
     private final TextView eyebrow, titleText, metaText, synopsis, scoreVal, scoreSub, closeBtnText, saveBtnText, playBtnText;
     private final LinearLayout creditPill, scoreBox, actionsRow, castRow, simRow, castCol, simCol;
+    /** "More from <collection>": its own group at the start of the More Like This strip, with its own heading. */
+    private final LinearLayout franchiseCol, franchiseRow, simGroup;
+    private final TextView simCaps, simCapsInner, franchiseCaps;
+    private final HorizontalScrollView simScroll;
+    /** A poster in the strip (and on a person's page) grows this much with focus. */
+    static final float POSTER_ZOOM = 1.07f;
+    /**
+     * How far the strip may draw past its own sides (dp): room for a focused poster's {@link #POSTER_ZOOM}, and less
+     * than the gap to Top Cast, so nothing scrolled off the strip's edge shows over the cast. Above and below: more.
+     */
+    static final int STRIP_SIDE_DP = 4, STRIP_LIFT_DP = 12;
     private final TextView creditPillText;
     private final ImageView logoView;
     private final LinearLayout playBtn, trailerBtn, saveBtn, closeBtn;
@@ -333,16 +344,46 @@ final class DetailsSheet {
 
         simCol = U.col(a);
         simCol.setClipChildren(false);
-        simCol.addView(V.caps(a, "More Like This", 8.5f, U.alpha(V.TEXT, 0.6f)));
-        HorizontalScrollView simScroll = new HorizontalScrollView(a);
+        simCaps = V.caps(a, "More Like This", 8.5f, U.alpha(V.TEXT, 0.6f));
+        simCol.addView(simCaps);
+        simScroll = new HorizontalScrollView(a);
         simScroll.setHorizontalScrollBarEnabled(false);
         simScroll.setHorizontalFadingEdgeEnabled(false);
         simScroll.setClipChildren(false);
         simScroll.setClipToPadding(false);
+        // No parent clips the strip, so it clips its own sides: with More from in front it scrolls, and films scrolled
+        // off its left edge drew over Top Cast (1.6.0 RC on the Chromecast). Room on every side for the focus zoom.
+        simScroll.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) ->
+                v.setClipBounds(new android.graphics.Rect(-V.dp(STRIP_SIDE_DP), -V.dp(STRIP_LIFT_DP),
+                        (r - l) + V.dp(STRIP_SIDE_DP), (b - t) + V.dp(STRIP_LIFT_DP))));
+        // One strip, so Left and Right walk from the collection's films straight on to the similar ones.
+        LinearLayout strip = U.row(a);
+        strip.setGravity(Gravity.TOP);
+        strip.setClipChildren(false);
+        franchiseCol = U.col(a);
+        franchiseCol.setClipChildren(false);
+        franchiseCol.setVisibility(View.GONE);
+        franchiseCaps = V.caps(a, "", 8.5f, U.alpha(V.TEXT, 0.6f));
+        franchiseCaps.setSingleLine(true);
+        franchiseCaps.setAllCaps(true); // after setSingleLine, which swaps out the capitals of V.caps
+        franchiseCol.addView(franchiseCaps, lp(U.WRAP, U.WRAP, 3, 0, 0, 5));
+        franchiseRow = U.row(a);
+        franchiseRow.setPadding(V.dp(3), V.dp(4), V.dp(4), V.dp(4));
+        franchiseRow.setClipChildren(false);
+        // WRAP, not the default MATCH_PARENT: a vertical group sized to its heading would squeeze the posters (1.6.0-beta.1)
+        franchiseCol.addView(franchiseRow, new LinearLayout.LayoutParams(U.WRAP, U.WRAP));
+        strip.addView(franchiseCol);
+        simGroup = U.col(a);
+        simGroup.setClipChildren(false);
+        simCapsInner = V.caps(a, "More Like This", 8.5f, U.alpha(V.TEXT, 0.6f));
+        simCapsInner.setVisibility(View.GONE);
+        simGroup.addView(simCapsInner, lp(U.WRAP, U.WRAP, 3, 0, 0, 5));
         simRow = U.row(a);
         simRow.setPadding(V.dp(3), V.dp(4), V.dp(4), V.dp(4));
         simRow.setClipChildren(false);
-        simScroll.addView(simRow);
+        simGroup.addView(simRow, new LinearLayout.LayoutParams(U.WRAP, U.WRAP));
+        strip.addView(simGroup);
+        simScroll.addView(strip);
         simCol.addView(simScroll, lp(U.MATCH, U.WRAP, -3, 5, 0, 0));
         bottom.addView(simCol, lp(0, U.WRAP, 14, 0, 0, 0));
         ((LinearLayout.LayoutParams) simCol.getLayoutParams()).weight = 0.96f;
@@ -661,6 +702,7 @@ final class DetailsSheet {
         if (!open) return;
         open = false;
         loadToken++;
+        Img.cancel(this); // pictures still on their way for this title
         if (playerMenu != null) playerMenu.dismiss(false);
         closeFullText();
         for (int i = 0; i < blockedSiblings.size(); i++) {
@@ -717,6 +759,7 @@ final class DetailsSheet {
         currentCreditId = 0;
         currentCreditName = null;
         final int token = ++loadToken;
+        Img.cancel(this); // the previous title's pictures that hadn't come yet
 
         eyebrow.setTextColor(V.accent());
         eyebrow.setText("series".equals(it.type) ? "Series" : "Film");
@@ -743,6 +786,7 @@ final class DetailsSheet {
         scoreBox.setVisibility(View.GONE);
         castRow.removeAllViews();
         simRow.removeAllViews();
+        showFranchise(null, token);
         castCol.setVisibility(View.INVISIBLE);
         simCol.setVisibility(View.INVISIBLE);
 
@@ -755,7 +799,7 @@ final class DetailsSheet {
         }
         String art = it.art();
         if (!TextUtils.isEmpty(art)) {
-            Img.load(act, Img.sized(art, "w780"), V.dp(720), bm -> {
+            Img.load(act, Img.sized(art, "w780"), V.dp(720), Img.Lane.HERO, this, null, bm -> {
                 if (token == loadToken && bm != null) {
                     cardArt.setImageBitmap(bm);
                     cardArt.animate().alpha(0.24f).setDuration(240).start();
@@ -764,7 +808,7 @@ final class DetailsSheet {
         }
 
         if (!TextUtils.isEmpty(it.logo)) {
-            Img.load(act, it.logo, V.dp(340), bm -> {
+            Img.load(act, it.logo, V.dp(340), Img.Lane.HERO, this, null, bm -> {
                 if (token == loadToken && bm != null) {
                     logoView.setImageBitmap(bm);
                     logoView.setVisibility(View.VISIBLE);
@@ -796,7 +840,7 @@ final class DetailsSheet {
                     it.logo = l;
                     U.MAIN.post(() -> {
                         if (token != loadToken || !open) return;
-                        Img.load(act, l, V.dp(340), bm -> {
+                        Img.load(act, l, V.dp(340), Img.Lane.HERO, this, null, bm -> {
                             if (token == loadToken && bm != null) {
                                 logoView.setImageBitmap(bm);
                                 logoView.setVisibility(View.VISIBLE);
@@ -807,6 +851,11 @@ final class DetailsSheet {
                 }
             }
             final Streaming.Details d = Streaming.tmdbDetails(app, it);
+            // A film in a collection ("More from …"): the copy already on the TV comes with the details, which never
+            // wait for the network for it (1.6.0-beta.3); a new or changed one is put in when it arrives.
+            final boolean inCollection = d != null && d.collectionId > 0;
+            final Streaming.Collection saved = inCollection && token == loadToken
+                    ? Streaming.tmdbCollection(app, d.collectionId, d.collectionName, it.tmdbId, true) : null;
             U.MAIN.post(() -> {
                 if (token != loadToken || !open) return;
                 if (d == null) {
@@ -814,9 +863,72 @@ final class DetailsSheet {
                     return;
                 }
                 showSaveState(it);
-                applyDetails(it, d, token);
+                applyDetails(it, d, saved, token);
+            });
+            if (!inCollection || token != loadToken) return;
+            // The network copy on its own thread (1.6.0-beta.5): a slow or stuck request can't hold one of the
+            // shared workers the next title's details (and everything else) need; a newer title skips the waiting.
+            // Let in from the main thread, where a newer title changes loadToken, so a late worker for an older
+            // title can't push out the refresh of the one on screen (1.6.0-beta.9: Codex's review of beta.8).
+            admit(U.MAIN::post, () -> token == loadToken && open, MORE, () -> {
+                if (token != loadToken || !open) return;
+                final Streaming.Collection col = Streaming.tmdbCollection(app, d.collectionId, d.collectionName, it.tmdbId);
+                if (col == null || Streaming.Franchise.same(saved, col)) return; // nothing new (or no answer: keep the saved one)
+                U.MAIN.post(() -> {
+                    if (token != loadToken || !open) return;
+                    refillStrip(d, col, token);
+                });
             });
         });
+    }
+
+    /** "More from" refreshes: one at a time, apart from {@link U#IO}; a request for a title no longer shown is skipped. */
+    static final java.util.concurrent.ExecutorService MORE = newestOnly();
+
+    /**
+     * One thread with room for one waiting job: a newer one takes the place of the one waiting, so browsing quickly
+     * never builds a queue of refreshes for titles that are long gone (1.6.0-beta.7: Codex's review of beta.6). The
+     * one running finishes; its result is skipped by the title check if it's stale.
+     */
+    /**
+     * Puts {@code job} in {@code queue} from {@code main} (the main thread, where the title on screen changes), and
+     * only if it's still {@code current} there. So the newest job let in is always the newest title's: with
+     * {@link #newestOnly}, a job for an older title that's late can't take the place of the current one's.
+     */
+    static void admit(java.util.concurrent.Executor main, java.util.function.BooleanSupplier current,
+            java.util.concurrent.Executor queue, Runnable job) {
+        main.execute(() -> {
+            if (current.getAsBoolean()) queue.execute(job);
+        });
+    }
+
+    static java.util.concurrent.ThreadPoolExecutor newestOnly() {
+        return new java.util.concurrent.ThreadPoolExecutor(1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+                new java.util.concurrent.ArrayBlockingQueue<Runnable>(1), new java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy());
+    }
+
+    /**
+     * The collection came after the details: the strip again with it. Focus on a poster stays on the same film (it
+     * may have moved into the collection's group); a poster picked before Back is found now if it's in the
+     * collection, unless you've moved on from Open meanwhile.
+     */
+    private void refillStrip(Streaming.Details d, Streaming.Collection col, int token) {
+        View f = act.getCurrentFocus();
+        boolean inStrip = f != null && (isInside(f, franchiseRow) || isInside(f, simRow));
+        String was = inStrip && f.getTag() instanceof String ? (String) f.getTag() : null;
+        if (current != null && current.returnTag != null && f != null && f != playBtn && !inStrip) current.returnTag = null;
+        fillStrip(d, col, token);
+        if (!inStrip) return;
+        View again = was == null ? null : franchiseRow.findViewWithTag(was);
+        if (again == null && was != null) again = simRow.findViewWithTag(was);
+        if (again == null) again = franchiseRow.getChildCount() > 0 ? franchiseRow : simRow;
+        final View target = again;
+        target.post(target::requestFocus);
+    }
+
+    private static boolean isInside(View v, View group) {
+        for (android.view.ViewParent p = v.getParent(); p != null; p = p.getParent()) if (p == group) return true;
+        return v == group;
     }
 
     private void showPlayerChooser(final Nuvio.Item it) {
@@ -840,7 +952,7 @@ final class DetailsSheet {
         playerMenu.show("Open with\u2026", labels.toArray(new String[0]), which -> Streaming.openIn(act, it, pkgs.get(which)));
     }
 
-    private void applyDetails(Nuvio.Item it, Streaming.Details d, final int token) {
+    private void applyDetails(Nuvio.Item it, Streaming.Details d, Streaming.Collection col, final int token) {
         String baseType = "series".equals(it.type) ? "Series" : "Film";
         eyebrow.setText(baseType);
         if (!TextUtils.isEmpty(d.credit)) {
@@ -857,6 +969,7 @@ final class DetailsSheet {
 
         List<String> parts = new ArrayList<>();
         if (!TextUtils.isEmpty(d.year)) parts.add(d.year);
+        if (!TextUtils.isEmpty(d.dateNote)) parts.add(d.dateNote); // "At home since 14 Oct", "New episode …" (see Dates)
         if (!TextUtils.isEmpty(d.ageRating)) parts.add(d.ageRating); // the content region's, else the US one
         if (!TextUtils.isEmpty(d.runtimeText)) parts.add(d.runtimeText);
         if (!TextUtils.isEmpty(d.genres)) parts.add(d.genres);
@@ -908,7 +1021,7 @@ final class DetailsSheet {
                 if (!TextUtils.isEmpty(cm.photoUrl)) {
                     final ImageView photo = V.image(act, ImageView.ScaleType.CENTER_CROP);
                     av.addView(photo, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
-                    Img.load(act, cm.photoUrl, V.dp(44), bm -> {
+                    Img.load(act, cm.photoUrl, V.dp(44), Img.Lane.SHOWN, this, null, bm -> {
                         if (token == loadToken && bm != null) {
                             photo.setImageBitmap(bm);
                             init.setVisibility(View.GONE);
@@ -954,33 +1067,69 @@ final class DetailsSheet {
             }
         }
 
-        // Clickable More Like This posters (respects Poster Labels setting: 0=Off, 1=Focused only, 2=Always)
+        fillStrip(d, col, token);
+    }
+
+    /**
+     * Clickable More Like This posters (respects Poster Labels setting: 0=Off, 1=Focused only, 2=Always), and
+     * before them the other films of the film's collection. A film in both shows once, in the collection.
+     */
+    private void fillStrip(Streaming.Details d, Streaming.Collection col, int token) {
         simRow.removeAllViews();
-        if (!d.similar.isEmpty()) {
-            simCol.setVisibility(View.VISIBLE);
-            final int lblMode = U.prefs(act).getInt(U.P_POSTER_LABELS, 1);
-            int pw = V.dp(56), ph = V.dp(lblMode == 0 ? 82 : 74), pad = V.dp(3);
-            for (int i = 0; i < d.similar.size(); i++) {
-                final Nuvio.Item rec = d.similar.get(i);
-                if (lblMode == 0) {
-                    simRow.addView(posterTile(rec, pw, ph, pad, null, token), lp(pw + pad * 2, ph + pad * 2, i == 0 ? 0 : 6, 0, 0, 0));
-                } else {
-                    LinearLayout col = U.col(act);
-                    col.setClipChildren(false);
-                    col.setGravity(Gravity.CENTER_HORIZONTAL);
-                    final TextView cap = V.text(act, rec.title, 8.2f, 600, U.alpha(V.TEXT, 0.90f));
-                    cap.setSingleLine(true);
-                    cap.setEllipsize(TextUtils.TruncateAt.END);
-                    cap.setGravity(Gravity.CENTER);
-                    cap.setAlpha(lblMode == 2 ? 0.85f : 0f);
-                    FrameLayout tile = posterTile(rec, pw, ph, pad, lblMode == 1 ? cap : null, token);
-                    col.addView(tile, new LinearLayout.LayoutParams(pw + pad * 2, ph + pad * 2));
-                    col.addView(cap, lp(pw + pad * 2, U.WRAP, 0, 2, 0, 0));
-                    simRow.addView(col, lp(U.WRAP, U.WRAP, i == 0 ? 0 : 6, 0, 0, 0));
-                }
+        showFranchise(col, token);
+        List<Nuvio.Item> similar = new ArrayList<>();
+        java.util.Set<Long> inCollection = new java.util.HashSet<>();
+        if (col != null) for (Nuvio.Item f : col.films) inCollection.add(f.tmdbId);
+        for (Nuvio.Item rec : d.similar) if (!inCollection.contains(rec.tmdbId)) similar.add(rec);
+        addPosters(simRow, similar, null, token);
+        if (!similar.isEmpty() || col != null) simCol.setVisibility(View.VISIBLE);
+        simGroup.setVisibility(similar.isEmpty() ? View.GONE : View.VISIBLE);
+        restoreReturnFocus(castRow, franchiseRow, simRow, creditPill);
+    }
+
+    /**
+     * "More from <collection>" at the start of the strip (null: none). With it, each group has its own heading in the
+     * strip; without it, More Like This keeps its fixed heading above the strip, as before 1.6.0.
+     */
+    private void showFranchise(Streaming.Collection col, int token) {
+        franchiseRow.removeAllViews();
+        boolean on = col != null && !col.films.isEmpty();
+        franchiseCol.setVisibility(on ? View.VISIBLE : View.GONE);
+        simCaps.setVisibility(on ? View.GONE : View.VISIBLE);
+        simCapsInner.setVisibility(on ? View.VISIBLE : View.GONE);
+        ((LinearLayout.LayoutParams) simScroll.getLayoutParams()).topMargin = on ? 0 : V.dp(5);
+        ((LinearLayout.LayoutParams) simGroup.getLayoutParams()).leftMargin = on ? V.dp(14) : 0;
+        simScroll.requestLayout();
+        simScroll.scrollTo(0, 0);
+        if (!on) return;
+        franchiseCaps.setText(col.heading);
+        addPosters(franchiseRow, col.films, col.notes, token);
+    }
+
+    /** Poster tiles into a row; {@code notes} (or null) replace a film's caption, e.g. its year when it isn't out yet. */
+    private void addPosters(LinearLayout row, List<Nuvio.Item> items, List<String> notes, int token) {
+        final int lblMode = U.prefs(act).getInt(U.P_POSTER_LABELS, 1);
+        int pw = V.dp(56), ph = V.dp(lblMode == 0 ? 82 : 74), pad = V.dp(3);
+        for (int i = 0; i < items.size(); i++) {
+            final Nuvio.Item rec = items.get(i);
+            if (lblMode == 0) {
+                row.addView(posterTile(rec, pw, ph, pad, null, token), lp(pw + pad * 2, ph + pad * 2, i == 0 ? 0 : 6, 0, 0, 0));
+            } else {
+                LinearLayout col = U.col(act);
+                col.setClipChildren(false);
+                col.setGravity(Gravity.CENTER_HORIZONTAL);
+                String note = notes == null || i >= notes.size() ? null : notes.get(i);
+                final TextView cap = V.text(act, note != null ? note : rec.title, 8.2f, 600, U.alpha(V.TEXT, 0.90f));
+                cap.setSingleLine(true);
+                cap.setEllipsize(TextUtils.TruncateAt.END);
+                cap.setGravity(Gravity.CENTER);
+                cap.setAlpha(lblMode == 2 || note != null ? 0.85f : 0f);
+                FrameLayout tile = posterTile(rec, pw, ph, pad, lblMode == 1 && note == null ? cap : null, token);
+                col.addView(tile, new LinearLayout.LayoutParams(pw + pad * 2, ph + pad * 2));
+                col.addView(cap, lp(pw + pad * 2, U.WRAP, 0, 2, 0, 0));
+                row.addView(col, lp(U.WRAP, U.WRAP, i == 0 ? 0 : 6, 0, 0, 0));
             }
         }
-        restoreReturnFocus(castRow, simRow, creditPill);
     }
 
     // ---------------------------------------------------------------- PERSON VIEW (Actor / Director)
@@ -1180,9 +1329,9 @@ final class DetailsSheet {
         fb.setMaxLines(3);
         fb.setPadding(V.dp(4), 0, V.dp(4), 0);
         inner.addView(fb, new FrameLayout.LayoutParams(U.MATCH, U.WRAP, Gravity.CENTER));
-        String artUrl = !TextUtils.isEmpty(rec.posterTall) ? rec.posterTall : rec.cardArt();
+        String artUrl = rec.tileArt();
         if (!TextUtils.isEmpty(artUrl)) {
-            Img.load(act, artUrl, pw, bm -> {
+            Img.load(act, artUrl, pw, Img.Lane.SHOWN, this, iv, bm -> {
                 if (token == loadToken && bm != null) { iv.setImageBitmap(bm); fb.setVisibility(View.GONE); }
             });
         }
@@ -1196,7 +1345,7 @@ final class DetailsSheet {
         wrap.addView(ring, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
 
         wrap.setOnFocusChangeListener((v, has) -> {
-            wrap.animate().scaleX(has ? 1.07f : 1f).scaleY(has ? 1.07f : 1f).setDuration(150).start();
+            wrap.animate().scaleX(has ? POSTER_ZOOM : 1f).scaleY(has ? POSTER_ZOOM : 1f).setDuration(150).start();
             ring.animate().alpha(has ? 1f : 0f).setDuration(140).start();
             if (focusCaption != null) focusCaption.animate().alpha(has ? 1f : 0f).setDuration(140).start();
         });

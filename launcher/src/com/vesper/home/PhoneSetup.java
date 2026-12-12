@@ -23,6 +23,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashMap;
@@ -315,31 +316,51 @@ final class PhoneSetup {
             } else if ("GET".equals(method) && "/backup".equals(sub)) {
                 boolean incSecrets = "1".equals(queryParam(query, "secrets"));
                 try {
-                    String json = Backup.exportJson(app, incSecrets);
-                    byte[] data = json.getBytes(StandardCharsets.UTF_8);
-                    String hdr = "HTTP/1.1 200 OK\r\n"
-                            + "Content-Type: application/json; charset=utf-8\r\n"
-                            + "Content-Disposition: attachment; filename=\"vesper-backup.json\"\r\n"
-                            + "Content-Length: " + data.length + "\r\n"
-                            + "Cache-Control: no-store\r\n"
-                            + "Connection: close\r\n\r\n";
-                    out.write(hdr.getBytes(StandardCharsets.US_ASCII));
-                    out.write(data);
-                    out.flush();
+                    sendBackup(out, Backup.exportJson(app, incSecrets));
                     emit("Exported settings backup to phone");
                 } catch (Throwable t) {
                     sendJson(out, 500, "{\"error\":\"Could not create backup\"}");
                 }
+            } else if ("POST".equals(method) && "/backup".equals(sub)) {
+                // With secrets sealed by a passphrase (1.6.0): it comes in the body, never in the link, and isn't kept.
+                byte[] body = readBody(in, contentLen);
+                char[] pass = null;
+                try {
+                    JSONObject o = new JSONObject(new String(body, StandardCharsets.UTF_8));
+                    pass = o.optString("passphrase", "").toCharArray();
+                    if (!Backup.Seal.acceptable(pass)) {
+                        sendJson(out, 400, "{\"error\":\"Use a passphrase of 8 to 256 characters.\"}");
+                    } else {
+                        sendBackup(out, Backup.exportJson(app, true, pass));
+                        emit("Exported settings backup to phone, secrets locked");
+                    }
+                } catch (Throwable t) {
+                    sendJson(out, 500, "{\"error\":\"Could not create backup\"}");
+                } finally {
+                    if (pass != null) Arrays.fill(pass, '\0');
+                }
             } else if ("POST".equals(method) && "/restore".equals(sub)) {
                 byte[] body = readBody(in, contentLen);
+                char[] pass = null;
                 try {
-                    String summary = Backup.restoreJson(app, new String(body, StandardCharsets.UTF_8));
+                    String raw = new String(body, StandardCharsets.UTF_8);
+                    // A sealed backup comes wrapped with its passphrase: {"vesperRestore":1,"passphrase":…,"backup":…}
+                    if (Restore.isWrapped(raw)) {
+                        JSONObject w = new JSONObject(raw);
+                        pass = w.optString("passphrase", "").toCharArray();
+                        raw = w.optString("backup", "");
+                    }
+                    String summary = Backup.restoreJson(app, raw, pass);
                     emit(summary);
                     sendJson(out, 200, "{\"ok\":true,\"note\":" + JSONObject.quote(summary + ". Press Done on your TV.") + "}");
+                } catch (Backup.Seal.NeedsPassphrase | Backup.Seal.WrongPassphrase t) {
+                    sendJson(out, 400, "{\"error\":" + JSONObject.quote(t.getMessage()) + ",\"passphrase\":true}");
                 } catch (Throwable t) {
                     String msg = t.getMessage();
                     if (msg == null || msg.trim().isEmpty()) msg = "Invalid backup file";
                     sendJson(out, 400, "{\"error\":" + JSONObject.quote(msg) + "}");
+                } finally {
+                    if (pass != null) Arrays.fill(pass, '\0');
                 }
             } else {
                 sendText(out, 404, "text/plain", "Not found");
@@ -376,6 +397,30 @@ final class PhoneSetup {
             }
         }
         return new Head(method, target, contentLen, tooLarge);
+    }
+
+    /** The restore request's body, as plain Java for the host checks. */
+    static final class Restore {
+        private Restore() {}
+
+        /** The phone page wraps a sealed backup with its passphrase; a backup file itself starts otherwise. */
+        static boolean isWrapped(String body) {
+            return body != null && body.startsWith("{\"vesperRestore\":1,");
+        }
+    }
+
+    /** A backup file to the phone, as a download. */
+    private static void sendBackup(OutputStream out, String json) throws Exception {
+        byte[] data = json.getBytes(StandardCharsets.UTF_8);
+        String hdr = "HTTP/1.1 200 OK\r\n"
+                + "Content-Type: application/json; charset=utf-8\r\n"
+                + "Content-Disposition: attachment; filename=\"vesper-backup.json\"\r\n"
+                + "Content-Length: " + data.length + "\r\n"
+                + "Cache-Control: no-store\r\n"
+                + "Connection: close\r\n\r\n";
+        out.write(hdr.getBytes(StandardCharsets.US_ASCII));
+        out.write(data);
+        out.flush();
     }
 
     /** "/<token>/restore", with or without a query. */
@@ -817,7 +862,7 @@ final class PhoneSetup {
                 + "h2{font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:#ffb36b;margin:0 0 12px}"
                 + "label{display:block;font-size:13px;color:#c9d1e0;margin:12px 0 4px}"
                 + ".hint{font-size:12px;color:#8e98ad;margin:4px 0 0;line-height:1.45}"
-                + "input[type=text]{width:100%;box-sizing:border-box;padding:11px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:#121826;color:#fff;font-size:15px}"
+                + "input[type=text],input[type=password]{width:100%;box-sizing:border-box;padding:11px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:#121826;color:#fff;font-size:15px}"
                 + "a{color:#ffb36b;text-decoration:none}"
                 + "details{margin-top:10px;border-radius:10px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);padding:8px 12px}"
                 + "summary{font-size:12.5px;color:#c9d1e0;cursor:pointer;font-weight:600;list-style:none}"
@@ -880,7 +925,7 @@ final class PhoneSetup {
                 + "<div class=card><h2>Add-ons</h2>"
                 + "<p class=sub style='margin-bottom:10px'>Paste a Stremio-compatible add-on\u2019s link (it ends in <b>manifest.json</b>; its install page or Stremio\u2019s "
                 + "<b>Copy link</b> gives it). The links Stremio and Nuvio use work here too, without the Stremio app. "
-                + "TV add-ons add their channels to Live TV. List add-ons such as MDBList, Trakt or AIOLists "
+                + "TV add-ons add their channels to Live TV. List add-ons "
                 + "can show their lists on the Watchlist shelf: pick them on your TV in <b>Settings &rarr; Apps &amp; sources &rarr; Lists on the Watchlist shelf</b>. "
                 + "Links stay on this TV and aren\u2019t shown again, as they often hold an API key.</p>"
                 + "<div id=aol class=hint style='margin:0 0 4px'>" + addonListHtml() + "</div>"
@@ -903,12 +948,20 @@ final class PhoneSetup {
                 + "<div class=card><h2>Backup &amp; Restore</h2>"
                 + "<p class=sub style='margin-bottom:10px'>Save all settings, profiles, watchlists, Live TV favourites and profile photos to one file on your phone. Your TMDB key, NextDNS key and private playlist links are left out unless you tick the box below.</p>"
                 + "<label style='display:flex;align-items:center;gap:8px;margin:0 0 12px;color:#e5e7eb;font-size:13px'>"
-                + "<input id=bksec type=checkbox style='width:auto;margin:0'>Include TMDB key, NextDNS key &amp; private links</label>"
+                + "<input id=bksec type=checkbox style='width:auto;margin:0' onchange='secToggle()'>Include TMDB key, NextDNS key &amp; private links</label>"
+                // 1.6.0: a passphrase seals them in the file (Backup.Seal); it only ever travels in a request body.
+                + "<div id=bkpw style='display:none;margin:0 0 12px'>"
+                + "<input id=bkpw1 type=password autocomplete=new-password maxlength=256 placeholder='Passphrase to lock them (8+ characters)' style='margin:0 0 8px'>"
+                + "<input id=bkpw2 type=password autocomplete=new-password maxlength=256 placeholder='The same passphrase again'>"
+                + "<p class=hint>Recommended: then nobody who gets the file can read them. You need it to restore, and it can't be recovered. Leave it empty to save them readable, as before.</p></div>"
                 + "<div style='display:flex;gap:10px;flex-wrap:wrap'>"
                 + "<button type=button onclick='downloadBackup()'>Download backup</button>"
                 // this.value="": after Cancel (or an error) the same file can be picked again; otherwise no onchange.
                 + "<button type=button class='ghost filebtn'>Restore from file<input id=rstfile type=file accept='.json,application/json' onchange='restoreBackup(this.files[0]);this.value=\"\"'></button>"
-                + "</div><div id=bkmsg class=msg></div></div>"
+                + "</div><div id=rspw style='display:none;margin-top:12px'>"
+                + "<input id=rspw1 type=password autocomplete=off maxlength=256 placeholder='The backup&#39;s passphrase' style='margin:0 0 8px'>"
+                + "<button type=button onclick='restoreSealed()'>Unlock and restore</button></div>"
+                + "<div id=bkmsg class=msg></div></div>"
                 + "<div class=card><h2>Custom App Icons</h2>"
                 + "<p class=sub style='margin-bottom:10px'>Pick any PNG, JPG, or WebP from your phone. Square images look best (max 5 MB). Your Cinema Dock apps are listed first.</p>"
                 + "<div id=apps>Loading apps…</div></div>"
@@ -1019,15 +1072,38 @@ final class PhoneSetup {
                 + "catch(e){try{const r=await fetch(B+'/profile-photo?id='+encodeURIComponent(p.id),{method:'POST',body:file});"
                 + "const d=await r.json();if(!r.ok){rmsg.className='rmsg err';rmsg.textContent=d.error||'Upload failed';return;}"
                 + "p.hasPhoto=true;renderAv(true);clr.style.display='';rmsg.textContent='Updated!';}catch(e2){rmsg.className='rmsg err';rmsg.textContent='Upload failed';}}}"
-                + "function downloadBackup(){const s=document.getElementById('bksec').checked?'1':'0';"
-                + "const m=document.getElementById('bkmsg');m.className='msg';m.textContent='Downloading backup\u2026';"
-                + "window.location.href=B+'/backup?secrets='+s;setTimeout(()=>{m.textContent='Backup downloaded!';},700);}"
+                + "function secToggle(){document.getElementById('bkpw').style.display=document.getElementById('bksec').checked?'':'none';}"
+                + "async function downloadBackup(){const sec=document.getElementById('bksec').checked;"
+                + "const m=document.getElementById('bkmsg');m.className='msg';"
+                + "const p1=document.getElementById('bkpw1').value,p2=document.getElementById('bkpw2').value;"
+                + "if(!sec||(!p1&&!p2)){m.textContent='Downloading backup\u2026';"
+                + "window.location.href=B+'/backup?secrets='+(sec?'1':'0');setTimeout(()=>{m.textContent='Backup downloaded!';},700);return;}"
+                + "if(p1.length<8){m.className='msg err';m.textContent='Use a passphrase of at least 8 characters.';return;}"
+                + "if(p1!==p2){m.className='msg err';m.textContent='The two passphrases are not the same.';return;}"
+                + "m.textContent='Locking your TMDB key and private links\u2026';"
+                + "try{const r=await fetch(B+'/backup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({secrets:true,passphrase:p1})});"
+                + "if(!r.ok){let e='Could not create backup';try{e=(await r.json()).error||e;}catch(x){}m.className='msg err';m.textContent=e;return;}"
+                + "const b=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='vesper-backup.json';"
+                + "document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);"
+                + "document.getElementById('bkpw1').value='';document.getElementById('bkpw2').value='';"
+                + "m.textContent='Backup downloaded, with your secrets locked.';}"
+                + "catch(e){m.className='msg err';m.textContent='Could not create backup';}}"
+                + "let sealedTxt=null;"
                 + "async function restoreBackup(file){if(!file)return;const m=document.getElementById('bkmsg');"
                 + "if(!confirm('Restore settings and profiles from this backup file?'))return;"
-                + "m.className='msg';m.textContent='Restoring\u2026';"
-                + "try{const txt=await file.text();"
-                + "const r=await fetch(B+'/restore',{method:'POST',headers:{'Content-Type':'application/json'},body:txt});"
-                + "const d=await r.json();if(!r.ok){m.className='msg err';m.textContent=d.error||'Restore failed';return;}"
+                + "let txt;try{txt=await file.text();}catch(e){m.className='msg err';m.textContent='Could not read that file';return;}"
+                + "let sealed=false;try{sealed=!!JSON.parse(txt).sealed;}catch(e){}"
+                + "if(sealed){askPass(txt,'This backup\u2019s TMDB key and private links are locked. Enter its passphrase.');return;}"
+                + "sendRestore(txt,txt);}"
+                + "function askPass(txt,msg){sealedTxt=txt;const m=document.getElementById('bkmsg');m.className='msg';m.textContent=msg;"
+                + "document.getElementById('rspw').style.display='';document.getElementById('rspw1').focus();}"
+                + "function restoreSealed(){const p=document.getElementById('rspw1').value;if(!sealedTxt)return;"
+                + "if(!p){const m=document.getElementById('bkmsg');m.className='msg err';m.textContent='Enter the backup\u2019s passphrase.';return;}"
+                + "sendRestore(JSON.stringify({vesperRestore:1,passphrase:p,backup:sealedTxt}),sealedTxt);}"
+                + "async function sendRestore(body,txt){const m=document.getElementById('bkmsg');m.className='msg';m.textContent='Restoring\u2026';"
+                + "try{const r=await fetch(B+'/restore',{method:'POST',headers:{'Content-Type':'application/json'},body:body});"
+                + "const d=await r.json();if(!r.ok){if(d.passphrase){askPass(txt,'');}m.className='msg err';m.textContent=d.error||'Restore failed';return;}"
+                + "sealedTxt=null;document.getElementById('rspw').style.display='none';document.getElementById('rspw1').value='';"
                 + "m.textContent=d.note||'Restored! Press Done on your TV.';loadProfiles();}"
                 + "catch(e){m.className='msg err';m.textContent='Could not restore backup';}}"
                 + "async function loadWps(){const g=document.getElementById('wps');"

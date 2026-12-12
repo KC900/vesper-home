@@ -16,6 +16,17 @@ public class ConfigReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
         if (intent == null) return;
+        // Before anything is read: this one has to work when saved settings are what's wrong.
+        String guard = intent.getStringExtra("crash_guard");
+        if (guard != null) {
+            CrashGuard.fromAdb(context, guard);
+            return;
+        }
+        String notice = intent.getStringExtra("update_notice"); // 1.6.0: test Home's update notice
+        if (notice != null) {
+            Updater.fromAdb(context, notice);
+            return;
+        }
         SharedPreferences.Editor ed = U.prefs(context).edit();
         boolean changed = false;
 

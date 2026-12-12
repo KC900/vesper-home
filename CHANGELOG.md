@@ -7,6 +7,7 @@ What changed in each release of **Vesper Home** (`com.vesper.home`).
 
 | Version | Date | In short |
 |---|---|---|
+| [v1.6.0](#v160) | 12 Dec 2026 | A starry welcome when the TV turns on, an update notice on Home, Search settings, a gliding focus ring and Reduced motion, New at home, More from a collection, passphrase-locked backups, add-on health, faster pictures, a safety net if Home keeps stopping |
 | [v1.5.1](#v151) | 11 Dec 2026 | Google TV home screen fixes, an HDMI input picker, Continue watching access, Polish |
 | [v1.5.0](#v150) | 11 Dec 2026 | Stremio-compatible add-ons in Live TV and on the Watchlist shelf, your own wallpapers, icon packs, hide Live TV, an 8-app dock, India's languages, lighter on Fire TV Sticks |
 | [v1.4.0](#v140) | 9 Dec 2026 | Household profiles, 24 avatars & phone photos, For you in the spotlight, Backup & Restore, two-panel Settings, a new look |
@@ -21,6 +22,50 @@ What changed in each release of **Vesper Home** (`com.vesper.home`).
 | [v1.1.1](#v111) | 5 Dec 2026 | Custom icons for Vesper's tiles, safe uninstall, setup checklist, update check |
 | [v1.1.0](#v110) | 5 Dec 2026 | Phone setup (QR), °C / °F, Nuvio forks |
 | [v1.0.0](#v100) | 3 Dec 2026 | First release |
+
+---
+
+## v1.6.0
+
+*12 December 2026*
+
+**In short:** polish, clarity and faster browsing. A starry welcome when the TV turns on, a notice on Home when a new version is out, Search settings, one gliding focus ring with a Reduced motion switch, *New at home* in the spotlight and one date note in Details, *More from* a film's collection, an optional passphrase for a backup's secrets, add-on health in Settings, pictures that load the ones on screen first, and a plain fallback screen if Home ever keeps stopping. No new shelves, badges or buttons on Home, no new services: everything comes from Android, your TV, or the TMDB key you already have.
+
+### Welcome
+- **A welcome when the TV turns on:** when the TV starts or wakes on Home, a night sky builds up for about three seconds: Vesper's evening star with its rings, the Vesper Home name, and small constellations in eight colours. A shooting star goes by, and after about five seconds in all it fades into Home by itself: there's nothing to press. Any button except volume skips it at once, and that press goes no further than the welcome. It plays when the TV wakes on Home, or on the first Home in the two minutes after the box starts; not when you come back from an app later, and not again within two minutes, and with Reduced motion it only fades in and out. A TV that takes long to show a picture after the box wakes may show Home straight away. *Who's watching?* and *What's new* come after it. To turn it off: **Settings → Layout & weather → Welcome animation**.
+- **A new version, said on Home:** when Vesper's daily update check (the same GitHub check as before) finds a new version, Home says so: **Install now** opens **Settings → Backup & updates → About & updates** and starts the one-click update there, **Later** (where the focus starts) leaves the dot on the Settings button. It waits until nothing else is open on Home and the remote has been still for a few seconds, and an OK pressed before the notice is fully there does nothing, so an OK meant for a card doesn't land on Install now. Each version is offered once per TV (restoring a backup doesn't change that), only full releases are offered, never test builds, and it's never shown with **Check for updates** off. Install now asks GitHub again first and never installs a version that isn't newer.
+
+### Home
+- **A gliding focus ring:** on Continue watching, the Watchlist / For you shelf and the streaming services, one ring glides from card to card, and the focused card zooms a little less than before. Focus moves at once: holding a direction or pressing quickly skips the glide, and a row that refreshes under the ring doesn't make it blink.
+- **Up and Down go straight:** from a shelf card, Up and Down land on the card above or below the one you're on, in the Cinema Dock and the Classic layout, instead of wherever Android's search ended up after a row scrolled.
+- **Focus stays on the same card:** when the streaming services or the Classic apps row are redrawn (a service pinned or hidden, an app moved), focus stays with the same tile. Continue watching and the Watchlist shelf already did.
+- **Reduced motion:** **Settings → Look & theme → Reduced motion**, per profile (and in backups). Focus and pictures change in place: the ring jumps, shelf cards don't zoom, rows scroll at once, the shelves fade in and out without sliding, focus fades are instant, the end-of-row nudge is off and the backdrop stops drifting.
+- **Readable over bright art:** Vesper measures how bright the backdrop is behind the title and behind the clock (a tiny copy, on the picture thread). Only where it is bright does a soft extra shade fade in, so dark art looks exactly as before. The shade behind the title fades out softly at its top and right instead of ending in a straight line across the picture. For film art and your own wallpapers; off in Ambient.
+- **New at home:** the spotlight's new films are your content region's digital releases (to stream, rent or buy) of the last 45 days, by the region's own dates, labelled *New at home*. A region with too few of them also gets its newest films, as before.
+- **Ambient waits for an open page:** Ambient mode no longer starts behind Details, search, the profile picker, a menu or What's new while it's open (or behind Vesper's settings): it starts once you're back on Home and it's been idle long enough.
+- **No blank app tiles:** an app whose TV banner is only a colour, with no name or picture in it (seen on a Fire TV), now gets a tile with its icon and name in All apps.
+- **A new search starts at its first result:** each row of results begins at its first card, instead of where the previous search's row had been scrolled to (its first card half under the row's fade).
+
+### Details
+- **One date note:** the line under the title gets one short note from the details Vesper already loads: *At home since 14 Oct*, *In cinemas*, *At home from 3 Jan*, *New episode Sat 12 Dec · S2 E5*, *Starts …* or *Ended*. Only your region's own dates count.
+- **More from \<collection\>:** a film that belongs to a collection starts **More like this** with the collection's other films, oldest first; announced ones come last with their year (or *Announced*). Picking one opens it inside Details, and Back returns focus to it. One more TMDB call, only for such films, kept for a day; Details never wait for it, the collection fills in when it arrives.
+
+### Settings
+- **Search settings:** at the top of the Settings rail, or the remote's Search key (with voice). Type or say a setting, results update as you type, and OK opens its page with focus on the setting itself. It knows a few everyday words ("wifi", "screensaver", "celsius") and skips question words ("how do I change the clock"). A setting that only shows once another is on (Temperature after Weather) goes to that one and says so. Only Settings' own wording is searched: never a value, a key or a link.
+- **Add-on health:** **Settings → Apps & sources → Add-ons** (and **Live TV → TV add-ons**) say how many add-ons had a problem; an add-on's menu says *Working · 5 min ago*, or what went wrong and whether saved lists stood in. It comes from requests Vesper makes anyway (manifest reloads, lists, guide pages, schedules, channel links): nothing is checked in the background, an empty list isn't a problem, and links never show.
+- **Settings over Home:** while Settings is open, Home's clock, buttons, spotlight text and shelves step back, so the panel floats over the backdrop and atmosphere alone instead of a second copy of Home showing at its edges. They come back when you close Settings.
+
+### Safety net
+- **If Home keeps stopping:** Vesper is your home screen, so a Home that stops every time it starts would leave the TV with nothing to come back to. When Home stops three times within five minutes (restarting the TV starts that count over, but doesn't end the plain screen once it's there), the next start shows a plain screen instead: your apps by name, **Android settings**, **Vesper settings** and **Try Vesper again**. *Try Vesper again* is one try; if Home stops again within five minutes the plain screen comes back. Installing another version of Vesper brings Home back by itself. The plain screen ends with one line for a bug report (Vesper's version, the kind of fault and where in Vesper it happened). That line and the times of the stops are kept in a small file on the TV; nothing is sent anywhere. A freeze is not noticed, only a stop.
+
+### Backup
+- **Lock a backup's secrets with a passphrase:** on the phone page, with *Include TMDB key, NextDNS key & private links* ticked, you can add a passphrase (8 characters or more, typed twice). Those secrets are then sealed in the file with AES-256-GCM, its key made from the passphrase with PBKDF2 (310,000 rounds, a random salt). The passphrase travels only inside the request (never in a link), is wiped after use and never logged.
+- **Restoring a locked backup:** the phone page asks for the passphrase. The TV checks the locked part together with everything else before it changes anything, so a wrong passphrase or a changed locked part leaves the TV as it was (the ordinary settings in a backup aren't sealed: a valid change to those still restores). A backup without a passphrase works as before, and Vesper 1.5.0 restores a locked backup without its secrets, keeping the TV's own.
+
+### Faster pictures
+- **On-screen first:** pictures already on the TV are decoded on their own threads, never stuck behind downloads. The spotlight's backdrop and logo come first, then the cards on screen, then cards further along a row; when a row comes to rest, the cards now on screen move up.
+- **Less waste:** Continue watching, the Watchlist and the spotlight asking for the same picture share one request, a card that moved on no longer gets an old picture, and Home or Details letting go drops what they were still waiting for.
+- **Backdrops keep their own room:** full-screen pictures get their own share of the same picture memory (24, 32 or 48 MB by TV), so they no longer push posters out.
 
 ---
 
@@ -52,7 +97,7 @@ What changed in each release of **Vesper Home** (`com.vesper.home`).
 ### Stremio-compatible add-ons
 - **Add an add-on with your phone:** paste its link (it ends in `manifest.json`) under **Phone setup (QR) → Add-ons**. Up to 6, shared by everyone on the TV. The phone card is called **Add-ons**: links used by Stremio and Nuvio work here without the Stremio app. Vesper reads what the add-on offers and uses what it can show; an add-on that only gives stream links (a torrent add-on, say) is turned away with the reason.
 - **TV add-ons in Live TV:** an add-on's channel lists appear under **My add-ons** in the guide’s list picker as **📡 \<name\>**, next to My playlist, with their groups as categories, favourites, zapping and the live preview. When the add-on has a programme guide, the guide shows what's on. Stream links are fetched when you tune in (an add-on's links expire), and are reused for up to 10 minutes.
-- **List add-ons on the Watchlist shelf:** pick up to 3 film or series lists from your add-ons (MDBList, Trakt, AIOLists…) under **Settings → Spotlight & For you → Lists from add-ons**. They become more sides of the Watchlist shelf, and its first tile goes round Watchlist, For you and your lists. Each profile picks its own, with up to 30 cards per list. The same picker is under **Settings → Apps & sources → Lists on the Watchlist shelf** and in an add-on’s own menu as **Pick its lists for the Watchlist shelf**. Hold OK on a title for **Details**, **Open**, **Open with…** or **+ Add to Watchlist** (it's looked up on TMDB first, so For you can use it too).
+- **List add-ons on the Watchlist shelf:** pick up to 3 film or series lists from your add-ons under **Settings → Spotlight & For you → Lists from add-ons**. They become more sides of the Watchlist shelf, and its first tile goes round Watchlist, For you and your lists. Each profile picks its own, with up to 30 cards per list. The same picker is under **Settings → Apps & sources → Lists on the Watchlist shelf** and in an add-on’s own menu as **Pick its lists for the Watchlist shelf**. Hold OK on a title for **Details**, **Open**, **Open with…** or **+ Add to Watchlist** (it's looked up on TMDB first, so For you can use it too).
 - **Manage them on the TV:** **Settings → Apps & sources → Add-ons** (also under **Live TV → TV add-ons**) lists your add-ons; pick one to reload or remove it.
 - **Links stay private:** an add-on link often holds an API key, so like a playlist link it stays in Vesper's private storage, is never logged or shown again, and stays out of a backup unless you tick secrets in. Pictures from an add-on's own servers (rating posters, say) aren't saved with a Watchlist title either, as their links can hold your key. A link to an add-on's settings page (`…/configure?…`) is turned away with a hint to use its **Install** or **Copy link** button instead.
 - **Large series catalogs:** lists that include every episode now load; Vesper skips episode lists while reading catalog pages, while keeping them for channel schedules.

@@ -34,7 +34,7 @@ import java.util.Locale;
 
 /**
  * Universal Liquid Glass Quick Search Overlay:
- * Voice Search (Shield remote mic) + keyboard typing across installed apps, TMDB movies & series,
+ * Voice Search (the remote's mic) + keyboard typing across installed apps, TMDB movies & series,
  * and actors/directors — opening straight into the navigable Details Sheet or launching apps.
  */
 final class SearchSheet {
@@ -245,7 +245,7 @@ final class SearchSheet {
         results.setClipToPadding(false);
         results.setPadding(0, V.dp(2), 0, V.dp(8));
 
-        emptyHint = V.text(a, "Press Voice on your Shield remote or type to search movies, series, actors, directors, and apps.",
+        emptyHint = V.text(a, "Press Voice or type to search movies, series, actors, directors, and apps.",
                 12, 400, U.alpha(V.TEXT, 0.62f));
         emptyHint.setPadding(0, V.dp(16), 0, V.dp(10));
         results.addView(emptyHint);
@@ -312,6 +312,15 @@ final class SearchSheet {
         hs.addView(row);
         parent.addView(hs, lp(U.MATCH, U.WRAP, -4, 2, 0, 0));
         return row;
+    }
+
+    /**
+     * Empties a results row and scrolls it back to its start (1.6.0-beta.10): a new search's row began where the
+     * last one had been scrolled to, its first card half under the row's fade.
+     */
+    private static void emptyRow(LinearLayout row) {
+        row.removeAllViews();
+        ((View) row.getParent()).scrollTo(0, 0);
     }
 
     boolean isOpen() { return open; }
@@ -585,15 +594,15 @@ final class SearchSheet {
     private void performSearch() {
         final String q = input.getText().toString().trim();
         final int token = ++searchToken;
-        appsRow.removeAllViews();
-        titlesRow.removeAllViews();
-        peopleRow.removeAllViews();
+        emptyRow(appsRow);
+        emptyRow(titlesRow);
+        emptyRow(peopleRow);
         appsSec.setVisibility(View.GONE);
         titlesSec.setVisibility(View.GONE);
         peopleSec.setVisibility(View.GONE);
 
         if (q.length() < 2) {
-            emptyHint.setText("Press Voice on your Shield remote or type to search movies, series, actors, directors, and apps.");
+            emptyHint.setText("Press Voice or type to search movies, series, actors, directors, and apps.");
             emptyHint.setVisibility(View.VISIBLE);
             renderRecent();
             return;
@@ -812,7 +821,7 @@ final class SearchSheet {
     }
 
     private void renderRecent() {
-        recentRow.removeAllViews();
+        emptyRow(recentRow);
         List<String> list = loadRecent();
         if (list.isEmpty()) {
             recentSec.setVisibility(View.GONE);

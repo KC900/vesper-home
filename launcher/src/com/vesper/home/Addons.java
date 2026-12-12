@@ -249,6 +249,144 @@ final class Addons {
         });
     }
 
+    // ------------------------------------------------------------------ health (1.6.0)
+
+    /**
+     * How an add-on has been doing, from the requests Vesper makes anyway (manifest reloads, the guide's lists,
+     * Watchlist-shelf lists, schedules and channel links): nothing is ever fetched just to check, and nothing about it
+     * shows on Home. Kept per add-on fingerprint, never its link; the error is a Stremio.Failure message, which never
+     * contains the link either. Plain Java, for the host checks.
+     */
+    static final class Health {
+        /** When a request to the add-on last worked, and last failed (0 = not since Vesper started). */
+        long okAt, failAt;
+        /** What the last failure was, as Stremio.Failure says it; null after a success. */
+        String error;
+        /** The last failure was covered by lists saved earlier: what's on screen is older, not missing. */
+        boolean cached;
+
+        /** A request worked. An empty list counts: an add-on may have nothing in a genre today. */
+        void ok(long now) {
+            okAt = Math.max(okAt, now);
+            if (okAt >= failAt) {
+                error = null;
+                cached = false;
+            }
+        }
+
+        /** A request failed; {@code servedCached}: saved lists were shown instead (they're never deleted for this). */
+        void failed(String message, boolean servedCached, long now) {
+            if (now < okAt) return; // an older request finishing late doesn't undo a newer success
+            failAt = now;
+            error = safe(message);
+            cached = servedCached;
+        }
+
+        boolean failing() {
+            return failAt > 0 && failAt >= okAt && error != null;
+        }
+
+        Health copy() {
+            Health h = new Health();
+            h.okAt = okAt;
+            h.failAt = failAt;
+            h.error = error;
+            h.cached = cached;
+            return h;
+        }
+
+        /** Settings' line for one add-on: "Working · 5 min ago", or what went wrong and whether saved lists stand in. */
+        static String describe(Health h, long now) {
+            if (h == null || (h.okAt == 0 && h.failAt == 0)) return "Not used since the TV started";
+            if (h.failing()) {
+                String s = "Problem " + ago(h.failAt, now) + ": " + h.error;
+                if (h.cached) s += " \u00b7 showing saved lists";
+                else if (h.okAt > 0) s += " \u00b7 last worked " + ago(h.okAt, now);
+                return s;
+            }
+            return "Working \u00b7 " + ago(h.okAt, now);
+        }
+
+        /** After a row's add-on names: how many had a problem the last time they were asked ("" when none). */
+        static String problems(List<Health> all) {
+            int bad = 0;
+            if (all != null) for (Health h : all) if (h != null && h.failing()) bad++;
+            if (bad == 0) return "";
+            return bad == 1 && all.size() == 1 ? "a problem" : bad + " with a problem";
+        }
+
+        /** "just now", "5 min ago", "3 h ago", "yesterday", "4 days ago". */
+        static String ago(long at, long now) {
+            long s = Math.max(0, (now - at) / 1000);
+            if (s < 60) return "just now";
+            if (s < 3600) return (s / 60) + " min ago";
+            if (s < 86_400) return (s / 3600) + " h ago";
+            long d = s / 86_400;
+            return d == 1 ? "yesterday" : d + " days ago";
+        }
+
+        /** A failure message as shown: one line, short, and never anything that looks like a link. */
+        static String safe(String m) {
+            if (m == null || m.trim().isEmpty()) return "it didn't answer";
+            String s = m.replaceAll("\\s+", " ").trim();
+            s = s.replaceAll("(?i)\\b(?:https?|stremio)://\\S+", "(link hidden)");
+            return s.length() > 90 ? s.substring(0, 89).trim() + "\u2026" : s;
+        }
+    }
+
+    private static final Map<String, Health> HEALTH = new HashMap<>();
+
+    /** A request to the add-on at {@code base} worked; an empty list is a normal answer, not a failure. */
+    static void noteOk(String base) {
+        if (base == null) return;
+        String fp = PlaylistParser.fingerprint(base);
+        long now = System.currentTimeMillis();
+        synchronized (HEALTH) {
+            Health h = HEALTH.get(fp);
+            if (h == null) HEALTH.put(fp, h = new Health());
+            h.ok(now);
+        }
+    }
+
+    /** A request to the add-on at {@code base} failed; {@code cached}: lists saved earlier are shown instead. */
+    static void noteFailed(String base, String why, boolean cached) {
+        if (base == null) return;
+        String fp = PlaylistParser.fingerprint(base);
+        long now = System.currentTimeMillis();
+        synchronized (HEALTH) {
+            Health h = HEALTH.get(fp);
+            if (h == null) HEALTH.put(fp, h = new Health());
+            h.failed(why, cached, now);
+        }
+    }
+
+    /** The guide showed channels saved earlier after the add-on failed: its last failure is covered. */
+    static void noteCached(String base) {
+        if (base == null) return;
+        String fp = PlaylistParser.fingerprint(base);
+        synchronized (HEALTH) {
+            Health h = HEALTH.get(fp);
+            if (h != null && h.failing()) h.cached = true;
+        }
+    }
+
+    /** How the add-on has been doing since Vesper started (a copy; nothing known yet reads as such). */
+    static Health health(Addon a) {
+        return healthOf(a.fp);
+    }
+
+    /** As above, for the add-on at {@code base} (a TV or shelf list's add-on). */
+    static Health health(String base) {
+        return healthOf(base == null ? "" : PlaylistParser.fingerprint(base));
+    }
+
+    private static Health healthOf(String fp) {
+        synchronized (HEALTH) {
+            Health h = HEALTH.get(fp);
+            return h == null ? new Health() : h.copy();
+        }
+    }
+
     /** A manifest just downloaded: read, checked, and written to a temporary file next to its place. */
     private static final class Fetched {
         Stremio.Manifest m;
@@ -260,6 +398,18 @@ final class Addons {
      * does that with {@link #keep} (or {@link #drop}), under {@link #LOCK}, once it knows the add-on stays on the TV.
      */
     private static Fetched download(Context c, String base) throws Stremio.Failure {
+        try {
+            Fetched got = downloadOnce(c, base);
+            noteOk(base);
+            return got;
+        } catch (Stremio.Failure f) {
+            // the manifest saved last time stays in use (refreshStale and Reload keep it)
+            noteFailed(base, f.getMessage(), manifestFile(c, PlaylistParser.fingerprint(base)).exists());
+            throw f;
+        }
+    }
+
+    private static Fetched downloadOnce(Context c, String base) throws Stremio.Failure {
         String body = Stremio.fetch(Stremio.manifestUrl(base), Stremio.MAX_MANIFEST);
         Stremio.Manifest m;
         try {
@@ -547,7 +697,14 @@ final class Addons {
         final Map<String, JSONObject> metas = new HashMap<>();
         List<String> genres = t.catalog.genreRequired ? t.catalog.genres : Arrays.asList((String) null);
         Pager got = Pager.collect(genres, t.catalog.skip, MAX_CHANNELS, (genre, skip) -> {
-            JSONArray a = Stremio.catalogPage(t.base, t.catalog, genre, skip);
+            JSONArray a;
+            try {
+                a = Stremio.catalogPage(t.base, t.catalog, genre, skip);
+                noteOk(t.base); // an empty page too: a genre may have nothing today
+            } catch (Stremio.Failure f) {
+                noteFailed(t.base, f.getMessage(), false); // the guide says if it shows saved channels (noteCached)
+                throw f;
+            }
             List<String> ids = new ArrayList<>(a.length());
             for (int i = 0; i < a.length(); i++) {
                 JSONObject o = a.optJSONObject(i);
@@ -735,7 +892,14 @@ final class Addons {
         } catch (Throwable ignored) {}
         if (body == null && network) {
             try {
-                JSONArray a = Stremio.catalogPage(h.base, h.catalog, null, 0);
+                JSONArray a;
+                try {
+                    a = Stremio.catalogPage(h.base, h.catalog, null, 0);
+                    noteOk(h.base);
+                } catch (Stremio.Failure fail) {
+                    noteFailed(h.base, fail.getMessage(), f.exists()); // the copy saved last time stays on the shelf
+                    throw fail;
+                }
                 JSONArray keep = new JSONArray();
                 for (int i = 0; i < a.length() && keep.length() < SHELF_ITEMS; i++) if (a.optJSONObject(i) != null) keep.put(a.optJSONObject(i));
                 body = keep.toString();

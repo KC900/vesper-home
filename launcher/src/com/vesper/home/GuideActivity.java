@@ -1159,6 +1159,7 @@ public class GuideActivity extends Activity {
             return;
         } catch (Stremio.Failure e) {
             failed = e.getMessage(); // never contains the link
+            if (savedCount > 0) Addons.noteCached(t.base); // Settings: "showing saved lists"
         } catch (Throwable e) { // a list too big for this TV's memory, say
             failed = "the add-on sent a list Vesper can't read";
         }
@@ -1249,8 +1250,11 @@ public class GuideActivity extends Activity {
             boolean passing = false;
             try {
                 got = Stremio.schedule(base, "tv", id);
+                Addons.noteOk(base);
             } catch (Stremio.Failure f) {
                 passing = f.temporary;
+                // a channel without a schedule is normal; only not reaching the add-on is a problem
+                if (f.temporary) Addons.noteFailed(base, f.getMessage(), false);
             }
             final List<Prog> l = new ArrayList<>();
             if (got != null) for (Stremio.Show sh : got) {
@@ -1322,8 +1326,10 @@ public class GuideActivity extends Activity {
             String err = null;
             try {
                 got = Stremio.streams(base, "tv", id);
+                Addons.noteOk(base);
             } catch (Stremio.Failure f) {
                 err = f.getMessage(); // never contains the link
+                Addons.noteFailed(base, err, false);
             }
             final JSONArray links = got;
             final String why = err;

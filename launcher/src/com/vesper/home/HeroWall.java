@@ -41,6 +41,24 @@ final class HeroWall extends FrameLayout implements Glass.Source {
 
     void setDriftMs(long ms) { driftMs = ms; }
 
+    /** Reduced motion (1.6.0): the picture stays still, no slow pan and zoom. */
+    private boolean driftOff;
+
+    void setDriftOff(boolean off) {
+        if (off == driftOff) return;
+        driftOff = off;
+        removeCallbacks(driftTick);
+        if (off && driftView != null) {
+            driftView.setScaleX(1f);
+            driftView.setScaleY(1f);
+            driftView.setTranslationX(0f);
+            driftView.setTranslationY(0f);
+            Glass.markDirty();
+        } else if (!off && driftView != null && !paused) {
+            post(driftTick);
+        }
+    }
+
     private float tone;
 
     /** Evening tone, 0 = as shot, 1 = about 15% dimmer and warmer (red kept most, blue least). */
@@ -142,7 +160,7 @@ final class HeroWall extends FrameLayout implements Glass.Source {
     /** Slow pan-and-zoom, stepped every other screen refresh: each step is a fraction of a pixel, so 30 fps is plenty. */
     private final Runnable driftTick = new Runnable() {
         @Override public void run() {
-            if (paused || driftView == null) return;
+            if (paused || driftView == null || driftOff) return;
             long elapsed = System.currentTimeMillis() - driftStart;
             if (elapsed <= 0) {
                 postDelayed(this, Math.min(250, -elapsed + 16));

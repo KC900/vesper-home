@@ -1,5 +1,6 @@
 package com.vesper.home;
 
+import android.view.KeyEvent;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -152,6 +153,7 @@ public final class RefreshRegression {
         v150HomeChoiceChecks();
         v151GoogleTvStubChecks();
         v151PatchChecks();
+        v160Checks();
         System.out.println("PASS: " + checks + " refresh regression checks");
     }
 
@@ -263,9 +265,11 @@ public final class RefreshRegression {
         Set<String> key = new HashSet<>(Arrays.asList("same-release-certificate"));
         equal(null, Updater.Meta.installVerdict("com.vesper.home", 105000, key, "com.vesper.home", 105010, key),
                 "same-signed 105010 may replace 105000");
-        equal("1.5.0", WhatsNew.RELEASE, "1.5.1 keeps 1.5.0's notes");
-        equal(WhatsNew.NOTHING, WhatsNew.decide("1.5.0", WhatsNew.RELEASE, true), "1.5.0 → 1.5.1: no What's new card");
-        equal(WhatsNew.SHOW, WhatsNew.decide(null, WhatsNew.RELEASE, true), "1.4 → 1.5.1: 1.5.0's card, once");
+        // 1.5.1 kept 1.5.0's notes (its WhatsNew.RELEASE was "1.5.0"); 1.6.0 has its own, which 1.5.x TVs see once
+        equal(WhatsNew.NOTHING, WhatsNew.decide("1.5.0", "1.5.0", true), "1.5.0 → 1.5.1: no What's new card");
+        equal(WhatsNew.SHOW, WhatsNew.decide(null, "1.5.0", true), "1.4 → 1.5.1: 1.5.0's card, once");
+        equal("1.6.0", WhatsNew.RELEASE, "1.6.0 has its own notes");
+        equal(WhatsNew.SHOW, WhatsNew.decide("1.5.0", WhatsNew.RELEASE, true), "1.5.1 → 1.6.0: 1.6.0's card, once");
     }
 
     /**
@@ -501,30 +505,32 @@ public final class RefreshRegression {
             truth(invalid.getCause() instanceof IllegalArgumentException, "restore validation refuses the store before writing it");
         }
         final List<String> events = new ArrayList<>();
+        final List<Boolean> found = new ArrayList<>();
         HomeActivity.BackdropSource<String> missing = new HomeActivity.BackdropSource<String>() {
-            public boolean cached(String url) { return false; }
-            public String load(String url) {
-                events.add("load:" + url);
-                if ("wide".equals(url)) return null;
-                return "poster";
+            public void load(String url, boolean download, java.util.function.Consumer<String> done) {
+                events.add("load:" + url + (download ? "" : ":disk"));
+                done.accept("wide".equals(url) ? null : "poster");
             }
             public void show(String picture) { events.add("show:" + picture); }
         };
-        truth(!HomeActivity.backdropPictures("wide", "poster", true, missing), "a missing optional backdrop keeps the poster");
+        HomeActivity.backdropPictures("wide", "poster", true, missing, found::add);
+        equal(Arrays.asList(false), found, "a missing optional backdrop keeps the poster");
         equal(Arrays.asList("load:wide", "load:poster", "show:poster"), events, "the backdrop is tried first; the poster only when there is none (no blocky flash)");
         events.clear();
-        truth(HomeActivity.backdropPictures("wide", "poster", true, new HomeActivity.BackdropSource<String>() {
-            public boolean cached(String url) { return false; }
-            public String load(String url) { events.add("load:" + url); return url; }
+        found.clear();
+        HomeActivity.backdropPictures("wide", "poster", true, new HomeActivity.BackdropSource<String>() {
+            public void load(String url, boolean download, java.util.function.Consumer<String> done) { events.add("load:" + url); done.accept(url); }
             public void show(String picture) { events.add("show:" + picture); }
-        }), "a backdrop that loads is found");
+        }, found::add);
+        equal(Arrays.asList(true), found, "a backdrop that loads is found");
         equal(Arrays.asList("load:wide", "show:wide"), events, "a backdrop fetched now replaces nothing: the poster is never shown first");
         HomeActivity.BackdropFailures failures = new HomeActivity.BackdropFailures();
         failures.record("wide", 100, false);
         events.clear();
         truth(!failures.retry("wide", 101), "a failed optional backdrop is not retried on every visit");
-        HomeActivity.backdropPictures("wide", "poster", failures.retry("wide", 101), missing);
-        equal(Arrays.asList("load:poster", "show:poster"), events, "negative cache skips the network and keeps the poster");
+        HomeActivity.backdropPictures("wide", "poster", failures.retry("wide", 101), missing, ok -> {});
+        equal(Arrays.asList("load:wide:disk", "load:poster", "show:poster"), events,
+                "negative cache keeps the backdrop off the network (only a copy already on the TV) and keeps the poster");
         truth(failures.retry("wide", 100 + HomeActivity.BackdropFailures.RETRY_MS), "the optional backdrop retries after five minutes");
         failures.record("wide", 200, true);
         truth(failures.retry("wide", 201), "a successful backdrop clears its failure");
@@ -532,11 +538,13 @@ public final class RefreshRegression {
         equal(48, failures.size(), "optional backdrop failures remain bounded");
         events.clear();
         HomeActivity.backdropPictures("wide", "poster", false, new HomeActivity.BackdropSource<String>() {
-            public boolean cached(String url) { return true; }
-            public String load(String url) { events.add("load:" + url); return "wide"; }
+            public void load(String url, boolean download, java.util.function.Consumer<String> done) {
+                events.add("load:" + url + (download ? "" : ":disk"));
+                done.accept("wide");
+            }
             public void show(String picture) { events.add("show:" + picture); }
-        });
-        equal(Arrays.asList("load:wide", "show:wide"), events, "an already cached backdrop does not flash the poster");
+        }, ok -> {});
+        equal(Arrays.asList("load:wide:disk", "show:wide"), events, "an already cached backdrop does not flash the poster");
     }
 
     private static org.json.JSONObject shipJson(Object... entries) throws Exception {
@@ -2982,22 +2990,29 @@ public final class RefreshRegression {
                 api + "trending/all/week?api_key=KEY" + lp,
                 api + "trending/all/week?api_key=KEY&page=2" + lp,
                 api + "trending/all/day?api_key=KEY" + lp,
-                api + "discover/movie?api_key=KEY" + lp + "&region=US&primary_release_date.gte=" + from
-                        + "&primary_release_date.lte=" + to + "&sort_by=popularity.desc&vote_count.gte=25&without_genres=99",
+                api + "discover/movie?api_key=KEY" + lp + "&region=US&with_release_type=4&release_date.gte=2026-10-24"
+                        + "&release_date.lte=" + to + "&sort_by=popularity.desc&vote_count.gte=25&without_genres=99",
                 api + "discover/tv?api_key=KEY" + lp + "&first_air_date.gte=" + from
                         + "&first_air_date.lte=" + to + "&sort_by=popularity.desc&vote_count.gte=25" + skip,
                 api + "movie/popular?api_key=KEY" + lp + "&region=US",
                 api + "discover/tv?api_key=KEY" + lp + "&air_date.gte=" + aired
                         + "&sort_by=popularity.desc&vote_count.gte=200" + skip,
                 null, null};
-        equal(Arrays.asList(legacy), Arrays.asList(us), "US spotlight keeps the 1.3.3 TMDB lists");
+        equal(Arrays.asList(legacy), Arrays.asList(us), "US spotlight keeps the 1.3.3 TMDB lists, new films now New at home (1.6.0)");
+        equal(api + "discover/movie?api_key=KEY" + lp + "&region=US&primary_release_date.gte=" + from
+                        + "&primary_release_date.lte=" + to + "&sort_by=popularity.desc&vote_count.gte=25&without_genres=99",
+                Streaming.Spot.newFallback(api, "KEY", "en-US", "US", from, to), "US fallback is the 1.3.3 new-films list");
 
         String[] in = Streaming.Spot.urls(api, "KEY", "en-US", "IN", 0, from, to, aired, localFrom);
         equal(us[0], in[0], "trending stays worldwide: TMDB has no per-country trending");
         equal(us[2], in[2], "trending today stays worldwide");
-        truth(in[3].contains("&region=IN&release_date.gte=" + from) && in[3].contains("&release_date.lte=" + to)
-                && in[3].contains("&with_release_type=2%7C3%7C4") && !in[3].contains("primary_release_date"),
-                "new films use India's own release dates (cinemas or online)");
+        truth(in[3].contains("&region=IN&with_release_type=4&release_date.gte=2026-10-24") && in[3].contains("&release_date.lte=" + to)
+                && in[3].contains("&vote_count.gte=10") && !in[3].contains("primary_release_date"),
+                "new films are India's digital releases of the last 45 days (1.6.0 New at home)");
+        String inFallback = Streaming.Spot.newFallback(api, "KEY", "en-US", "IN", from, to);
+        truth(inFallback.contains("&region=IN&release_date.gte=" + from) && inFallback.contains("&release_date.lte=" + to)
+                && inFallback.contains("&with_release_type=2%7C3%7C4") && !inFallback.contains("primary_release_date"),
+                "the fallback keeps India's own release dates (cinemas or online)");
         truth(in[4].startsWith(api + "discover/tv?") && in[4].contains("&watch_region=IN&with_watch_monetization_types=flatrate%7Cfree%7Cads")
                 && in[4].contains("&first_air_date.gte=" + from), "new series are ones that stream in India");
         truth(in[5].startsWith(api + "discover/movie?") && in[5].contains("&watch_region=IN") && !in[5].contains("movie/popular"),
@@ -4134,6 +4149,2204 @@ public final class RefreshRegression {
         Method method = HomeActivity.class.getDeclaredMethod(name);
         method.setAccessible(true);
         method.invoke(home);
+    }
+
+    // ------------------------------------------------------------------ 1.6.0
+
+    private static void v160Checks() throws Exception {
+        v160DatesChecks();
+        v160FranchiseChecks();
+        v160SealChecks();
+        v160HealthChecks();
+        v160SearchChecks();
+        v160LaneChecks();
+        v160ToneChecks();
+        v160GlideChecks();
+        v160Beta2Checks();
+        v160Beta3Checks();
+        v160Beta4Checks();
+        v160Beta5Checks();
+        v160CrashGuardChecks();
+        v160Beta6Checks();
+        v160Beta7Checks();
+        v160Beta8Checks();
+        v160Beta9Checks();
+        v160Beta10Checks();
+        v160Beta11Checks();
+        v160Rc2Checks();
+        v160Rc3Checks();
+        v160Rc5Checks();
+    }
+
+    /** A 48 x 27 picture of {@code base} with {@code paint} over the part l, t, r, b (parts of the picture). */
+    private static int[] picture(int base, int paint, float l, float t, float r, float b) {
+        int w = Tone.SAMPLE_W, h = Tone.SAMPLE_H;
+        int[] px = new int[w * h];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                boolean in = x >= l * w && x < r * w && y >= t * h && y < b * h;
+                px[y * w + x] = in ? paint : base;
+            }
+        }
+        return px;
+    }
+
+    /** 1.6.0: extra shade behind Home's text only where the backdrop is bright. */
+    /** 1.6.0-beta.2, from the Shield checks: the title shade's edges, More from's layout, Reduced motion's shelves. */
+    private static void v160Beta2Checks() throws Exception {
+        // The title shade: as dark as before where the text sits, nothing at its top and right edges, no steps.
+        equal(184, Tone.scrim(0f, 0f), "darkest in the bottom-left corner, as before");
+        truth(Tone.oldScrim(0f, 1f) > 120f, "the old box ended about half dark along its top (the line on bright art)");
+        truth(Tone.oldScrim(1f, 0f) > 30f, "and visibly dark along its right side");
+        float tall = Tone.SCRIM_H_DP / (float) Tone.SCRIM_OLD_H_DP;
+        int worstText = 0;
+        for (int i = 0; i <= 45; i++) {
+            for (int j = 0; j <= 80; j++) {
+                float u = i / 100f, vOld = j / 100f;
+                worstText = Math.max(worstText, Math.abs(Tone.scrim(u, vOld / tall) - Math.round(Tone.oldScrim(u, vOld))));
+            }
+        }
+        truth(worstText <= 1, "where the title, its line and buttons sit it's as dark as before (off by " + worstText + ")");
+        int worstEdge = 0;
+        for (int i = 0; i <= 100; i++) {
+            worstEdge = Math.max(worstEdge, Math.max(Tone.scrim(i / 100f, 1f), Tone.scrim(1f, i / 100f)));
+        }
+        equal(0, worstEdge, "nothing left along the top and the right edge");
+        int w = Tone.SCRIM_PX_W, h = Tone.SCRIM_PX_H;
+        int[] px = Tone.scrimPixels(w, h, 0x0A0C10);
+        equal(w * h, px.length, "one pixel each");
+        int step = 0;
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int a = px[y * w + x] >>> 24;
+                if (x + 1 < w) step = Math.max(step, Math.abs(a - (px[y * w + x + 1] >>> 24)));
+                if (y + 1 < h) step = Math.max(step, Math.abs(a - (px[(y + 1) * w + x] >>> 24)));
+            }
+        }
+        // Each of its pixels is stretched (and smoothed) over about 10 screen pixels, so 10 here is under 1 per screen
+        // pixel; the old box's top edge jumped about 140 in one.
+        truth(step <= 10, "a smooth fade, no visible step between neighbouring pixels (largest " + step + ")");
+        truth((px[0] >>> 24) <= 1 && (px[w - 1] >>> 24) <= 1 && (px[(h - 1) * w + w - 1] >>> 24) <= 1,
+                "the top corners and the bottom-right corner are clear");
+        truth((px[(h - 1) * w] >>> 24) >= 180, "the bottom-left corner is dark");
+        equal(0x0A0C10, px[(h - 1) * w] & 0xFFFFFF, "in the shade's colour");
+
+        String home = new String(java.nio.file.Files.readAllBytes(
+                new java.io.File("launcher/src/com/vesper/home/HomeActivity.java").toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        truth(home.contains("Tone.scrimPixels(") && !home.contains("Orientation.BL_TR"), "Home draws the baked shade, not the old gradient box");
+        truth(home.contains("V.dp(Tone.SCRIM_W_DP), V.dp(Tone.SCRIM_H_DP)"), "in the taller box the fade needs");
+        // Reduced motion: the shelves and the dock fade in place
+        equal(4, count(home, "* rise"), "every slide of the shelves and the dock goes through Reduced motion");
+        truth(home.contains("return reducedMotion ? 0f : 1f;"), "and Reduced motion takes it to nothing");
+        truth(SettingsIndex.REDUCED_MOTION.help.contains("sliding shelves"), "its help says so");
+        truth(SettingsIndex.find(SettingsIndex.defs(), "shelves sliding", "shield", 3).contains(SettingsIndex.REDUCED_MOTION),
+                "and Search finds it by that");
+
+        // More from <collection>: rows as wide as their posters, the heading in capitals like More Like This
+        String det = new String(java.nio.file.Files.readAllBytes(
+                new java.io.File("launcher/src/com/vesper/home/DetailsSheet.java").toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        truth(det.contains("franchiseCol.addView(franchiseRow, new LinearLayout.LayoutParams(U.WRAP, U.WRAP));"),
+                "the collection's row isn't squeezed to its heading's width");
+        truth(det.contains("simGroup.addView(simRow, new LinearLayout.LayoutParams(U.WRAP, U.WRAP));"),
+                "nor More Like This's beside it");
+        int single = det.indexOf("franchiseCaps.setSingleLine(true);"), caps = det.indexOf("franchiseCaps.setAllCaps(true);");
+        truth(single >= 0 && caps > single, "capitals set again after setSingleLine, which replaces them");
+    }
+
+    /** 1.6.0-beta.3: Codex's review of beta.2 (picture lanes, Home's card and backdrop requests, Settings focus, Details, Seal). */
+    private static void v160Beta3Checks() throws Exception {
+        Object home = new Object(), card = new Object();
+        // 1. A newer request for a card, asked for while an older one moves between the lanes, stays (runtime, real Lane).
+        Img.Lane fetch = new Img.Lane(8), decode = new Img.Lane(8);
+        fetch.add("u", Img.Lane.SHOWN, waiter(home, card, "old"), "U");
+        List<Img.Lane.Waiter> handed = fetch.finish(fetch.poll()); // the download is done: its waiters leave FETCH
+        decode.add("v@160", Img.Lane.SHOWN, waiter(home, card, "newer"), "V"); // meanwhile the card asks for another picture
+        decode.forward("u@160", Img.Lane.SHOWN, handed, "U"); // the old one arrives in DECODE
+        equal("[newer]", names(decode.job("v@160").waiters), "a newer request survives the older one moving on");
+        equal("[old]", names(decode.job("u@160").waiters), "the older one moves on, to be skipped when answered");
+        Img.Lane d2 = new Img.Lane(8), f2 = new Img.Lane(8);
+        d2.add("w@160", Img.Lane.SHOWN, waiter(home, card, "first"), "W");
+        List<Img.Lane.Waiter> toFetch = d2.finish(d2.poll()); // not on the TV: on to downloading
+        f2.add("x", Img.Lane.SHOWN, waiter(home, card, "second"), "X");
+        f2.forward("w", Img.Lane.SHOWN, toFetch, "W");
+        equal("[second]", names(f2.job("x").waiters), "and the other way, decoding to downloading");
+        Img.Lane same = new Img.Lane(8);
+        same.add("u@160", Img.Lane.SHOWN, waiter(home, card, "newer"), "U");
+        same.forward("u@160", Img.Lane.SHOWN, handed, "U");
+        equal("[newer, old]", names(same.job("u@160").waiters), "the same picture again: both wait, the newer is answered");
+        same.add("y@160", Img.Lane.SHOWN, waiter(home, card, "newest"), "Y");
+        truth(same.job("u@160") == null || !names(same.job("u@160").waiters).contains("newer"), "a new request still replaces older ones");
+
+        // 2. Cards ask from their row; one taken off lets go (forget: runtime; Home's wiring: source).
+        Img.Lane cap = new Img.Lane(4);
+        Object[] old = new Object[6];
+        for (int i = 0; i < old.length; i++) cap.add("c" + i + "@160", Img.Lane.SHOWN, waiter(home, old[i] = new Object(), "c" + i), "");
+        for (Object t : old) cap.forget(t); // the row refilled: the old cards were taken off
+        equal(0, cap.queued(), "work for cards taken off their row doesn't stay queued");
+        equal(Img.Lane.AHEAD, Img.Lane.cardPrio(false, false, 20), "a card far along a row not laid out yet waits");
+        String homeSrc = readSource("HomeActivity.java");
+        String loadArt = homeSrc.substring(homeSrc.indexOf("private void loadArt("), homeSrc.indexOf("private void askArt("));
+        truth(loadArt.contains("if (!iv.isAttachedToWindow()) {") && loadArt.contains("Img.cached(uri, reqW)")
+                && !loadArt.contains("Img.load("), "a card not in its row yet asks for nothing but a picture in memory");
+        truth(loadArt.contains("public void onViewAttachedToWindow") && loadArt.contains("askArt((ImageView) v")
+                && loadArt.contains("Img.forget(v);"), "it asks once in its row, and lets go when taken off");
+        truth(homeSrc.contains("Img.cancel(this); // the last profile's pictures"), "a profile switch drops the last profile's pictures");
+
+        // 3. The backdrop through the lanes: shown only when its picture is in, the poster only after (runtime helper).
+        final List<java.util.function.Consumer<String>> held = new ArrayList<>();
+        final List<String> ev = new ArrayList<>();
+        final List<Boolean> got = new ArrayList<>();
+        HomeActivity.BackdropSource<String> slow = new HomeActivity.BackdropSource<String>() {
+            public void load(String url, boolean download, java.util.function.Consumer<String> done) { ev.add("load:" + url); held.add(done); }
+            public void show(String picture) { ev.add("show:" + picture); }
+        };
+        HomeActivity.backdropPictures("wide", "poster", true, slow, got::add);
+        equal(Arrays.asList("load:wide"), ev, "nothing shows while the backdrop is on its way");
+        held.get(0).accept(null);
+        equal(Arrays.asList("load:wide", "load:poster"), ev, "no backdrop: then the poster is asked for");
+        held.get(1).accept("poster");
+        equal(Arrays.asList("load:wide", "load:poster", "show:poster"), ev, "and shown when it comes");
+        equal(Arrays.asList(false), got, "the backdrop counts as missing");
+        String backdrop = homeSrc.substring(homeSrc.indexOf("private void showWallpaperId("), homeSrc.indexOf("interface BackdropSource<T>"));
+        truth(!backdrop.contains("Img.loadSync") && !backdrop.contains("U.IMG"), "backdrops and wallpapers no longer wait in the old picture pool");
+        truth(count(backdrop, "Img.Lane.HERO, this, backdropSlot") + count(backdrop, "Img.Lane.HERO, HomeActivity.this, backdropSlot") == 2,
+                "both go through the lanes first in line, a newer one replacing the older");
+        truth(count(backdrop, "U.ART.execute(") == 2, "their colour and brightness are worked out on their own thread");
+
+        // 4. Settings' focus that waits: cancelled by Back, another page and closing (runtime helper; wiring: source).
+        final List<String> ran = new ArrayList<>();
+        SettingsIndex.FocusLater later = new SettingsIndex.FocusLater();
+        Runnable jump = later.arm(() -> ran.add("jump"));
+        truth(later.waiting(), "a search jump's focus waits for the next frame");
+        equal(jump, later.cancel(), "Back cancels it (and gets it to take off the queue)");
+        jump.run();
+        equal(0, ran.size(), "a cancelled focus does nothing even if it still runs");
+        Runnable a = later.arm(() -> ran.add("a")), b = later.arm(() -> ran.add("b"));
+        a.run();
+        b.run();
+        b.run();
+        equal(Arrays.asList("b"), ran, "only the newest runs, and once");
+        truth(later.cancel() == null && !later.waiting(), "nothing left waiting");
+        String settings = readSource("SettingsActivity.java");
+        truth(settings.contains("public void onBackPressed() {\n        cancelPendingFocus();")
+                && settings.contains("protected void onDestroy() {\n        cancelPendingFocus();")
+                && settings.contains("private void selectCategory(String catId, boolean focusDetail) {\n        cancelPendingFocus();"),
+                "Back, another page and Settings closing cancel it");
+
+        // 5. Details show at once; the collection follows (Franchise.same: runtime; the order: source).
+        Streaming.Collection c1 = new Streaming.Collection(), c2 = new Streaming.Collection();
+        c1.heading = c2.heading = "More from Dune";
+        Nuvio.Item i1 = new Nuvio.Item(), i2 = new Nuvio.Item();
+        i1.tmdbId = i2.tmdbId = 438631;
+        i1.title = i2.title = "Dune";
+        c1.films.add(i1);
+        c2.films.add(i2);
+        c1.notes.add(null);
+        c2.notes.add(null);
+        truth(Streaming.Franchise.same(c1, c2), "the same row twice: nothing is redrawn");
+        c2.notes.set(0, "2026");
+        truth(!Streaming.Franchise.same(c1, c2), "a changed note is new");
+        truth(!Streaming.Franchise.same(null, c1) && Streaming.Franchise.same(null, null), "none, then one: new");
+        String det = readSource("DetailsSheet.java");
+        int shown = det.indexOf("applyDetails(it, d, saved, token);"), net = det.indexOf("Streaming.tmdbCollection(app, d.collectionId, d.collectionName, it.tmdbId);");
+        truth(shown > 0 && net > shown, "the details are posted before the collection is asked for over the network");
+        truth(det.contains("Streaming.tmdbCollection(app, d.collectionId, d.collectionName, it.tmdbId, true)"),
+                "with the copy already on the TV, however old");
+
+        // 6. Locked backups: sizes before decoding, a lower ceiling on rounds (runtime).
+        equal(24, Backup.Seal.base64Chars(Backup.Seal.SALT_BYTES), "a salt is 24 base64 characters");
+        equal(16, Backup.Seal.base64Chars(Backup.Seal.IV_BYTES), "an IV is 16");
+        truth(Backup.Seal.MAX_ITERATIONS <= 4 * Backup.Seal.ITERATIONS, "a changed file can ask for at most about 3x a new backup's rounds");
+        java.security.SecureRandom rnd = new java.security.SecureRandom();
+        Backup.Seal.Box ok = Backup.Seal.seal("{\"k\":\"v\"}", "correct horse".toCharArray(), rnd, Backup.Seal.MIN_ITERATIONS);
+        truth(throwsDamaged(new Backup.Seal.Box(ok.iterations, ok.salt + "AAAA", ok.iv, ok.data), "correct horse"), "a longer salt is refused");
+        truth(throwsDamaged(new Backup.Seal.Box(ok.iterations, ok.salt, null, ok.data), "correct horse"), "a missing IV is refused");
+        StringBuilder huge = new StringBuilder(Backup.Seal.MAX_SEALED_CHARS + 4);
+        while (huge.length() <= Backup.Seal.MAX_SEALED_CHARS) huge.append("AAAA");
+        truth(throwsDamaged(new Backup.Seal.Box(ok.iterations, ok.salt, ok.iv, huge.toString()), "correct horse"),
+                "an oversized locked part is refused before it's decoded");
+        truth(throwsDamaged(new Backup.Seal.Box(Backup.Seal.MAX_ITERATIONS + 1, ok.salt, ok.iv, ok.data), "correct horse"),
+                "and too many rounds before any work");
+        equal("{\"k\":\"v\"}", Backup.Seal.open(ok, "correct horse".toCharArray()), "a good one still opens");
+    }
+
+    /** 1.6.0-beta.4: Home steps back while Settings is open (source checks: it's all Android views). */
+    private static void v160Beta4Checks() throws Exception {
+        String home = readSource("HomeActivity.java");
+        equal(count(home, "SettingsActivity.class"), count(home, "openSettings(new Intent(") + count(home, "openSettings(i);"),
+                "Home opens Settings only through openSettings, which first fades Home's own layer");
+        String open = home.substring(home.indexOf("private void openSettings(Intent i) {"), home.indexOf("private void fadeUi(boolean in) {"));
+        truth(open.indexOf("fadeUi(false);") < open.indexOf("startActivity(i);") && open.contains("settingsOver = false;\n            fadeUi(true);"),
+                "faded as Settings opens; back at once if it can't open");
+        truth(open.contains("U.MAIN.postDelayed(settingsDidntOpen, 1500);"), "and back if Home was never left");
+        String resume = home.substring(home.indexOf("@Override protected void onResume() {"));
+        resume = resume.substring(0, resume.indexOf("\n    }\n")); // onResume alone (Codex: the old cut ran on into settingsDidntOpen)
+        truth(resume.contains("if (settingsOver) {") && resume.contains("else fadeUi(true);") && !resume.contains("fadeUi(false)"),
+                "back on Home, its own things return");
+        truth(home.contains("if (settingsOver) ui.setAlpha(0f);"), "a rebuild behind Settings (theme, layout) stays out of its way");
+        truth(home.contains("ui.animate().alpha(settingsOver ? 0f : 1f)"), "so does the art frame ending behind it");
+        truth(home.contains("if (reducedMotion) { ui.setAlpha(in ? 1f : 0f); return; }"), "Reduced motion: in or out at once");
+        String fade = home.substring(home.indexOf("private void fadeUi(boolean in) {"));
+        fade = fade.substring(0, fade.indexOf("\n    }\n"));
+        truth(!fade.contains("setVisibility"), "only faded, never hidden: the focused card keeps its focus for the return");
+    }
+
+    /** 1.6.0-beta.5: Codex's review of beta.4 (wallpaper slot, More from's thread, the art frame behind Settings, tile art). */
+    private static void v160Beta5Checks() throws Exception {
+        String home = readSource("HomeActivity.java");
+        // 1. A film backdrop that waited out its 420 ms doesn't take a wallpaper's place (source: Android timing)
+        String backdrop = home.substring(home.indexOf("private void showBackdrop("), home.indexOf("private final Object backdropSlot"));
+        truth(backdrop.contains("if (token != heroToken || wallpaperMode()) return;")
+                && backdrop.indexOf("wallpaperMode()") < backdrop.indexOf("backdropPictures("),
+                "a delayed film backdrop asks for nothing once wallpapers are on");
+
+        // 2. The art frame: only with Home itself in front (runtime) and wired in (source)
+        long idle = 6 * 60000L;
+        truth(HomeActivity.ambientDue(false, false, true, false, 5, idle), "idle on Home: the art frame starts");
+        truth(!HomeActivity.ambientDue(false, false, false, false, 5, idle), "Home paused (something over it): it doesn't");
+        truth(!HomeActivity.ambientDue(false, false, true, true, 5, idle), "Settings over Home: it doesn't");
+        truth(!HomeActivity.ambientDue(false, false, true, false, 5, 4 * 60000L), "not idle long enough: it doesn't");
+        truth(!HomeActivity.ambientDue(false, false, true, false, 0, idle), "switched off: it doesn't");
+        truth(!HomeActivity.ambientDue(false, true, true, false, 5, idle), "What's new open: it waits");
+        truth(!HomeActivity.ambientDue(true, false, true, false, 5, idle), "already on: not again");
+        String tick = home.substring(home.indexOf("private final Runnable idleTick"));
+        tick = tick.substring(0, tick.indexOf("U.MAIN.postDelayed(this, 10000);"));
+        truth(tick.contains("if (ambientDue(ambient, reading, resumed, settingsOver, mins,") && count(tick, "enterAmbient()") == 1,
+                "the idle timer asks ambientDue");
+        String resume = home.substring(home.indexOf("@Override protected void onResume() {"));
+        resume = resume.substring(0, resume.indexOf("\n    }\n"));
+        truth(resume.contains("if (ambient) exitAmbient(true);"), "back from Settings with the art frame up: it ends");
+
+        // 3. More from's network copy on its own thread, never one of U.IO's (source: needs Android and the network)
+        String det = readSource("DetailsSheet.java");
+        int worker = det.indexOf("U.IO.execute(() -> {"), more = det.indexOf("admit(U.MAIN::post, () -> token == loadToken && open, MORE, () -> {");
+        int net = det.indexOf("Streaming.tmdbCollection(app, d.collectionId, d.collectionName, it.tmdbId);");
+        truth(worker > 0 && more > worker && net > more, "the collection's network request runs on MORE, after the details");
+        truth(det.contains("static final java.util.concurrent.ExecutorService MORE = newestOnly();"),
+                "one thread: at most one stuck request, the rest skip once their title is gone");
+        String moreTask = det.substring(more, net);
+        truth(moreTask.contains("if (token != loadToken || !open) return;"), "a refresh for a title no longer shown is skipped");
+
+        // 4. Same row: the picture the tile shows counts (runtime)
+        Nuvio.Item p = new Nuvio.Item();
+        p.poster = "p";
+        equal("p", p.tileArt(), "a tile shows the poster");
+        p.thumb = "t";
+        equal("t", p.tileArt(), "the card's picture before it");
+        p.posterTall = "tall";
+        equal("tall", p.tileArt(), "and the tall poster first");
+        p.posterTall = "";
+        equal("t", p.tileArt(), "an empty tall poster doesn't count");
+        Streaming.Collection a = new Streaming.Collection(), b = new Streaming.Collection();
+        a.heading = b.heading = "More from Dune";
+        Nuvio.Item x = new Nuvio.Item(), y = new Nuvio.Item();
+        x.tmdbId = y.tmdbId = 438631;
+        x.title = y.title = "Dune";
+        x.poster = y.poster = "same-wide";
+        x.posterTall = "old-tall";
+        y.posterTall = "new-tall";
+        a.films.add(x);
+        b.films.add(y);
+        a.notes.add(null);
+        b.notes.add(null);
+        truth(!Streaming.Franchise.same(a, b), "only the tall poster changed: the row is redrawn");
+        y.posterTall = "old-tall";
+        y.poster = "other-wide";
+        truth(Streaming.Franchise.same(a, b), "a picture the tile doesn't show changed: nothing to redraw");
+        truth(det.contains("String artUrl = rec.tileArt();"), "the tile and the comparison use the same picture");
+    }
+
+    /** A fault whose stack passes through the given classes (innermost first). */
+    private static Throwable faultIn(String... classes) {
+        Throwable t = new IllegalStateException("test");
+        StackTraceElement[] st = new StackTraceElement[classes.length];
+        for (int i = 0; i < classes.length; i++) st[i] = new StackTraceElement(classes[i], "m", "F.java", 1);
+        t.setStackTrace(st);
+        return t;
+    }
+
+    private static void v160CrashGuardChecks() throws Exception {
+        final int v = 105995;
+        final long min = 60_000L, t0 = 1_800_000_000_000L;
+        CrashGuard.Tally none = CrashGuard.Tally.EMPTY;
+
+        // 1. The tally: three stops within five minutes hold Home back, anything less doesn't
+        CrashGuard.Tally one = none.afterCrash(t0, v), two = one.afterCrash(t0 + 2000, v), three = two.afterCrash(t0 + 4000, v);
+        truth(!one.holds(v) && !two.holds(v), "one or two stops: Home starts as usual");
+        truth(three.holds(v), "three stops in a row: Home is held back");
+        equal(3, CrashGuard.LIMIT, "three stops");
+        equal(5 * min, CrashGuard.WINDOW_MS, "within five minutes");
+        CrashGuard.Tally daily = none.afterCrash(t0, v).afterCrash(t0 + 6 * min, v).afterCrash(t0 + 12 * min, v);
+        truth(!daily.holds(v), "stops more than five minutes apart never add up");
+        equal(1, daily.times.length, "an old stop is forgotten");
+        CrashGuard.Tally sliding = none.afterCrash(t0, v).afterCrash(t0 + 4 * min, v).afterCrash(t0 + 8 * min, v);
+        truth(!sliding.holds(v), "the first of three had aged out");
+        truth(sliding.afterCrash(t0 + 8 * min + 30_000, v).holds(v), "three within the last five minutes: held");
+        CrashGuard.Tally edge = none.afterCrash(t0, v).afterCrash(t0 + 1, v).afterCrash(t0 + CrashGuard.WINDOW_MS, v);
+        truth(edge.holds(v), "exactly five minutes still counts");
+        truth(!none.afterCrash(t0, v).afterCrash(t0 + 1, v).afterCrash(t0 + CrashGuard.WINDOW_MS + 1, v).holds(v), "a moment longer doesn't");
+        CrashGuard.Tally back = none.afterCrash(t0, v).afterCrash(t0 + 1000, v).afterCrash(t0 - 3_600_000L, v);
+        truth(!back.holds(v), "the TV's clock was set back: stops 'in the future' don't count");
+        equal(1, back.times.length, "only the stop that just happened is kept");
+        truth(three.afterCrash(t0 + 60 * min, v).holds(v), "held stays held, however long until the next stop");
+        equal(3, three.afterCrash(t0 + 5000, v).afterCrash(t0 + 6000, v).times.length, "never more than three times kept");
+
+        // 2. A hold belongs to one version: an update gets its own tries
+        truth(!three.holds(v + 5), "another version isn't held");
+        truth(!three.holds(0) && !none.holds(0), "no version, no hold");
+        CrashGuard.Tally updated = three.afterCrash(t0 + 10 * min, v + 5);
+        truth(!updated.holds(v + 5) && !updated.holds(v), "the new version's first stop: the old hold is gone, no new one yet");
+        truth(three.afterCrash(t0 + 5000, v + 5).holds(v + 5), "but three in a row are three in a row, across an update too");
+
+        // 3. "Try Vesper again" is one try
+        CrashGuard.Tally trial = CrashGuard.Tally.onProbation(t0);
+        truth(!trial.holds(v), "Try again: Home may start");
+        truth(trial.afterCrash(t0 + 3000, v).holds(v), "it stops again at once: held again after one stop");
+        truth(!trial.afterCrash(t0 + 6 * min, v).holds(v), "it ran for more than five minutes: a later stop is a first one");
+        truth(CrashGuard.Tally.held(t0, v).holds(v) && !CrashGuard.Tally.held(t0, v).holds(v + 1), "the ADB test hold is a real one");
+
+        // 4. The file: what's written is read back, anything else is an empty tally
+        CrashGuard.Tally again = CrashGuard.Tally.parse(three.format());
+        truth(again.holds(v) && java.util.Arrays.equals(three.times, again.times), "written and read back the same");
+        equal("2 0 0", none.format(), "an empty tally");
+        truth(CrashGuard.Tally.parse(two.format()).afterCrash(t0 + 5000, v).holds(v), "the count carries on across a restart");
+        for (String bad : new String[] {null, "", "   ", "x", "2", "2 0", "1 0 5", "1 " + v + " 5 6 7", "3 0 0 5", "2 x 0 5", "2 0 x 5",
+                "2 0 0 x", "2 -4 0 5", "2 0 -2 5", "2 0 0 -5", "2 0 0 5 9999999999999999999999"}) {
+            CrashGuard.Tally t = CrashGuard.Tally.parse(bad);
+            truth(t.times.length == 0 && !t.holds(v) && !t.holds(0), "an unreadable tally is an empty one: " + bad);
+        }
+        CrashGuard.Tally many = CrashGuard.Tally.parse("2 0 0 1 2 3 4 5");
+        truth(many.times.length == 3 && many.times[0] == 3 && many.times[2] == 5, "a longer file: the newest three");
+        equal(v, CrashGuard.Tally.parse(" 2 " + v + " 0 7 \n").heldVersion, "spaces and a line end don't matter");
+
+        // 5. Whose fault: Home's when Home is up, or when it came out of Home's own code
+        String home = "com.vesper.home.HomeActivity";
+        truth(CrashGuard.fromHome(faultIn("android.view.View", home, "android.app.Activity")), "through Home's code");
+        truth(CrashGuard.fromHome(faultIn(home + "$1")) && CrashGuard.fromHome(faultIn(home + "$$ExternalSyntheticLambda3")),
+                "through one of Home's inner classes");
+        truth(!CrashGuard.fromHome(faultIn(home + "Helper", "com.vesper.home.SettingsActivity", "com.vesper.home.Img$Lane")),
+                "another screen or class isn't Home");
+        Throwable wrapped = new RuntimeException("Unable to start activity", faultIn("com.vesper.home.V", home));
+        wrapped.setStackTrace(new StackTraceElement[] {new StackTraceElement("android.app.ActivityThread", "performLaunchActivity", "ActivityThread.java", 1)});
+        truth(CrashGuard.fromHome(wrapped), "Android's wrapper around a fault in Home's onCreate");
+        truth(!CrashGuard.fromHome(null) && !CrashGuard.fromHome(faultIn()), "nothing to read: not Home's");
+        truth(CrashGuard.counts(true, faultIn("com.vesper.home.Img")), "Home in front: any stop is Home's");
+        truth(!CrashGuard.counts(false, faultIn("com.vesper.home.SettingsActivity")), "Home not in front, Settings at fault: not Home's");
+        truth(CrashGuard.counts(false, faultIn(home)), "Home not in front yet, its own code at fault: Home's");
+
+        // 5b. One line for a bug report: kind and place, never the message
+        Throwable secret = new IllegalArgumentException("token=abc123 for Jane at https://example.invalid/x");
+        secret.setStackTrace(new StackTraceElement[] {new StackTraceElement("org.json.JSONObject", "get", "JSONObject.java", 7),
+                new StackTraceElement("com.vesper.home.Streaming", "parse", "Streaming.java", 88)});
+        equal("IllegalArgumentException at Streaming.parse:88", CrashGuard.where(secret), "the first of Vesper's frames");
+        truth(!CrashGuard.where(secret).contains("abc123") && !CrashGuard.where(secret).contains("Jane")
+                && !CrashGuard.where(secret).contains("example"), "nothing of the message is kept");
+        equal("IllegalArgumentException at Streaming.parse:88", CrashGuard.where(new RuntimeException("Unable to start: token=abc123", secret)),
+                "under Android's wrapper: the cause, and still no message");
+        equal("IllegalStateException at java.lang.Thread.m:1", CrashGuard.where(faultIn("java.lang.Thread", "android.os.Handler")),
+                "no frame of Vesper's: where it started");
+        equal("IllegalStateException", CrashGuard.where(faultIn()), "no frames at all: the kind");
+        equal("", CrashGuard.where(null), "nothing to describe");
+        Throwable odd = new IllegalStateException("x");
+        odd.setStackTrace(new StackTraceElement[] {new StackTraceElement("com.vesper.home.Wei\u00dfe\nZeile", "m\"<init>", null, -1)});
+        equal("IllegalStateException at Wei?e?Zeile.m?<init>", CrashGuard.where(odd), "one plain line, no line number when there's none");
+        StringBuilder longName = new StringBuilder("com.vesper.home.");
+        for (int i = 0; i < 40; i++) longName.append("VeryLongName");
+        truth(CrashGuard.where(faultIn(longName.toString())).length() == CrashGuard.NOTE_MAX, "never longer than the limit");
+        equal("", CrashGuard.tidy(null), "no note");
+        CrashGuard.Tally noted = none.afterCrash(t0, v, "NullPointerException at HomeActivity.buildUi:1234");
+        equal("2 0 0 " + t0 + "\nNullPointerException at HomeActivity.buildUi:1234", noted.format(), "the note is the file's second line");
+        equal(noted.note, CrashGuard.Tally.parse(noted.format()).note, "and comes back from it");
+        equal("a?b?c", CrashGuard.Tally.parse("2 0 0 5\na\u0007b\nc").note, "a note read from a file is tidied too: one plain line");
+        equal("", CrashGuard.Tally.parse("2 0 0 5").note, "a file without a note has none");
+        equal("", noted.afterCrash(t0 + 1, v).note, "a stop without a place clears the old one");
+        truth(CrashGuard.passedThrough(faultIn("com.vesper.home.SafeActivity$1"), "com.vesper.home.SafeActivity")
+                && !CrashGuard.passedThrough(faultIn(home), "com.vesper.home.SafeActivity"), "the plain screen's own code is told apart");
+
+        // 6. The handler: notes the stop, always hands on to Android's own, never throws itself
+        java.io.File dir = java.nio.file.Files.createTempDirectory("vesper-guard").toFile();
+        java.io.File file = new java.io.File(dir, "crash_guard");
+        final long[] clock = {t0};
+        final java.util.List<Throwable> handedOn = new java.util.ArrayList<>();
+        Thread.UncaughtExceptionHandler android = (thread, error) -> handedOn.add(error);
+        // each stop is its own process, with its own handler (install), as on the TV
+        java.util.function.Supplier<Thread.UncaughtExceptionHandler> process = () -> CrashGuard.handler(file, v, 0L, () -> clock[0], android);
+        try {
+            truth(CrashGuard.read(file).times.length == 0, "no file yet: an empty tally");
+            CrashGuard.homeUp(HOME_COPY, false);
+            Throwable elsewhere = faultIn("com.vesper.home.SettingsActivity");
+            process.get().uncaughtException(Thread.currentThread(), elsewhere);
+            truth(!file.exists(), "a stop with Home not in front writes nothing");
+            truth(handedOn.size() == 1 && handedOn.get(0) == elsewhere, "and still reaches Android's own handler");
+            process.get().uncaughtException(Thread.currentThread(), faultIn(home));
+            equal(1, CrashGuard.read(file).times.length, "a fault in Home's own code is noted");
+            CrashGuard.homeUp(HOME_COPY, true);
+            clock[0] += 2000;
+            process.get().uncaughtException(Thread.currentThread(), faultIn("java.lang.Thread"));
+            truth(!CrashGuard.read(file).holds(v), "two stops: not held yet");
+            clock[0] += 2000;
+            process.get().uncaughtException(Thread.currentThread(), new OutOfMemoryError("test"));
+            truth(CrashGuard.read(file).holds(v), "the third stop with Home in front: held, in the file");
+            equal(4, handedOn.size(), "every stop reached Android's own handler");
+            truth(file.length() < 200, "the file stays small: three times and one short line");
+
+            // a file that can't be written (a folder in its place), and no handler behind ours
+            java.io.File blocked = new java.io.File(dir, "blocked");
+            truth(blocked.mkdir(), "test setup");
+            handedOn.clear();
+            CrashGuard.handler(blocked, v, 0L, () -> clock[0], android).uncaughtException(Thread.currentThread(), faultIn(home));
+            equal(1, handedOn.size(), "noting it failed: the stop still reaches Android's handler");
+            CrashGuard.handler(blocked, v, 0L, () -> { throw new IllegalStateException("clock"); }, android)
+                    .uncaughtException(Thread.currentThread(), faultIn(home));
+            equal(2, handedOn.size(), "whatever goes wrong inside ours");
+            CrashGuard.handler(file, v, 0L, () -> clock[0], null).uncaughtException(Thread.currentThread(), faultIn(home));
+            truth(CrashGuard.read(blocked).times.length == 0, "a folder isn't a tally");
+
+            // Android's own handler is called once, and what it throws is its own
+            final int[] calls = {0};
+            Thread.UncaughtExceptionHandler throwing = (thread, error) -> { calls[0]++; throw new IllegalStateException("android's"); };
+            boolean cameOut = false;
+            try {
+                CrashGuard.handler(file, v, 0L, () -> clock[0], throwing).uncaughtException(Thread.currentThread(), faultIn(home));
+            } catch (IllegalStateException expected) {
+                cameOut = "android's".equals(expected.getMessage());
+            }
+            truth(cameOut && calls[0] == 1, "Android's handler runs once, outside ours' safety net");
+
+            // a fault in the plain screen itself: never a trap, everything is forgotten
+            truth(CrashGuard.read(file).holds(v), "test setup: held");
+            process.get().uncaughtException(Thread.currentThread(), faultIn("android.widget.TextView", "com.vesper.home.SafeActivity"));
+            truth(!file.exists(), "the plain screen stopped: the hold is dropped so Home gets its tries back");
+            process.get().uncaughtException(Thread.currentThread(), faultIn("com.vesper.home.SafeActivity$1", home));
+            truth(!file.exists(), "and that stop isn't counted against Home either");
+
+            // where it happened is kept with the stop, and replaced by the next one
+            Throwable npe = new NullPointerException("https://example.invalid/secret?key=abc");
+            npe.setStackTrace(new StackTraceElement[] {new StackTraceElement("android.view.View", "draw", "View.java", 9),
+                    new StackTraceElement(home, "buildUi", "HomeActivity.java", 1234)});
+            process.get().uncaughtException(Thread.currentThread(), npe);
+            equal("NullPointerException at HomeActivity.buildUi:1234", CrashGuard.read(file).note, "kind and place, read back from the file");
+            process.get().uncaughtException(Thread.currentThread(), faultIn("com.vesper.home.Img$Lane"));
+            equal("IllegalStateException at Img$Lane.m:1", CrashGuard.read(file).note, "the newest stop's place replaces it");
+
+            // junk in the file
+            java.nio.file.Files.write(file.toPath(), new byte[4096]);
+            truth(CrashGuard.read(file).times.length == 0 && !CrashGuard.read(file).holds(v), "a damaged file: an empty tally");
+            CrashGuard.write(file, CrashGuard.Tally.onProbation(clock[0]));
+            clock[0] += 1000;
+            process.get().uncaughtException(Thread.currentThread(), faultIn(home));
+            truth(CrashGuard.read(file).holds(v), "Try again, then one stop: held again, through the file");
+        } finally {
+            CrashGuard.homeUp(HOME_COPY, false);
+            file.delete();
+            new java.io.File(dir, "blocked").delete();
+            dir.delete();
+        }
+
+        // 7. Wired in (source: these are Android's own calls)
+        String manifest = new String(java.nio.file.Files.readAllBytes(new java.io.File("launcher/AndroidManifest.xml").toPath()),
+                java.nio.charset.StandardCharsets.UTF_8);
+        truth(manifest.contains("<application\n        android:name=\".App\""), "the guard's Application class is the app's");
+        String safeEntry = manifest.substring(manifest.indexOf("android:name=\".SafeActivity\""));
+        safeEntry = safeEntry.substring(0, safeEntry.indexOf("/>"));
+        truth(safeEntry.contains("android:exported=\"false\""), "only Vesper can open the plain screen");
+        String app = readSource("App.java");
+        truth(app.contains("try {\n            CrashGuard.install(this);\n        } catch (Throwable ignored) {"),
+                "putting the guard in place can't stop Vesper itself");
+        String guard = readSource("CrashGuard.java");
+        String handler = guard.substring(guard.indexOf("static Thread.UncaughtExceptionHandler handler("), guard.indexOf("static synchronized void install("));
+        truth(handler.indexOf("} catch (Throwable ignored) {") < handler.indexOf("next.uncaughtException(thread, error);"),
+                "Android's handler runs outside ours' try: its own errors stay its own");
+        truth(guard.contains("Thread.getDefaultUncaughtExceptionHandler()"), "Android's own handler is kept behind ours");
+
+        String homeSrc = readSource("HomeActivity.java");
+        String create = homeSrc.substring(homeSrc.indexOf("@Override protected void onCreate(Bundle b) {"));
+        create = create.substring(0, create.indexOf("V.init(this);"));
+        int stray = create.indexOf("if (strayCopy()) return;"), held = create.indexOf("if (heldBack()) return;"),
+                up = create.indexOf("CrashGuard.homeUp(this, true);"), init = create.indexOf("U.init(this);");
+        truth(stray > 0 && stray < held && held < up && up < init, "Home checks the hold before it sets anything up");
+        String heldBack = homeSrc.substring(homeSrc.indexOf("private boolean heldBack() {"));
+        heldBack = heldBack.substring(0, heldBack.indexOf("\n    }\n"));
+        truth(heldBack.contains("if (!CrashGuard.holds(this)) return false;") && heldBack.contains("SafeActivity.class")
+                && heldBack.contains("Intent.FLAG_ACTIVITY_CLEAR_TOP") && heldBack.contains("Intent.FLAG_ACTIVITY_SINGLE_TOP")
+                && heldBack.contains("return false; // no plain screen") && heldBack.contains("finish();"),
+                "held: the one plain screen opens and this Home closes; if it can't open, Home goes on");
+        String destroy = homeSrc.substring(homeSrc.indexOf("@Override protected void onDestroy() {"));
+        truth(destroy.startsWith("@Override protected void onDestroy() {\n        super.onDestroy();\n        CrashGuard.homeUp(this, false);")
+                && destroy.indexOf("if (heldBack) return;") < destroy.indexOf("Screens.clearOnNoneShown(noneShown);"),
+                "a Home that stepped aside runs none of Home's teardown (only its guard mark is cleared)");
+        String resume = homeSrc.substring(homeSrc.indexOf("@Override protected void onResume() {"), homeSrc.indexOf("@Override protected void onPause() {"));
+        String pause = homeSrc.substring(homeSrc.indexOf("@Override protected void onPause() {"), homeSrc.indexOf("@Override protected void onStop() {"));
+        String stop = homeSrc.substring(homeSrc.indexOf("@Override protected void onStop() {"));
+        truth(resume.contains("CrashGuard.homeUp(this, true);") && pause.contains("CrashGuard.homeUp(this, false);")
+                && stop.substring(0, 200).contains("CrashGuard.homeUp(this, false);"), "Home says when it's in front and when it isn't");
+        equal(2, count(homeSrc, "CrashGuard.homeUp(this, true);"), "starting and in front, nowhere else");
+        equal(0, count(homeSrc, "CrashGuard.homeUp(true)") + count(homeSrc, "CrashGuard.homeUp(false)"), "always as this copy of Home");
+
+        // 8. The plain screen stands on Android alone
+        String safe = readSource("SafeActivity.java");
+        String safeCode = safe.replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\n]*", "");
+        java.util.regex.Matcher own = java.util.regex.Pattern.compile("\\b([A-Z][A-Za-z]*)\\.(?:[a-z]\\w*\\(|[A-Z_]{2,}\\b|class\\b)").matcher(safeCode);
+        java.util.Set<String> used = new java.util.TreeSet<>();
+        java.util.Set<String> vesper = new java.util.HashSet<>();
+        for (java.io.File f : new java.io.File("launcher/src/com/vesper/home").listFiles()) {
+            if (f.getName().endsWith(".java")) vesper.add(f.getName().replace(".java", ""));
+        }
+        while (own.find()) if (vesper.contains(own.group(1))) used.add(own.group(1));
+        equal("[CrashGuard, SettingsActivity]", used.toString(), "the plain screen uses the guard and opens Settings, nothing else of Vesper");
+        truth(!safeCode.contains("getSharedPreferences") && !safeCode.contains("java.net") && !safeCode.contains("Bitmap")
+                && !safeCode.contains("getFilesDir"), "no saved settings, no network, no pictures");
+        truth(safeCode.contains("new Intent(this, SettingsActivity.class)"), "Settings by class literal: that doesn't load it");
+        truth(safe.contains("@Override protected void onResume() {\n        super.onResume();\n        if (!CrashGuard.holds(this)) goHome();"),
+                "no longer held (an update): the plain screen makes way for Home");
+        truth(safe.contains("CrashGuard.release(this);\n        goHome();"), "Try Vesper again: release, then Home");
+        truth(safe.contains("@Override public void onBackPressed() {}"), "Back has nowhere to go from a home screen");
+        truth(safe.contains("\"For a bug report: \" + reportLine()") && safe.contains("CrashGuard.lastNote(this)"),
+                "the plain screen shows the version and where Home stopped");
+
+        // 9. The ADB test switch answers before anything saved is read
+        String config = readSource("ConfigReceiver.java");
+        truth(config.indexOf("intent.getStringExtra(\"crash_guard\")") > 0
+                && config.indexOf("intent.getStringExtra(\"crash_guard\")") < config.indexOf("U.prefs(context)"),
+                "crash_guard over ADB is handled before settings are opened");
+        truth(manifest.contains("android:name=\".ConfigReceiver\"\n            android:exported=\"true\"\n            android:permission=\"android.permission.DUMP\""),
+                "and only the shell can send it");
+    }
+
+    /** 1.6.0-beta.6: Vesper settings over the plain screen. Settings is see-through glass, so the plain screen steps aside. */
+    private static void v160Beta6Checks() throws Exception {
+        String safe = readSource("SafeActivity.java");
+        String code = safe.replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\n]*", "");
+        truth(code.contains("button(\"Vesper settings\", v -> openSettings())"), "the Vesper settings button goes through openSettings");
+        truth(code.contains("button(\"Android settings\", v -> open(new Intent(android.provider.Settings.ACTION_SETTINGS)))"),
+                "Android settings is opaque: the plain screen stays as it is");
+        int at = code.indexOf("private void openSettings() {");
+        truth(at > 0, "openSettings exists");
+        String open = code.substring(at, code.indexOf("\n    }\n", at));
+        int hide = open.indexOf("content.setAlpha(0f);"), start = open.indexOf("open(new Intent(this, SettingsActivity.class))");
+        truth(hide > 0 && start > hide, "the content is hidden before Settings starts (no frame of text under the glass)");
+        int failed = open.indexOf("if (!open(new Intent(this, SettingsActivity.class))) {");
+        truth(failed > 0 && open.indexOf("content.setAlpha(1f);", failed) > failed
+                && open.indexOf("content.setAlpha(1f);", failed) < open.indexOf("return;", failed),
+                "Settings couldn't be started: the content comes straight back");
+        truth(open.contains("content.postDelayed(() -> { if (resumed) content.setAlpha(1f); }, 1500);"),
+                "Settings never came to the front (still resumed a moment later): the content comes back");
+        int r = code.indexOf("protected void onResume() {");
+        String resume = code.substring(r, code.indexOf("\n    }\n", r));
+        truth(resume.contains("resumed = true;") && resume.contains("content.setAlpha(1f);"), "back in front: the content shows again");
+        int p = code.indexOf("protected void onPause() {");
+        truth(p > 0 && code.substring(p, code.indexOf("\n    }\n", p)).contains("resumed = false;"), "paused: the fallback knows Settings is up");
+        truth(!code.contains("content.setVisibility("), "alpha, not visibility: hiding the views would take focus off the button");
+        truth(code.contains("content = col;"), "content is everything but the plain background");
+    }
+
+    /** An object of {@code c} made without running its constructor (Android's are stubs on the host). */
+    private static <T> T bare(Class<T> c) throws Exception {
+        java.lang.reflect.Field f = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe");
+        f.setAccessible(true);
+        Object unsafe = f.get(null);
+        return c.cast(unsafe.getClass().getMethod("allocateInstance", Class.class).invoke(unsafe, c));
+    }
+
+    /** The plain screen with Android's side replaced: records what goHome asks of Android, in order. */
+    static class SafeDouble extends SafeActivity {
+        java.util.List<String> did;
+        android.content.Intent home, started;
+        @Override android.content.Intent homeIntent() { return home; }
+        @Override public void startActivity(android.content.Intent i) { did.add("start"); started = i; }
+        @Override public void finish() { did.add("finish"); }
+        @Override public boolean isFinishing() { return false; }
+    }
+
+    /** Codex's review of beta.8 (1.6.0-beta.9). */
+    private static void v160Beta9Checks() throws Exception {
+        // 1. More from: a late worker for an older title can't push out the refresh of the one on screen (Codex's P2)
+        for (boolean lateAfter : new boolean[] {true, false}) {
+            java.util.concurrent.ThreadPoolExecutor more = DetailsSheet.newestOnly();
+            java.util.concurrent.ExecutorService main = java.util.concurrent.Executors.newSingleThreadExecutor(); // the main thread
+            try {
+                final java.util.concurrent.atomic.AtomicInteger onScreen = new java.util.concurrent.atomic.AtomicInteger(1);
+                final java.util.concurrent.CountDownLatch hold = new java.util.concurrent.CountDownLatch(1), running = new java.util.concurrent.CountDownLatch(1);
+                final java.util.List<Integer> fetched = java.util.Collections.synchronizedList(new java.util.ArrayList<Integer>());
+                more.execute(() -> { running.countDown(); try { hold.await(); } catch (InterruptedException ignored) {} });
+                truth(running.await(5, java.util.concurrent.TimeUnit.SECONDS), "test setup: a slow request is running");
+                Runnable a = () -> { if (onScreen.get() == 1) fetched.add(1); }, b = () -> { if (onScreen.get() == 2) fetched.add(2); };
+                final Thread mainThread = main.submit(Thread::currentThread).get();
+                final java.util.List<Thread> checkedOn = java.util.Collections.synchronizedList(new java.util.ArrayList<Thread>());
+                if (!lateAfter) DetailsSheet.admit(main, () -> { checkedOn.add(Thread.currentThread()); return onScreen.get() == 1; }, more, a); // A in time
+                main.submit(() -> onScreen.set(2)).get(); // B comes on screen
+                DetailsSheet.admit(main, () -> { checkedOn.add(Thread.currentThread()); return onScreen.get() == 2; }, more, b);
+                if (lateAfter) DetailsSheet.admit(main, () -> { checkedOn.add(Thread.currentThread()); return onScreen.get() == 1; }, more, a); // A's worker was late
+                main.submit(() -> {}).get();
+                truth(checkedOn.size() == 2 && checkedOn.get(0) == mainThread && checkedOn.get(1) == mainThread,
+                        "whether it's still the title on screen is asked on the main thread, where that changes");
+                equal(1, more.getQueue().size(), "one waiting");
+                hold.countDown();
+                more.shutdown();
+                truth(more.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS), "test setup: done");
+                equal(java.util.Arrays.asList(2), new java.util.ArrayList<>(fetched),
+                        lateAfter ? "A's worker late: A isn't let in, B's refresh runs" : "A in time: B takes its place and runs");
+            } finally {
+                more.shutdownNow();
+                main.shutdownNow();
+            }
+        }
+        // for comparison, the way beta.8 let it in (straight from the worker): the late A pushes B out
+        java.util.concurrent.ThreadPoolExecutor old = DetailsSheet.newestOnly();
+        try {
+            final java.util.concurrent.CountDownLatch hold = new java.util.concurrent.CountDownLatch(1), running = new java.util.concurrent.CountDownLatch(1);
+            final java.util.List<Integer> fetched = java.util.Collections.synchronizedList(new java.util.ArrayList<Integer>());
+            old.execute(() -> { running.countDown(); try { hold.await(); } catch (InterruptedException ignored) {} });
+            truth(running.await(5, java.util.concurrent.TimeUnit.SECONDS), "test setup: a slow request is running");
+            old.execute(() -> fetched.add(2));
+            old.execute(() -> { /* A: skipped, its title is gone */ });
+            hold.countDown();
+            old.shutdown();
+            truth(old.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS), "test setup: done");
+            truth(fetched.isEmpty(), "the case Codex found: let in from the worker, B's refresh is lost");
+        } finally {
+            old.shutdownNow();
+        }
+        String det = readSource("DetailsSheet.java").replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\n]*", "");
+        truth(det.contains("admit(U.MAIN::post, () -> token == loadToken && open, MORE, () -> {"), "the refresh is let in from the main thread");
+        equal(0, count(det, "MORE.execute("), "and nowhere straight from a worker");
+
+        // 2. The start of the TV: Android's count, read once per process, never guessed (Codex's P3)
+        equal(17L, CrashGuard.bootCount(() -> 17), "the count Android has");
+        equal(18L, CrashGuard.bootCount(() -> 18), "the next start is another one");
+        equal(0L, CrashGuard.bootCount(() -> 0), "0 is a count too");
+        equal(CrashGuard.UNKNOWN_BOOT, CrashGuard.bootCount(() -> -1), "missing: unknown");
+        equal(CrashGuard.UNKNOWN_BOOT, CrashGuard.bootCount(() -> -5), "any other negative count: unknown too");
+        equal(CrashGuard.UNKNOWN_BOOT, CrashGuard.bootCount(() -> null), "nothing: unknown");
+        equal(CrashGuard.UNKNOWN_BOOT, CrashGuard.bootCount(() -> { throw new SecurityException("test"); }), "can't be read: unknown");
+        final int v = 105999;
+        final long u = CrashGuard.UNKNOWN_BOOT;
+        CrashGuard.Tally none = CrashGuard.Tally.EMPTY;
+        CrashGuard.Tally blind = none.afterCrash(1000, u, v, "").afterCrash(2000, u, v, "").afterCrash(3000, u, v, "");
+        truth(!blind.holds(v) && blind.times.length == 1, "start unknown: three stops never add up (no guess that could add up two starts)");
+        truth(!CrashGuard.Tally.onProbation(1000, u).afterCrash(2000, u, v, "").holds(v), "start unknown: Try again, then a stop, isn't held either");
+        CrashGuard.Tally adb = CrashGuard.Tally.held(1000, u, v);
+        truth(adb.holds(v) && CrashGuard.Tally.parse(adb.format()).holds(v), "the ADB hold still works with the start unknown, also read back");
+        equal(u, CrashGuard.Tally.parse(adb.format()).boot, "unknown is kept as unknown");
+        CrashGuard.Tally held = none.afterCrash(1000, 5, v, "").afterCrash(2000, 5, v, "").afterCrash(3000, 5, v, "");
+        truth(held.holds(v) && held.afterCrash(500, u, v, "").holds(v), "a hold already there stays, whatever the start");
+        truth(!none.afterCrash(1000, 5, v, "").afterCrash(1500, u, v, "").afterCrash(1600, 5, v, "").holds(v),
+                "an unknown start in between counts as another start");
+        String g = readSource("CrashGuard.java").replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\n]*", "");
+        String boot = g.substring(g.indexOf("    static long bootId(Context c) {"));
+        boot = boot.substring(0, boot.indexOf("\n    }\n"));
+        truth(boot.contains("long b = processBoot;") && boot.contains("if (b == Long.MIN_VALUE) {") && boot.contains("processBoot = b;"),
+                "read once per process: the handler, Try again and the ADB hold agree");
+
+        // 3. The installed version, run for real (Codex's surviving variant kept the source text)
+        equal(105999, CrashGuard.versionOf(() -> 105999), "the version Android has");
+        equal(1, CrashGuard.versionOf(() -> 0), "0 would mean 'not held': 1");
+        equal(1, CrashGuard.versionOf(() -> null), "nothing: 1");
+        equal(1, CrashGuard.versionOf(() -> { throw new IllegalStateException("test"); }), "can't be read: 1");
+
+        // 4. The plain screen's goHome, run for real: Home is started, then the plain screen closes
+        SafeDouble safe = bare(SafeDouble.class);
+        safe.did = new java.util.ArrayList<>();
+        safe.home = bare(android.content.Intent.class);
+        java.lang.reflect.Method goHome = SafeActivity.class.getDeclaredMethod("goHome");
+        goHome.setAccessible(true);
+        goHome.invoke(safe);
+        equal(java.util.Arrays.asList("start", "finish"), safe.did, "going Home: started once, then closed once");
+        truth(safe.started == safe.home, "with the plain screen's Home intent");
+        String safeCode = readSource("SafeActivity.java").replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\n]*", "");
+        String intent = safeCode.substring(safeCode.indexOf("Intent homeIntent() {"));
+        intent = intent.substring(0, intent.indexOf("\n    }"));
+        truth(intent.contains("new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(getPackageName())")
+                && intent.contains(".addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);"), "Vesper's own Home, in a task of its own");
+
+        // 5. Writing the tally when the spare file or the rename fails
+        java.io.File dir = java.nio.file.Files.createTempDirectory("vesper-guard9").toFile();
+        java.io.File file = new java.io.File(dir, "crash_guard"), spare = new java.io.File(dir, "crash_guard.new");
+        try {
+            truth(file.mkdir(), "test setup: a folder where the tally goes");
+            boolean threw = false;
+            try {
+                CrashGuard.write(file, CrashGuard.Tally.held(1000, 5, v));
+            } catch (java.io.IOException expected) {
+                threw = true;
+            }
+            truth(threw, "neither the rename nor writing in place works: it says so (the handler then hands on)");
+            truth(!spare.exists(), "and no spare is left behind");
+            truth(file.delete() && spare.mkdir() && new java.io.File(spare, "x").createNewFile(), "test setup: no spare file can be made");
+            CrashGuard.write(file, CrashGuard.Tally.held(1000, 5, v));
+            truth(CrashGuard.read(file).holds(v), "no spare: written in place");
+        } finally {
+            new java.io.File(spare, "x").delete();
+            spare.delete();
+            file.delete();
+            dir.delete();
+        }
+
+        // 6. Wording (source)
+        truth(g.contains("static final long UNKNOWN_BOOT = -1;"), "unknown has its own value");
+        String rawGuard = readSource("CrashGuard.java");
+        truth(!rawGuard.contains("so the shell only") && rawGuard.contains("only senders holding android.permission.DUMP"),
+                "the ADB hook says who can reach it");
+    }
+
+    /** Found on the Shield with beta.9 (1.6.0-beta.10). */
+    private static void v160Beta10Checks() throws Exception {
+        // 1. Up out of the shelves: the shared ring goes with them at once, not after its wait and fade
+        String home = readSource("HomeActivity.java").replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\n]*", "");
+        String shelves = home.substring(home.indexOf("private void setShelvesOpen(boolean open, boolean animate) {"));
+        shelves = shelves.substring(0, shelves.indexOf("\n    }\n"));
+        int opening = shelves.indexOf("if (open) {"), closing = shelves.indexOf("} else {", opening);
+        String openPart = shelves.substring(opening, closing), closePart = shelves.substring(closing);
+        String hide = "if (focusRing != null) focusRing.hide(0);";
+        truth(closePart.contains(hide), "closing the shelves hides the ring at once");
+        truth(closePart.indexOf(hide) < closePart.indexOf("if (animate) {")
+                && closePart.indexOf(hide) < closePart.indexOf("shelvesBox.animate().alpha(0f)"), "before the shelves start to go, animated or not (Home leaving too)");
+        truth(!openPart.contains("focusRing"), "opening them leaves the ring to the card that takes focus");
+        equal(1, count(home, "focusRing.hide("), "the only place Home hides the ring itself");
+        String ring = readSource("FocusRing.java").replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\n]*", "");
+        String ringHide = ring.substring(ring.indexOf("void hide(int ms) {"));
+        ringHide = ringHide.substring(0, ringHide.indexOf("\n    }"));
+        truth(ringHide.contains("removeCallbacks(lost);") && ringHide.contains("shown = false;") && ringHide.contains("target = null;")
+                && ringHide.contains("if (step == HIDE_NOW) setAlpha(0f);"), "hide(0): no waiting fade left, gone in the same frame");
+        truth(ringHide.indexOf("removeCallbacks(lost);") < ringHide.indexOf("if (step == HIDE_NONE) return;"),
+                "a wait already under way is dropped too");
+
+        // 2. A new search starts each results row at its first card
+        String search = readSource("SearchSheet.java").replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\n]*", "");
+        String empty = search.substring(search.indexOf("private static void emptyRow(LinearLayout row) {"));
+        empty = empty.substring(0, empty.indexOf("\n    }"));
+        truth(empty.contains("row.removeAllViews();") && empty.contains("((View) row.getParent()).scrollTo(0, 0);"),
+                "emptying a row scrolls it back to its start");
+        equal(1, count(search, ".removeAllViews()"), "no row is emptied any other way");
+        for (String row : new String[] {"appsRow", "titlesRow", "peopleRow", "recentRow"}) {
+            truth(search.contains("emptyRow(" + row + ");"), row + " goes through it");
+        }
+        String perform = search.substring(search.indexOf("private void performSearch() {"));
+        perform = perform.substring(0, perform.indexOf("if (q.length() < 2) {"));
+        truth(perform.contains("emptyRow(appsRow);") && perform.contains("emptyRow(titlesRow);") && perform.contains("emptyRow(peopleRow);"),
+                "every new query, before its results come in");
+        String hRow = search.substring(search.indexOf("private LinearLayout hRow(Activity a, LinearLayout parent) {"));
+        hRow = hRow.substring(0, hRow.indexOf("\n    }\n"));
+        truth(hRow.contains("hs.addView(row);") && hRow.contains("return row;"), "each row's parent is its own scroller");
+    }
+
+    /** From Codex's beta.10 review (1.6.0-beta.11). */
+    private static void v160Beta11Checks() throws Exception {
+        // 1. hide(0) during a fade already on its way: cleared at once, not left to finish (run for real)
+        equal(FocusRing.HIDE_NOW, FocusRing.hideStep(true, 0), "a ring that's up, at once");
+        equal(FocusRing.HIDE_NOW, FocusRing.hideStep(false, 0), "a ring already fading (shown went false when it began), at once too");
+        equal(FocusRing.HIDE_NOW, FocusRing.hideStep(false, -1), "below 0 counts as at once");
+        equal(FocusRing.HIDE_FADE, FocusRing.hideStep(true, 160), "a ring that's up fades");
+        equal(FocusRing.HIDE_NONE, FocusRing.hideStep(false, 160), "a fade over a fade: the one on its way goes on");
+        boolean shown = true;
+        int first = FocusRing.hideStep(shown, V_FOCUS_FADE);
+        if (first != FocusRing.HIDE_NONE) shown = false;
+        equal(FocusRing.HIDE_FADE, first, "focus left a card: the lose() fade starts");
+        equal(FocusRing.HIDE_NOW, FocusRing.hideStep(shown, 0), "then the shelves close: Codex's sequence clears it");
+        String ring = readSource("FocusRing.java").replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\n]*", "");
+        String hide = ring.substring(ring.indexOf("void hide(int ms) {"));
+        hide = hide.substring(0, hide.indexOf("\n    }"));
+        truth(!hide.contains("if (!shown) return;") && !hide.contains("ms <= 0"), "hide decides only through hideStep");
+        int step = hide.indexOf("int step = hideStep(shown, ms);"), none = hide.indexOf("if (step == HIDE_NONE) return;"),
+                cancel = hide.indexOf("animate().cancel();"), now = hide.indexOf("if (step == HIDE_NOW) setAlpha(0f);"),
+                fade = hide.indexOf("else animate().alpha(0f).setDuration(ms).start();");
+        truth(step >= 0 && none > step && cancel > none && now > cancel && fade > now,
+                "the step, then the running fade is stopped, then clear at once or fade");
+        truth(hide.contains("if (step == HIDE_NONE) return;\n        shown = false;\n        target = null;\n        animate().cancel();"),
+                "at once or faded, the ring lets go of its card (a later glide fades in from nothing), then the fade on its way stops");
+
+        // 2. Test builds past beta.9 share 105999: the hold goes by number and name, so an update between them ends it
+        int b9 = CrashGuard.buildKey(105999, "1.6.0-beta.9"), b10 = CrashGuard.buildKey(105999, "1.6.0-beta.10"),
+                b11 = CrashGuard.buildKey(105999, "1.6.0-beta.11"), rel = CrashGuard.buildKey(106000, "1.6.0");
+        truth(b9 != b10 && b10 != b11 && b9 != b11, "same number, another name: another build");
+        truth(rel != b11 && rel != CrashGuard.buildKey(106000, "1.6.0-beta.11"), "another number: another build");
+        equal(b10, CrashGuard.buildKey(105999, "1.6.0-beta.10"), "the same build again: the same key (a reinstall keeps a hold)");
+        equal(31 * 105000, CrashGuard.buildKey(105000, null), "no name: the number alone");
+        equal(1, CrashGuard.versionOf(() -> CrashGuard.buildKey(0, null)), "a key of 0 would mean 'not held': 1");
+        String[] names = {"1.6.0", "1.6.0-beta.1", "1.6.0-beta.10", "1.6.0-beta.11", "x", "\u00ff\u00ff\u00ff\u00ff\u00ff\u00ff", "zzzzzzzzzzzzzzzz"};
+        int[] codes = {0, 1, 105999, 106000, Integer.MAX_VALUE, Integer.MIN_VALUE, -1};
+        boolean signed = false;
+        for (String n : names) for (int c : codes) {
+            int k = CrashGuard.buildKey(c, n);
+            truth(k >= 0, "never negative: " + c + " " + n);
+            if (31 * c + n.hashCode() < 0) signed = true;
+        }
+        truth(signed, "the loop did meet a sum that's negative before the mask");
+        CrashGuard.Tally held = CrashGuard.Tally.parse(CrashGuard.Tally.held(5000, 7, b10).format());
+        truth(held.holds(b10), "a hold for beta.10 reads back from the file");
+        truth(!held.holds(b11), "beta.11 over it starts Home normally");
+        java.io.File dir = java.nio.file.Files.createTempDirectory("vesper-guard11").toFile();
+        java.io.File file = new java.io.File(dir, "crash_guard");
+        int big = CrashGuard.buildKey(Integer.MAX_VALUE, "zzzzzzzzzzzzzzzz");
+        CrashGuard.write(file, CrashGuard.Tally.held(5000, 7, big));
+        truth(CrashGuard.read(file).holds(big), "a key near the top still reads back (parse refuses negatives)");
+        file.delete();
+        dir.delete();
+    }
+
+    private static void v160Rc2Checks() throws Exception {
+        // 1. The strip under Details clips its own sides: on the Chromecast (RC) More from drew over Top Cast once it scrolled
+        int tileW = 56 + 2 * 3, tileH = 82 + 2 * 3;
+        int sideGrow = (int) Math.ceil(tileW * (DetailsSheet.POSTER_ZOOM - 1f) / 2f);
+        int liftGrow = (int) Math.ceil(tileH * (DetailsSheet.POSTER_ZOOM - 1f) / 2f);
+        truth(sideGrow >= 2 && DetailsSheet.STRIP_SIDE_DP >= sideGrow, "a focused poster at the strip's edge keeps its zoom (" + sideGrow + " dp a side)");
+        truth(DetailsSheet.STRIP_SIDE_DP < 14 - 3, "and less than the gap to Top Cast (14 dp margin, the scroll view 3 dp out), so nothing shows over it");
+        truth(DetailsSheet.STRIP_LIFT_DP >= liftGrow, "room above and below for the zoom (" + liftGrow + " dp)");
+        String details = readSource("DetailsSheet.java");
+        truth(details.contains("int pw = V.dp(56), ph = V.dp(lblMode == 0 ? 82 : 74), pad = V.dp(3);"), "the tile size those sums use");
+        truth(details.contains("bottom.addView(simCol, lp(0, U.WRAP, 14, 0, 0, 0));")
+                && details.contains("simCol.addView(simScroll, lp(U.MATCH, U.WRAP, -3, 5, 0, 0));"), "the gap those sums use");
+        truth(details.contains("wrap.animate().scaleX(has ? POSTER_ZOOM : 1f).scaleY(has ? POSTER_ZOOM : 1f)") && !details.contains("1.07f : 1f"),
+                "the zoom those sums use is the one posters get");
+        String detailsCode = details.replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\n]*", "");
+        truth(detailsCode.contains("simScroll.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) ->\n"
+                + "                v.setClipBounds(new android.graphics.Rect(-V.dp(STRIP_SIDE_DP), -V.dp(STRIP_LIFT_DP),\n"
+                + "                        (r - l) + V.dp(STRIP_SIDE_DP), (b - t) + V.dp(STRIP_LIFT_DP))));"),
+                "the scroll view clips to its own size (not moving with the scroll), a little out on each side, at every layout");
+
+        // 2. Text every device shows: no Shield, no add-on names, "add-on" spelled so in sentences. The names are
+        // checked by hash (SHA-256, first 16 hex digits, lower case), so they aren't written here either (Codex, RC4);
+        // a hit names the file and the hash. Strings that are web hosts are left out (art hosts aren't names on screen).
+        java.util.Set<String> addonNames = new java.util.HashSet<>(java.util.Arrays.asList("8fbb7b1c4a0ade51", "5e5861da0fbaaff2", "89248a488962a0eb"));
+        java.security.MessageDigest sha = java.security.MessageDigest.getInstance("SHA-256");
+        java.util.regex.Pattern literal = java.util.regex.Pattern.compile("\"((?:[^\"\\\\\n]|\\\\.)*)\"");
+        java.util.Set<String> deviceNames = new java.util.HashSet<>(java.util.Arrays.asList(
+                "NVIDIA Shield", "Shield settings|Projector settings|System settings")); // shown only on a Shield
+        int strings = 0;
+        java.util.List<String> shield = new java.util.ArrayList<>(), named = new java.util.ArrayList<>(), addon = new java.util.ArrayList<>();
+        for (java.io.File f : new java.io.File("launcher/src/com/vesper/home").listFiles()) {
+            if (!f.getName().endsWith(".java")) continue;
+            String code = readSource(f.getName()).replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("(?m)^\\s*//[^\n]*", "");
+            java.util.regex.Matcher m = literal.matcher(code);
+            while (m.find()) {
+                String text = m.group(1);
+                strings++;
+                if (text.contains("Shield") && !deviceNames.contains(text)) shield.add(f.getName() + ": " + text);
+                if (!text.matches("[a-z0-9-]+(\\.[a-z0-9-]+)+")) for (String hit : namedWords(sha, addonNames, text)) named.add(f.getName() + ": " + hit);
+                // On-screen sentences and labels start with a capital; search words, keys and script start lower case
+                if (text.contains(" ") && Character.isUpperCase(text.charAt(0)) && text.matches("(?s).*\\b[Aa]ddons?\\b.*"))
+                    addon.add(f.getName() + ": " + text);
+            }
+        }
+        equal("[]", shield.toString(), "no text names the Shield on every device (the device's own name and its Settings label aside)");
+        equal("[]", named.toString(), "no text names an add-on");
+        java.util.List<String> namedDocs = new java.util.ArrayList<>();
+        for (String doc : new String[] {"README.md", "CHANGELOG.md"}) {
+            String text = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(doc)), java.nio.charset.StandardCharsets.UTF_8);
+            for (String hit : namedWords(sha, addonNames, text)) namedDocs.add(doc + ": " + hit);
+        }
+        equal("[]", namedDocs.toString(), "the README and the changelog name no add-on either");
+        truth(namedWords(sha, addonNames, "Lists from " + new String(new char[] {'T', 'r', 'a', 'k', 't'}) + ", say").size() == 1
+                && namedWords(sha, addonNames, "Lists from your add-ons").isEmpty(), "the name check finds a name, and only a name");
+        equal("[]", addon.toString(), "on-screen text spells it add-on");
+        truth(strings > 3000, "the scan read the sources (" + strings + " strings)");
+        equal("This device and the TV go to sleep: OK for 30, 60 or 90 minutes or after your film", SettingsIndex.SLEEP.help, "the sleep timer, any device");
+        truth(readSource("SettingsActivity.java").contains("helpText.setText(\"" + SettingsIndex.SLEEP.help + "\");"), "the same words on the rail");
+        truth(readSource("SearchSheet.java").contains("\"Press Voice or type to search movies, series, actors, directors, and apps.\""), "search: the Voice button, any remote");
+        truth(SettingsIndex.NUVIO_LIVE.help.contains("“TV GUIDE” link"), "Nuvio's own link name, quoted as its label");
+        truth(SettingsIndex.SHELF_LISTS.help.startsWith("Up to 3 film or series lists from your add-ons as more sides of the Watchlist shelf"), "lists, no names");
+    }
+
+    /** The words of {@code text} whose hash (SHA-256 of the lower-case word, first 16 hex digits) is in {@code hashes}: their hashes. */
+    private static java.util.List<String> namedWords(java.security.MessageDigest sha, java.util.Set<String> hashes, String text) {
+        java.util.List<String> hits = new java.util.ArrayList<>();
+        for (String word : text.split("[^A-Za-z0-9]+")) {
+            if (word.isEmpty()) continue;
+            byte[] d = sha.digest(word.toLowerCase(java.util.Locale.ROOT).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder h = new StringBuilder();
+            for (int i = 0; i < 8; i++) h.append(String.format("%02x", d[i]));
+            if (hashes.contains(h.toString())) hits.add(h.toString());
+        }
+        return hits;
+    }
+
+    private static void v160Rc3Checks() throws Exception {
+        // ---- 1. The welcome when the TV starts (IntroSky): when it shows
+        long w0 = 50_000;
+        truth(IntroSky.due(true, w0, w0 + 300, 0), "Home in front right after the TV starts: the welcome");
+        truth(IntroSky.due(true, w0, w0 + IntroSky.START_WINDOW_MS, 0), "up to the end of the start window");
+        truth(!IntroSky.due(true, w0, w0 + IntroSky.START_WINDOW_MS + 1, 0), "later (back from an app the TV woke into): not the start any more");
+        truth(!IntroSky.due(false, w0, w0 + 300, 0), "switched off: never");
+        truth(!IntroSky.due(true, 0, w0, 0) && !IntroSky.due(true, w0, w0 - 1, 0), "no start, or a start still to come: no");
+        truth(!IntroSky.due(true, w0, w0 + 300, w0 - 1000), "shown a moment ago (the same start told twice): not again");
+        truth(IntroSky.due(true, w0, w0 + 300, w0 - IntroSky.AGAIN_AFTER_MS - 1), "a new start after a while: again");
+        truth(IntroSky.START_WINDOW_MS <= Profiles.Wake.WAKE_WINDOW_MS, "never later than who's watching would ask");
+        long w1 = 900_000;
+        truth(!IntroSky.due(true, w1, w1 + 300, w1 + 300 - IntroSky.AGAIN_AFTER_MS), "shown exactly two minutes ago: not yet");
+        truth(IntroSky.due(true, w1, w1 + 300, w1 + 299 - IntroSky.AGAIN_AFTER_MS), "a moment more: again");
+        // RC5 (Codex, RC4): a first Home is the TV starting only right after the box started
+        truth(IntroSky.bootStart(30_000) && IntroSky.bootStart(0) && IntroSky.bootStart(IntroSky.BOOT_START_MS), "a first Home soon after the box started: the TV starting");
+        truth(!IntroSky.bootStart(IntroSky.BOOT_START_MS + 1) && !IntroSky.bootStart(-1), "later: Android started Vesper again, or the box started into an app");
+        truth(IntroSky.BOOT_START_MS < Profiles.Wake.BOOT_WINDOW_MS && IntroSky.BOOT_START_MS >= 60_000,
+                "shorter than who's watching's window, long enough for a slow box to show Home");
+        // the TV's own note of when it showed: kept when Android restarts Vesper, not across a new start of the box
+        equal(5000L, IntroSky.lastShown(IntroSky.shownNote(12, 5000), 12, 9000), "this start of the box: its time");
+        equal(0L, IntroSky.lastShown(IntroSky.shownNote(11, 5000), 12, 9000), "an earlier start of the box: doesn't count");
+        equal(0L, IntroSky.lastShown(IntroSky.shownNote(12, 9500), 12, 9000), "a time still to come: from another start");
+        equal(9000L, IntroSky.lastShown(IntroSky.shownNote(12, 9000), 12, 9000), "just now: counts");
+        equal(5000L, IntroSky.lastShown(IntroSky.shownNote(-1, 5000), -1, 9000), "start count unknown both times: the time alone");
+        for (String bad : new String[] {null, "", "12", "12 x", "12 5000 7", "x 5000", "12 0", "12 -5"}) {
+            equal(0L, IntroSky.lastShown(bad, 12, 9000), "a broken note counts as never: " + bad);
+        }
+        truth(!IntroSky.due(true, w0, w0 + 300, IntroSky.lastShown(IntroSky.shownNote(3, w0 - 1000), 3, w0 + 300)),
+                "Vesper restarted a moment after it showed: not again");
+
+        // ---- 2. The sky: the same on every TV, clear of the mark and the words, in the brain's colours
+        equal(8, IntroSky.HUES.length, "the brain icon's eight colours");
+        equal(8, new java.util.HashSet<>(java.util.Arrays.asList(IntroSky.HUES[0], IntroSky.HUES[1], IntroSky.HUES[2], IntroSky.HUES[3],
+                IntroSky.HUES[4], IntroSky.HUES[5], IntroSky.HUES[6], IntroSky.HUES[7])).size(), "all different");
+        float[][] tvs = {{1920, 1080}, {1280, 720}, {3840, 2160}, {1920, 1200}};
+        for (float[] tv : tvs) for (boolean low : new boolean[] {false, true}) {
+            IntroSky.Scene sc = new IntroSky.Scene(tv[0], tv[1], false, low, IntroSky.SKY_SEED);
+            String at = (int) tv[0] + "x" + (int) tv[1] + (low ? " low" : "") + ": ";
+            IntroSky.Scene again = new IntroSky.Scene(tv[0], tv[1], false, low, IntroSky.SKY_SEED);
+            truth(sc.nc == again.nc && java.util.Arrays.equals(sc.sx, again.sx) && java.util.Arrays.equals(sc.dy, again.dy), at + "the same sky every time");
+            truth(sc.nd == (low ? 90 : 160) && sc.nc >= IntroSky.GROUPS.length * 3, at + "dust and coloured stars (" + sc.nd + ", " + sc.nc + ")");
+            truth(sc.nl >= IntroSky.GROUPS.length * 2, at + "every constellation has lines");
+            // what has to stay clear, from the sizes themselves (not the scene's own keep-out area)
+            float ringOut = sc.ring2 + sc.dotR * 4.5f, wordHalf = sc.wordSize * 1.45f;
+            float wordTop = sc.wordY - sc.wordSize * 0.85f, wordBottom = sc.homeY + sc.homeSize * 0.5f;
+            String bad = null; // the first star out of place (one check per TV, not one per star)
+            for (int i = 0; i < sc.nc && bad == null; i++) {
+                float x = sc.sx[i], y = sc.sy[i], g = sc.sr[i] * 4.5f;
+                if (Math.hypot(x - sc.cx, y - sc.cy) <= ringOut + g) bad = "coloured star " + i + " on the rings";
+                else if (x + g > sc.cx - wordHalf && x - g < sc.cx + wordHalf && y + g > wordTop && y - g < wordBottom) bad = "coloured star " + i + " on the words";
+                else if (x - sc.sr[i] < 0 || x + sc.sr[i] > sc.w || y - sc.sr[i] < 0 || y > sc.h * 0.85f) bad = "coloured star " + i + " off the sky";
+                else if (sc.sHue[i] < 0 || sc.sHue[i] >= IntroSky.HUES.length) bad = "coloured star " + i + " not a brain colour";
+            }
+            truth(bad == null, at + "every coloured star on the sky, clear of the mark and the words, in a brain colour" + (bad == null ? "" : ": " + bad));
+            bad = null;
+            for (int i = 0; i < sc.nc && bad == null; i++) for (int j = i + 1; j < sc.nc && bad == null; j++) {
+                if (Math.hypot(sc.sx[i] - sc.sx[j], sc.sy[i] - sc.sy[j]) < sc.h * 0.035f) bad = "stars " + i + " and " + j;
+            }
+            truth(bad == null, at + "no coloured star on top of another" + (bad == null ? "" : ": " + bad));
+            bad = null;
+            for (int i = 0; i < sc.nl && bad == null; i++) if (sc.sHue[sc.la[i]] != sc.sHue[sc.lb[i]]) bad = "line " + i;
+            truth(bad == null, at + "lines join stars of one constellation (one colour)" + (bad == null ? "" : ": " + bad));
+            int inWords = 0;
+            bad = null;
+            for (int i = 0; i < sc.nd && bad == null; i++) {
+                if (sc.dx[i] < 0 || sc.dx[i] > sc.w || sc.dy[i] < 0 || sc.dy[i] > sc.h * 0.88f) bad = "dust " + i + " off the sky";
+                else if (sc.insideWords(sc.dx[i], sc.dy[i])) { inWords++; if (sc.dBase[i] > 0.34f) bad = "dust " + i + " bright behind the words"; }
+            }
+            truth(bad == null, at + "dust on the sky, faint behind the words" + (bad == null ? "" : ": " + bad));
+            truth(inWords <= sc.nd / 8, at + "the words are mostly clear of dust (" + inWords + ")");
+            // shooting stars: high up, never across the mark or the words
+            IntroSky.Frame fr = sc.newFrame();
+            bad = null;
+            for (int k = 0; k < 40 && bad == null; k++) for (float q : new float[] {0.1f, 0.5f, 0.9f}) {
+                sc.shoot(fr, IntroSky.SHOOT_FROM + k * (float) IntroSky.SHOOT_EVERY + q * IntroSky.SHOOT_MS);
+                if (fr.shootA <= 0f) bad = "shooting star " + k + " missing";
+                for (float[] pt : new float[][] {{fr.sx1, fr.sy1}, {fr.sx2, fr.sy2}}) {
+                    if (Math.hypot(pt[0] - sc.cx, pt[1] - sc.cy) <= ringOut || pt[1] >= sc.h * 0.5f) bad = "shooting star " + k + " low or across the mark";
+                }
+            }
+            truth(bad == null, at + "40 shooting stars, all up high and clear of the mark" + (bad == null ? "" : ": " + bad));
+            sc.shoot(fr, IntroSky.SHOOT_FROM + IntroSky.SHOOT_MS + 10);
+            truth(fr.shootA == 0f, at + "and gone between them");
+            sc.shoot(fr, IntroSky.SHOOT_FROM - 10);
+            truth(fr.shootA == 0f, at + "none while it builds up");
+        }
+
+        // ---- 3. The timeline: built in under three seconds, holds a moment, lifts off by itself; a button skips it
+        IntroSky.Scene sc = new IntroSky.Scene(1920, 1080, false, false, IntroSky.SKY_SEED);
+        IntroSky.Frame f = sc.newFrame();
+        sc.fill(f, 0, -1);
+        truth(f.sky == 0f && f.mark == 0f && f.word == 0f && f.home == 0f && f.all == 1f, "it starts dark (over black: Home isn't seen)");
+        int last = IntroSky.BUILT_MS;
+        truth(IntroSky.MARK_AT + IntroSky.MARK_MS <= last && IntroSky.RINGS_AT + IntroSky.RINGS_MS <= last
+                && IntroSky.DOTS_AT + 7 * IntroSky.DOT_STEP_MS + IntroSky.DOT_MS <= last
+                && IntroSky.WORD_AT + IntroSky.WORD_MS <= last && IntroSky.HOME_AT + IntroSky.HOME_MS <= last
+                && IntroSky.COLOURS_AT + (sc.nc - 1) * IntroSky.COLOUR_STEP_MS + IntroSky.POP_MS <= last
+                && IntroSky.LINES_AT + (sc.nl - 1) * IntroSky.LINE_STEP_MS + IntroSky.LINE_MS <= last, "everything arrives by BUILT_MS");
+        truth(last <= 3000 && IntroSky.SHOOT_FROM >= last && IntroSky.SHOOT_FROM + IntroSky.SHOOT_MS <= IntroSky.LIFT_AT,
+                "built in three seconds; a shooting star while it holds, gone before it lifts off");
+        truth(IntroSky.LIFT_AT - last >= 1000 && IntroSky.LIFT_AT + IntroSky.LIFT_MS <= 6000, "it holds a moment; Home is there within six seconds");
+        sc.fill(f, last, -1);
+        truth(f.sky == 1f && f.mark == 1f && Math.abs(f.markScale - 1f) < 1e-4 && Math.abs(f.markRot) < 1e-3 && f.rings == 1f
+                && f.word == 1f && f.wordDy == 0f && f.home == 1f && f.all == 1f, "at BUILT_MS: the mark, rings and words in place");
+        boolean lit = true;
+        for (int i = 0; i < sc.nc; i++) lit &= f.sA[i] >= 0.7f && f.sS[i] == 1f;
+        for (int i = 0; i < sc.nl; i++) lit &= f.lP[i] == 1f;
+        for (int i = 0; i < 8; i++) lit &= f.dotA[i] == 1f;
+        truth(lit, "every coloured star lit, every line drawn, every dot on the ring");
+        sc.fill(f, IntroSky.SHOOT_FROM + IntroSky.SHOOT_MS / 2f, -1);
+        truth(f.shootA > 0f && f.all == 1f, "the shooting star goes by while it holds");
+        sc.fill(f, IntroSky.LIFT_AT, -1);
+        equal(1f, f.all, "all there until it lifts off");
+        // it lives while it holds: dust twinkles, the dots go round
+        IntroSky.Frame g1 = sc.newFrame(), g2 = sc.newFrame();
+        sc.fill(g1, last, -1);
+        sc.fill(g2, IntroSky.LIFT_AT, -1);
+        truth(Math.hypot(g1.dotX[0] - g2.dotX[0], g1.dotY[0] - g2.dotY[0]) > sc.ring2 * 0.05f, "the dots go round the ring");
+        int changed = 0;
+        for (int i = 0; i < sc.nd; i++) if (Math.abs(g1.dA[i] - g2.dA[i]) > 0.02f) changed++;
+        truth(changed > sc.nd / 3, "the dust twinkles (" + changed + ")");
+        // lifting off by itself
+        float prev = 2f;
+        boolean fades = true;
+        for (int t = IntroSky.LIFT_AT; t <= IntroSky.LIFT_AT + IntroSky.LIFT_MS; t += 50) {
+            sc.fill(f, t, -1);
+            fades &= f.all <= prev && f.scale >= 1f;
+            prev = f.all;
+        }
+        truth(fades, "lifting off only fades (and comes closer)");
+        sc.fill(f, IntroSky.LIFT_AT + IntroSky.LIFT_MS, -1);
+        equal(0f, f.all, "lifted by itself: nothing of it left over Home");
+        sc.fill(f, IntroSky.LIFT_AT + IntroSky.LIFT_MS / 2f, -1);
+        truth(f.all > 0f && f.all < 1f, "halfway: half there");
+        // a button: from where it is, quicker
+        sc.fill(f, 1000, 0);
+        equal(1f, f.all, "a button during the build-up lifts it from where it is");
+        prev = 2f;
+        fades = true;
+        for (int r = 0; r <= IntroSky.SKIP_MS; r += 50) {
+            sc.fill(f, 1000 + r, r);
+            fades &= f.all <= prev;
+            prev = f.all;
+        }
+        sc.fill(f, 1000 + IntroSky.SKIP_MS, IntroSky.SKIP_MS);
+        truth(fades && f.all == 0f && IntroSky.SKIP_MS < IntroSky.LIFT_MS, "skipped: gone sooner than lifting off by itself");
+        float during = IntroSky.lifted(false, IntroSky.LIFT_AT + 300, -1);
+        truth(during > 0f && IntroSky.lifted(false, IntroSky.LIFT_AT + 300, 0) == during, "a button while it lifts off: no jump back");
+        // when it ends (the window's timer): never before it has faded, never after
+        equal(1000L + IntroSky.LIFT_AT + IntroSky.LIFT_MS, IntroSky.goneAt(false, 1000, -1), "by itself: about five seconds after it started");
+        equal(2000L + IntroSky.SKIP_MS, IntroSky.goneAt(false, 1000, 2000), "skipped: its fade after the button");
+        equal(1000L + IntroSky.LIFT_AT + IntroSky.LIFT_MS, IntroSky.goneAt(false, 1000, 1000 + IntroSky.LIFT_AT + 900), "skipped near the end: no later than by itself");
+        equal(1000L + IntroSky.LIFT_REDUCED_AT + IntroSky.LIFT_REDUCED_MS, IntroSky.goneAt(true, 1000, -1), "reduced motion: its own times");
+        equal(1500L + IntroSky.SKIP_REDUCED_MS, IntroSky.goneAt(true, 1000, 1500), "reduced motion skipped");
+        String odd = null;
+        for (boolean red : new boolean[] {false, true}) for (long skip : new long[] {-1, 0, 400, 2900, IntroSky.LIFT_AT - 1, IntroSky.LIFT_AT + 500, 20_000}) {
+            long gone = IntroSky.goneAt(red, 0, skip);
+            float at = IntroSky.lifted(red, gone, skip < 0 ? -1 : gone - skip), before = IntroSky.lifted(red, gone - 1, skip < 0 || gone - 1 < skip ? -1 : gone - 1 - skip);
+            if (at != 1f || before >= 1f) odd = (red ? "reduced " : "") + "skip " + skip + ": " + before + " then " + at;
+        }
+        truth(odd == null, "it ends just as it has faded completely" + (odd == null ? "" : ": " + odd));
+
+        // ---- 4. Reduced motion: it fades in and out; nothing moves, scales, twinkles or shoots
+        IntroSky.Scene rs = new IntroSky.Scene(1920, 1080, true, false, IntroSky.SKY_SEED);
+        IntroSky.Frame r1 = rs.newFrame(), r2 = rs.newFrame();
+        rs.fill(r1, IntroSky.FADE_REDUCED_MS, -1);
+        rs.fill(r2, 60_000, -1);
+        truth(r1.markScale == 1f && r1.markRot == 0f && r1.ringScale == 1f && r1.wordDy == 0f && r1.sky == 1f, "in place at once");
+        truth(java.util.Arrays.equals(r1.dotX, r2.dotX) && java.util.Arrays.equals(r1.dA, r2.dA), "still: no orbit, no twinkle");
+        boolean noShoot = true;
+        for (int t = 0; t < 60_000; t += 250) { rs.fill(r2, t, -1); noShoot &= r2.shootA == 0f; }
+        truth(noShoot, "no shooting stars");
+        rs.fill(r2, IntroSky.LIFT_REDUCED_AT, -1);
+        equal(1f, r2.all, "there until it fades off");
+        rs.fill(r2, IntroSky.LIFT_REDUCED_AT + IntroSky.LIFT_REDUCED_MS, -1);
+        truth(r2.all == 0f && r2.scale == 1f, "faded off by itself, without coming closer");
+        rs.fill(r2, 1000, IntroSky.SKIP_REDUCED_MS);
+        truth(r2.all == 0f && r2.scale == 1f, "a button: a short fade off");
+        truth(IntroSky.LIFT_REDUCED_AT + IntroSky.LIFT_REDUCED_MS <= IntroSky.LIFT_AT + IntroSky.LIFT_MS
+                && IntroSky.LIFT_REDUCED_AT >= IntroSky.FADE_REDUCED_MS + 1500, "shorter than the moving one, but there long enough to see");
+
+        // ---- 5. Drawn without making garbage, in its own window, any button lifts it
+        String intro = readSource("IntroSky.java");
+        // ---- A TV banner that's only a colour (Fire TV: Amazon's troubleshooting stub) gives its tile back its name
+        String appsSrc = readSource("Apps.java");
+        truth(appsSrc.contains("    static boolean plainBanner(Drawable d) {\n        return d instanceof ColorDrawable || d instanceof GradientDrawable;\n    }"),
+                "a colour or a gradient counts as a plain banner");
+        truth(appsSrc.contains("                try { a.banner = pm.getApplicationBanner(pkg); } catch (Throwable ignored) {}\n            }\n            if (plainBanner(a.banner)) a.banner = null;"),
+                "after both ways of loading an app's banner, a plain one is set aside: icon and name instead");
+        int pick = appsSrc.indexOf("Bitmap custom = loadCustomIconBitmap(c, pkg);"), plain = appsSrc.indexOf("if (plainBanner(a.banner)) a.banner = null;");
+        truth(pick > 0 && plain > appsSrc.indexOf("} else {", appsSrc.indexOf("} else if (packed != null) {", pick)),
+                "only the app's own banner: your own pictures and icon packs stay as they are");
+        truth(readSource("AllAppsActivity.java").contains("if (a.banner != null) {") && readSource("Ui.java").contains("if (a.banner != null) {"),
+                "the tiles still choose by a.banner, so they get the icon tile");
+        String fillCode = intro.substring(intro.indexOf("        void fill(Frame f, float t, float skipT) {"), intro.indexOf("    /** A number in [0, 1) that depends only"));
+        truth(!fillCode.contains("new "), "fill() and shoot() allocate nothing (they run every frame)");
+        String drawCode = intro.substring(intro.indexOf("        @Override protected void onDraw(Canvas c) {"), intro.indexOf("    // ------------------------------------------------------------------ the window over Home"));
+        truth(!drawCode.contains("new "), "drawing a frame allocates nothing either (the trail's gradient is laid on by a matrix)");
+        truth(intro.contains("trail.setLocalMatrix(trailAt);") && intro.contains("line.setAlpha(Math.round(255 * clamp01(0.95f * f.shootA * all)));"),
+                "the trail fades with the shooting star");
+        truth(intro.contains("if (k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN || k == KeyEvent.KEYCODE_VOLUME_MUTE) {\n"
+                + "                            return super.dispatchKeyEvent(e);")
+                && intro.contains("if (e.getAction() == KeyEvent.ACTION_DOWN) {\n                            keys.took(k, e.getDeviceId(), e.getDownTime());\n                            skip();")
+                && intro.contains("return true; // the press only skips the welcome: it doesn't go on to Home"),
+                "volume still works; every other button only skips the welcome, and Home hears which one");
+        truth(intro.contains("                dialog.show();\n                U.MAIN.postAtTime(finish, goneAt(reduced, sky.startAt, -1));")
+                && intro.contains("            U.MAIN.removeCallbacks(finish);\n            U.MAIN.postAtTime(finish, goneAt(reduced, sky.startAt, sky.skipAt));"),
+                "it ends by the main thread's clock, by itself or after a skip: not when a frame happens to be drawn");
+        truth(intro.contains("        private void finish() {\n            if (done) return;\n            done = true;\n            close();\n            if (onGone != null) onGone.run();")
+                && intro.contains("        void dismissNow() {\n            done = true;\n            U.MAIN.removeCallbacks(finish);\n            close();"),
+                "taken away: what follows it never runs (Codex, RC4)");
+        truth(!intro.contains("onTick") && !intro.contains("HINT") && !intro.contains("Press any button"), "nothing to press, and nothing timed by frames");
+        // a held button that skipped it: its repeats and release stay out of Home (Codex, RC4; more in v160Rc5Checks)
+        IntroSky.KeyGate gate = new IntroSky.KeyGate();
+        int dn = KeyEvent.ACTION_DOWN, up = KeyEvent.ACTION_UP, ok = KeyEvent.KEYCODE_DPAD_CENTER, down = KeyEvent.KEYCODE_DPAD_DOWN;
+        truth(!gate.holding() && !gate.swallow(dn, ok, 5, 100), "nothing held: Home's");
+        gate.took(ok, 5, 1000);
+        truth(gate.swallow(dn, ok, 5, 1000) && gate.swallow(dn, ok, 5, 1000), "its repeats: not Home's");
+        truth(!gate.swallow(dn, down, 5, 1200) && !gate.swallow(up, down, 5, 1200) && gate.holding(), "another button's press and release: Home's, still held");
+        truth(gate.swallow(up, ok, 5, 1000) && !gate.holding(), "its release: not Home's, and then it's over");
+        truth(!gate.swallow(up, ok, 5, 1000), "after that: Home's");
+        gate.took(ok, 5, 1000);
+        truth(!gate.swallow(dn, ok, 5, 3000) && gate.holding(), "pressed again (a new down time): Home's; the old one still waits for its release");
+        truth(!gate.swallow(dn, ok, 6, 1000) && gate.holding(), "another remote: a new press, Home's");
+        truth(gate.swallow(dn, ok, 5, 1000) && gate.holding(), "its own press told twice: still held");
+        gate.clear();
+        truth(!gate.holding() && !gate.swallow(dn, ok, 5, 1000), "cleared: nothing held");
+        truth(intro.contains("sky = new Sky(act, reduced, low, SKY_SEED);"), "the one tested sky");
+        truth(intro.contains("win.setWindowAnimations(0);") && intro.contains("win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);"),
+                "its own window: no system animation, Home not dimmed when it lifts");
+
+        // ---- 6. Home: the welcome goes first after a TV start, the picker and What's new after it
+        String home = readSource("HomeActivity.java");
+        truth(home.contains("        long now = SystemClock.elapsedRealtime(), at = wakeAt, introStart = introAt;\n"
+                + "        boolean fresh = Profiles.Wake.isFresh(at, now);\n        wakeAt = 0;\n        introAt = 0;\n"
+                + "        if (introUp()) return; // the same start told twice (the screen, then the helper): the welcome asks when it lifts\n"
+                + "        if (!fresh) return;\n"
+                + "        if (IntroSky.due(prefs.getBoolean(U.P_INTRO, true), introStart, now, introLastShown(now)) && showIntro(at)) return;\n"
+                + "        askWhosWatching();"), "start: the welcome if due (its own start), else who's watching; each start once");
+        truth(home.contains("            if (Profiles.Wake.isBootStart(now)) wakeAt = Math.max(1L, now);\n"
+                + "            if (IntroSky.bootStart(now)) introAt = Math.max(1L, now);"), "a first Home: who's watching by its own window, the welcome only right after the box started");
+        equal(2, count(home, "wakeAt = introAt = Math.max(1L, SystemClock.elapsedRealtime());"), "the screen coming on and the helper's wake: both");
+        equal(4, count(home, "introAt = "), "nothing else starts it: the first Home, the screen, the helper; cleared once used");
+        equal(1, count(home, "introAt = 0;"), "cleared in one place");
+        truth(home.contains("        if (!askWhosWatching()) {\n            U.MAIN.removeCallbacks(whatsNewCheck);\n            U.MAIN.postDelayed(whatsNewCheck, 500);\n            offerUpdateSoon(1300);"),
+                "lifted: who's watching, else What's new and the update notice");
+        truth(home.contains("        return introUp()\n                || (profileOverlay != null && profileOverlay.isOpen())"), "it counts as open: no art frame behind it");
+        truth(home.contains("boolean pause = !started || ambient || introUp()"), "the atmosphere rests behind it");
+        truth(home.contains("if (wakeAt != 0 || introUp() || (profileOverlay"), "What's new waits for it");
+        truth(home.contains("if (!wakeAsk && introUp()) intro.skip();"), "the remote's Home skips it, the helper's wake intent doesn't");
+        int dk = home.indexOf("    @Override public boolean dispatchKeyEvent(KeyEvent e) {");
+        truth(dk > 0 && home.indexOf("        noteInput();\n        // The button that skipped the welcome, still held after it has gone: its repeats and release aren't Home's\n"
+                + "        if (introKeys.swallow(e.getAction(), e.getKeyCode(), e.getDeviceId(), e.getDownTime())) return true;") == home.indexOf("\n", dk) + 1,
+                "Home asks first, before anything else hears the key");
+        truth(home.contains("new IntroSky.Intro(this, reducedMotion, U.lowRam(this), introKeys, this::introGone);"), "the welcome tells Home's gate");
+        // gone while Home was away: who's watching when it's back (Codex, RC4)
+        truth(home.contains("        if (!resumed || isFinishing() || isDestroyed()) {\n            keepWakeForLater(); // Home is away: who's watching is asked when it's back\n            return;\n        }\n        introWake = 0;")
+                && home.contains("        intro.dismissNow();\n        intro = null;\n        introKeys.clear();\n        keepWakeForLater();")
+                && home.contains("        if (wakeAt == 0) wakeAt = introWake;\n        introWake = 0;")
+                && home.contains("        intro = in;\n        introWake = wake;\n"), "lifted or taken away while Home was away: its start is asked about on Home's return");
+        truth(home.contains("        if (ambient) exitAmbient(false);\n        dropIntro();") && home.contains("        U.MAIN.removeCallbacks(wakePicker);\n        dropIntro();"),
+                "the TV sleeping or Home going away takes it away");
+        truth(home.contains(".putString(K_INTRO_SHOWN, IntroSky.shownNote(CrashGuard.bootId(this), SystemClock.elapsedRealtime())).apply();")
+                && home.contains("IntroSky.lastShown(getSharedPreferences(INTRO_PREFS, MODE_PRIVATE).getString(K_INTRO_SHOWN, null),\n                CrashGuard.bootId(this), now)")
+                && !home.contains("introShownAt"), "once per start, also when Android restarts Vesper: a note in a file of this TV's own");
+        truth(!HomeActivity.INTRO_PREFS.equals("home") && !HomeActivity.INTRO_PREFS.equals("whats_new") && !readSource("Backup.java").contains("INTRO_PREFS"),
+                "not Home's settings (a backup replaces those), not in a backup");
+        // Home rests under it (found on the Fire TV: the drift and the glass blur kept the graphics busy behind the sky)
+        truth(home.contains(".apply();\n        restUnderIntro(true);")
+                && home.contains("        intro = null;\n        restUnderIntro(false);"), "Home's motion rests while it's up and picks up when it lifts");
+        truth(home.contains("        if (rest) {\n            if (wall != null) wall.pause();\n            Glass.stop();\n        } else if (started && !ambient && wall != null) {\n            wall.resume();\n            Glass.start();"),
+                "resting = no drift, no glass blur; picking up only on a Home that's in front and not in Ambient");
+        truth(home.contains("if (started && !ambient && !introUp()) {") && home.contains("if (wall != null && !introUp()) wall.resume();"),
+                "nothing else wakes the drift while it's up");
+        truth(home.contains("                    || introUp()) { // no new picture behind the welcome either\n                U.MAIN.postDelayed(this, trendMs());"),
+                "the spotlight doesn't turn to a new film behind it");
+        truth(intro.contains("else postOnAnimationDelayed(nextFrame, HOLD_BEAT_MS);") && !intro.contains("postInvalidateDelayed(33)")
+                && intro.contains("private final Runnable nextFrame = this::invalidate;"), "the slow part keeps to the screen's beat");
+        truth(intro.contains("            removeCallbacks(nextFrame);\n            super.onDetachedFromWindow();"), "and stops asking once the welcome is gone");
+        // the wait lands on the 2nd beat after a frame: later than one beat (+ the frame's own few ms), not past two
+        for (double hz : new double[] {60, 59.94, 50}) {
+            double beat = 1000 / hz;
+            truth(IntroSky.HOLD_BEAT_MS + 1 > beat && IntroSky.HOLD_BEAT_MS + 8 <= 2 * beat, "hold beat lands on the 2nd beat at " + hz + " Hz");
+        }
+        // the switch: Settings › Layout & weather, on by default, the same for every profile, in backups
+        String settings = readSource("SettingsActivity.java");
+        truth(settings.contains("        toggle(SettingsIndex.CLOCK_24H, U.P_CLOCK_24H, true);\n        toggle(SettingsIndex.INTRO, U.P_INTRO, true);"), "on by default, under the clock");
+        truth(!java.util.Arrays.asList(Profiles.PERSONAL_BOOLEANS).contains(U.P_INTRO), "the TV's, not a profile's: it shows before one is picked");
+        equal("b", Backup.Policy.expectedType(U.P_INTRO), "backs up as a switch");
+        truth(!Backup.Policy.isTransientKey(U.P_INTRO), "and is in a backup");
+        for (String q : new String[] {"welcome", "intro", "splash", "boot"}) equal("layout.intro", firstHit(q, ""), "search: " + q);
+        truth(SettingsIndex.find(SettingsIndex.defs(), "startup", "shield", 6).contains(SettingsIndex.INTRO), "and next to who's watching at startup");
+        truth(SettingsIndex.find(SettingsIndex.defs(), "animation", "shield", 6).contains(SettingsIndex.INTRO), "and by animation");
+
+        // ---- 7. The update notice: once per version, on Home with nothing open, Install now goes to Settings
+        truth(Updater.Meta.offerDue(true, "1.6.0", "1.7.0", ""), "a newer version, not offered yet: offer it");
+        truth(!Updater.Meta.offerDue(true, "1.6.0", "1.7.0", "1.7.0"), "offered already: not again");
+        truth(Updater.Meta.offerDue(true, "1.6.0", "1.7.1", "1.7.0"), "the next one: offered once too");
+        truth(!Updater.Meta.offerDue(false, "1.6.0", "1.7.0", ""), "update checks off: never");
+        truth(!Updater.Meta.offerDue(true, "1.6.0", "1.6.0", "") && !Updater.Meta.offerDue(true, "1.7.0", "1.6.0", ""), "the same or older: no");
+        truth(!Updater.Meta.offerDue(true, "1.6.0", "", ""), "nothing known yet: no");
+        truth(Updater.Meta.offerDue(true, "1.6.0-beta.11", "1.6.0", ""), "a test build is offered its release");
+        truth(!Updater.Meta.offerDue(true, "1.6.0", "1.6.5", "1.7.0"), "a release taken back (latest went down): not offered again");
+        truth(Updater.Meta.offerDue(true, "1.6.0", "1.10.0", "1.9.0") && !Updater.Meta.offerDue(true, "1.6.0", "1.9.0", "1.10.0"), "numbers, not letters");
+        truth(Updater.Meta.offerDue(true, "1.6.0", "2.0.0", "1.9.9"), "a new major version: offered");
+        equal("1.10.0", Updater.Meta.highest("1.9.0", "1.10.0"), "the newest offered is kept");
+        equal("1.7.0", Updater.Meta.highest("1.7.0", "1.6.5"), "an older one doesn't replace it");
+        equal("1.7.0", Updater.Meta.highest("", "1.7.0") + "", "the first one");
+        equal("1.7.0", Updater.Meta.highest("1.7.0", ""), "nothing new");
+        String updSrc = readSource("Updater.java");
+        truth(updSrc.contains("return c.getSharedPreferences(OFFERS, Context.MODE_PRIVATE);") && !Updater.OFFERS.equals("home")
+                && updSrc.contains("offers(c).edit().putString(K_OFFERED, Meta.highest(offered(c), version)).apply();")
+                && !updSrc.contains("U.prefs(c).getString(K_OFFERED"), "what was offered is in this TV's own file: a restore can't bring an offer back or hold one off");
+        truth(Backup.Policy.isTransientKey(Updater.K_OFFERED) && "s".equals(Backup.Policy.expectedType(Updater.K_OFFERED)), "what was offered is this TV's, not in a backup");
+        truth(home.contains("        if (!resumed || isFinishing() || isDestroyed() || ambient || settingsOver || wakeAt != 0 || sheetOpen() || glassMenu == null) return;"),
+                "only on Home with nothing open (the welcome, the picker, What's new, a menu, Details, search)");
+        int shows = home.indexOf("glassMenu.offer(\"Vesper Home \" + latest + \" is here\", UPDATE_OFFER_TEXT, new String[] {\"Install now\", \"Later\"}, 1,\n"
+                + "                () -> Updater.markOffered(this, latest), which -> {\n"
+                + "                    if (which == 0) {\n                        Intent i = new Intent(this, SettingsActivity.class);\n");
+        truth(shows > 0 && count(home, "Updater.markOffered(") == 1 && count(home, "glassMenu.offer(") == 1,
+                "marked once it's there to see (leaving Home with it open doesn't bring it back), not when it couldn't show; Install now is the first option");
+        int focusWait = home.indexOf("        if (!hasWindowFocus()) { // something of Android's is over Home (or Home is still coming to the front)\n"
+                + "            offerUpdateSoon(2000);\n            return;\n        }\n");
+        truth(focusWait > home.indexOf("    private void maybeOfferUpdate() {") && focusWait < shows, "only when Home has the remote: nothing of Android's over it");
+        truth(home.contains("i.putExtra(SettingsActivity.EXTRA_INSTALL_UPDATE, Updater.issueInstallTicket());"), "Install now: Settings, with Home's ticket");
+        // Later has the focus, and a press from before it could be seen picks nothing (Codex, RC4)
+        truth(GlassMenu.early(KeyEvent.KEYCODE_DPAD_CENTER, 999, 1000) && GlassMenu.early(KeyEvent.KEYCODE_ENTER, 0, 1000)
+                && GlassMenu.early(KeyEvent.KEYCODE_NUMPAD_ENTER, 0, 1000) && GlassMenu.early(KeyEvent.KEYCODE_BUTTON_A, 0, 1000),
+                "an OK that began before it was armed: nothing");
+        truth(!GlassMenu.early(KeyEvent.KEYCODE_DPAD_CENTER, 1000, 1000) && !GlassMenu.early(KeyEvent.KEYCODE_DPAD_CENTER, 1500, 1000), "a press from then on: picks");
+        truth(!GlassMenu.early(KeyEvent.KEYCODE_DPAD_CENTER, 5, 0) && !GlassMenu.early(KeyEvent.KEYCODE_DPAD_CENTER, 0, 0), "a menu opened by a press: as before");
+        truth(!GlassMenu.early(KeyEvent.KEYCODE_DPAD_DOWN, 5, 1000) && !GlassMenu.early(KeyEvent.KEYCODE_BACK, 5, 1000), "moving and Back: always");
+        truth(GlassMenu.ARM_MS >= 190 + 50 && GlassMenu.ARM_MS <= 600, "armed once it has grown in, not much later");
+        String gm = readSource("GlassMenu.java");
+        truth(gm.contains("|| early(code, ev.getDownTime(), armedAt)); // its press and its release: no pick")
+                && gm.contains("        dismissImmediate(false);\n        armedAt = 0; // offer() arms its own after this")
+                && gm.contains("        showInternal(title, message, options, initialFocus, -1, pick);\n        final FrameLayout ov = overlay;\n        if (ov == null) return;\n"
+                        + "        final long openedAt = android.os.SystemClock.uptimeMillis();\n        armedAt = Long.MAX_VALUE; // no OK counts yet"),
+                "each option asks; only the offered menu is armed late");
+        // Settings starts the update only for Home's ticket (Codex, RC4: Settings can be opened by other apps)
+        truth(!Updater.takeInstallTicket(0), "no ticket: nothing");
+        long t1 = Updater.issueInstallTicket();
+        truth(t1 != 0 && !Updater.takeInstallTicket(t1 + 1) && Updater.takeInstallTicket(t1) && !Updater.takeInstallTicket(t1), "Home's ticket, once");
+        long t2 = Updater.issueInstallTicket(), t3 = Updater.issueInstallTicket();
+        truth(t2 != t3 && !Updater.takeInstallTicket(t2) && Updater.takeInstallTicket(t3), "only the last one");
+        truth(home.contains("if (hasNew) offerUpdateSoon(1500);") && home.contains("offerUpdateSoon(2500); // a version found earlier")
+                && count(home, "offerUpdateSoon(1400);") == 2 && home.contains("offerUpdateSoon(800);"),
+                "after a check finds one, on Home, and after the picker or What's new");
+        truth(home.contains("        U.MAIN.removeCallbacks(wakePicker);\n        U.MAIN.removeCallbacks(updateOffer);"), "not while Home is away");
+        truth(settings.contains("long ticket = getIntent().getLongExtra(EXTRA_INSTALL_UPDATE, 0L);")
+                && settings.contains("if (Updater.takeInstallTicket(ticket)) root.post(this::installFromHome);")
+                && !settings.contains("getBooleanExtra(EXTRA_INSTALL_UPDATE"), "Settings: only with Home's ticket");
+        truth(settings.contains("getIntent().removeExtra(EXTRA_INSTALL_UPDATE); // once") && settings.contains("        jumpTo(SettingsIndex.ABOUT);\n"
+                + "        if (Updater.isDownloading()) return;\n        if (hasUpdate()) startInAppUpdate();"), "Settings: About & updates, then the one-click update (once)");
+        truth(!HomeActivity.UPDATE_OFFER_TEXT.contains("Shield") && HomeActivity.UPDATE_OFFER_TEXT.contains("Settings › Backup & updates"),
+                "it says where to find it later");
+        equal(0L, Updater.Meta.offerWait(4000, 4000), "a remote still for the whole wait: now");
+        equal(0L, Updater.Meta.offerWait(60_000, 4000), "still for long: now");
+        equal(101L, Updater.Meta.offerWait(3999, 4000), "a moment short: the rest of the wait");
+        equal(4100L, Updater.Meta.offerWait(0, 4000), "a button just now: the whole wait");
+        equal(4100L, Updater.Meta.offerWait(-5, 4000), "a time that makes no sense: the whole wait");
+        truth(home.contains("long wait = Updater.Meta.offerWait(SystemClock.elapsedRealtime() - lastKeyAt, OFFER_QUIET_MS);")
+                && home.contains("        lastInput = System.currentTimeMillis();\n        lastKeyAt = SystemClock.elapsedRealtime();") && HomeActivity.OFFER_QUIET_MS >= 3000,
+                "it waits for a still remote, on the clock that never jumps: an OK meant for a card never lands on Install now");
+        truth(home.indexOf("long wait = Updater.Meta.offerWait(") < shows, "and isn't shown or marked while it waits");
+        String upd = readSource("Updater.java");
+        int nn = upd.indexOf("if (block != null) throw new IOException(block);");
+        truth(upd.contains("block = Meta.downloadBlock(currentVersion(app), fresh.version);") && nn > 0 && nn < upd.indexOf("con = openGitHub(dlUrl);"),
+                "Install now asks GitHub again and downloads nothing that isn't newer");
+        truth(upd.contains("                    if (fresh == null) {\n                        block = Meta.downloadBlock(currentVersion(app), \"\");\n"
+                + "                        forgetRelease(app); // and Home doesn't offer it again\n                    }"), "GitHub answered with nothing to install: nothing, and it isn't offered again");
+        equal("Couldn't read this Vesper's version. Try again in a moment", Updater.Meta.downloadBlock("", "1.7.0"), "its own version unread: says so (not \"latest version (v)\")");
+        equal("Couldn't read this Vesper's version. Try again in a moment", Updater.Meta.downloadBlock(null, "1.7.0"), "and when it's missing");
+        equal("You're on the latest version (v1.6.0)", Updater.Meta.downloadBlock("1.6.0", "1.6.0"), "the same version: nothing");
+        equal("You're on the latest version (v1.7.0)", Updater.Meta.downloadBlock("1.7.0", "1.6.0"), "an older one: nothing");
+        truth(Updater.Meta.downloadBlock("1.6.0", "") != null, "no version from GitHub: nothing");
+        truth(Updater.Meta.downloadBlock("1.6.0", "1.7.0") == null && Updater.Meta.downloadBlock("1.6.0-beta.11", "1.6.0") == null, "newer: it downloads");
+        // only a release, titled with a plain version (Codex, RC4)
+        String apk = ",\"assets\":[{\"name\":\"VesperHome.apk\",\"size\":700000,"
+                + "\"browser_download_url\":\"https://github.com/KC900/vesper-home/releases/download/latest/VesperHome.apk\"}]}";
+        for (String title : new String[] {"Vesper Home v1.7.0", "v1.7.0", "1.7.0", " v1.7.0 "}) {
+            Updater.Meta.Release r = Updater.Meta.parseRelease("{\"tag_name\":\"latest\",\"name\":\"" + title + "\"" + apk);
+            equal("1.7.0", r == null ? null : r.version, "a release titled " + title);
+        }
+        for (String title : new String[] {"Vesper Home v1.7.0-beta.1", "1.7.0-beta.1", "12.12.2026", "v1.7", "Vesper Home v1.7.0 (test)",
+                "Release 1.7.0", "vesper home v1.7.0", "1.7.0.1", "1234.1.1", ""}) {
+            truth(Updater.Meta.parseRelease("{\"tag_name\":\"latest\",\"name\":\"" + title + "\"" + apk) == null, "not a plain version: " + title);
+        }
+        truth(Updater.Meta.parseRelease("{\"tag_name\":\"latest\",\"name\":\"v1.7.0\",\"prerelease\":true" + apk) == null, "a pre-release: never");
+        truth(Updater.Meta.parseRelease("{\"tag_name\":\"latest\",\"name\":\"v1.7.0\",\"draft\": true " + apk) == null, "a draft: never");
+        truth(Updater.Meta.parseRelease("{\"tag_name\":\"latest\",\"name\":\"v1.7.0\",\"prerelease\":false,\"draft\":false" + apk) != null, "a release: yes");
+        truth(Updater.Meta.parseRelease("{\"author\":{\"prerelease\":true},\"tag_name\":\"latest\",\"name\":\"v1.7.0\"" + apk) != null, "only the release's own flag counts");
+        equal("1.7.0", Updater.Meta.parseVersion("{\"tag_name\":\"v1.7.0\",\"name\":\"Spring update\"}"), "a plain tag when the title isn't one");
+        // the adb switch to see the notice before a newer release exists (behind the DUMP permission, like crash_guard)
+        String cfg = readSource("ConfigReceiver.java");
+        int un = cfg.indexOf("String notice = intent.getStringExtra(\"update_notice\");");
+        truth(un > 0 && un < cfg.indexOf("SharedPreferences.Editor ed") && cfg.contains("Updater.fromAdb(context, notice);\n            return;"),
+                "adb: update_notice is read on its own, before any other setting");
+        truth(upd.contains("if (\"clear\".equals(v)) e.remove(K_LATEST).remove(K_CHECKED_AT);")
+                && upd.contains("e.putString(K_LATEST, v);\n        else return;\n        offers(c).edit().remove(K_OFFERED).apply(); // offered again"),
+                "adb: a version number (offered again) or clear, nothing else");
+        truth("9.9.9".matches("\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}") && !"9.9.9-x".matches("\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}") && upd.contains("v.matches(\"\\\\d{1,3}\\\\.\\\\d{1,3}\\\\.\\\\d{1,3}\")"),
+                "adb: only plain version numbers");
+    }
+
+    /** RC5 rechecked by Codex (its run stopped before the report; these are what it had found): held keys, the notice's arming, versions. */
+    private static void v160Rc5Checks() throws Exception {
+        String intro = readSource("IntroSky.java"), home = readSource("HomeActivity.java"), gm = readSource("GlassMenu.java");
+        String upd = readSource("Updater.java"), settings = readSource("SettingsActivity.java");
+        int dn = KeyEvent.ACTION_DOWN, up = KeyEvent.ACTION_UP, many = KeyEvent.ACTION_MULTIPLE;
+        int ok = KeyEvent.KEYCODE_DPAD_CENTER, upKey = KeyEvent.KEYCODE_DPAD_UP, back = KeyEvent.KEYCODE_BACK;
+
+        // ---- 1. Held buttons: each one stays out of Home until its own release
+        IntroSky.KeyGate g = new IntroSky.KeyGate();
+        g.took(upKey, 5, 8800);
+        truth(g.swallow(dn, upKey, 5, 8800) && g.swallow(dn, upKey, 5, 8800) && g.holding(), "Up held: however many repeats");
+        truth(g.swallow(many, upKey, 5, 8800) && g.swallow(dn, upKey, 5, 8800), "an ACTION_MULTIPLE of it doesn't end it (Codex, RC5)");
+        g.took(ok, 5, 9020); // OK pressed on the welcome while Up is still held
+        truth(g.swallow(up, ok, 5, 9020), "OK's release: not Home's");
+        truth(g.swallow(dn, upKey, 5, 8800), "Up still held after a second button on the welcome: not Home's (Codex, RC5: the focus moved)");
+        truth(!g.swallow(dn, ok, 6, 9380) && g.swallow(dn, upKey, 5, 8800), "a second remote's new press on Home: Home's, and Up stays out (Codex, RC5)");
+        truth(!g.swallow(dn, back, 5, 9500) && g.swallow(dn, upKey, 5, 8800), "a new press of another button: Home's, and Up stays out");
+        truth(g.swallow(up, upKey, 5, 8800) && !g.holding() && !g.swallow(dn, upKey, 5, 9600), "Up's release ends it; Up pressed again is Home's");
+        long late = 3_000_000_123L; // uptime past 2^31 ms (25 days up)
+        g.took(ok, 5, late);
+        truth(g.swallow(dn, ok, 5, late) && !g.swallow(dn, ok, 5, late + (1L << 32)) && !g.swallow(dn, ok, 5, (int) late),
+                "down times are kept whole (a TV up for weeks)");
+        truth(g.swallow(up, ok, 5, late) && !g.holding(), "and released");
+        int downKey = KeyEvent.KEYCODE_DPAD_DOWN;
+        g.took(upKey, 5, 100);
+        g.took(downKey, 5, 110);
+        for (int i = 0; i < 20; i++) g.took(upKey, 5, 100); // Up's repeats, each noted again by the welcome
+        truth(g.swallow(dn, downKey, 5, 110) && g.swallow(dn, upKey, 5, 100), "one held button's repeats don't push another held one out");
+        for (int i = 1; i <= IntroSky.KeyGate.MAX - 2; i++) g.took(ok, 5, 200 + i); // now full
+        g.took(ok, 5, 999);
+        truth(!g.swallow(dn, upKey, 5, 100) && g.swallow(dn, downKey, 5, 110) && g.swallow(dn, ok, 5, 200 + IntroSky.KeyGate.MAX - 2)
+                && g.swallow(dn, ok, 5, 999), "more held than it keeps: the oldest goes, the rest stay");
+        g.clear();
+        g.took(ok, 5, 50);
+        truth(g.swallow(up, ok, 5, 50) && !g.swallow(dn, ok, 5, -1) && !g.swallow(up, ok, 5, -1), "no down time: never one of them, not even a freed place");
+        truth(intro.contains("                        } else {\n                            keys.swallow(e.getAction(), k, e.getDeviceId(), e.getDownTime()); // let go while it's still up\n"
+                + "                        }\n                        return true; // the press only skips the welcome"), "the welcome's own window: a release just ends that press");
+
+        // ---- 2. The welcome's clock and its end, exactly once
+        long big = 5_000_000_000L;
+        equal(big + IntroSky.LIFT_AT + IntroSky.LIFT_MS, IntroSky.goneAt(false, big, -1), "a TV up for weeks: the same five seconds");
+        equal(big + 100 + IntroSky.SKIP_MS, IntroSky.goneAt(false, big, big + 100), "and skipped");
+        equal(big, IntroSky.lastShown(IntroSky.shownNote(7, big), 7, big + 100), "the shown note keeps big times whole");
+        truth(intro.contains("                sky.startAt = SystemClock.uptimeMillis();") && !intro.contains("startAt = SystemClock.elapsedRealtime()")
+                && intro.contains("        void skip() {\n            if (done || sky.skipAt >= 0) return;\n            sky.skipAt = SystemClock.uptimeMillis();\n"),
+                "one clock (uptime, the main thread's): skipped once, a second button doesn't push its end later");
+        truth(intro.contains("        private void finish() {\n            if (done) return;\n            done = true;\n            close();\n            if (onGone != null) onGone.run();\n        }\n"),
+                "what follows it runs once");
+
+        // ---- 3. Who's watching after it, when Home is back in front
+        truth(home.contains("        if (wakeAt == 0 || !resumed || isFinishing() || isDestroyed()) return; // not in front: next onResume\n"),
+                "only on a Home in front");
+        truth(home.contains("            else fadeUi(true);\n        }\n        if (wakeAt != 0) U.MAIN.post(wakePicker);\n    }"), "a start still to ask about: asked when Home is back");
+
+        // ---- 4. The update notice: OK counts once it's there to see (Codex, RC5: a slow first frame)
+        equal(1300L, GlassMenu.armAt(1000, 1100, 1f), "faded in early: never sooner than ARM_MS");
+        equal(2500L, GlassMenu.armAt(1000, 2500, 1f), "a TV slow to draw it: from the frame it's there");
+        equal(Long.MAX_VALUE, GlassMenu.armAt(1000, 2500, 0.5f), "half faded in: not yet");
+        equal(Long.MAX_VALUE, GlassMenu.armAt(1000, 1000, 0f), "not drawn yet: not yet");
+        equal(Long.MAX_VALUE, GlassMenu.armAt(1000, 5000, 0.97f), "almost: not yet");
+        equal(1301L, GlassMenu.armAt(1000, 1301, GlassMenu.SEEN_ALPHA), "fully there by its own measure");
+        truth(GlassMenu.early(ok, 2499, GlassMenu.armAt(1000, 2500, 1f)) && !GlassMenu.early(ok, 2500, GlassMenu.armAt(1000, 2500, 1f)),
+                "an OK from before the slow frame: nothing; from then on: picks");
+        truth(GlassMenu.early(ok, Long.MAX_VALUE - 1, Long.MAX_VALUE), "while it isn't there: no OK counts");
+        truth(GlassMenu.early(KeyEvent.KEYCODE_SPACE, 0, 1000), "a keyboard's space counts as OK too");
+        truth(gm.contains("                if (overlay != ov) return; // closed or replaced before it was seen\n"
+                + "                long at = armAt(openedAt, android.os.SystemClock.uptimeMillis(), ov.getAlpha());\n"
+                + "                if (at == Long.MAX_VALUE) {\n                    ov.postOnAnimation(this); // next frame\n                    return;\n                }\n"
+                + "                armedAt = at;\n                if (onSeen != null) onSeen.run();\n") && count(gm, "onSeen.run()") == 1,
+                "checked each frame; armed and marked as seen once, never after it went, never before it's there");
+        truth(gm.contains("            if (i == wantFocus || focusBtn == null) focusBtn = row;"), "the focus starts where it's asked to (Later)");
+        truth(home.contains("        if (wait > 0) { // someone is pressing buttons"), "any wait still to go: later");
+        truth(home.contains("                        openSettings(i);\n                    }\n                });\n    }"), "Later does nothing");
+        truth(upd.contains("    static String offered(Context c) {\n        return offers(c).getString(K_OFFERED, \"\");\n    }"), "what was offered is read back from this TV's file");
+
+        // ---- 5. Versions: never made up, never from a backup
+        equal("Couldn't read this Vesper's version. Try again in a moment", Updater.Meta.upToDate(""), "unread: says so");
+        equal("Couldn't read this Vesper's version. Try again in a moment", Updater.Meta.upToDate(null), "missing: says so");
+        equal("You're on the latest version (v1.6.0)", Updater.Meta.upToDate("1.6.0"), "read: says which");
+        equal("GitHub has no version to install right now. Try again later", Updater.Meta.downloadBlock("1.6.0", null), "no version from GitHub (null)");
+        equal("Couldn't read this Vesper's version. Try again in a moment", Updater.Meta.downloadBlock("", ""), "its own version unread comes first");
+        truth(settings.contains("say(Updater.Meta.upToDate(Updater.currentVersion(this)), Toast.LENGTH_SHORT);")
+                && !settings.contains("return \"1.0\";") && !settings.contains("latest version (v\" + version()"),
+                "Settings' own check: the same words, never \"v1.0\" for a version it couldn't read (Codex, RC5)");
+        truth(settings.contains("        String v = Updater.currentVersion(this);\n        return v.isEmpty() ? \"?\" : v;"), "and it shows \"?\" for one it can't read");
+        equal("1.7.0", Updater.Meta.plainVersion("1.7.0"), "a plain version is kept");
+        for (String v : new String[] {"1.9.9-beta.1", "v1.7.0", " 1.7.0", "1.7", "1.7.0.1", "1234.1.1", "", null}) {
+            equal("", Updater.Meta.plainVersion(v), "not kept as GitHub's latest: " + v);
+        }
+        truth(upd.contains("return Meta.plainVersion(U.prefs(c).getString(K_LATEST, \"\"));"), "what's stored is checked when it's read");
+        for (String k : new String[] {"upd_latest", "upd_apk_url", "upd_apk_sha", "upd_checked_at", Updater.K_OFFERED, null}) {
+            truth(!Backup.Policy.shouldRestoreKey(k), "never restored from a backup: " + k);
+        }
+        truth(Backup.Policy.shouldRestoreKey(U.P_AUTO_UPD_CHECK) && Backup.Policy.shouldRestoreKey("theme"), "the update switch itself is a setting: restored");
+        truth(upd.contains("            boolean got = false;\n            try {\n                String body = Http.get(RELEASE_API); // only a 200 from GitHub gets here\n                got = true;\n                rel = Meta.parseRelease(body);")
+                && upd.contains("                } else if (answered) {\n                    forgetRelease(app); // GitHub has nothing to install now")
+                && upd.contains("        U.prefs(app).edit().remove(K_LATEST).remove(K_APK_URL).remove(K_APK_SHA)\n"),
+                "GitHub answered without a release to install: what it had before isn't offered (Codex, RC5)");
+        truth(upd.contains("                // version couldn't be read (RC5): nothing to install\n                if (block != null) throw new IOException(block);")
+                && count(upd, "block = null") == 1 && count(upd, "block = Meta.downloadBlock(") == 2, "a blocked download stops before it starts");
+    }
+
+    /** A fade length for v160Beta11Checks (FocusRing's real one is V.FOCUS_MS, an Android class). */
+    private static final int V_FOCUS_FADE = 160;
+
+    /** Stand-ins for a copy of Home and of the plain screen (the guard only compares them). */
+    private static final Object HOME_COPY = new Object(), SAFE_COPY = new Object();
+
+    /** Two copies of Home overlapping, found on the Shield with beta.7 (1.6.0-beta.8). */
+    private static void v160Beta8Checks() throws Exception {
+        final int v = 105998;
+        java.io.File dir = java.nio.file.Files.createTempDirectory("vesper-guard8").toFile();
+        java.io.File file = new java.io.File(dir, "crash_guard");
+        Throwable looper = faultIn("android.os.Handler", "android.os.Looper"); // no Home code in the trace
+        final Object first = new Object(), second = new Object(), plain = new Object(), plain2 = new Object();
+        try {
+            // a new copy comes up (onCreate, onResume), then the old one stops: Home is still up
+            CrashGuard.homeUp(first, true);
+            CrashGuard.homeUp(first, false); // first's onPause
+            CrashGuard.homeUp(second, true);
+            CrashGuard.homeUp(second, true);
+            CrashGuard.homeUp(first, false); // first's onStop, after second's onResume
+            CrashGuard.homeUp(first, false); // and its onDestroy
+            CrashGuard.handler(file, v, 3, () -> 1000L, null).uncaughtException(Thread.currentThread(), looper);
+            equal(1, CrashGuard.read(file).times.length, "an old copy closing after a new one came up: a stop is still Home's");
+            CrashGuard.homeUp(second, false);
+            CrashGuard.handler(file, v, 3, () -> 2000L, null).uncaughtException(Thread.currentThread(), looper);
+            equal(1, CrashGuard.read(file).times.length, "the copy in front left too: not Home's");
+            CrashGuard.homeUp(second, true);
+            CrashGuard.homeUp(first, true);
+            CrashGuard.homeUp(first, false);
+            CrashGuard.handler(file, v, 3, () -> 3000L, null).uncaughtException(Thread.currentThread(), looper);
+            equal(1, CrashGuard.read(file).times.length, "the last copy to come up is the one: when it leaves, Home isn't up");
+
+            // the plain screen the same way: an old copy going away leaves the new one marked
+            file.delete();
+            CrashGuard.write(file, CrashGuard.Tally.held(1000L, 3, v));
+            CrashGuard.safeUp(plain, true);
+            CrashGuard.safeUp(plain, false);
+            CrashGuard.safeUp(plain2, true);
+            CrashGuard.safeUp(plain, false);
+            CrashGuard.handler(file, v, 3, () -> 4000L, null).uncaughtException(Thread.currentThread(), looper);
+            truth(!file.exists(), "a newer plain screen up: its fault, the hold is dropped");
+            CrashGuard.safeUp(plain2, false);
+            CrashGuard.write(file, CrashGuard.Tally.held(1000L, 3, v));
+            CrashGuard.handler(file, v, 3, () -> 5000L, null).uncaughtException(Thread.currentThread(), faultIn("com.vesper.home.SettingsActivity"));
+            truth(CrashGuard.read(file).holds(v), "no plain screen up: a fault in Settings keeps the hold");
+
+            java.util.concurrent.atomic.AtomicReference<Object> ref = new java.util.concurrent.atomic.AtomicReference<>();
+            CrashGuard.mark(ref, first, true);
+            CrashGuard.mark(ref, second, false);
+            truth(ref.get() == first, "another copy leaving doesn't clear it");
+            CrashGuard.mark(ref, first, false);
+            truth(ref.get() == null, "its own copy leaving does");
+        } finally {
+            CrashGuard.homeUp(first, false);
+            CrashGuard.homeUp(second, false);
+            CrashGuard.safeUp(plain, false);
+            CrashGuard.safeUp(plain2, false);
+            file.delete();
+            new java.io.File(dir, "crash_guard.new").delete();
+            dir.delete();
+        }
+        String guard = readSource("CrashGuard.java").replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\n]*", "");
+        truth(guard.contains("int w = whose(homeUp.get() != null, safeUp.get() != null, error);"), "the handler reads both marks");
+        truth(!guard.contains("volatile boolean homeUp") && !guard.contains("volatile boolean safeUp"), "no shared on/off flag left");
+    }
+
+    /** Codex's review of beta.6 (1.6.0-beta.7). */
+    private static void v160Beta7Checks() throws Exception {
+        final int v = 105997;
+        final long t0 = 600_000L, min = 60_000L;
+        CrashGuard.Tally none = CrashGuard.Tally.EMPTY;
+        String home = "com.vesper.home.HomeActivity";
+
+        // 1. The plain screen up: any fault is its own, even one only Android's drawing code shows (Codex's first P2)
+        Throwable drawing = faultIn("android.view.View", "android.view.ViewRootImpl", "android.os.Looper");
+        equal(CrashGuard.PLAIN_SCREENS, CrashGuard.whose(false, true, drawing), "plain screen up, a fault in Android's drawing: its own");
+        equal(CrashGuard.PLAIN_SCREENS, CrashGuard.whose(true, true, faultIn(home)), "plain screen up: comes first, even with Home's marker left on");
+        equal(CrashGuard.PLAIN_SCREENS, CrashGuard.whose(true, false, faultIn("com.vesper.home.SafeActivity")), "its own code in the trace: its own");
+        equal(CrashGuard.NOBODYS, CrashGuard.whose(false, false, faultIn("com.vesper.home.SettingsActivity")),
+                "the plain screen paused under Vesper settings, Settings at fault: nobody's, the hold stays");
+        equal(CrashGuard.HOMES, CrashGuard.whose(true, false, drawing), "Home up: Home's, as before");
+        equal(CrashGuard.HOMES, CrashGuard.whose(false, false, faultIn(home)), "Home's own code: Home's, as before");
+
+        java.io.File dir = java.nio.file.Files.createTempDirectory("vesper-guard7").toFile();
+        java.io.File file = new java.io.File(dir, "crash_guard");
+        final long[] clock = {t0};
+        final java.util.List<Throwable> handedOn = new java.util.ArrayList<>();
+        Thread.UncaughtExceptionHandler android = (thread, error) -> handedOn.add(error);
+        try {
+            CrashGuard.write(file, CrashGuard.Tally.held(t0, 7, v));
+            CrashGuard.safeUp(SAFE_COPY, true);
+            CrashGuard.handler(file, v, 7, () -> clock[0], android).uncaughtException(Thread.currentThread(), drawing);
+            truth(!file.exists(), "the plain screen up and a drawing fault: the hold is dropped, Home gets its tries back");
+            CrashGuard.write(file, CrashGuard.Tally.held(t0, 7, v));
+            CrashGuard.safeUp(SAFE_COPY, false);
+            CrashGuard.handler(file, v, 7, () -> clock[0], android).uncaughtException(Thread.currentThread(), drawing);
+            truth(CrashGuard.read(file).holds(v), "paused under Vesper settings: a fault there keeps the hold");
+            equal(2, handedOn.size(), "both reached Android's own handler");
+
+            // 2. One stop per process: a second failing thread isn't a second stop (side note: lost counts)
+            file.delete();
+            CrashGuard.homeUp(HOME_COPY, true);
+            Thread.UncaughtExceptionHandler once = CrashGuard.handler(file, v, 7, () -> clock[0], android);
+            once.uncaughtException(Thread.currentThread(), faultIn(home));
+            clock[0] += 1;
+            once.uncaughtException(Thread.currentThread(), faultIn(home));
+            once.uncaughtException(Thread.currentThread(), faultIn(home));
+            equal(1, CrashGuard.read(file).times.length, "three threads failing in one process: one stop");
+            equal(5, handedOn.size(), "and every one still reaches Android's handler");
+            final java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+            final Thread.UncaughtExceptionHandler race = CrashGuard.handler(file, v, 7, () -> clock[0], (t, e) -> {});
+            Thread[] threads = new Thread[8];
+            for (int i = 0; i < threads.length; i++) {
+                threads[i] = new Thread(() -> {
+                    try { go.await(); } catch (InterruptedException ignored) {}
+                    race.uncaughtException(Thread.currentThread(), faultIn(home));
+                });
+                threads[i].start();
+            }
+            go.countDown();
+            for (Thread t : threads) t.join(5000);
+            equal(2, CrashGuard.read(file).times.length, "eight at once in the next process: one more stop, the file whole");
+
+            // 3. Counted from the TV's start (Codex's P3): a clock that's set, or a restart, never makes old stops recent
+            CrashGuard.Tally a = none.afterCrash(t0, 7, v, ""), b = a.afterCrash(t0 + min, 7, v, "");
+            truth(!b.afterCrash(t0 + 2 * min, 8, v, "").holds(v) && b.afterCrash(t0 + 2 * min, 8, v, "").times.length == 1,
+                    "two stops, the TV restarts, a stop right after: a first stop, not a third");
+            truth(b.afterCrash(t0 + 2 * min, 7, v, "").holds(v), "the same start: three in a row");
+            CrashGuard.Tally held = b.afterCrash(t0 + 2 * min, 7, v, "");
+            truth(held.afterCrash(5_000L, 8, v, "").holds(v), "a hold stays across a restart");
+            truth(CrashGuard.Tally.parse(held.format()).holds(v), "and across reading it back");
+            equal(7L, CrashGuard.Tally.parse(held.format()).boot, "the start is kept in the file");
+            truth(!CrashGuard.Tally.onProbation(t0, 7).afterCrash(t0 + 1000, 8, v, "").holds(v),
+                    "Try again, then a restart: the next stop is a first one");
+            truth(CrashGuard.Tally.onProbation(t0, 7).afterCrash(t0 + 1000, 7, v, "").holds(v), "the same start: held again after one");
+            equal(7L, CrashGuard.Tally.held(t0, 7, v).boot, "the ADB hold is in this start");
+            truth(CrashGuard.Tally.parse("1 " + v + " 5 6 7").times.length == 0 && !CrashGuard.Tally.parse("1 " + v + " 5 6 7").holds(v),
+                    "a beta.5/beta.6 file (wall clock) isn't read as times since the start");
+
+            // 4. Written whole: no half file, nothing left beside it
+            file.delete();
+            CrashGuard.write(file, held);
+            truth(CrashGuard.read(file).holds(v) && !new java.io.File(dir, "crash_guard.new").exists(), "written, and the spare is gone");
+            CrashGuard.write(file, none);
+            equal("2 0 0", new String(java.nio.file.Files.readAllBytes(file.toPath()), java.nio.charset.StandardCharsets.US_ASCII),
+                    "replaced, not added to");
+            String guard = readSource("CrashGuard.java");
+            int w = guard.indexOf("static void write(File f, Tally t)");
+            String write = guard.substring(w, guard.indexOf("\n    }\n", w));
+            truth(write.contains("File next = new File(f.getPath() + \".new\");") && write.indexOf("next.renameTo(f)") > write.indexOf("out.write(bytes);"),
+                    "the new tally goes to a file beside it first, then takes its place");
+        } finally {
+            CrashGuard.homeUp(HOME_COPY, false);
+            CrashGuard.safeUp(SAFE_COPY, false);
+            file.delete();
+            new java.io.File(dir, "crash_guard.new").delete();
+            dir.delete();
+        }
+
+        // 5. Wired in (source)
+        String safe = readSource("SafeActivity.java");
+        String code = safe.replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\n]*", "");
+        String create = code.substring(code.indexOf("protected void onCreate(Bundle b) {"));
+        truth(create.indexOf("CrashGuard.safeUp(this, true);") >= 0 && create.indexOf("CrashGuard.safeUp(this, true);") < create.indexOf("setContentView("),
+                "the plain screen is marked before its first layout");
+        String resume = code.substring(code.indexOf("protected void onResume() {"), code.indexOf("protected void onPause() {"));
+        truth(resume.contains("CrashGuard.safeUp(this, true);"), "and again when it's back in front");
+        String pause = code.substring(code.indexOf("protected void onPause() {"));
+        pause = pause.substring(0, pause.indexOf("\n    }"));
+        truth(pause.contains("CrashGuard.safeUp(this, false);"), "and unmarked when it's paused");
+        String gone = code.substring(code.indexOf("protected void onDestroy() {"));
+        gone = gone.substring(0, gone.indexOf("\n    }"));
+        truth(gone.contains("CrashGuard.safeUp(this, false);"), "and when it's gone");
+        String goHome = code.substring(code.indexOf("private void goHome() {"));
+        goHome = goHome.substring(0, goHome.indexOf("} catch"));
+        truth(goHome.indexOf("finish();") > goHome.indexOf("startActivity("), "going Home closes the plain screen (Codex's surviving mutation)");
+        String guard = readSource("CrashGuard.java");
+        String g = guard.replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\n]*", "");
+        String version = g.substring(g.indexOf("private static int version(Context c) {"));
+        version = version.substring(0, version.indexOf("\n    }"));
+        truth(version.contains("return versionOf(() -> {") && version.contains("c.getPackageManager().getPackageInfo(c.getPackageName(), 0);")
+                && version.contains("return buildKey(p.versionCode, p.versionName);"),
+                "the hold belongs to the installed build (Codex's surviving mutation; versionOf runs in v160Beta9Checks, buildKey in v160Beta11Checks)");
+        truth(g.contains("handler(file(app), version(app), bootId(app),\n                android.os.SystemClock::elapsedRealtime,"),
+                "installed with the installed version, this start and the time since it");
+        truth(!g.contains("System.currentTimeMillis()"), "the wall clock isn't used at all (beta.9: not even to guess the start)");
+        truth(g.contains("bootCount(() -> android.provider.Settings.Global.getInt(c.getContentResolver(), android.provider.Settings.Global.BOOT_COUNT, -1));"),
+                "Android's count of starts");
+        truth(g.contains("Tally.onProbation(android.os.SystemClock.elapsedRealtime(), bootId(c))")
+                && g.contains("Tally.held(android.os.SystemClock.elapsedRealtime(), bootId(c), version(c))"), "Try again and the ADB hold too");
+
+        // 6. Photos off before the first one is up: back to the film in focus (Codex's second P2)
+        truth(HomeActivity.leavingWallpapers(false, false, true), "a photo on its way, photos off: the film comes back");
+        truth(HomeActivity.leavingWallpapers(false, true, false), "a photo up, photos off: as before");
+        truth(!HomeActivity.leavingWallpapers(false, false, false), "nothing of the photos left: nothing to do");
+        truth(!HomeActivity.leavingWallpapers(true, true, true), "photos still on: they stay");
+        String h = readSource("HomeActivity.java").replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\n]*", "");
+        String show = h.substring(h.indexOf("private void showWallpaperId("));
+        show = show.substring(0, show.indexOf("\n    }\n"));
+        truth(show.indexOf("wpAsked = true;") > show.indexOf("final int token = ++wpToken;") && show.indexOf("wpAsked = false;") > show.indexOf("wpActive = true;"),
+                "asked for with its token, no longer only asked once it's up");
+        String changed = h.substring(h.indexOf("void wallpapersChanged("));
+        changed = changed.substring(0, changed.indexOf("\n    }\n"));
+        truth(changed.contains("} else if (leavingWallpapers(false, wpActive, wpAsked)) {"), "photos switched off: also while one is on its way");
+        truth(h.contains("if (leavingWallpapers(wallpaperMode(), wpActive, wpAsked)) leaveWallpapers();"), "a profile without photos: the same");
+        String leave = h.substring(h.indexOf("private void leaveWallpapers() {"));
+        leave = leave.substring(0, leave.indexOf("\n    }\n"));
+        truth(leave.contains("wpToken++;") && leave.contains("wpAsked = false;") && leave.contains("showBackdrop(lastHero.key, lastHero.art, heroToken);"),
+                "the photo on its way is dropped, the film in focus asked for");
+        truth(count(h, "wpAsked = false;") >= 4, "cleared wherever the film or Live TV takes the backdrop, and when pictures are let go");
+
+        // 7. The art frame waits while a sheet is open (Codex's side note: decided as waiting)
+        String tick = h.substring(h.indexOf("private final Runnable idleTick"));
+        tick = tick.substring(0, tick.indexOf("enterAmbient()"));
+        truth(tick.contains("boolean reading = sheetOpen();"), "the idle tick counts any sheet as reading");
+        String open = h.substring(h.indexOf("private boolean sheetOpen() {"));
+        open = open.substring(0, open.indexOf("\n    }\n"));
+        for (String sheet : new String[] {"profileOverlay", "whatsNew", "glassMenu", "detailsSheet", "searchSheet"})
+            truth(open.contains("(" + sheet + " != null && " + sheet + ".isOpen())"), "a sheet that holds the art frame back: " + sheet);
+        truth(h.contains("if (sheetOpen()) return super.dispatchKeyEvent(e);"), "the same sheets the keys go to");
+
+        // 8. More from: only the newest waiting refresh (side note: an unbounded queue)
+        java.util.concurrent.ThreadPoolExecutor more = DetailsSheet.newestOnly();
+        try {
+            final java.util.concurrent.CountDownLatch hold = new java.util.concurrent.CountDownLatch(1), started = new java.util.concurrent.CountDownLatch(1);
+            final java.util.List<Integer> ran = java.util.Collections.synchronizedList(new java.util.ArrayList<Integer>());
+            more.execute(() -> { started.countDown(); try { hold.await(); } catch (InterruptedException ignored) {} ran.add(0); });
+            truth(started.await(5, java.util.concurrent.TimeUnit.SECONDS), "test setup: one running");
+            for (int i = 1; i <= 20; i++) { final int n = i; more.execute(() -> ran.add(n)); }
+            equal(1, more.getQueue().size(), "twenty titles later: one waiting");
+            hold.countDown();
+            more.shutdown();
+            truth(more.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS), "test setup: done");
+            equal(java.util.Arrays.asList(0, 20), new java.util.ArrayList<>(ran), "the one running finishes, then the newest");
+        } finally {
+            more.shutdownNow();
+        }
+        truth(DetailsSheet.MORE instanceof java.util.concurrent.ThreadPoolExecutor
+                && ((java.util.concurrent.ThreadPoolExecutor) DetailsSheet.MORE).getMaximumPoolSize() == 1
+                && ((java.util.concurrent.ThreadPoolExecutor) DetailsSheet.MORE).getQueue().remainingCapacity() == 1, "MORE is that queue");
+    }
+
+    private static String readSource(String file) throws Exception {
+        return new String(java.nio.file.Files.readAllBytes(new java.io.File("launcher/src/com/vesper/home/" + file).toPath()),
+                java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    private static int count(String s, String part) {
+        int n = 0;
+        for (int at = s.indexOf(part); at >= 0; at = s.indexOf(part, at + part.length())) n++;
+        return n;
+    }
+
+    private static void v160GlideChecks() throws Exception {
+        // the ring's glide
+        equal(0, Glide.glideMs(true, true, false, 300, 300), "Reduced motion: the ring jumps");
+        equal(0, Glide.glideMs(false, false, false, 300, 300), "a ring that wasn't showing appears in place");
+        equal(0, Glide.glideMs(false, true, true, 300, 300), "a run of presses doesn't wait for the ring");
+        equal(Glide.GLIDE_MS, Glide.glideMs(false, true, false, 300, 300), "one card over");
+        equal(Glide.GLIDE_MS, Glide.glideMs(false, true, false, 0, 300), "the same place (a refilled row)");
+        equal(Glide.GLIDE_MS, Glide.glideMs(false, true, false, 300, 0), "an unmeasured card counts as one");
+        equal(Glide.GLIDE_MS + Glide.GLIDE_STEP_MS, Glide.glideMs(false, true, false, 600, 300), "two cards over");
+        equal(Glide.GLIDE_MAX_MS, Glide.glideMs(false, true, false, 30000, 300), "far away still lands quickly");
+        equal(Glide.GLIDE_MS, Glide.glideMs(false, true, false, -300, 300), "leftwards is the same");
+        truth(Glide.GLIDE_MAX_MS <= 200 && Glide.GLIDE_MS < Glide.QUICK_MS + 60, "the glide stays short");
+        truth(Glide.ZOOM > 1f && Glide.ZOOM < V.FOCUS_ZOOM, "the shelves' zoom is subtler than elsewhere");
+        // key runs
+        truth(Glide.repeating(1, 5000), "a held key repeats");
+        truth(Glide.repeating(0, 90), "presses 90 ms apart are a run");
+        truth(!Glide.repeating(0, Glide.QUICK_MS), "a press after a pause glides");
+        truth(!Glide.repeating(0, -1), "the first press glides");
+        // easing
+        equal(0f, Glide.ease(-1f), "eases from the start");
+        equal(1f, Glide.ease(2f), "lands exactly");
+        truth(Glide.ease(0.5f) > 0.5f, "fast start");
+        float prev = 0f;
+        boolean up = true;
+        for (int i = 1; i <= 20; i++) {
+            float v = Glide.ease(i / 20f);
+            if (v < prev) up = false;
+            prev = v;
+        }
+        truth(up && Math.abs(prev - 1f) < 1e-6, "eases steadily up to the card");
+        // the card under this one
+        int[] l = {0, 200, 400, 600}, r = {180, 380, 580, 780};
+        equal(1, Glide.column(l, r, 250), "inside a card");
+        equal(0, Glide.column(l, r, 0), "a card's left edge is its own");
+        equal(0, Glide.column(l, r, 180), "just past a card's right edge: still the nearest");
+        equal(1, Glide.column(l, r, 191), "in a gap: the nearer card");
+        equal(0, Glide.column(l, r, 189), "in a gap: the nearer card, the other way");
+        equal(0, Glide.column(l, r, 190), "halfway between two cards: the left one");
+        equal(3, Glide.column(l, r, 5000), "past the row's end: its last card");
+        equal(0, Glide.column(l, r, -300), "before the start (the row scrolled): the first card");
+        equal(-1, Glide.column(new int[0], new int[0], 100), "an empty row");
+        int[] wl = {-500, -300, -100, 100, 300}, wr = {-320, -120, 80, 280, 480};
+        equal(3, Glide.column(wl, wr, 150), "a scrolled row picks the card on screen under focus");
+        // the next row by height
+        int[] tops = {600, 300, 900};
+        equal(2, Glide.nextRow(tops, 0, true), "down to the next one below");
+        equal(1, Glide.nextRow(tops, 0, false), "up to the next one above");
+        equal(-1, Glide.nextRow(tops, 2, true), "nothing below the bottom row");
+        equal(-1, Glide.nextRow(tops, 1, false), "nothing above the top row");
+        equal(0, Glide.nextRow(new int[] {500, 100, 700}, 1, true), "the nearest, not the first listed");
+        equal(2, Glide.nextRow(new int[] {500, 100, 300}, 0, false), "the nearest above, even out of order");
+        // focus kept by identity (shared with Continue watching)
+        equal(2, HomeActivity.preservedIndex(Arrays.asList("svc:a", "svc:b", "svc:c"), "svc:c", 0), "a pinned service moved: focus follows it");
+        equal(1, HomeActivity.preservedIndex(Arrays.asList("app:a", "app:c", "app:*all"), "app:b", 1), "an app that left: the one in its place");
+        // Reduced motion: per profile, in backups, and in Search settings
+        truth(Arrays.asList(Profiles.PERSONAL_BOOLEANS).contains(U.P_REDUCED_MOTION), "Reduced motion is per profile");
+        equal("b", Backup.Policy.expectedType(U.P_REDUCED_MOTION), "Reduced motion backs up as a switch");
+        SettingsIndex.Def rm = SettingsIndex.byId("look.reduced_motion");
+        truth(rm != null && "look".equals(rm.cat), "Reduced motion is under Look & theme");
+        truth(SettingsIndex.find(SettingsIndex.defs(), "motion", "shield", 3).get(0) == rm, "search finds it");
+        // 1.6.0 RC3: the Welcome animation shares the word, so Reduced motion is 4th of the 6 results Settings shows
+        truth(SettingsIndex.find(SettingsIndex.defs(), "animation", "shield", 4).contains(rm), "and next to Animation speed");
+        truth(SettingsIndex.find(SettingsIndex.defs(), "zoom", "shield", 3).contains(rm), "and by what it does");
+        // Home's focus animations all go through Reduced motion
+        String home = new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("launcher/src/com/vesper/home/HomeActivity.java")), "UTF-8");
+        truth(!home.contains("setDuration(V.FOCUS_MS)"), "every focus fade on Home follows Reduced motion");
+        truth(!home.contains("? V.FOCUS_ZOOM : 1f"), "every zoom on Home follows cardZoom");
+    }
+
+    private static void v160ToneChecks() {
+        int w = Tone.SAMPLE_W, h = Tone.SAMPLE_H;
+        int black = 0xFF000000, white = 0xFFFFFFFF, grey = 0xFF808080, night = 0xFF141820;
+        truth(Tone.luma(picture(black, black, 0, 0, 0, 0), w, h, Tone.HERO) < 0.02f, "black is dark");
+        truth(Tone.luma(picture(white, white, 0, 0, 0, 0), w, h, Tone.HERO) > 0.98f, "white is bright");
+        float g = Tone.luma(picture(grey, grey, 0, 0, 0, 0), w, h, Tone.HERO);
+        truth(g > 0.46f && g < 0.54f, "mid grey is in the middle: " + g);
+        equal("0/0", Tone.of(picture(night, night, 0, 0, 0, 0), w, h).toString(), "a dark film still: no extra shade at all");
+        equal("100/100", Tone.of(picture(white, white, 0, 0, 0, 0), w, h).toString(), "an all-white picture: both scrims full");
+        // a white sky over the top only: the top bar gets shade, the hero's text doesn't
+        equal("0/100", Tone.of(picture(night, white, 0, 0, 1, 0.2f), w, h).toString(), "snow at the top: only the top scrim");
+        // bright on the right, where no text is: nothing
+        equal("0/0", Tone.of(picture(night, white, 0.7f, 0.3f, 1, 1), w, h).toString(), "bright off to the right: nothing");
+        // a bright patch behind the title (lower left)
+        Tone.Levels hero = Tone.of(picture(night, white, 0, 0.4f, 0.66f, 0.94f), w, h);
+        truth(hero.hero == 1f && hero.top == 0f, "bright behind the title: the hero scrim only");
+        // a few bright pixels don't count, a bright quarter does
+        truth(Tone.luma(picture(night, white, 0.1f, 0.5f, 0.15f, 0.55f), w, h, Tone.HERO) < 0.1f, "a small highlight is ignored");
+        truth(Tone.luma(picture(night, white, 0, 0.4f, 0.66f, 0.6f), w, h, Tone.HERO) > 0.9f, "a bright third of the area counts");
+        // the ramp: none to full, smoothly and in order
+        equal(0f, Tone.ramp(0.45f, 0.75f, 0.3f), "below: none");
+        equal(1f, Tone.ramp(0.45f, 0.75f, 0.9f), "above: full");
+        truth(Math.abs(Tone.ramp(0.45f, 0.75f, 0.6f) - 0.5f) < 1e-4f, "halfway: half");
+        float prev = -1f;
+        for (int i = 0; i <= 20; i++) {
+            float v = Tone.levels(i / 20f, 0f).hero;
+            truth(v >= prev, "more brightness never means less shade");
+            prev = v;
+        }
+        equal("0/0", Tone.of(null, w, h).toString(), "no picture: nothing");
+        equal("0/0", Tone.of(new int[3], w, h).toString(), "a short pixel array: nothing");
+    }
+
+    private static Img.Lane.Waiter waiter(Object owner, Object target, String name) {
+        return new Img.Lane.Waiter(owner, target, name, 160);
+    }
+
+    private static String names(List<Img.Lane.Waiter> ws) {
+        List<String> out = new ArrayList<>();
+        for (Img.Lane.Waiter w : ws) out.add((String) w.cb);
+        return out.toString();
+    }
+
+    /** 1.6.0: the picture lanes (decode / download), merging, order, bounds and letting go; the memory split. */
+    private static void v160LaneChecks() throws Exception {
+        Object home = "home", details = "details", cardA = "cardA", cardB = "cardB";
+        Img.Lane lane = new Img.Lane(4);
+        lane.add("a@160", Img.Lane.SHOWN, waiter(home, cardA, "a1"), "A");
+        lane.add("a@160", Img.Lane.SHOWN, waiter(details, null, "a2"), "A again");
+        equal(1, lane.queued(), "the same picture at the same size is one job");
+        equal("A", lane.job("a@160").data, "made by the first request");
+        lane.add("a@320", Img.Lane.SHOWN, waiter(home, null, "a3"), "A big");
+        equal(2, lane.queued(), "another size is its own job");
+        lane.add("b@160", Img.Lane.AHEAD, waiter(home, cardB, "b1"), "B");
+        lane.add("h@1920", Img.Lane.HERO, waiter(home, null, "hero"), "H");
+        Img.Lane.Job first = lane.poll();
+        equal("h@1920", first.key, "the hero first");
+        equal("a@160", lane.poll().key, "then what's on screen, oldest first");
+        lane.add("c@160", Img.Lane.SHOWN, waiter(home, null, "c1"), "C");
+        // a card further along its row is now on screen: its job moves up, keeping its place in line
+        lane.add("b@160", Img.Lane.SHOWN, waiter(home, cardB, "b2"), "B");
+        equal(1, lane.job("b@160").waiters.size(), "the card's newer request replaced its older one");
+        equal("a@320", lane.poll().key, "on screen, oldest first");
+        equal("b@160", lane.poll().key, "raised: ahead of c, asked for after it but before the raise");
+        equal("c@160", lane.poll().key, "and then the rest");
+        equal(null, lane.poll(), "nothing left");
+        equal("[hero]", names(lane.finish(first)), "the hero's waiter is answered");
+        equal(null, lane.job("h@1920"), "a finished job is gone");
+
+        // waiters that join while a job runs are answered too
+        Img.Lane l2 = new Img.Lane(8);
+        l2.add("x", Img.Lane.SHOWN, waiter(home, null, "x1"), "X");
+        Img.Lane.Job x = l2.poll();
+        l2.add("x", Img.Lane.SHOWN, waiter(details, null, "x2"), "X");
+        equal(0, l2.queued(), "joining a running job adds no work");
+        equal("[x1, x2]", names(l2.finish(x)), "both are answered");
+
+        // a newer request for the same card replaces the older one
+        Img.Lane l3 = new Img.Lane(8);
+        l3.add("old", Img.Lane.SHOWN, waiter(home, cardA, "old"), "O");
+        l3.add("new", Img.Lane.SHOWN, waiter(home, cardA, "new"), "N");
+        equal(null, l3.job("old"), "the card's old picture isn't fetched any more");
+        equal(1, l3.queued(), "only the new one waits");
+        Img.Lane.Job run = l3.poll();
+        l3.add("newer", Img.Lane.SHOWN, waiter(home, cardA, "newer"), "N2");
+        equal("[]", names(l3.finish(run)), "a running job keeps going, but the card waits for its newest picture now");
+
+        // closing a screen drops what only it wanted
+        Img.Lane l4 = new Img.Lane(8);
+        l4.add("p1", Img.Lane.SHOWN, waiter(details, null, "p1"), "1");
+        l4.add("p2", Img.Lane.SHOWN, waiter(details, null, "p2"), "2");
+        l4.add("p2", Img.Lane.SHOWN, waiter(home, null, "p2 home"), "2");
+        Img.Lane.Job p1 = l4.poll();
+        equal(2, l4.cancel(details), "Details lets go of both");
+        truth(l4.job("p1") != null, "p1 was already running: it finishes (its picture is cached for next time)");
+        truth(l4.job("p2") != null, "p2 stays: Home still wants it");
+        equal("[]", names(l4.finish(p1)), "and nobody is answered for p1");
+        equal(1, l4.queued(), "p2 still waits");
+
+        // bounded: over the cap, the oldest work for further along a row goes first; what's on screen stays
+        Img.Lane l5 = new Img.Lane(3);
+        l5.add("s1", Img.Lane.SHOWN, waiter(home, null, "s1"), "");
+        l5.add("f1", Img.Lane.AHEAD, waiter(home, null, "f1"), "");
+        l5.add("f2", Img.Lane.AHEAD, waiter(home, null, "f2"), "");
+        equal("[f1]", names(l5.add("f3", Img.Lane.AHEAD, waiter(home, null, "f3"), "")), "the oldest ahead job is dropped");
+        equal(3, l5.queued(), "back to the cap");
+        equal("[f2]", names(l5.add("s2", Img.Lane.SHOWN, waiter(home, null, "s2"), "")), "on-screen work pushes ahead work out");
+        equal("[f3]", names(l5.add("s3", Img.Lane.SHOWN, waiter(home, null, "s3"), "")), "and the next");
+        equal("[]", names(l5.add("s4", Img.Lane.HERO, waiter(home, null, "s4"), "")), "with nothing ahead left, nothing on screen is dropped");
+        equal(4, l5.queued(), "the cap bends for what's on screen");
+        equal("s4", l5.poll().key, "the hero still goes first");
+
+        // which cards count as on screen
+        truth(Img.Lane.onScreen(0, 100, 0, 1000, 0) && !Img.Lane.onScreen(1100, 1200, 0, 1000, 0), "in the row's window or not");
+        truth(Img.Lane.onScreen(1100, 1200, 0, 1000, 333), "the next card or so counts as on screen");
+        truth(Img.Lane.onScreen(-150, -10, 0, 1000, 333), "and just past the left edge too");
+        equal(Img.Lane.SHOWN, Img.Lane.cardPrio(true, true, 20), "laid out and on screen");
+        equal(Img.Lane.AHEAD, Img.Lane.cardPrio(true, false, 1), "laid out, scrolled away");
+        equal(Img.Lane.SHOWN, Img.Lane.cardPrio(false, false, 6), "a new row: its first cards show");
+        equal(Img.Lane.AHEAD, Img.Lane.cardPrio(false, false, Img.Lane.GUESS), "the ones further along wait");
+
+        // the memory split: backdrops can't push the posters out, under each tier's cap
+        equal(8100, Img.Split.wallKb(1920), "a 1080p backdrop");
+        equal(3600, Img.Split.wallKb(1280), "a 720p backdrop");
+        long bigHeap = 512 * 1024;
+        int high = Img.Budget.kb(Img.Budget.HIGH, bigHeap), mid = Img.Budget.kb(Img.Budget.MID, bigHeap), low = Img.Budget.kb(Img.Budget.LOW, bigHeap);
+        equal(49152, high, "48 MB on a big TV");
+        equal(16456, Img.Split.kb(high, Img.Split.wallKb(1920)), "two 1080p backdrops (and a little) on a big TV");
+        equal(16384, Img.Split.kb(mid, Img.Split.wallKb(1920)), "half of 32 MB on a 2 GB TV");
+        equal(7456, Img.Split.kb(low, Img.Split.wallKb(1280)), "two 720p backdrops on a low-RAM TV");
+        for (int total : new int[] {low, mid, high, 6000}) {
+            for (int wall : new int[] {Img.Split.wallKb(1280), Img.Split.wallKb(1920)}) {
+                int b = Img.Split.kb(total, wall);
+                truth(b >= total * 3 / 10 && b <= total / 2, "backdrops get 30-50% of " + total + " KB");
+                truth(total - b >= total / 2, "posters always keep half or more");
+            }
+        }
+    }
+
+    private static List<SettingsIndex.Def> searchAll() {
+        List<SettingsIndex.Def> all = new ArrayList<>(SettingsIndex.defs());
+        for (SettingsActivity.Cat c : SettingsActivity.categories(false)) all.add(SettingsIndex.page(c.id, c.label, c.subtitle));
+        return all;
+    }
+
+    private static String firstHit(String q, String device) {
+        List<SettingsIndex.Def> got = SettingsIndex.find(searchAll(), q, device, 6);
+        return got.isEmpty() ? "" : got.get(0).id;
+    }
+
+    /** 1.6.0: Search settings, from the definitions the rows are built from. */
+    private static void v160SearchChecks() throws Exception {
+        Set<String> cats = new HashSet<>();
+        for (SettingsActivity.Cat c : SettingsActivity.categories(true)) cats.add(c.id);
+        equal("[]", SettingsIndex.check(searchAll(), cats).toString(), "the definitions are sound (ids, pages, no links or keys)");
+        for (String id : new String[] {"look.theme", "look.atmosphere", "spotlight.language", "layout.weather", "layout.clock_24h",
+                "sources.addons", "sources.tmdb_key", "livetv.playlist", "device.ambient", "backup.phone", "rail.sleep"}) {
+            truth(SettingsIndex.byId(id) != null, "stable id kept: " + id);
+        }
+
+        equal("wi fi ethernet", SettingsIndex.norm("Wi-Fi & Ethernet"), "punctuation goes");
+        equal("creme brulee", SettingsIndex.norm("Cr\u00e8me Br\u00fbl\u00e9e"), "accents go");
+        equal("[clock]", SettingsIndex.tokens("How do I change the clock?").toString(), "question words are left out");
+        equal("[show]", SettingsIndex.tokens("show").toString(), "unless they're all there is");
+
+        equal("layout.weather", firstHit("weather", ""), "weather");
+        equal("layout.weather", firstHit("weath", ""), "while typing");
+        equal("layout.clock_24h", firstHit("how do I change the clock", ""), "a spoken question");
+        equal("layout.temp_unit", firstHit("fahrenheit", ""), "a word from the help line");
+        equal("layout.temp_unit", firstHit("celsius", ""), "and the other one");
+        equal("device.network", firstHit("wifi", ""), "a synonym");
+        equal("device.ambient", firstHit("screensaver", ""), "screensaver is Ambient mode after");
+        equal("sources.tmdb_key", firstHit("tmdb", ""), "the title beats help lines that mention it");
+        equal("page.livetv", firstHit("live tv", ""), "a page by its name");
+        equal("livetv.playlist", firstHit("m3u", ""), "m3u finds the playlist");
+        equal("look.wallpapers", firstHit("wallpapers", ""), "plural");
+        equal("look.wallpapers", firstHit("wallpaper", ""), "singular");
+        equal("spotlight.language", firstHit("language", ""), "language");
+        equal("layout.evening", firstHit("night", ""), "night is Evening mode");
+        equal("sources.hidden_cw", firstHit("show hidden", ""), "Show hidden\u2026 rows, in Settings' order");
+        equal("", firstHit("netflix", ""), "a Shield-only setting isn't offered elsewhere");
+        equal("device.netflix", firstHit("netflix", "shield"), "on a Shield it is");
+        equal("", firstHit("power button", "shield"), "the XGIMI power button isn't offered on a Shield");
+        equal("", firstHit("subtitles", ""), "nothing for a word no setting has");
+        equal("", firstHit("   ", ""), "nothing for nothing");
+        truth(SettingsIndex.find(searchAll(), "s", "", 6).size() == 6, "one letter: a handful, capped");
+        equal("", firstHit("https://addon.example/manifest.json", ""), "a link finds nothing");
+        equal("", firstHit("0123456789abcdef0123456789abcdef", ""), "a key finds nothing");
+
+        List<SettingsIndex.Def> weather = SettingsIndex.find(searchAll(), "weather", "", 6);
+        truth(weather.contains(SettingsIndex.TEMP_UNIT) && weather.contains(SettingsIndex.WEATHER_PLACE), "and the rows that belong to it");
+        equal("Weather", SettingsIndex.byId(SettingsIndex.TEMP_UNIT.parent).title, "Temperature shows once Weather is on");
+        equal("[Shield settings, Projector settings, System settings]", SettingsIndex.tags(SettingsIndex.SYSTEM).toString(),
+                "the system settings row has a name per device");
+        equal("[]", SettingsIndex.tags(SettingsIndex.THEME).toString(), "the theme: the page's own first focus");
+        equal("Look & theme  \u00b7  Colours your accents and the subtle tint of the glass", SettingsIndex.THEME.detail("Look & theme"),
+                "a result's second line");
+        equal("Layout & weather", SettingsIndex.EDGE.detail("Layout & weather"), "no help line: just the page");
+
+        List<SettingsIndex.Def> broken = new ArrayList<>(SettingsIndex.defs());
+        broken.add(new SettingsIndex.Def("layout.weather", "layout", "Weather", "Weather", "x", "", null, null, null));
+        broken.add(new SettingsIndex.Def("layout.secret", "layout", "Secret", "Secret", "see https://x.example/a", "", null, null, null));
+        broken.add(new SettingsIndex.Def("layout.orphan", "layout", "Orphan", "Orphan", "x", "", "layout.none", "x", null));
+        broken.add(new SettingsIndex.Def("Bad Id", "nowhere", "Odd", "Odd", "x", "", null, null, "roku"));
+        String problems = SettingsIndex.check(broken, cats).toString();
+        truth(problems.contains("layout.weather: id twice") && problems.contains("layout.weather: title twice"), "the check finds a repeat");
+        truth(problems.contains("layout.secret: looks like a link"), "and a link");
+        truth(problems.contains("layout.orphan: parent"), "and a missing parent");
+        truth(problems.contains("Bad Id: id") && problems.contains("no page nowhere") && problems.contains("Bad Id: only"), "and the rest");
+
+        // every setting Search can find is a row Settings builds from that same definition
+        java.io.File src = new java.io.File("launcher/src/com/vesper/home/SettingsActivity.java");
+        truth(src.exists(), "run from the repository root: " + src.getAbsolutePath());
+        String code = new String(java.nio.file.Files.readAllBytes(src.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        for (java.lang.reflect.Field f : SettingsIndex.class.getDeclaredFields()) {
+            if (f.getType() != SettingsIndex.Def.class) continue;
+            truth(code.contains("SettingsIndex." + f.getName()), "Settings builds its row from SettingsIndex." + f.getName());
+        }
+        // 1.5.1 shows Google TV recommendations only with Android TV's launcher (not on Google TV, not its stub):
+        // Search mustn't offer it where Settings doesn't build it
+        truth(code.contains("if (withRecommendations(googleHomeHere(), installed(TVREC))) {")
+                && code.contains("if (!withRecommendations(googleHomeHere(), installed(TVREC))) all.remove(SettingsIndex.TV_RECS);"),
+                "Search leaves out the recommendations row where Settings doesn't build it");
+    }
+
+    /** 1.6.0: add-on health from the requests Vesper makes anyway; shown in Settings, never on Home. */
+    private static void v160HealthChecks() {
+        long now = 1_000_000_000L;
+        Addons.Health h = new Addons.Health();
+        equal("Not used since the TV started", Addons.Health.describe(h, now), "nothing asked yet");
+        equal("Not used since the TV started", Addons.Health.describe(null, now), "no record");
+        h.ok(now - 5 * 60_000);
+        equal("Working \u00b7 5 min ago", Addons.Health.describe(h, now), "worked 5 minutes ago");
+        h.failed("couldn't reach https://secret.example/abc123/manifest.json now", true, now - 60_000);
+        String d = Addons.Health.describe(h, now);
+        equal("Problem 1 min ago: couldn't reach (link hidden) now \u00b7 showing saved lists", d, "a failure covered by saved lists");
+        truth(!d.contains("secret") && !d.contains("abc123"), "never any part of a link");
+        h.failed("an older request", false, now - 10 * 60_000);
+        truth(h.error.contains("link hidden") && h.cached, "a failure older than the last success is ignored (the newer failure stays)");
+        Addons.Health u = new Addons.Health();
+        u.ok(now);
+        u.failed("old", false, now - 1);
+        truth(!u.failing(), "a failure that started before the last success doesn't count");
+        h.ok(now);
+        equal("Working \u00b7 just now", Addons.Health.describe(h, now), "recovered");
+        truth(!h.cached && h.error == null, "a success clears the error and the saved-list note");
+        Addons.Health b = new Addons.Health();
+        b.ok(now - 3 * 86_400_000L);
+        b.failed("the add-on is busy (too many requests); try again in a minute", false, now - 2 * 3600_000L);
+        equal("Problem 2 h ago: the add-on is busy (too many requests); try again in a minute \u00b7 last worked 3 days ago",
+                Addons.Health.describe(b, now), "a problem, and when it last worked");
+        equal("1 with a problem", Addons.Health.problems(Arrays.asList(h, b)), "the row counts problems");
+        equal("a problem", Addons.Health.problems(Arrays.asList(b)), "one add-on with a problem");
+        equal("", Addons.Health.problems(Arrays.asList(h)), "none: nothing added to the row");
+        equal("", Addons.Health.problems(null), "no add-ons");
+        equal("yesterday", Addons.Health.ago(now - 86_400_000L - 5, now), "a day");
+        equal("just now", Addons.Health.ago(now + 5000, now), "a clock step back reads just now");
+        equal("it didn't answer", Addons.Health.safe("  "), "an empty message");
+        truth(Addons.Health.safe(new String(new char[300]).replace('\0', 'x')).length() <= 90, "a long message is cut");
+        equal("a b", Addons.Health.safe("a\n  b"), "one line");
+        truth(Addons.Health.safe("see stremio://x.example/manifest.json").contains("(link hidden)"), "stremio links too");
+
+        String base = "https://addon.example/very-secret-config/";
+        Addons.noteFailed(base, "the add-on refused (HTTP 403); check its settings", false);
+        truth(Addons.health(base).failing(), "a failed request is remembered for its add-on");
+        Addons.noteCached(base);
+        truth(Addons.health(base).cached, "the guide showed its saved channels");
+        Addons.noteOk(base);
+        truth(!Addons.health(base).failing() && Addons.health(base).okAt > 0, "the next request that works clears it");
+        truth(!Addons.health("https://other.example/").failing() && Addons.health("https://other.example/").okAt == 0,
+                "another add-on isn't affected");
+        Addons.health(base).failed("x", false, Long.MAX_VALUE);
+        truth(!Addons.health(base).failing(), "health() hands out a copy");
+    }
+
+    private static boolean throwsWrong(Backup.Seal.Box b, String pass) {
+        try {
+            Backup.Seal.open(b, pass == null ? null : pass.toCharArray());
+            return false;
+        } catch (Backup.Seal.WrongPassphrase e) {
+            return true;
+        }
+    }
+
+    private static boolean throwsDamaged(Backup.Seal.Box b, String pass) throws Exception {
+        try {
+            Backup.Seal.open(b, pass.toCharArray());
+            return false;
+        } catch (IllegalArgumentException e) {
+            return e.getMessage().contains("Nothing on the TV was changed");
+        }
+    }
+
+    /** 1.6.0: a backup's secrets sealed with a passphrase (PBKDF2-HMAC-SHA256 + AES-256-GCM). */
+    private static void v160SealChecks() throws Exception {
+        java.security.SecureRandom rnd = new java.security.SecureRandom();
+        String secrets = "{\"tmdb_key\":{\"t\":\"s\",\"v\":\"abc123\"},\"addons_v1\":{\"t\":\"s\",\"v\":\"https://x.example/\u00e9\"}}";
+        Backup.Seal.Box b = Backup.Seal.seal(secrets, "correct horse".toCharArray(), rnd);
+        equal(Backup.Seal.ITERATIONS, b.iterations, "a new backup uses the full iteration count");
+        equal(secrets, Backup.Seal.open(b, "correct horse".toCharArray()), "round trip, accents included");
+        truth(!b.data.contains("abc123") && !b.data.contains("tmdb_key"), "the sealed part doesn't show the key");
+        truth(throwsWrong(b, "correct horsf"), "a wrong passphrase opens nothing");
+        truth(throwsWrong(b, "correct horse "), "a trailing space is a different passphrase");
+        truth(throwsWrong(b, ""), "no passphrase opens nothing");
+        truth(throwsWrong(b, null), "a missing passphrase opens nothing");
+
+        Backup.Seal.Box quick = Backup.Seal.seal(secrets, "pässwörd-ünïcode".toCharArray(), rnd, Backup.Seal.MIN_ITERATIONS);
+        equal(secrets, Backup.Seal.open(quick, "pässwörd-ünïcode".toCharArray()), "a passphrase with accents");
+        java.util.Base64.Decoder dec = java.util.Base64.getDecoder();
+        java.util.Base64.Encoder enc = java.util.Base64.getEncoder();
+        byte[] raw = dec.decode(quick.data);
+        raw[3] ^= 1;
+        truth(throwsWrong(new Backup.Seal.Box(quick.iterations, quick.salt, quick.iv, enc.encodeToString(raw)), "pässwörd-ünïcode"),
+                "a changed byte in the sealed data fails like a wrong passphrase");
+        byte[] cut = java.util.Arrays.copyOf(dec.decode(quick.data), dec.decode(quick.data).length - 1);
+        truth(throwsWrong(new Backup.Seal.Box(quick.iterations, quick.salt, quick.iv, enc.encodeToString(cut)), "pässwörd-ünïcode"),
+                "a sealed part cut short fails");
+        byte[] iv = dec.decode(quick.iv);
+        iv[0] ^= 1;
+        truth(throwsWrong(new Backup.Seal.Box(quick.iterations, quick.salt, enc.encodeToString(iv), quick.data), "pässwörd-ünïcode"),
+                "a changed IV fails");
+        byte[] salt = dec.decode(quick.salt);
+        salt[0] ^= 1;
+        truth(throwsWrong(new Backup.Seal.Box(quick.iterations, enc.encodeToString(salt), quick.iv, quick.data), "pässwörd-ünïcode"),
+                "a changed salt fails");
+        truth(throwsWrong(new Backup.Seal.Box(quick.iterations + 1, quick.salt, quick.iv, quick.data), "pässwörd-ünïcode"),
+                "a changed iteration count fails (it's bound to the data)");
+        truth(throwsDamaged(new Backup.Seal.Box(50, quick.salt, quick.iv, quick.data), "pässwörd-ünïcode"),
+                "too few iterations: not one of ours");
+        truth(throwsDamaged(new Backup.Seal.Box(Backup.Seal.MAX_ITERATIONS + 1, quick.salt, quick.iv, quick.data), "x"),
+                "a file asking for endless work is refused before any of it");
+        truth(throwsDamaged(new Backup.Seal.Box(quick.iterations, "%%%", quick.iv, quick.data), "x"), "bad base64 is damaged");
+        truth(throwsDamaged(new Backup.Seal.Box(quick.iterations, enc.encodeToString(new byte[8]), quick.iv, quick.data), "x"),
+                "a short salt is damaged");
+        Backup.Seal.Box again = Backup.Seal.seal(secrets, "pässwörd-ünïcode".toCharArray(), rnd, Backup.Seal.MIN_ITERATIONS);
+        truth(!again.salt.equals(quick.salt) && !again.iv.equals(quick.iv) && !again.data.equals(quick.data),
+                "every backup gets its own salt and IV");
+
+        truth(!Backup.Seal.acceptable("1234567".toCharArray()) && Backup.Seal.acceptable("12345678".toCharArray()),
+                "a passphrase needs 8 characters");
+        truth(!Backup.Seal.acceptable(new char[257]) && !Backup.Seal.acceptable(null), "and at most 256");
+        boolean refused = false;
+        try {
+            Backup.Seal.seal(secrets, "short".toCharArray(), rnd);
+        } catch (IllegalArgumentException e) {
+            refused = true;
+        }
+        truth(refused, "sealing refuses a short passphrase");
+        truth(new Backup.Seal.WrongPassphrase().getMessage().contains("Nothing on the TV was changed"), "a wrong passphrase says nothing changed");
+        truth(new Backup.Seal.NeedsPassphrase().getMessage().contains("passphrase"), "a locked backup asks for its passphrase");
+
+        truth(PhoneSetup.Restore.isWrapped("{\"vesperRestore\":1,\"passphrase\":\"p\",\"backup\":\"{}\"}"), "the page's wrapped restore");
+        truth(!PhoneSetup.Restore.isWrapped("{\n  \"format\": \"vesper-home-backup\""), "a backup file itself isn't wrapped");
+        truth(!PhoneSetup.Restore.isWrapped(null) && !PhoneSetup.Restore.isWrapped(""), "nothing isn't wrapped");
+        for (String k : new String[] {"tmdb_key", "nextdns_id", "nextdns_key", Playlist.P_URL, Playlist.P_GUIDE, Addons.P_LIST}) {
+            truth(Backup.Policy.isSecretKey(k), "sealed restore takes only secret keys: " + k);
+        }
+        truth(!Backup.Policy.isSecretKey("theme") && !Backup.Policy.isSecretKey(U.P_PROFILES), "and nothing else");
+    }
+
+    /** 1.6.0: "More from <collection>" on Details. */
+    private static void v160FranchiseChecks() {
+        java.time.LocalDate today = java.time.LocalDate.of(2026, 12, 10);
+        long[] ids = {10, 11, 12, 13, 11, 0};
+        String[] dates = {"2001-05-01", "1999-01-01", "", "2027-03-01", "1999-01-01", "2000-01-01"};
+        equal(Arrays.asList(1, 3, 2), Streaming.Franchise.order(ids, dates, 10),
+                "oldest first, the film on screen left out, a repeated id once, no id skipped, undated last");
+        equal(Arrays.asList(1, 0, 3, 2), Streaming.Franchise.order(ids, dates, 99), "a film outside the collection: all of them, in order");
+        equal(new ArrayList<Integer>(), Streaming.Franchise.order(new long[] {10}, new String[] {"2001-05-01"}, 10),
+                "a collection of one: no row");
+        equal(new ArrayList<Integer>(), Streaming.Franchise.order(null, null, 10), "nothing from TMDB: no row");
+        equal(Arrays.asList(0, 1), Streaming.Franchise.order(new long[] {5, 6}, new String[] {"2010-01-01", "2010-01-01"}, 7),
+                "same-day films keep TMDB's order");
+        equal(Arrays.asList(0, 1), Streaming.Franchise.order(new long[] {5, 6}, new String[] {"", null}, 7),
+                "films without dates keep TMDB's order");
+        long[] many = new long[30];
+        String[] manyDates = new String[30];
+        for (int i = 0; i < 30; i++) {
+            many[i] = 100 + i;
+            manyDates[i] = (1970 + i) + "-01-01";
+        }
+        List<Integer> first = Streaming.Franchise.order(many, manyDates, 0);
+        equal(Streaming.Franchise.MAX, first.size(), "a long series is cut to the row's size");
+        equal(0, (int) first.get(0), "a long series keeps its first films");
+        equal("More from Dune", Streaming.Franchise.heading("Dune Collection"), "TMDB's Collection ending goes");
+        equal("More from Dune", Streaming.Franchise.heading("Dune - Collectie"), "Dutch ending too");
+        equal("More from Star Wars", Streaming.Franchise.heading("  Star Wars  "), "a name without the ending stays");
+        equal("More in this series", Streaming.Franchise.heading(null), "no name");
+        equal("More in this series", Streaming.Franchise.heading("Collection"), "only the ending");
+        truth(Streaming.Franchise.heading("The Extraordinarily Long Adventures of Somebody Collection").length() <= 38,
+                "a long name is cut to fit the strip");
+        equal("2027", Streaming.Franchise.upcoming("2027-03-01", today), "a film not out yet shows its year");
+        equal("Announced", Streaming.Franchise.upcoming("", today), "a film without a date is announced");
+        equal(null, Streaming.Franchise.upcoming("2026-12-10", today), "out today: its title shows");
+        equal(null, Streaming.Franchise.upcoming("1999-01-01", today), "a released film: its title shows");
+    }
+
+    private static List<String[]> rel(String... cells) {
+        List<String[]> out = new ArrayList<>();
+        for (int i = 0; i + 2 < cells.length; i += 3) out.add(new String[] {cells[i], cells[i + 1], cells[i + 2]});
+        return out;
+    }
+
+    /** 1.6.0: the spotlight's New at home list and the one date note on Details. */
+    private static void v160DatesChecks() {
+        java.time.LocalDate today = java.time.LocalDate.of(2026, 12, 10); // a Thursday
+        String api = "https://api.themoviedb.org/3/";
+        equal("2026-10-26", Streaming.Spot.homeFrom("2026-12-10", "x"), "New at home looks 45 days back");
+        equal("2026-10-09", Streaming.Spot.homeFrom("not a date", "2026-10-09"), "a bad end date keeps the old start");
+        String be = Streaming.Spot.newAtHome(api, "KEY", "nl-BE", "BE", "2026-10-11", "2026-12-10");
+        truth(be.contains("&region=BE&with_release_type=4&release_date.gte=2026-10-26&release_date.lte=2026-12-10")
+                && be.contains("&without_genres=99") && !be.contains("|"), "Belgium: digital releases there, no raw pipe");
+        String[] beUrls = Streaming.Spot.urls(api, "KEY", "nl-BE", "BE", 0, "2026-10-11", "2026-12-10", "2025-12-10", "2024-12-10");
+        equal(be, beUrls[3], "the spotlight's list 3 is New at home");
+        String[] seriesOnly = Streaming.Spot.urls(api, "KEY", "nl-BE", "BE", 2, "2026-10-11", "2026-12-10", "2025-12-10", "2024-12-10");
+        equal(null, seriesOnly[3], "a series-only spotlight asks for no films");
+        equal("New at home", Streaming.SPOT_HOME, "the spotlight's label for them");
+
+        List<String[]> film = rel("BE", "3", "2026-09-01T00:00:00.000Z", "BE", "4", "2026-10-14T00:00:00.000Z", "US", "4", "2026-09-20");
+        equal("At home since 14 Oct", Dates.film(film, "BE", today), "out to stream in Belgium since 14 Oct");
+        equal("At home since 14 Oct", Dates.film(film, "be", today), "region case doesn't matter");
+        equal(null, Dates.film(film, "FR", today), "no dates for France: nothing, never another country's date");
+        equal(null, Dates.film(film, "BE", java.time.LocalDate.of(2027, 6, 1)), "no longer news after 120 days");
+        equal("At home since 20 Sep", Dates.film(film, "US", today), "the US has its own date");
+        equal("At home since 14 Oct 2026", Dates.film(film, "BE", java.time.LocalDate.of(2027, 1, 5)), "the year once it's another year");
+        equal("In cinemas", Dates.film(rel("BE", "3", "2026-11-20", "BE", "4", "2027-01-03"), "BE", today), "in cinemas, not at home yet");
+        equal("In cinemas", Dates.film(rel("BE", "2", "2026-11-20"), "BE", today), "a limited release counts as cinemas");
+        equal(null, Dates.film(rel("BE", "3", "2026-01-20"), "BE", today), "a cinema release long ago isn't 'in cinemas'");
+        equal("At home from 3 Jan 2027", Dates.film(rel("BE", "4", "2027-01-03"), "BE", today), "straight to streaming, announced");
+        equal("In cinemas from 24 Dec", Dates.film(rel("BE", "3", "2026-12-24"), "BE", today), "an announced cinema release");
+        equal(null, Dates.film(rel("BE", "3", "2028-12-24"), "BE", today), "too far ahead to mention");
+        equal("At home since 10 Dec", Dates.film(rel("BE", "4", "2026-12-10", "BE", "4", "2026-12-30"), "BE", today), "the earliest digital date, today");
+        equal(null, Dates.film(rel("BE", "4", "garbage", "BE", "1", "2026-12-01"), "BE", today), "bad dates and premieres say nothing");
+        equal(null, Dates.film(null, "BE", today), "no rows");
+        equal(null, Dates.film(film, "", today), "no region");
+
+        equal("New episode Sat 12 Dec · S2 E5",
+                Dates.series("Returning Series", "2024-01-01", "2026-12-12", 2, 5, "2026-12-05", 2, 4, today), "next episode");
+        equal("New episode today · S2 E4",
+                Dates.series("Returning Series", "2024-01-01", "2026-12-17", 2, 5, "2026-12-10", 2, 4, today), "aired today (TMDB moved it to last)");
+        equal("New episode today · S2 E5",
+                Dates.series("Returning Series", "2024-01-01", "2026-12-10", 2, 5, "2026-12-03", 2, 4, today), "airs today (still next)");
+        equal("New episode tomorrow",
+                Dates.series("Returning Series", "2024-01-01", "2026-12-11", 0, 0, null, 0, 0, today), "no numbers: no S/E");
+        equal("Ended", Dates.series("Ended", "2010-01-01", null, 0, 0, "2015-01-01", 5, 10, today), "ended");
+        equal("Ended", Dates.series("Canceled", "2010-01-01", "", 0, 0, "", 0, 0, today), "cancelled reads ended");
+        equal("Starts Thu 7 Jan 2027",
+                Dates.series("In Production", "2027-01-07", "2027-01-07", 1, 1, null, 0, 0, today), "a new series starts");
+        equal("Starts Thu 7 Jan 2027", Dates.series("Planned", "2027-01-07", null, 0, 0, null, 0, 0, today), "a start without episodes");
+        equal(null, Dates.series("Returning Series", "2020-01-01", null, 0, 0, "2026-11-01", 3, 8, today), "between seasons: nothing");
+        equal(null, Dates.series("Returning Series", "2020-01-01", "2026-12-01", 3, 9, "2026-11-24", 3, 8, today),
+                "a stale next date (cached) says nothing rather than something wrong");
+        equal(null, Dates.series("Returning Series", "2020-01-01", "2027-09-01", 4, 1, "2026-01-01", 3, 8, today), "too far ahead");
+        equal(null, Dates.parse("2026-1x-01"), "a bad date");
+        equal(null, Dates.parse("20261201"), "no dashes");
+        equal("Thu 31 Dec", Dates.weekday(java.time.LocalDate.of(2026, 12, 31), today), "weekday names");
     }
 
     private static void truth(boolean condition, String message) {

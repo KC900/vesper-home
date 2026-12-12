@@ -41,25 +41,25 @@ final class WhatsNew {
     }
 
     /** The release these notes are for: Home shows them once per TV for this name. */
-    static final String RELEASE = "1.5.0";
+    static final String RELEASE = "1.6.0";
 
     /**
      * At most {@link #MAX_ITEMS}, so the card fits a TV screen as it is (it scrolls on a smaller one). The badges
      * take the profile colours ({@link Profiles#PALETTE}).
      */
     static final Item[] ITEMS = {
-            new Item(Icon.LIVE, Profiles.PALETTE[0], "Live TV from your add-ons",
-                    "Add a Stremio-compatible TV add-on with your phone: its channels join the guide, with groups, favourites and what’s on."),
-            new Item(Icon.LIST, Profiles.PALETTE[4], "More on the Watchlist shelf",
-                    "Pick up to 3 film or series lists from your add-ons. They become more sides of the shelf, for each profile."),
-            new Item(Icon.WALL, Profiles.PALETTE[6], "Your own wallpapers",
-                    "Send up to 20 photos from your phone, then pick Backdrop › Your wallpapers. The glass takes on their colours."),
-            new Item(Icon.ICON_PACK, Profiles.PALETTE[3], "Icon packs",
-                    "Pick an icon pack app under Apps & sources. An icon you uploaded yourself still comes first."),
-            new Item(Icon.APPS, Profiles.PALETTE[1], "Your dock, your way",
-                    "Room for 8 apps now. Don’t use Live TV? Hide its tile under Settings › Live TV, or hold OK on it."),
-            new Item(Icon.BOLT, Profiles.PALETTE[2], "Better on Fire TV Sticks",
-                    "Home uses less memory while you watch, and trailers open in YouTube for Fire TV, SmartTube or TizenTube."),
+            new Item(Icon.SEARCH, Profiles.PALETTE[0], "Search settings",
+                    "Type or say a setting at the top of Settings, or press Search on your remote. OK takes you right to it."),
+            new Item(Icon.ORBIT, Profiles.PALETTE[4], "A calmer focus",
+                    "One ring glides along the shelves, and Up or Down lands right below. Less movement: Look & theme › Reduced motion."),
+            new Item(Icon.TV, Profiles.PALETTE[6], "New at home",
+                    "The spotlight marks films just out to stream in your region, and Details says when a title is at home or in cinemas."),
+            new Item(Icon.LIST, Profiles.PALETTE[3], "More from the collection",
+                    "A film in a series starts More like this with its other parts, in order."),
+            new Item(Icon.BACKUP, Profiles.PALETTE[1], "Lock your backup",
+                    "On the phone page, a passphrase can lock your keys and private links inside a backup. Restoring asks for it."),
+            new Item(Icon.CHECK, Profiles.PALETTE[2], "Add-on health",
+                    "Settings shows when each add-on last worked, or what went wrong, from what Vesper loads anyway."),
     };
 
     static final int MAX_ITEMS = 6, MAX_TITLE = 30, MAX_TEXT = 120;

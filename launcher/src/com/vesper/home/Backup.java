@@ -7,6 +7,7 @@ import android.util.Base64;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -33,7 +34,7 @@ final class Backup {
     ));
 
     private static final Set<String> TRANSIENT_KEYS = new HashSet<>(Arrays.asList(
-            "upd_latest", "upd_apk_url", "upd_apk_sha", "upd_checked_at",
+            "upd_latest", "upd_apk_url", "upd_apk_sha", "upd_checked_at", Updater.K_OFFERED,
             "wx_code", "wx_day", "wx_temp", "wx_at", "wx_lat", "wx_lon", "wx_name", Weather.P_CC,
             "pl_count", "pl_at", "pl_fp", "pl_guide_at", "pl_guide_fp", "pl_guide_n",
             "pl_err", "pl_guide_err", "pl_guide_try",
@@ -71,9 +72,13 @@ final class Backup {
             return true;
         }
 
-        /** The Settings navigation position belongs to this session, even in an older or hand-edited backup. */
+        /**
+         * The Settings navigation position belongs to this session, even in an older or hand-edited backup. So does
+         * what this TV last heard from GitHub (the update keys, "upd_"): a backup never has them, and one that does
+         * (edited, or older) can't make Home offer a version GitHub didn't (Codex, RC5).
+         */
         static boolean shouldRestoreKey(String key) {
-            return !SettingsActivity.P_LAST_PAGE.equals(key);
+            return key != null && !SettingsActivity.P_LAST_PAGE.equals(key) && !key.startsWith("upd_");
         }
 
         /**
@@ -94,7 +99,7 @@ final class Backup {
                 case "ambient_art": case "ambient_clock": case "apps_first": case "art_colours":
                 case "auto_upd_check": case "bright_svc": case "cinema_dock": case "clock_24h":
                 case "evening": case "fy_on": case "guide_home_v1": case "hero_fill":
-                case "home_in_front": case "live_home": case "profile_wake": case "quiet_netflix":
+                case "home_in_front": case "intro_on": case "live_home": case "profile_wake": case "quiet_netflix":
                 case "spot_mix_fy": case "temp_f": case "v41_artframe": case "v4_ambient_off":
                 case "weather": case "wl_fy": case "wx_day": case "wx_manual": return "b";
                 case "addons_rev": case "ambient_min": case "atmosphere": case "edge":
@@ -115,7 +120,7 @@ final class Backup {
                 case "pl_url": case "player_pkg": case "profile_active": case "profiles_v1":
                 case "recent_searches_v1": case "settings_page": case "sleep_label": case "spot_batch_key": case "spot_cur_keys":
                 case "spot_prev_keys": case "theme": case "tmdb_key": case "tmdb_lang":
-                case "tmdb_region": case "upd_apk_sha": case "upd_apk_url": case "upd_latest":
+                case "tmdb_region": case "upd_apk_sha": case "upd_apk_url": case "upd_latest": case "upd_offered":
                 case "wall_mode": case "watchlist_v1": case "wx_cc": case "wx_city": case "wx_fail": return "s";
                 case "cw_seen_v1": case "guide_fav": return "ss";
             }
@@ -187,14 +192,48 @@ final class Backup {
 
     /** Exports shared preferences, all profile stores, and local avatar PNGs into one JSON string. */
     static String exportJson(Context c, boolean includeSecrets) throws Exception {
+        return exportJson(c, includeSecrets, null);
+    }
+
+    /**
+     * As above; with secrets and a passphrase, the secrets leave the readable settings and go in a part sealed with
+     * that passphrase (see {@link Seal}). A Vesper before 1.6.0 restores such a backup without them, and keeps the
+     * TV's own, as it does with a backup made without secrets.
+     */
+    static String exportJson(Context c, boolean includeSecrets, char[] passphrase) throws Exception {
+        JSONObject root;
         // Under the Profiles lock (as Profiles' own edits): the phone page runs this on its server thread, and a
         // switch on the TV halfway through would mix two profiles' data.
         synchronized (Profiles.class) {
-            return exportLocked(c, includeSecrets);
+            root = exportLocked(c, includeSecrets);
         }
+        // Outside the lock: making the key takes a moment, and a profile switch shouldn't wait for it.
+        if (includeSecrets && passphrase != null && passphrase.length > 0) seal(root, passphrase);
+        return root.toString(2);
     }
 
-    private static String exportLocked(Context c, boolean includeSecrets) throws Exception {
+    /** Moves the secrets out of the readable settings into the sealed part; nothing to seal leaves it as it is. */
+    private static void seal(JSONObject root, char[] passphrase) throws Exception {
+        JSONObject shared = root.getJSONObject("shared");
+        JSONObject secrets = new JSONObject();
+        for (String k : SECRET_KEYS) {
+            if (!shared.has(k)) continue;
+            secrets.put(k, shared.get(k));
+            shared.remove(k);
+        }
+        if (secrets.length() == 0) return;
+        Seal.Box b = Seal.seal(secrets.toString(), passphrase, new java.security.SecureRandom());
+        JSONObject box = new JSONObject();
+        box.put("kdf", Seal.KDF);
+        box.put("cipher", Seal.CIPHER);
+        box.put("iterations", b.iterations);
+        box.put("salt", b.salt);
+        box.put("iv", b.iv);
+        box.put("data", b.data);
+        root.put("sealed", box);
+    }
+
+    private static JSONObject exportLocked(Context c, boolean includeSecrets) throws Exception {
         Profiles.snapshotActive(c);
         SharedPreferences home = U.prefs(c);
 
@@ -233,7 +272,7 @@ final class Backup {
         }
         root.put("profileStores", profStores);
         if (avatars.length() > 0) root.put("avatars", avatars);
-        return root.toString(2);
+        return root;
     }
 
     /**
@@ -241,6 +280,15 @@ final class Backup {
      * does not contain them. Returns a human-readable summary or throws on invalid backup files.
      */
     static String restoreJson(Context c, String rawJson) throws Exception {
+        return restoreJson(c, rawJson, null);
+    }
+
+    /**
+     * As above, for a backup whose secrets may be sealed: they're opened with the passphrase and checked with the rest
+     * before anything on the TV changes. No passphrase for a sealed backup throws {@link Seal.NeedsPassphrase}, a wrong
+     * one {@link Seal.WrongPassphrase}; either way the TV keeps everything it has.
+     */
+    static String restoreJson(Context c, String rawJson, char[] passphrase) throws Exception {
         if (rawJson == null || rawJson.trim().isEmpty()) throw new IllegalArgumentException("Empty backup file");
         JSONObject root = new JSONObject(rawJson);
         if (!Policy.isValidHeader(root.optString("format", ""), root.optInt("version", 0))) {
@@ -248,6 +296,7 @@ final class Backup {
         }
         JSONObject shared = root.optJSONObject("shared");
         if (shared == null) throw new IllegalArgumentException("Backup is missing settings");
+        if (root.has("sealed")) unseal(root.opt("sealed"), shared, passphrase); // before the lock: see exportJson
         int count;
         synchronized (Profiles.class) { // see exportJson
             validate(c, root, shared); // all of it, before anything on the TV is cleared
@@ -258,6 +307,176 @@ final class Backup {
     }
 
     private static final String DAMAGED = "This backup file is damaged or incomplete. Nothing on the TV was changed.";
+
+    /** Opens the sealed secrets into {@code shared}, where validate checks them like every other value. */
+    private static void unseal(Object raw, JSONObject shared, char[] passphrase) throws Exception {
+        if (!(raw instanceof JSONObject)) throw new IllegalArgumentException(DAMAGED);
+        JSONObject box = (JSONObject) raw;
+        if (!Seal.KDF.equals(box.optString("kdf", "")) || !Seal.CIPHER.equals(box.optString("cipher", ""))) {
+            throw new IllegalArgumentException("This backup was locked in a way this Vesper can't open. Nothing on the TV was changed.");
+        }
+        if (passphrase == null || passphrase.length == 0) throw new Seal.NeedsPassphrase();
+        String plain = Seal.open(new Seal.Box(box.optInt("iterations", 0), box.optString("salt", ""),
+                box.optString("iv", ""), box.optString("data", "")), passphrase);
+        JSONObject secrets;
+        try {
+            secrets = new JSONObject(plain);
+        } catch (Throwable t) {
+            throw new IllegalArgumentException(DAMAGED);
+        }
+        for (Iterator<String> it = secrets.keys(); it.hasNext(); ) {
+            String k = it.next();
+            // only secrets belong there, and none may also be in the readable settings
+            if (!Policy.isSecretKey(k) || shared.has(k)) throw new IllegalArgumentException(DAMAGED);
+            shared.put(k, secrets.get(k));
+        }
+    }
+
+    /**
+     * Seals a backup's secrets (TMDB key, NextDNS key, playlist and add-on links) with a passphrase the user picks:
+     * PBKDF2-HMAC-SHA256 with a random salt makes the key, AES-256-GCM with a random IV encrypts. The header values
+     * are bound to the ciphertext, so changing any of them fails like a wrong passphrase. Only the JDK's own crypto;
+     * plain Java, for the host checks. The passphrase and the opened secrets are never logged.
+     */
+    static final class Seal {
+        private Seal() {}
+
+        static final String KDF = "PBKDF2WithHmacSHA256", CIPHER = "AES/GCM/NoPadding";
+        /** Iterations for a new backup; a backup says how many it used. */
+        static final int ITERATIONS = 310_000;
+        /**
+         * What a backup may ask for: fewer is too weak to be ours; more than about three times a new backup's would
+         * keep a slow TV busy far too long for a file that may have been changed (2,000,000 until 1.6.0-beta.3).
+         */
+        static final int MIN_ITERATIONS = 100_000, MAX_ITERATIONS = 1_000_000;
+        /** The most base64 a sealed part may hold (about 768 KB sealed): keys and links take a few KB. */
+        static final int MAX_SEALED_CHARS = 1 << 20;
+        /** One key worked out at a time, so overlapping requests from the phone can't each keep a core busy. */
+        private static final Object WORK = new Object();
+        static final int SALT_BYTES = 16, IV_BYTES = 12, TAG_BITS = 128, KEY_BITS = 256;
+        /** Shortest and longest passphrase the phone page takes. */
+        static final int MIN_PASSPHRASE = 8, MAX_PASSPHRASE = 256;
+
+        /** A sealed backup restored without its passphrase. */
+        static final class NeedsPassphrase extends Exception {
+            NeedsPassphrase() {
+                super("This backup's TMDB key and private links are locked with a passphrase. Enter it to restore.");
+            }
+        }
+
+        /** A wrong passphrase, or a sealed part that was changed or cut short: either way nothing can be opened. */
+        static final class WrongPassphrase extends Exception {
+            WrongPassphrase() {
+                super("Wrong passphrase, or the backup file was changed. Nothing on the TV was changed.");
+            }
+        }
+
+        /** A sealed part as stored in the backup: all base64 except the iteration count. */
+        static final class Box {
+            final int iterations;
+            final String salt, iv, data;
+
+            Box(int iterations, String salt, String iv, String data) {
+                this.iterations = iterations;
+                this.salt = salt;
+                this.iv = iv;
+                this.data = data;
+            }
+        }
+
+        /** Whether a passphrase can seal a backup (spaces count; nothing is trimmed). */
+        static boolean acceptable(char[] pass) {
+            return pass != null && pass.length >= MIN_PASSPHRASE && pass.length <= MAX_PASSPHRASE;
+        }
+
+        static Box seal(String plain, char[] pass, java.security.SecureRandom rnd) throws java.security.GeneralSecurityException {
+            return seal(plain, pass, rnd, ITERATIONS);
+        }
+
+        static Box seal(String plain, char[] pass, java.security.SecureRandom rnd, int iterations)
+                throws java.security.GeneralSecurityException {
+            if (!acceptable(pass)) throw new IllegalArgumentException("Pick a passphrase of 8 to 256 characters.");
+            byte[] salt = new byte[SALT_BYTES], iv = new byte[IV_BYTES];
+            rnd.nextBytes(salt);
+            rnd.nextBytes(iv);
+            byte[] key;
+            synchronized (WORK) {
+                key = key(pass, salt, iterations);
+            }
+            try {
+                javax.crypto.Cipher c = javax.crypto.Cipher.getInstance(CIPHER);
+                c.init(javax.crypto.Cipher.ENCRYPT_MODE, new javax.crypto.spec.SecretKeySpec(key, "AES"),
+                        new javax.crypto.spec.GCMParameterSpec(TAG_BITS, iv));
+                c.updateAAD(aad(iterations, salt, iv));
+                byte[] out = c.doFinal(plain.getBytes(StandardCharsets.UTF_8));
+                java.util.Base64.Encoder b = java.util.Base64.getEncoder();
+                return new Box(iterations, b.encodeToString(salt), b.encodeToString(iv), b.encodeToString(out));
+            } finally {
+                Arrays.fill(key, (byte) 0);
+            }
+        }
+
+        /** The sealed text, or WrongPassphrase; IllegalArgumentException when the part isn't one of ours at all. */
+        static String open(Box box, char[] pass) throws WrongPassphrase {
+            String damaged = "This backup's locked part is damaged. Nothing on the TV was changed.";
+            if (box == null || box.iterations < MIN_ITERATIONS || box.iterations > MAX_ITERATIONS) {
+                throw new IllegalArgumentException(damaged);
+            }
+            // sizes first, before anything is decoded (1.6.0-beta.3)
+            if (box.salt == null || box.iv == null || box.data == null || box.salt.length() != base64Chars(SALT_BYTES)
+                    || box.iv.length() != base64Chars(IV_BYTES) || box.data.length() > MAX_SEALED_CHARS) {
+                throw new IllegalArgumentException(damaged);
+            }
+            byte[] salt, iv, data;
+            try {
+                java.util.Base64.Decoder d = java.util.Base64.getDecoder();
+                salt = d.decode(box.salt);
+                iv = d.decode(box.iv);
+                data = d.decode(box.data);
+            } catch (RuntimeException e) {
+                throw new IllegalArgumentException(damaged);
+            }
+            if (salt.length != SALT_BYTES || iv.length != IV_BYTES || data.length < TAG_BITS / 8) {
+                throw new IllegalArgumentException(damaged);
+            }
+            if (pass == null || pass.length == 0 || pass.length > MAX_PASSPHRASE) throw new WrongPassphrase();
+            byte[] key = null;
+            try {
+                synchronized (WORK) {
+                    key = key(pass, salt, box.iterations);
+                }
+                javax.crypto.Cipher c = javax.crypto.Cipher.getInstance(CIPHER);
+                c.init(javax.crypto.Cipher.DECRYPT_MODE, new javax.crypto.spec.SecretKeySpec(key, "AES"),
+                        new javax.crypto.spec.GCMParameterSpec(TAG_BITS, iv));
+                c.updateAAD(aad(box.iterations, salt, iv));
+                return new String(c.doFinal(data), StandardCharsets.UTF_8);
+            } catch (java.security.GeneralSecurityException e) {
+                throw new WrongPassphrase(); // AEADBadTagException: the tag didn't match
+            } finally {
+                if (key != null) Arrays.fill(key, (byte) 0);
+            }
+        }
+
+        /** Length of {@code bytes} in padded base64, as {@link #seal} writes it. */
+        static int base64Chars(int bytes) {
+            return (bytes + 2) / 3 * 4;
+        }
+
+        private static byte[] key(char[] pass, byte[] salt, int iterations) throws java.security.GeneralSecurityException {
+            javax.crypto.spec.PBEKeySpec spec = new javax.crypto.spec.PBEKeySpec(pass, salt, iterations, KEY_BITS);
+            try {
+                return javax.crypto.SecretKeyFactory.getInstance(KDF).generateSecret(spec).getEncoded();
+            } finally {
+                spec.clearPassword();
+            }
+        }
+
+        private static byte[] aad(int iterations, byte[] salt, byte[] iv) {
+            java.util.Base64.Encoder b = java.util.Base64.getEncoder();
+            return ("vesper-home-backup/seal/1/" + KDF + "/" + iterations + "/" + b.encodeToString(salt) + "/"
+                    + b.encodeToString(iv)).getBytes(StandardCharsets.UTF_8);
+        }
+    }
 
     /**
      * Checks the whole backup before a restore clears anything: every value well-formed and of the type the TV

@@ -622,6 +622,8 @@ final class Streaming {
     // ---------------------------------------------------------------- trending (home spotlight)
 
     static final String SPOT_TRENDING = "Trending this week", SPOT_TODAY = "Trending today", SPOT_NEW = "New", SPOT_POPULAR = "Popular";
+    /** Films that came out to stream, rent or buy in the content region lately (TMDB's digital release, type 4). */
+    static final String SPOT_HOME = "New at home";
     private static final Object SPOT_LOCK = new Object();
 
     /** Pure spotlight batching helpers kept in a nested class so host-JVM tests don't trigger Streaming's Android static fields. */
@@ -687,16 +689,51 @@ final class Streaming {
             return sb.toString();
         }
 
+        /** How far back "New at home" looks: films that came out to stream, rent or buy in the last 45 days. */
+        static final int HOME_DAYS = 45;
+
+        /** The first day "New at home" looks at: HOME_DAYS before {@code to}; {@code from} if {@code to} isn't a date. */
+        static String homeFrom(String to, String from) {
+            java.time.LocalDate t = Dates.parse(to);
+            return t == null ? from : t.minusDays(HOME_DAYS).toString();
+        }
+
+        /**
+         * "New at home": films whose digital release (TMDB type 4: to stream, rent or buy) in the region was in the last
+         * HOME_DAYS days. With region set, release_date is that country's date for the release types asked for.
+         */
+        static String newAtHome(String api, String k, String lang, String region, String from, String to) {
+            return api + "discover/movie?api_key=" + k + "&language=" + lang + "&region=" + region
+                    + "&with_release_type=4&release_date.gte=" + homeFrom(to, from) + "&release_date.lte=" + to
+                    + "&sort_by=popularity.desc&vote_count.gte=" + (LocaleCfg.wantsLocal(region) ? 10 : 25)
+                    + "&without_genres=99";
+        }
+
+        /**
+         * New films as before 1.6.0, for a region with too few films new at home: the US by their primary release
+         * date, other regions by their own release dates there (2 limited, 3 cinemas, 4 online).
+         */
+        static String newFallback(String api, String k, String lang, String region, String from, String to) {
+            String lp = "&language=" + lang;
+            if (!LocaleCfg.wantsLocal(region)) {
+                return api + "discover/movie?api_key=" + k + lp + "&region=" + region + "&primary_release_date.gte=" + from
+                        + "&primary_release_date.lte=" + to + "&sort_by=popularity.desc&vote_count.gte=25&without_genres=99";
+            }
+            return api + "discover/movie?api_key=" + k + lp + "&region=" + region + "&release_date.gte=" + from
+                    + "&release_date.lte=" + to + "&with_release_type=2%7C3%7C4&sort_by=popularity.desc&vote_count.gte=10"
+                    + "&without_genres=99";
+        }
+
         /** Talk shows, soaps, news and reality fill TMDB's TV charts but make poor spotlight titles. */
         static final String TV_SKIP = "&without_genres=10763,10764,10766,10767";
         /** Titles included in a subscription, free, or free with ads in the watch_region (not only to rent or buy). */
         static final String STREAMS = "&with_watch_monetization_types=flatrate%7Cfree%7Cads";
 
         /**
-         * The spotlight's TMDB lists: 0-2 trending (worldwide: TMDB has no per-country trending), 3 new films,
-         * 4 new series, 5 popular films, 6 popular series, 7 films made in the region, 8 series made there.
-         * A null entry is skipped. The US keeps the lists it always had. Other regions get films by their release
-         * date in that country, films and series that stream there, and titles made there.
+         * The spotlight's TMDB lists: 0-2 trending (worldwide: TMDB has no per-country trending), 3 films new at home
+         * in the region (see {@link #newAtHome}; {@link #newFallback} fills in when there are too few), 4 new series,
+         * 5 popular films, 6 popular series, 7 films made in the region, 8 series made there. A null entry is skipped.
+         * The US keeps its other lists. Other regions get films and series that stream there, and titles made there.
          */
         static String[] urls(String api, String k, String lang, String region, int typeMode,
                              String from, String to, String aired, String localFrom) {
@@ -718,8 +755,7 @@ final class Streaming {
             u[1] = api + "trending/" + seg + "/week?api_key=" + k + "&page=2" + lp;
             u[2] = api + "trending/" + seg + "/day?api_key=" + k + lp;
             if (!LocaleCfg.wantsLocal(region)) {
-                u[3] = films ? api + "discover/movie?api_key=" + k + lp + "&region=" + region + "&primary_release_date.gte=" + from
-                        + "&primary_release_date.lte=" + to + "&sort_by=popularity.desc&vote_count.gte=25&without_genres=99" : null;
+                u[3] = films ? newAtHome(api, k, lang, region, from, to) : null;
                 u[4] = series ? api + "discover/tv?api_key=" + k + lp + "&first_air_date.gte=" + from
                         + "&first_air_date.lte=" + to + "&sort_by=popularity.desc&vote_count.gte=25" + TV_SKIP : null;
                 u[5] = films ? api + "movie/popular?api_key=" + k + lp + "&region=" + region : null;
@@ -728,10 +764,7 @@ final class Streaming {
                 return u;
             }
             String streams = "&watch_region=" + region + STREAMS;
-            // With region set, release_date uses that country's release dates (2 limited, 3 cinemas, 4 online).
-            u[3] = films ? api + "discover/movie?api_key=" + k + lp + "&region=" + region + "&release_date.gte=" + from
-                    + "&release_date.lte=" + to + "&with_release_type=2%7C3%7C4&sort_by=popularity.desc&vote_count.gte=10"
-                    + "&without_genres=99" : null;
+            u[3] = films ? newAtHome(api, k, lang, region, from, to) : null;
             u[4] = series ? api + "discover/tv?api_key=" + k + lp + streams + "&first_air_date.gte=" + from
                     + "&first_air_date.lte=" + to + "&sort_by=popularity.desc&vote_count.gte=10" + TV_SKIP : null;
             u[5] = films ? api + "discover/movie?api_key=" + k + lp + streams
@@ -843,9 +876,20 @@ final class Streaming {
         labelledTrend.addAll(spotList(weekTrend, SPOT_TRENDING, minTenths));
         labelledTrend.addAll(spotList(parseTmdb(res[2], fallback, null), SPOT_TODAY, minTenths));
         List<Nuvio.Item> trendBase = Spot.dedupe(labelledTrend);
+        // Films new at home in the region; with too few, the region's newest films as before fill in (labelled New).
+        List<Nuvio.Item> newFilms = none;
+        if (films) {
+            List<Nuvio.Item> atHome = parseTmdb(res[3], "movie", null);
+            newFilms = spotList(atHome, SPOT_HOME, minTenths);
+            if (atHome.size() < LocaleCfg.MADE_HERE_MIN) {
+                JSONArray more = cachedGet(c, Spot.newFallback(api, k, lang, region, from, to), "results", maxAgeMs);
+                List<Nuvio.Item> both = new ArrayList<>(newFilms);
+                both.addAll(spotList(parseTmdb(more, "movie", null), SPOT_NEW, minTenths));
+                newFilms = Spot.dedupe(both);
+            }
+        }
         // Films and series take turns: TMDB's TV popularity runs higher and would crowd films out.
-        List<Nuvio.Item> freshBase = alternate(
-                films ? spotList(parseTmdb(res[3], "movie", null), SPOT_NEW, minTenths) : none,
+        List<Nuvio.Item> freshBase = alternate(newFilms,
                 series ? spotList(parseTmdb(res[4], "series", null), SPOT_NEW, minTenths) : none);
         // Popular series must have aired in the last year, so long-finished shows don't fill the slot.
         List<Nuvio.Item> popularBase = alternate(
@@ -1000,6 +1044,11 @@ final class Streaming {
     static final class Details {
         String overview, tagline, runtimeText, credit, voteText, genres, year, trailerKey, imdbId;
         String ageRating; // see Ratings
+        /** One short note for the metadata line: "At home since 14 Oct", "New episode …", "Ended" (see Dates). */
+        String dateNote;
+        /** The collection a film belongs to (TMDB's belongs_to_collection), for "More from …"; 0 when none. */
+        long collectionId;
+        String collectionName;
         long creditId;
         int voteCount;
         final List<CastMember> cast = new ArrayList<>();
@@ -1064,6 +1113,117 @@ final class Streaming {
         }
     }
 
+    /** A film's collection (TMDB's belongs_to_collection) for "More from …" on Details: the other films, in order. */
+    static final class Collection {
+        String heading;
+        final List<Nuvio.Item> films = new ArrayList<>();
+        /** Per film: its year or "Announced" when it isn't out yet, else null (the title shows). */
+        final List<String> notes = new ArrayList<>();
+    }
+
+    /** The collection row's choices, as plain Java for the host checks. */
+    static final class Franchise {
+        private Franchise() {}
+
+        /** Most films the row shows; a long series keeps its first ones. */
+        static final int MAX = 12;
+
+        /**
+         * The order the row shows a collection's films in, as indexes into TMDB's parts: every film but the one on
+         * screen (and any id given twice), oldest first; films without a date yet come last, in TMDB's order. Empty
+         * when there's no other film, so the row stays hidden.
+         */
+        static List<Integer> order(long[] ids, String[] dates, long currentId) {
+            List<Integer> dated = new ArrayList<>(), undated = new ArrayList<>();
+            if (ids == null) return dated;
+            java.util.Set<Long> seen = new java.util.HashSet<>();
+            final java.time.LocalDate[] when = new java.time.LocalDate[ids.length];
+            for (int i = 0; i < ids.length; i++) {
+                if (ids[i] <= 0 || ids[i] == currentId || !seen.add(ids[i])) continue;
+                when[i] = dates == null || i >= dates.length ? null : Dates.parse(dates[i]);
+                (when[i] == null ? undated : dated).add(i);
+            }
+            java.util.Collections.sort(dated, (a, b) -> {
+                int c = when[a].compareTo(when[b]);
+                return c != 0 ? c : Integer.compare(a, b);
+            });
+            dated.addAll(undated);
+            return dated.size() > MAX ? new ArrayList<>(dated.subList(0, MAX)) : dated;
+        }
+
+        /** Under a film that isn't out yet: its year, or "Announced" without a date; null for a released film. */
+        static String upcoming(String date, java.time.LocalDate today) {
+            java.time.LocalDate d = Dates.parse(date);
+            if (d == null) return "Announced";
+            return d.isAfter(today) ? String.valueOf(d.getYear()) : null;
+        }
+
+        /** Whether two answers for a collection show the same row (heading, films, their pictures and notes); null is none. */
+        static boolean same(Collection a, Collection b) {
+            if (a == null || b == null) return a == b;
+            if (!java.util.Objects.equals(a.heading, b.heading) || a.films.size() != b.films.size()) return false;
+            for (int i = 0; i < a.films.size(); i++) {
+                Nuvio.Item x = a.films.get(i), y = b.films.get(i);
+                // the picture the tile shows (the tall poster first), not just one of them (1.6.0-beta.5)
+                if (x.tmdbId != y.tmdbId || !java.util.Objects.equals(x.title, y.title)
+                        || !java.util.Objects.equals(x.tileArt(), y.tileArt())) return false;
+            }
+            return a.notes.equals(b.notes);
+        }
+
+        /** "More from Dune": the collection's name without TMDB's "Collection" ending, cut to fit. */
+        static String heading(String collectionName) {
+            String n = collectionName == null ? "" : collectionName.trim();
+            String[] ends = {" - Collection", " Collection", " collection", " - Collectie", " Collectie", " - Filmreihe", " Filmreihe"};
+            for (String e : ends) {
+                if (n.length() > e.length() && n.endsWith(e)) {
+                    n = n.substring(0, n.length() - e.length()).trim();
+                    break;
+                }
+            }
+            if (n.isEmpty() || n.matches("(?i)collection|collectie|filmreihe")) return "More in this series";
+            if (n.length() > 28) n = n.substring(0, 27).trim() + "\u2026";
+            return "More from " + n;
+        }
+    }
+
+    /**
+     * The other films of a film's collection, oldest first, cached a day like other TMDB calls (collections rarely
+     * change). Null without a TMDB key, when the call fails, or when the collection has no other film.
+     */
+    static Collection tmdbCollection(Context c, long collectionId, String name, long currentId) {
+        return tmdbCollection(c, collectionId, name, currentId, false);
+    }
+
+    /** As above; {@code savedOnly}: only the copy already on the TV, however old (no network), or null. */
+    static Collection tmdbCollection(Context c, long collectionId, String name, long currentId, boolean savedOnly) {
+        String k = tmdbKey(c);
+        if (TextUtils.isEmpty(k) || collectionId <= 0) return null;
+        String url = "https://api.themoviedb.org/3/collection/" + collectionId + "?api_key=" + k
+                + "&language=" + contentLanguage(c);
+        JSONObject o = savedOnly ? savedObj(c, url) : cachedObj(c, url, 24 * 3600_000L);
+        JSONArray parts = o == null ? null : o.optJSONArray("parts");
+        if (parts == null) return null;
+        long[] ids = new long[parts.length()];
+        String[] dates = new String[parts.length()];
+        for (int i = 0; i < parts.length(); i++) {
+            JSONObject p = parts.optJSONObject(i);
+            ids[i] = p == null ? 0 : p.optLong("id", 0);
+            dates[i] = p == null ? "" : p.optString("release_date", "");
+        }
+        Collection col = new Collection();
+        String n = o.optString("name", "");
+        col.heading = Franchise.heading(n.isEmpty() ? name : n);
+        java.time.LocalDate today = java.time.LocalDate.now();
+        for (int i : Franchise.order(ids, dates, currentId)) {
+            List<Nuvio.Item> one = parseTmdb(new JSONArray().put(parts.optJSONObject(i)), "movie", null);
+            if (one.isEmpty()) continue;
+            col.films.add(one.get(0));
+            col.notes.add(Franchise.upcoming(dates[i], today));
+        }
+        return col.films.isEmpty() ? null : col;
+    }
+
     /** Full TMDB details (synopsis, runtime/seasons, credits, YouTube trailer, external IDs, recommendations, age rating) in one cached call. */
     static Details tmdbDetails(Context c, Nuvio.Item it) {
         String k = tmdbKey(c);
@@ -1078,6 +1238,7 @@ final class Streaming {
         if (o == null) return null;
         Details d = new Details();
         List<String[]> ratings = new ArrayList<>();
+        List<String[]> releases = new ArrayList<>(); // {country, release type, date}, for Dates.film
         JSONObject rel = o.optJSONObject(series ? "content_ratings" : "release_dates");
         JSONArray byCountry = rel == null ? null : rel.optJSONArray("results");
         if (byCountry != null) for (int i = 0; i < byCountry.length(); i++) {
@@ -1091,10 +1252,28 @@ final class Streaming {
             JSONArray dates = x.optJSONArray("release_dates");
             if (dates != null) for (int j = 0; j < dates.length(); j++) {
                 JSONObject y = dates.optJSONObject(j);
-                if (y != null) ratings.add(new String[] {cc, y.optString("certification", ""), String.valueOf(y.optInt("type", 0))});
+                if (y == null) continue;
+                ratings.add(new String[] {cc, y.optString("certification", ""), String.valueOf(y.optInt("type", 0))});
+                releases.add(new String[] {cc, String.valueOf(y.optInt("type", 0)), y.optString("release_date", "")});
             }
         }
         d.ageRating = Ratings.shown(Ratings.pick(ratings, contentRegion(c)));
+        java.time.LocalDate today = java.time.LocalDate.now();
+        if (series) {
+            JSONObject next = o.optJSONObject("next_episode_to_air"), last = o.optJSONObject("last_episode_to_air");
+            d.dateNote = Dates.series(o.optString("status", ""), o.optString("first_air_date", ""),
+                    next == null ? null : next.optString("air_date", ""), next == null ? 0 : next.optInt("season_number", 0),
+                    next == null ? 0 : next.optInt("episode_number", 0),
+                    last == null ? null : last.optString("air_date", ""), last == null ? 0 : last.optInt("season_number", 0),
+                    last == null ? 0 : last.optInt("episode_number", 0), today);
+        } else {
+            d.dateNote = Dates.film(releases, contentRegion(c), today);
+            JSONObject coll = o.optJSONObject("belongs_to_collection");
+            if (coll != null && coll.optLong("id", 0) > 0) {
+                d.collectionId = coll.optLong("id", 0);
+                d.collectionName = coll.optString("name", "");
+            }
+        }
         d.overview = o.optString("overview", "");
         d.tagline = o.optString("tagline", "");
         JSONObject ext = o.optJSONObject("external_ids");
@@ -1728,6 +1907,16 @@ final class Streaming {
             return body == null ? null : new JSONObject(body);
         } catch (Throwable t) {
             Log.w(TAG, "get " + url.replaceAll("api_key=[^&]+", "api_key=…"), t);
+            return null;
+        }
+    }
+
+    /** The TV's saved copy of {@code url}, however old; null when there is none (never the network). */
+    private static JSONObject savedObj(Context c, String url) {
+        try {
+            File f = Img.file(c, "json:" + url);
+            return f.isFile() && f.length() > 0 ? new JSONObject(read(f)) : null;
+        } catch (Throwable t) {
             return null;
         }
     }

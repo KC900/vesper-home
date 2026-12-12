@@ -1,35 +1,83 @@
 <div align="center">
 
+<img src="screenshots/v6-spotlight.webp" alt="Vesper Home on a TV: the spotlight drifts slowly across Blade Runner, then fades into Whalefall" width="100%">
+
+<br>
+
 # Vesper Home
 
-**An ad-free, movie-first home screen for Android TV and NVIDIA Shield.**<br>
-Full-screen artwork, frosted-glass controls, a small dock for your own apps, and no sponsored rows.
+A calm, cinematic home screen for Android TV.<br>
+Full-screen film art, a small dock for your own apps, and nothing sponsored.
 
-[![Download](https://img.shields.io/badge/download-VesperHome.apk-2f6fed)](https://github.com/KC900/vesper-home/releases/latest)
-![Downloader code 4975548](https://img.shields.io/badge/Downloader_code-4975548-4a4f5a)
-![Android TV 8+](https://img.shields.io/badge/Android_TV-8%2B-3a7d44)
-[![MIT licence](https://img.shields.io/badge/licence-MIT-4a4f5a)](LICENSE)
+<br>
 
-[What's new in v1.5.0](CHANGELOG.md#v150) · [Install](#install) · [Screenshots](#screenshots) · [Privacy](#privacy)
+[**Download**](https://github.com/KC900/vesper-home/releases/latest) &nbsp;·&nbsp; Downloader code **4975548** &nbsp;·&nbsp; Android TV 8+ &nbsp;·&nbsp; [MIT licence](LICENSE)
 
-<img src="screenshots/v5-home.png" alt="Vesper Home: the full-screen spotlight with the dock, and the profile avatar next to Search" width="100%">
-
-▶️ [39-second highlight reel](screenshots/vesper-reddit.mp4) · [2:24 walkthrough](screenshots/vesper-demo.mp4) · both recorded on a Shield TV Pro
+[The one-minute film (MP4, 15 MB)](https://raw.githubusercontent.com/KC900/vesper-home/main/screenshots/vesper-1.6.0.mp4) &nbsp;·&nbsp; [What's new in 1.6.0](CHANGELOG.md#v160) &nbsp;·&nbsp; [Install](#install) &nbsp;·&nbsp; [Privacy](#privacy)
 
 </div>
 
-Vesper uses [TMDB](https://www.themoviedb.org) for artwork and details, and pairs nicely with [Nuvio](https://nuvio.tv) (it works fine without it). No Vesper account, no ads, no telemetry. You can install it straight on the TV: no computer needed.
+<br>
+
+No Vesper account, no ads, no tracking. Vesper takes its artwork and details from [TMDB](https://www.themoviedb.org) and pairs nicely with [Nuvio](https://nuvio.tv), though it works fine without it. You can install it straight on the TV. On some Google TVs, switching on the Home button needs a computer.
+
+<br>
+
+<p align="center">
+  <img src="screenshots/v6-welcome.jpg" alt="The welcome: a night sky with Vesper's evening star and small constellations" width="100%">
+  <br>
+  <b>A welcome when the TV turns on</b><br>
+  <sub>A night sky with Vesper's evening star, for about five seconds, and then Home. Any button but volume skips it.</sub>
+</p>
+
+<br>
+
+<p align="center">
+  <img src="screenshots/v6-browse.jpg" alt="The Watchlist shelf with Dune: Part Two in focus, its backdrop filling the screen" width="100%">
+  <br>
+  <b>Browse, and the whole screen follows</b><br>
+  <sub>Press Down for your shelves and streaming services. Pause on a film and its artwork fills the screen.</sub>
+</p>
+
+<br>
+
+<p align="center">
+  <img src="screenshots/v6-details.jpg" alt="Details for Dune: Part Two, with its cast, More from Dune and More like this" width="100%">
+  <br>
+  <b>Details, with more from the collection</b><br>
+  <sub>Cast, rating and trailer. When there's a date worth knowing, it sits just under the title.</sub>
+</p>
+
+<br>
+
+<p align="center">
+  <img src="screenshots/v6-for-you.jpg" alt="For you, with Avatar: Fire and Ash picked because you liked Avatar: The Way of Water" width="100%">
+  <br>
+  <b>For you</b><br>
+  <sub>Picks from what you save and watch, put together on the TV itself.</sub>
+</p>
+
+<br>
+
+<p align="center">
+  <img src="screenshots/v6-ambient.jpg" alt="Ambient mode: full-screen art with the time and the weather" width="100%">
+  <br>
+  <b>Walk away, and Home turns into ambient art</b><br>
+  <sub>With Ambient mode on, the controls fade after a few quiet minutes. The picture stays, with the time and the weather.</sub>
+</p>
+
+<br>
 
 ## What you get
 
 **Home**
-- **Spotlight:** trending, new and popular films and series full screen, with official title logos and "Because you watched…" picks. Set a content region (*Auto* uses the country your TV is in) and it also shows local releases and titles made in your country.
+- **Spotlight:** trending, new and popular films and series full screen, with official title logos and "Because you watched…" picks. Set a content region (*Auto* uses the country your TV is in) and it also shows local releases and titles made in your country. **New at home** marks films that came out to stream or buy in your region in the last 45 days.
 - **Cinema Dock:** up to 8 of your apps, a Live TV tile (you can hide it) and All apps. Long-press an app to move, remove or hide it.
 - **Shelves** (press Down from the dock):
   - **Continue watching** from Nuvio, Jellyfin apps (Wholphin, Moonfin, Zerk Play) and other Watch Next apps. It resumes in the app each card came from and shows the time left, or how much you've watched when that's all the app shares. Long-press a card to hide it.
-  - **Watchlist / For you:** your saved titles, or on-device recommendations built from what you save and watch. Add up to 3 film or series lists from your **Stremio-compatible add-ons** (MDBList, Trakt, AIOLists…) as more sides of this shelf, with up to 30 titles each. Pick them under **Settings → Apps & sources → Lists on the Watchlist shelf** or **Spotlight & For you → Lists from add-ons**.
-  - **22 streaming services**, each with Top 10, popular, new and top-rated rows.
-- **Details and people:** logo, rating, synopsis, trailers, More like this, **Open with…** (Nuvio forks or Stremio), and cast and director pages with their full filmography.
+  - **Watchlist / For you:** your saved titles, or on-device recommendations built from what you save and watch. Add up to 3 film or series lists from your **Stremio-compatible add-ons** as more sides of this shelf, with up to 30 titles each. Pick them under **Settings → Apps & sources → Lists on the Watchlist shelf** or **Spotlight & For you → Lists from add-ons**.
+  - **22 streaming services**, with rows such as Top 10, popular, new and top rated (they vary by service and region).
+- **Details and people:** logo, rating, synopsis, trailers, More like this, **Open with…** (Nuvio forks or Stremio), and cast and director pages with their full filmography. A film in a collection starts More like this with **More from \<collection\>**, in order, and one short date note says when a title is (or was) out at home or in cinemas in your region, or when the next episode airs.
 - **Search** by voice (the Shield remote's mic) or keyboard, across films, series, people and your apps.
 
 **Look and feel**
@@ -37,14 +85,17 @@ Vesper uses [TMDB](https://www.themoviedb.org) for artwork and details, and pair
 - **Atmosphere** effects (snow, rain, leaves, embers) that can follow your weather; **Evening mode** after sunset; an **Ambient** screensaver; a **Sleep timer**.
 - **Your own wallpapers** as the backdrop instead of film art: upload up to 20 from your phone, and each profile picks **Settings → Look & theme → Backdrop**.
 - **Icon packs:** a compatible Android icon pack app (ADW / Nova format) re-skins your apps on Home; icons you upload from your phone still come first.
-- **Light on low-memory TVs:** on Fire TV Sticks and other low-memory TVs, Home lets go of its pictures while you watch something.
-- **Two-panel Settings** on the TV: categories on the left, their settings on the right. What follows your profile comes first (**Look & theme**, **Spotlight & For you**), then what the whole TV shares (**Profiles**, **Layout & weather**, **Apps & sources**, **Live TV**, **Device & storage**, **Backup & updates**). Settings remembers the last page; once setup is ready, its first page is **Layout & weather**.
+- **A welcome when the TV turns on:** a short starry sky with Vesper's evening star after the TV starts, fading into Home by itself after about five seconds; any button except volume skips it (turn it off in **Settings → Layout & weather → Welcome animation**).
+- **Calm focus:** on the shelves one ring glides from card to card, and Up or Down lands on the card below or above the one you're on. **Settings → Look & theme → Reduced motion** (per profile) makes focus and pictures change in place: no gliding, card zoom, sliding shelves, smooth scrolling or drifting backdrop.
+- **Readable over bright art:** a soft extra shade fades in only where the backdrop is bright behind the title or the clock.
+- **Light on low-memory TVs:** on Fire TV Sticks and other low-memory TVs, Home lets go of its pictures while you watch something. Pictures on screen load first, and backdrops have their own share of the picture memory.
+- **Two-panel Settings** on the TV: categories on the left, their settings on the right. What follows your profile comes first (**Look & theme**, **Spotlight & For you**), then what the whole TV shares (**Profiles**, **Layout & weather**, **Apps & sources**, **Live TV**, **Device & storage**, **Backup & updates**). Settings remembers the last page; once setup is ready, its first page is **Layout & weather**. **Search settings** at the top (or the remote's Search key) finds a setting as you type or say it and takes you right to it.
 
 **Profiles** (optional)
 - **Who's watching?** Add the people in your home under **Settings → Profiles**. Each gets their own Watchlist, For you, Continue watching, Live TV favourites, theme, atmosphere, content language and spotlight settings: in Settings they sit under **For \<name\>**. Everything under **This TV** (TMDB key, region, weather, player app, playlist, apps) stays shared. Switch with the avatar next to Search, or let Vesper ask when the TV wakes up.
 - **Avatars:** a colour and initial, one of 24 built-in avatars, or a photo from your phone (kept on the TV).
 - **Continue watching per person:** a new title belongs to whoever was watching, and a title two people open shows on both rows. What you watched before adding profiles stays on everyone's row until you sort it. Hold OK on a card for **Not mine**, **It's \<name\>'s** or **Show for everyone**.
-- **Backup & Restore:** save all settings, profiles, watchlists and avatar photos to your phone as one file, and restore them on this TV or a new one, through **Settings → Backup & updates → Phone setup & backup (QR)**. Your TMDB key, NextDNS key, private playlist links and add-on links stay out of the file unless you tick them in. Wallpapers aren't in the file.
+- **Backup & Restore:** save all settings, profiles, watchlists and avatar photos to your phone as one file, and restore them on this TV or a new one, through **Settings → Backup & updates → Phone setup & backup (QR)**. Your TMDB key, NextDNS key, private playlist links and add-on links stay out of the file unless you tick them in; then an optional passphrase locks them inside the file (AES-256, and the phone page asks for it when you restore). Wallpapers aren't in the file.
 
 **Shield fixes**
 - **A Home button that behaves:** it always opens Vesper, and keeps double-press for recent apps and hold for All apps (most custom launchers lose both). It uses an accessibility service that never reads the screen.
@@ -54,28 +105,24 @@ Vesper uses [TMDB](https://www.themoviedb.org) for artwork and details, and pair
 
 **Live TV** (optional): a TV guide with live previews, from free public channels, **your own playlist** or **TV add-ons**. See [Live TV](#live-tv-optional).
 
-## Screenshots
+## More to see
 
 <table>
   <tr>
-    <td width="50%"><img src="screenshots/v5-profiles.png" alt="Who's watching?"><br><b>Who's watching?</b>: a profile for everyone, switched from the avatar next to Search</td>
-    <td width="50%"><img src="screenshots/v5-avatars.png" alt="Avatar chooser"><br><b>Avatars</b>: 24 built-in, or a photo from your phone</td>
+    <td width="50%"><img src="screenshots/v5-profiles.png" alt="Who's watching?"><br><sub><b>Who's watching?</b> A profile for everyone, switched from the avatar next to Search.</sub></td>
+    <td width="50%"><img src="screenshots/v5-avatars.png" alt="Avatar chooser"><br><sub><b>Avatars.</b> 24 built in, or a photo from your phone.</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="screenshots/v4-shelves.png" alt="Shelves"><br><b>Shelves</b>: Continue watching, Watchlist and streaming services</td>
-    <td width="50%"><img src="screenshots/v4-service.png" alt="Service page"><br><b>Streaming service pages</b>: Top 10, popular, new and top rated</td>
+    <td width="50%"><img src="screenshots/v4-service.png" alt="A streaming service page"><br><sub><b>Streaming services.</b> New releases, popular picks and, where there is one, a Top 10.</sub></td>
+    <td width="50%"><img src="screenshots/v4-person.png" alt="A person page"><br><sub><b>Cast and directors.</b> A short bio and everything they made.</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="screenshots/v4-details.png" alt="Details"><br><b>Details</b>: logo, rating, cast, trailers and More like this</td>
-    <td width="50%"><img src="screenshots/v4-person.png" alt="Person page"><br><b>Cast and director pages</b>: bio and filmography</td>
+    <td width="50%"><img src="screenshots/v6-settings.jpg" alt="Settings, with Search settings at the top"><br><sub><b>Settings.</b> Categories on the left, their settings on the right, and a search at the top.</sub></td>
+    <td width="50%"><img src="screenshots/v4-search.png" alt="Search"><br><sub><b>Search.</b> By voice or keyboard, across films, series, people and your apps.</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="screenshots/v5-settings.png" alt="Settings"><br><b>Settings</b>: categories on the left, their settings on the right</td>
-    <td width="50%"><img src="screenshots/v4-search.png" alt="Search"><br><b>Search</b>: voice or keyboard</td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="screenshots/v4-all-apps.png" alt="All apps"><br><b>All apps</b>: grouped, with hide, pin and dock order</td>
-    <td width="50%"><img src="screenshots/v5-livetv.png" alt="TV guide"><br><b>Live TV guide</b> (optional): live preview and filters</td>
+    <td width="50%"><img src="screenshots/v4-all-apps.png" alt="All apps"><br><sub><b>All apps.</b> Grouped, with hide, pin and dock order.</sub></td>
+    <td width="50%"><img src="screenshots/v5-livetv.png" alt="TV guide"><br><sub><b>Live TV</b> (optional). A guide with a live preview.</sub></td>
   </tr>
 </table>
 
@@ -96,7 +143,7 @@ That's it. To remove Vesper cleanly, use **Settings → Device & storage → Uni
 
 ### Updating
 
-- **From Vesper (1.3.3 and later):** when a new version is out, a small dot appears on the Settings icon. Go to **Settings → About & updates** (the last row) and choose **Install now**. Vesper downloads the update, checks it, and hands it to Android. Android asks you to confirm the install. The first time, it also asks you to allow **Install unknown apps** for Vesper Home.
+- **From Vesper (1.3.3 and later):** with **Check for updates** on (it is unless you turned it off), Vesper looks for a new version once a day. When one is out, a small dot appears on the Settings icon (from 1.6.0 Home also says so once, with **Install now** and **Later**). Go to **Settings → Backup & updates → About & updates** and choose **Install now**. Vesper downloads the update, checks it, and hands it to Android. Android asks you to confirm the install. The first time, it also asks you to allow **Install unknown apps** for Vesper Home.
 - **With Downloader:** enter code **`4975548`** again and install. This always works, and it's how you get to 1.3.3 from an older version.
 
 Either way, your settings stay.
@@ -194,6 +241,7 @@ The install scripts send your keys straight from your computer to your TV over l
 - **Playback:** the add-on's `stream` links are fetched when you tune in and reused for 10 minutes (an add-on's links often expire). `http(s)` links only, with the add-on's request headers.
 - **Links that need setting up:** an add-on whose manifest says it must be configured first is refused; set it up on its own page and paste the link its **Install** or **Copy link** button gives.
 - **Reloads:** each add-on's manifest is read again once a day; **Settings → Apps & sources → Add-ons** reloads or removes one right away.
+- **Health:** the same page says how many add-ons had a problem, and an add-on's menu when it last worked or what went wrong (and whether saved lists stood in). It comes from requests Vesper makes anyway: nothing is checked in the background.
 - **Privacy:** add-on links can hold an API key or password. They stay in Vesper's private storage, are never logged, aren't shown again after saving (Settings and the phone page only show the add-on's name), and stay out of backups unless you include secrets. A title you save from an add-on list is looked up on TMDB first; pictures from the add-on's own servers (rating posters, say, whose links can hold your key) aren't saved with it, as your Watchlist is part of every backup.
 
 </details>
@@ -216,7 +264,7 @@ No accounts, no analytics, no crash reports. These are the network requests Vesp
 | Your add-ons | Only if you add one: its manifest daily, picked lists every 3 hours, channel lists when you open them in the guide, guides for the channels in focus, streams when you watch | Channels, guides and lists |
 
 - **Continue watching** comes from Android's TV provider on the TV itself (where Nuvio and the other apps write it).
-- **Phone setup** runs a small web server on your local network only while its QR code is open. It is protected by a fresh random token, closes when you press Done, and never contacts outside servers. A backup goes straight from the TV to your phone, and a restore straight back.
+- **Phone setup** runs a small web server on your local network only while its QR code is open. A fresh random token protects it, and it closes when you press Done. Your phone only talks to the TV; the TV then checks what you enter where it needs to: a TMDB key with TMDB, a weather city with Open-Meteo, and a new add-on with that add-on. A backup goes straight from the TV to your phone, and a restore straight back.
 
 ## Troubleshooting
 
@@ -228,6 +276,7 @@ No accounts, no analytics, no crash reports. These are the network requests Vesp
   - Or press **Type TMDB key on TV** in the QR dialog.
 - **No weather:** set your city in **Settings → Layout & weather → Weather location**. Some providers and ad blockers block IP location.
 - **Continue watching is empty:** check that **Continue watching access** is done in **Settings → Setup checklist**: it lets Vesper read Nuvio, Jellyfin apps and other TV apps that share their Continue watching with Android (Stremio doesn't). With Nuvio Arc, the row follows the active profile; switch profiles in Nuvio and Home catches up in a few seconds.
+- **A plain screen says "Vesper Home kept stopping":** Home stopped three times within five minutes, so Vesper shows your apps by name with **Android settings**, **Vesper settings** and **Try Vesper again** instead. *Try Vesper again* is one try. If it comes back, look for an update in **Vesper settings → About & updates** (another version of Vesper brings Home back by itself), or change what you changed last in Vesper settings. The last line on that screen says where Home stopped; add it to a bug report. Nothing is sent anywhere.
 - **The Home button opens Google TV again:** force-stopping Vesper turns its Home-button service off. Turn **Vesper Home button** back on in **Settings → Device & storage → Home button (Accessibility)**, or run `mac/use-vesper-home.command` / `windows/use-vesper-home.bat`.
 - **The Home button never switches to Vesper:**
   - **Google TV (Android 13+):** if **Vesper Home button** is greyed out as a *restricted setting*, or turns straight back off, and Vesper's App info has no option to allow it, run `mac/use-vesper-home.command` / `windows/use-vesper-home.bat` from a computer. Google TV 13+ has no Network debugging, so **Settings → Device & storage → Home screen** only works there after `adb tcpip 5555` from a computer (until the TV restarts). Both allow the restricted setting first.
