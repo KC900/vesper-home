@@ -57,6 +57,38 @@ final class Glide {
         return best;
     }
 
+    /** A row whose cards aren't laid out yet (just refilled): any card still 0 wide. Its places mean nothing yet. */
+    /** Frames an Up/Down from a shelf card waits at most for its rows' layout; then it goes with what's there. */
+    static final int LAYOUT_WAITS = 3;
+
+    /**
+     * Whether an Up/Down from a shelf card waits for a layout first (Codex's beta.3 and beta.4 reviews): either row is
+     * still to be laid out, or the card it's on ({@code fromWidth}) or one it could land on is 0 wide (just made, so
+     * it sits at its row's start and would count as the first column).
+     */
+    static boolean awaitLayout(boolean layoutPending, int fromWidth, int[] toWidths) {
+        return layoutPending || fromWidth <= 0 || unplaced(toWidths.length, toWidths);
+    }
+
+    static boolean unplaced(int count, int[] widths) {
+        for (int i = 0; i < count && i < widths.length; i++) if (widths[i] <= 0) return true;
+        return false;
+    }
+
+    /** Where a card's middle is on screen: its left plus half its width as drawn (with its focus zoom). */
+    static int centreOf(int left, int width, float scale) {
+        return Math.round(left + width * scale / 2f);
+    }
+
+    /**
+     * Whether a key is a repeat of the held press an Up/Down is already waiting for (the same key, pressed once): it
+     * moves once, when the rows are laid out, instead of each repeat starting the wait over and the move never coming
+     * while a row keeps asking for layout (Codex's beta.6 review, F2).
+     */
+    static boolean sameHeldPress(int repeatCount, int code, long downTime, int waitCode, long waitDownTime) {
+        return repeatCount > 0 && code == waitCode && downTime == waitDownTime;
+    }
+
     /**
      * The row above ({@code down} false) or below the one at {@code current}, by where each row's top is on screen:
      * the nearest one that way; -1 when there's none.

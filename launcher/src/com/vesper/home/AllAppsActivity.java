@@ -45,6 +45,13 @@ public class AllAppsActivity extends Activity {
     private List<Apps.App> allApps = new ArrayList<>();
     private List<Apps.App> dockApps = new ArrayList<>();
     private String movingPkg;
+    /** An app changed while one was being moved in the dock: the list is read again once the move ends. */
+    private boolean readAfterMove;
+    /** A dock chip's tag: this before its app, so the focus can go back to the chip rather than the app's tile. */
+    static final String DOCK_TAG = "dock:";
+    /** Android's count of app changes when this list was read ({@link Apps#changeCount}), and which read is newest. */
+    private int appsSeen = -1;
+    private int loadGen;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -90,11 +97,53 @@ public class AllAppsActivity extends Activity {
         setContentView(root);
         V.unclipAll(root);
 
+        load(null);
+    }
+
+    /**
+     * Back from another app (the Play Store, say): an app installed or removed meanwhile shows here at once, so it
+     * can be pinned without leaving (Codex's beta.6 review, F3). Not while an app is being moved in the dock.
+     * On resume, not restart: Android TV's Settings and App info open as a see-through side panel, so All apps
+     * stays visible behind them and is never stopped; an app uninstalled there would keep its tile (beta.7 on the
+     * Shield). The check is one cheap call; right after onCreate it finds nothing new. While an app is being moved
+     * in the dock, a change waits until the move ends (Codex's final review, F3).
+     */
+    @Override protected void onResume() {
+        super.onResume();
+        if (!Apps.changedSince(this, appsSeen)) return;
+        if (movingPkg != null) readAfterMove = true; // never rebuilt under a move
+        else load(focusKey());
+    }
+
+    /** What has the focus: an app's tile (its package) or a dock chip ({@link #DOCK_TAG} and its package); else null. */
+    private String focusKey() {
+        View f = getCurrentFocus();
+        return f != null && f.getTag() instanceof String ? (String) f.getTag() : null;
+    }
+
+    /** A move in the dock ended (OK or Back), focus on {@code pkg}'s chip: a change held back meanwhile is read now. */
+    private void moveEnded(String pkg) {
+        if (!readAfterMove) return;
+        readAfterMove = false;
+        load(DOCK_TAG + pkg);
+    }
+
+    /**
+     * Reads the apps and builds the screen; only the newest read is shown. The focus goes back to where it is when
+     * the read comes in, or else to {@code refocusKey} ({@link #focusKey}) if that's still there.
+     */
+    private void load(final String refocusKey) {
+        final int gen = ++loadGen;
+        appsSeen = Apps.changeCount(this); // before reading: a change while it reads is seen again
         U.IO.execute(() -> {
             final List<Apps.App> apps = Apps.load(getApplicationContext());
             U.MAIN.post(() -> {
+                if (gen != loadGen || isDestroyed()) return;
+                // A move started while it read: not rebuilt under it; read again once it ends (counted already)
+                if (movingPkg != null) { readAfterMove = true; return; }
                 allApps = apps;
-                build(apps, null);
+                String now = focusKey();
+                build(apps, now != null ? now : refocusKey);
             });
         });
     }
@@ -102,15 +151,20 @@ public class AllAppsActivity extends Activity {
     @Override public void onBackPressed() {
         if (glassMenu != null && glassMenu.handleBack()) return;
         if (movingPkg != null) {
+            String was = movingPkg;
             movingPkg = null;
-            rebuildDockStrip(null);
+            rebuildDockStrip(was); // the focus stays on the app just moved
+            moveEnded(was);
             return;
         }
         super.onBackPressed();
     }
 
-    private void build(List<Apps.App> apps, String refocusPkg) {
+    private void build(List<Apps.App> apps, String refocusKey) {
         list.removeAllViews();
+        final boolean onDock = refocusKey != null && refocusKey.startsWith(DOCK_TAG);
+        final String refocusPkg = onDock ? refocusKey.substring(DOCK_TAG.length()) : refocusKey;
+        boolean dockFocused = false;
 
         // Header
         LinearLayout hdr = U.row(this);
@@ -168,13 +222,14 @@ public class AllAppsActivity extends Activity {
             LinearLayout.LayoutParams stp = new LinearLayout.LayoutParams(U.MATCH, U.WRAP);
             stp.topMargin = V.dp(14);
             list.addView(strip, stp);
-            rebuildDockStrip(null);
+            dockFocused = rebuildDockStrip(onDock ? refocusPkg : null);
         }
 
         // Categorized Liquid Glass App Grid
         String[] cats = {Apps.WATCH, Apps.PLAY, Apps.LISTEN, Apps.TOOLS, Apps.OTHER};
         String[] names = {"Watch", "Play", "Listen", "Tools", "Everything else"};
-        View first = null, refocusTarget = null;
+        List<View> tiles = new ArrayList<>();
+        List<String> tilePkgs = new ArrayList<>();
         int pad = V.dp(3);
         int edge = V.edge(this);
         for (int c = 0; c < cats.length; c++) {
@@ -206,13 +261,26 @@ public class AllAppsActivity extends Activity {
                 LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(w + pad * 2, ht + pad * 2);
                 tp.rightMargin = i % per == per - 1 ? 0 : gap;
                 row.addView(t, tp);
-                if (first == null) first = t;
-                if (refocusPkg != null && refocusPkg.equals(appItem.pkg)) refocusTarget = t;
+                tiles.add(t);
+                tilePkgs.add(appItem.pkg);
             }
         }
         V.unclip(list);
-        final View target = refocusTarget != null ? refocusTarget : first;
-        if (target != null) target.post(target::requestFocus);
+        int at = dockFocused ? -1 : focusAt(tilePkgs, onDock ? null : refocusPkg);
+        if (at >= 0) {
+            final View target = tiles.get(at);
+            target.post(target::requestFocus);
+        }
+    }
+
+    /**
+     * Which tile gets the focus, in the order the tiles are laid out: {@code pkg}'s if it's there, else the first;
+     * -1 with no tiles. After a new read the apps can be in another order, and the app may be gone.
+     */
+    static int focusAt(List<String> laidOut, String pkg) {
+        if (laidOut.isEmpty()) return -1;
+        int at = pkg == null ? -1 : laidOut.indexOf(pkg);
+        return at >= 0 ? at : 0;
     }
 
     private List<Apps.App> resolveDockApps(List<Apps.App> apps) {
@@ -225,8 +293,9 @@ public class AllAppsActivity extends Activity {
         Apps.saveDock(this, pkgs);
     }
 
-    private void rebuildDockStrip(final String refocusPkg) {
-        if (dockOrderRow == null) return;
+    /** Builds the dock's chips, the focus on {@code refocusPkg}'s chip: whether it was there to take it. */
+    private boolean rebuildDockStrip(final String refocusPkg) {
+        if (dockOrderRow == null) return false;
         dockOrderRow.removeAllViews();
         if (dockOrderHint != null) {
             dockOrderHint.setText(movingPkg != null
@@ -275,9 +344,11 @@ public class AllAppsActivity extends Activity {
                 if (has && scroll != null) scroll.post(() -> scroll.smoothScrollTo(0, 0));
             });
 
+            chip.setTag(DOCK_TAG + a.pkg); // keeps the focus on this chip when the list is read again
             chip.setOnClickListener(v -> {
                 movingPkg = isMoving ? null : a.pkg;
                 rebuildDockStrip(a.pkg);
+                if (isMoving) moveEnded(a.pkg);
             });
 
             chip.setOnKeyListener((v, code, ev) -> {
@@ -309,6 +380,7 @@ public class AllAppsActivity extends Activity {
             final View f = toFocus;
             f.post(f::requestFocus);
         }
+        return toFocus != null;
     }
 
     /** Concentric outer-ring translucent Liquid Glass app card. */
@@ -427,18 +499,12 @@ public class AllAppsActivity extends Activity {
                     case 6: Apps.start(this, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + a.pkg))); return;
                 }
                 e.apply();
-                final String rf = refocus;
-                U.IO.execute(() -> {
-                    final List<Apps.App> fresh = Apps.load(getApplicationContext());
-                    U.MAIN.post(() -> {
-                        allApps = fresh;
-                        build(fresh, rf);
-                    });
-                });
+                load(refocus);
             });
             return true;
         });
         wrap.setContentDescription(a.label);
+        wrap.setTag(a.pkg); // keeps the focus on this app when the list is read again
         return wrap;
     }
 

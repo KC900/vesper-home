@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- build.sh derives versionCode from versionName: 1.6.0 -> 106000, test build 1.6.0-beta.N -> 105990 + N (beta.9 and later: 105999).
-     Test builds for the TV are 1.6.0-beta.N; the release is 1.6.0. -->
+<!-- build.sh derives versionCode from versionName: 1.6.1 -> 106010, test build 1.6.1-beta.N -> 106000 + N (beta.9 and later: 106009).
+     Test builds for the TV are 1.6.1-beta.N; the release is 1.6.1. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.vesper.home"
-    android:versionCode="106000"
-    android:versionName="1.6.0">
+    android:versionCode="106010"
+    android:versionName="1.6.1">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
 

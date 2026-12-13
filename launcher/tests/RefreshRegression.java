@@ -154,6 +154,7 @@ public final class RefreshRegression {
         v151GoogleTvStubChecks();
         v151PatchChecks();
         v160Checks();
+        v161Checks();
         System.out.println("PASS: " + checks + " refresh regression checks");
     }
 
@@ -4178,6 +4179,747 @@ public final class RefreshRegression {
         v160Rc5Checks();
     }
 
+    // ------------------------------------------------------------------ 1.6.1
+
+    /** The part of {@code src} from {@code from} up to {@code to}; both must be there. */
+    private static String cut(String src, String from, String to) {
+        int a = src.indexOf(from);
+        truth(a >= 0, "source still has: " + from);
+        int b = a < 0 ? -1 : src.indexOf(to, a + from.length());
+        truth(b >= 0, "source still has, after it: " + to);
+        return a < 0 || b < 0 ? "" : src.substring(a, b);
+    }
+
+    private static Apps.App app(String pkg, String cls, String label, String cat, String stamp) {
+        Apps.App a = new Apps.App();
+        a.pkg = pkg;
+        a.cls = cls;
+        a.label = label;
+        a.category = cat;
+        a.stamp = stamp;
+        return a;
+    }
+
+    /**
+     * 1.6.1, from a Fire TV report: a shelf refilled under the focused card dropped focus on Search (Android's
+     * first focusable view), and Fire OS's bursts of app changes redrew Home again and again.
+     */
+    private static void v161Checks() throws Exception {
+        // Only an app change Home shows redraws it
+        String a1 = "/data/app/~~x1/com.a-1/base.apk", b1 = "/data/app/~~y1/com.b-1/base.apk";
+        String sig = Apps.signature(Arrays.asList(app("com.a", "com.a.Main", "Alpha", "watch", a1),
+                app("com.b", "com.b.Tv", "Beta", "tools", b1)));
+        equal(sig, Apps.signature(Arrays.asList(app("com.a", "com.a.Main", "Alpha", "watch", a1),
+                app("com.b", "com.b.Tv", "Beta", "tools", b1))), "the same apps: the same signature");
+        truth(!sig.equals(Apps.signature(Arrays.asList(app("com.a", "com.a.Main", "Alpha 2", "watch", a1),
+                app("com.b", "com.b.Tv", "Beta", "tools", b1)))), "a renamed app redraws");
+        truth(!sig.equals(Apps.signature(Arrays.asList(app("com.a", "com.a.Main", "Alpha", "watch", "/data/app/~~x2/com.a-2/base.apk"),
+                app("com.b", "com.b.Tv", "Beta", "tools", b1)))), "an updated app (a new install folder) redraws");
+        truth(!sig.equals(Apps.signature(Arrays.asList(app("com.a", "com.a.Main", "Alpha", "watch", a1 + ":off"),
+                app("com.b", "com.b.Tv", "Beta", "tools", b1)))), "a switched-off app redraws");
+        truth(!sig.equals(Apps.signature(Arrays.asList(app("com.a", "com.a.Main", "Alpha", "listen", a1),
+                app("com.b", "com.b.Tv", "Beta", "tools", b1)))), "a new category redraws");
+        truth(!sig.equals(Apps.signature(Arrays.asList(app("com.a", "com.a.Other", "Alpha", "watch", a1),
+                app("com.b", "com.b.Tv", "Beta", "tools", b1)))), "another start screen redraws");
+        truth(!sig.equals(Apps.signature(Arrays.asList(app("com.a", "com.a.Main", "Alpha", "watch", a1)))), "a removed app redraws");
+        truth(!sig.equals(Apps.signature(Arrays.asList(app("com.a", "com.a.Main", "Alpha", "watch", a1),
+                app("com.b", "com.b.Tv", "Beta", "tools", b1), app("com.c", "com.c.Main", "Gamma", "play", "/c")))), "an added app redraws");
+        truth(!HomeActivity.appsRedraw(false, sig, sig), "an app change Home doesn't show: nothing is redrawn");
+        truth(HomeActivity.appsRedraw(true, sig, sig), "a load from Settings (icon packs, hiding) always redraws");
+        truth(HomeActivity.appsRedraw(false, sig, null), "the first load always draws");
+        truth(HomeActivity.appsRedraw(false, sig, sig + "x"), "a change Home shows redraws");
+
+        String home = readSource("HomeActivity.java"), apps = readSource("Apps.java");
+        String sigSrc = cut(apps, "static String signature(List<App> apps) {", "static String guess(");
+        for (String part : new String[] {"a.pkg", "a.cls", "a.label", "a.category", "a.banner != null", "a.stamp"}) {
+            truth(sigSrc.contains(part), "the signature covers " + part);
+        }
+        truth(apps.contains("a.cls = ri.activityInfo.name;")
+                && apps.contains("a.stamp = ai == null ? \"\" : ai.sourceDir + (ai.enabled ? \"\" : \":off\");"),
+                "each app carries its start screen and install folder");
+        String rx = cut(home, "private final BroadcastReceiver pkgRx", "    };");
+        truth(rx.indexOf("U.MAIN.removeCallbacks(quietAppsLoad);") >= 0
+                && rx.indexOf("U.MAIN.postDelayed(quietAppsLoad, APPS_SETTLE_MS);") > rx.indexOf("U.MAIN.removeCallbacks(quietAppsLoad);"),
+                "a burst of app changes is one load, once it settles");
+        truth(!rx.contains("loadApps("), "Android's app changes never load the apps straight away");
+        truth(home.contains("private final Runnable quietAppsLoad = () -> { if (!isDestroyed()) loadApps(true); };"),
+                "Android's app changes redraw Home only when something it shows changed");
+        equal(1, count(home, "loadApps(true)"), "only Android's app changes load quietly");
+        truth(HomeActivity.APPS_SETTLE_MS >= 300 && HomeActivity.APPS_SETTLE_MS <= 1500, "an app you install shows within about a second");
+        truth(cut(home, "@Override protected void onDestroy() {", "@Override protected void onNewIntent(").contains("U.MAIN.removeCallbacks(quietAppsLoad);"),
+                "a closed Home leaves no load behind");
+        String load = cut(home, "private void loadApps(boolean onlyIfChanged) {", "static boolean appsRedraw(");
+        truth(load.contains("if (!onlyIfChanged) appsForce = true;"), "a forced load's redraw survives a newer quiet load");
+        int skip = load.indexOf("if (!appsRedraw(appsForce, sig, appsSig)) return;");
+        truth(ordered(load, "if (gen != appsGen) return;", "if (!appsRedraw(appsForce, sig, appsSig)) return;"), "only the newest load decides");
+        truth(skip >= 0 && load.indexOf("appsForce = false;") > skip && load.indexOf("appsSig = sig;") > skip
+                && load.indexOf("fillRows();") > load.indexOf("appsSig = sig;"), "the owed redraw is cleared only when Home is drawn");
+
+        // The park: invisible, focusable only while it holds focus
+        String park = cut(home, "focusPark = new View(this);", "cinemaDock = prefs.getBoolean(U.P_CINEMA_DOCK");
+        truth(park.contains("focusPark.setFocusable(false);"), "the park isn't focusable: the D-pad never lands on it");
+        truth(park.contains("if (!has) v.setFocusable(false);"), "losing focus makes the park unfocusable again");
+        truth(park.contains("U.flp(1, 1,"), "1 x 1: Android 9 and later won't focus a view with no size");
+        String hold = cut(home, "private HeldFocus holdFocus(LinearLayout... rows) {", "private void releaseFocus(");
+        truth(hold.contains("focusPark.setFocusable(true);") && hold.contains("if (focusPark.requestFocus()) return new HeldFocus("),
+                "focus moves to the park before the row is emptied");
+        truth(hold.contains("focusPark.setFocusable(false);\n            return null;"), "a park that can't take focus is put back at once");
+        truth(hold.contains("f.getParent() != row"), "only a card in one of the rows being refilled is held");
+
+        // Release: the same card, else the top shelf, else Home's starting point; never left on the park
+        String rel = cut(home, "private void releaseFocus(HeldFocus h) {", "private void refillKeepingFocus(");
+        truth(rel.contains("!focusPark.isFocused()) return;"), "a fill that put focus somewhere itself is left alone");
+        int same = rel.indexOf("preservedIndex(keys, h.tag, h.at)"), top = rel.indexOf("firstShelfItem()"),
+                start = rel.indexOf("findViewById(defaultFocusId)");
+        truth(same >= 0 && top > same && start > top, "the same card first, then the top shelf, then Home's starting point");
+        truth(rel.contains("if (!takeFocus(t)) continue;"), "a view that can't take focus is skipped");
+        truth(rel.contains("restoreFocusAfterRefresh(t, h.scrollX, t::isFocused)"), "the row's scroll comes back with the card");
+        truth(ordered(rel, "for (View t : tries)", "focusPark.setFocusable(false); // nothing could take it"),
+                "when nothing takes focus the park lets go: never stuck on it");
+
+        // fillRows and Continue watching's refresh hold focus, and always release it
+        String fill = cut(home, "private void fillRows() {", "private void focusDefault() {");
+        truth(fill.contains("HeldFocus held = holdFocus(cwRow, svcRow, cinemaDock ? null : appsRow);"),
+                "a refill of every row holds focus on Continue watching, the services and the classic apps row");
+        truth(ordered(fill, "holdFocus(", "fillContinue();"), "held before the first row is emptied");
+        truth(fill.contains("} finally {\n            releaseFocus(held);\n        }"), "always released");
+        truth(ordered(fill, "defaultFocusId = spotReady()", "releaseFocus(held)"),
+                "released once Home's starting point is known");
+        String apply = cut(home, "private void applyNuvioResult(", "private View continueFocusTarget(");
+        truth(apply.contains("HeldFocus held = onCw ? holdFocus(cwRow) : null;")
+                && ordered(apply, "holdFocus(cwRow)", "fillContinue();"), "Continue watching's refresh holds focus first");
+        truth(apply.contains("if (held != null) target.requestFocus();"), "the card takes focus back at once, not at the next layout");
+        truth(apply.contains("if (nextShelf != null && held != null) nextShelf.requestFocus();"),
+                "a card that's gone hands focus to the next shelf at once");
+        truth(apply.contains("} finally {\n            releaseFocus(held);"), "Continue watching's hold is always released");
+        equal(count(home, "holdFocus(") - 1, count(home, "releaseFocus(held)"), "every hold has its release");
+
+        // A key in the moment focus is held
+        String key = cut(home, "if (f != null && f == focusPark) {", "if (movingPkg != null");
+        truth(key.contains("if (d == null || !takeFocus(d)) focusPark.setFocusable(false);") && key.contains("return true;"),
+                "a key while focus is held goes to Home's starting point, and never leaves Home stuck");
+
+        v161SpotlightChecks(home);
+        v161Beta3Checks(home);
+        v161Beta4Checks(home);
+        v161Beta5Checks(home);
+        v161Beta6Checks(home);
+        v161Beta7Checks(home);
+        v161FinalChecks(home);
+    }
+
+    /** Android's record of app changes as a test stands it in: its count goes up by one per app added, removed or updated. */
+    private static final class FakeChanges implements Apps.ChangeLog {
+        int seq;
+        @Override public Integer since(int n) { return seq > n ? seq : null; }
+    }
+
+    /** The lifecycle method ({@code onResume}, ...) whose body holds {@code needle}; "" if none. */
+    static String lifecycleAround(String src, String needle) {
+        int at = src.indexOf(needle);
+        if (at < 0) return "";
+        int m = src.lastIndexOf("@Override protected void on", at);
+        if (m < 0) return "";
+        int name = src.indexOf("void ", m) + 5;
+        return src.substring(name, src.indexOf('(', name));
+    }
+
+    /** 1.6.1-beta.7: Codex's beta.6 review (F1-F4) and its five surviving faults. */
+    private static void v161Beta7Checks(String home) throws Exception {
+        String apps = readSource("Apps.java"), search = readSource("SearchSheet.java"), all = readSource("AllAppsActivity.java"),
+                u = readSource("U.java"), log = readSource("../../../../../CHANGELOG.md");
+
+        // Surviving faults 4 and 5: the change record through the one adapter, with Android's real meaning of null
+        FakeChanges box = new FakeChanges();
+        box.seq = 7;
+        int seen = Apps.changeCount(box);
+        equal(7, seen, "the count as Android gives it (Codex's surviving fault: one added to it)");
+        truth(!Apps.changedSince(seen, box), "nothing since: no reload (surviving fault: the test turned round)");
+        box.seq++; // exactly one app installed after the count was read
+        truth(Apps.changedSince(seen, box), "exactly one install after the count is read: seen");
+        equal(8, Apps.changeCount(box), "and counted");
+        FakeChanges fresh = new FakeChanges();
+        equal(0, Apps.changeCount(fresh), "nothing since the box started: 0, not unknown");
+        truth(!Apps.changedSince(0, fresh), "and still nothing: no reload");
+        fresh.seq = 1;
+        truth(Apps.changedSince(0, fresh), "the first change since the start: seen");
+        truth(apps.contains("return n -> {\n            android.content.pm.ChangedPackages ch = pm.getChangedPackages(n);\n"
+                + "            return ch == null ? null : ch.getSequenceNumber();\n        };"), "the adapter passes Android's answer on as it is");
+        truth(apps.contains("static int changeCount(Context c) {\n        return changeCount(changeLog(c));\n    }")
+                && apps.contains("static boolean changedSince(Context c, int seen) {\n        return changedSince(seen, changeLog(c));\n    }"),
+                "Home and All apps ask Android only through it, so the checks above are what the TV does");
+
+        // F1: Auto's player is picked again after an app change made while Home was away, also when a quiet load ran
+        // meanwhile (it moves appsSeen on, not playersSeen)
+        FakeChanges tv = new FakeChanges();
+        tv.seq = 5;
+        int playersSeen = Apps.changeCount(tv), appsSeen = Apps.changeCount(tv); // Home in front: the pick and the list
+        tv.seq++;                                  // Home away: Nuvio installed
+        appsSeen = Apps.changeCount(tv);           // a quiet load queued before Home went runs while it's away
+        truth(!Apps.changedSince(appsSeen, tv), "back on Home: the list is already new, no second read");
+        truth(Apps.changedSince(playersSeen, tv), "but the player pick is made again (Codex's F1 probe)");
+        playersSeen = Apps.changeCount(tv);
+        tv.seq += 2;                               // Nuvio replaced by Nuvio Arc: removed, then added
+        truth(Apps.changedSince(playersSeen, tv) && Apps.changedSince(appsSeen, tv), "a replacement: both again");
+        String start = cut(home, "@Override protected void onStart() {", "@Override protected void onResume() {");
+        truth(ordered(start, "registerReceivers();", "if (Apps.changedSince(this, playersSeen)) {", "forgetPlayer();", "showPlayerName();",
+                "if (Apps.changedSince(this, appsSeen)) {", "loadNuvio();", "U.MAIN.postDelayed(staggerNuvio, 240);"),
+                "forgotten before Continue watching is read again, on a first start and on a return");
+        String forget = cut(home, "private void forgetPlayer() {", "private void fillServices() {");
+        truth(ordered(forget, "playersSeen = Apps.changeCount(this);", "U.clearNuvioCache();"), "the count first: a change after it is seen next time");
+        equal(2, count(home, "playersSeen = "), "set where it's declared and where the pick is forgotten, nowhere else");
+        truth(!cut(home, "private void loadApps(boolean onlyIfChanged) {", "static boolean appsRedraw(").contains("playersSeen"),
+                "reading the apps doesn't count as forgetting the pick");
+        truth(u.contains("static void clearNuvioCache() { resolvedNuvio = null; resolvedPlayer = null; }"), "both picks: the Nuvio app and the player");
+        truth(u.contains("String pref = prefs(c).getString(P_PLAYER_PKG, \"\");\n        if (!TextUtils.isEmpty(pref) && isValidPackageName(pref)) return pref;"),
+                "a chosen player stays chosen");
+        String rx = cut(home, "private final BroadcastReceiver pkgRx = new BroadcastReceiver() {", "// ================================================================== lifecycle");
+        truth(ordered(rx, "forgetPlayer();", "U.MAIN.postDelayed(quietAppsLoad, APPS_SETTLE_MS);"), "an app change while Home is in front: the same");
+        String load = cut(home, "private void loadApps(boolean onlyIfChanged) {", "static boolean appsRedraw(");
+        truth(ordered(load, "if (gen != appsGen) return;", "followPlayer();", "if (!appsRedraw(appsForce, sig, appsSig)) return;",
+                "apps = list;", "fillRows();", "if (searchSheet != null) searchSheet.appsChanged();"),
+                "after a read: the player first, also when Home's list stays the same (final review); a search on screen follows a new list (F3)");
+        truth(ordered(cut(home, "private void followPlayer() {", "static final int CW_SHOW"), "showPlayerName();",
+                "if (started && cwFrom != null && !cwFrom.equals(U.nuvioPkg(this))) {", "nuvioSig = null;", "loadNuvio();"),
+                "Continue watching read again from the Nuvio app picked now");
+        String noted = cut(home, "private void loadNuvio() {", "final String forProfile");
+        truth(ordered(noted, "final String from = U.nuvioPkg(this);", "cwFrom = from;"), "noted where Continue watching is read from");
+        truth(cut(home, "private void fillServices() {", "svcRow.removeAllViews();").contains("showPlayerName();")
+                && home.contains("svcSub = header(block, \"Streaming services\");\n        showPlayerName();"), "the services heading names the player picked now");
+        truth(home.contains("if (svcSub != null) svcSub.setText(\"on \" + U.playerLabel(this, U.playerPkg(this)));"), "from the same pick as Open");
+
+        // F2: a held Up/Down while a row keeps asking for layout. A frame model with the real helper and wait limit:
+        // layout pending every frame, the press at frame 0, a repeat every second frame.
+        int code = KeyEvent.KEYCODE_DPAD_DOWN;
+        long down = 1_000;
+        truth(Glide.sameHeldPress(1, code, down, code, down), "a repeat of the waiting press: it waits with it");
+        truth(!Glide.sameHeldPress(0, code, down, code, down), "a first press is never a repeat");
+        truth(!Glide.sameHeldPress(1, KeyEvent.KEYCODE_DPAD_UP, down, code, down), "another key: its own move");
+        truth(!Glide.sameHeldPress(1, code, down + 300, code, down), "a new press of the same key: its own move");
+        for (boolean coalesce : new boolean[] {true, false}) {
+            int waited = -1, moves = 0, firstMove = -1;
+            for (int frame = 0; frame < 20; frame++) {
+                if (frame % 2 == 0) { // a key event this frame
+                    int rep = frame / 2;
+                    boolean held = waited >= 0 && coalesce && Glide.sameHeldPress(rep, code, down, code, down);
+                    if (!held) waited = 1; // a new input drops the wait; the move finds the layout pending and waits a frame
+                }
+                if (waited >= 0) { // just before the frame
+                    if (waited < Glide.LAYOUT_WAITS) waited++;
+                    else { waited = -1; moves++; if (firstMove < 0) firstMove = frame; }
+                }
+            }
+            if (coalesce) {
+                truth(firstMove >= 0 && firstMove <= Glide.LAYOUT_WAITS, "held: the first move comes within the wait limit (frame " + firstMove + ")");
+                truth(moves >= 4, "and the hold keeps moving, row after row (" + moves + " moves in 20 frames)");
+            } else {
+                equal(0, moves, "the model shows beta.6's stall: each repeat started the wait over");
+            }
+        }
+        String dk = cut(home, "@Override public boolean dispatchKeyEvent(KeyEvent e) {", "private static boolean isDpad(int k) {");
+        truth(ordered(dk, "introKeys.take(", "if (columnWait != null && e.getAction() == KeyEvent.ACTION_DOWN",
+                "&& Glide.sameHeldPress(e.getRepeatCount(), e.getKeyCode(), e.getDownTime(), columnWaitCode, columnWaitDownTime)) return true;",
+                "{ firstKeyDone = true; inputVersion++; dropColumnWait(); }"),
+                "a repeat of the waiting press is kept from ending the wait; the welcome's keys still come first");
+        truth(ordered(dk, "columnWaitCode = code;", "columnWaitDownTime = e.getDownTime();", "if (moveByColumn(f, code == KeyEvent.KEYCODE_DPAD_DOWN, 0)) return true;"),
+                "the press is noted before its move can start a wait");
+
+        // Surviving fault 1: no two-argument entry point left to reverse the direction in
+        truth(!home.contains("moveByColumn(View f, boolean down)"), "one entry point: the key's own direction goes straight in");
+        equal(3, count(home, "moveByColumn("), "defined once, called by the key and by the wait");
+        // Surviving fault 2: the centre comes from the card you're on, measured
+        int[] lefts = {0, 200, 400, 600}, rights = {200, 400, 600, 800};
+        equal(510, Glide.centreOf(400, 200, 1.1f), "the third card, zoomed by focus: its middle");
+        equal(2, Glide.column(lefts, rights, Glide.centreOf(400, 200, 1.1f)), "so the move lands under the third card");
+        equal(0, Glide.column(lefts, rights, Glide.centreOf(0, 200, 1.1f)), "and from the first, under the first");
+        truth(home.contains("int centre = Glide.centreOf(locB[0], f.getWidth(), f.getScaleX());\n        int pick = Glide.column(lefts, rights, centre);"),
+                "from where the focused card is (surviving fault: centre forced to 0)");
+        // Surviving fault 3: a dropped wait leaves no listener behind
+        String drop = cut(home, "private void dropColumnWait() {", "private static int[] widthsOf(");
+        truth(ordered(drop, "columnWaitTree.removeOnPreDrawListener(columnWait);", "columnWait = null;", "columnWaitTree = null;"),
+                "unhooked before it's forgotten (surviving fault: removal left out)");
+        equal(1, count(home, "addOnPreDrawListener(columnWait)"), "hooked in one place");
+        equal(1, count(home, "removeOnPreDrawListener(columnWait)"), "unhooked in one place, which every end goes through");
+
+        // F3: a search on screen and a retained All apps follow a new list
+        truth(ordered(search, "void appsChanged() {", "if (!open || shownQuery == null) return;", "Object pkg = inApps ? cur.getTag() : null;",
+                "emptyRow(appsRow);", "boolean any = fillAppMatches(shownQuery);", "if (pkg != null && pkg.equals(appsRow.getChildAt(i).getTag())) to = appsRow.getChildAt(i);",
+                "to.requestFocus();"), "only the app matches, for the query on screen; focus stays on the same app");
+        truth(ordered(cut(search, "private void performSearch() {", "private boolean fillAppMatches("), "shownQuery = null;", "if (q.length() < 2) {",
+                "shownQuery = q;", "boolean anyApps = fillAppMatches(q);", "renderTmdbResults(q, res, appsRow.getChildCount() > 0, token);"),
+                "the query is noted once it's searched; TMDB's answer sees the app matches as they are by then");
+        truth(search.contains("chip.setTag(a.pkg);"), "each app chip knows its app");
+        truth(ordered(all, "@Override protected void onResume() {", "if (!Apps.changedSince(this, appsSeen)) return;",
+                "if (movingPkg != null) readAfterMove = true;", "else load(focusKey());"),
+                "All apps back from the store: read again if an app changed; while one is being moved, once the move ends");
+        // beta.8: Android TV's Settings and App info are see-through side panels; All apps only pauses behind them
+        String hook = lifecycleAround(all, "Apps.changedSince(this, appsSeen)");
+        List<String> sidePanel = Arrays.asList("onPause", "onResume");
+        List<String> fullScreen = Arrays.asList("onPause", "onStop", "onRestart", "onStart", "onResume");
+        truth(sidePanel.contains(hook), "back from App info's side panel (only paused): the check runs (in " + hook + ")");
+        truth(fullScreen.contains(hook), "back from the Play Store (stopped): the check runs (in " + hook + ")");
+        equal(1, count(all, "Apps.changedSince("), "one return check");
+        truth(!all.contains("void onRestart()") && !all.contains("void onStart()"), "no second return path that a side panel would skip");
+        truth(ordered(cut(all, "private void load(final String refocusKey) {", "@Override public void onBackPressed()"),
+                "final int gen = ++loadGen;", "appsSeen = Apps.changeCount(this);", "U.IO.execute(", "if (gen != loadGen || isDestroyed()) return;",
+                "build(apps, now != null ? now : refocusKey);"),
+                "counted before reading; only the newest read is shown");
+        equal(1, count(all, "Apps.load("), "every read goes through it");
+        truth(all.contains("wrap.setTag(a.pkg);"), "focus stays on the app it was on");
+
+        // F4: on a box whose change record never says so, pinning an app Home hasn't read makes it read again
+        Set<String> known = new HashSet<>(Arrays.asList("a.one", "b.two"));
+        truth(Apps.namesUnknown("a.one,nuvio.tv", known, p -> true), "pinned from All apps, not in Home's list: read again");
+        truth(!Apps.namesUnknown("a.one,b.two", known, p -> true), "all known: nothing");
+        truth(!Apps.namesUnknown("a.one,gone.app", known, p -> false), "gone since it was pinned (or hidden): no reload each time");
+        truth(!Apps.namesUnknown(null, known, p -> true) && !Apps.namesUnknown("", known, p -> true) && !Apps.namesUnknown(" , ", known, p -> true),
+                "no order, or nothing in it: nothing");
+        Apps.ChangeLog mute = n -> null; // never says
+        equal(0, Apps.changeCount(mute), "such a box looks like nothing ever changed");
+        truth(!Apps.changedSince(0, mute), "so a return doesn't read again; only the pin above does");
+        String dock = cut(home, "} else if (U.P_DOCK_ORDER.equals(key)) {", "} else if (Wallpapers.P_MODE.equals(key)");
+        truth(ordered(dock, "fillApps", "if (Apps.namesUnknown(prefs.getString(U.P_DOCK_ORDER, null), appPkgs(), this::installed)) {",
+                "forgetPlayer();", "U.MAIN.removeCallbacks(quietAppsLoad);", "U.MAIN.postDelayed(quietAppsLoad, APPS_SETTLE_MS);"),
+                "one quiet read, which redraws only on a change");
+        truth(home.contains("return !Apps.HIDDEN.contains(pkg) && !prefs.getBoolean(\"hide_\" + pkg, false) && U.isInstalled(getPackageManager(), pkg);"),
+                "an app Home would list: installed and not hidden");
+
+        // Changelog (Codex's wording)
+        truth(log.contains("After a refresh, Up and Down wait briefly for the cards to settle.")
+                && !log.contains("then lands on the card above or below, not on the first one"), "no promise of a column");
+        truth(log.contains("an app installed while Home was away can now be pinned without restarting Vesper.")
+                && !log.contains("Nuvio from the Play Store"), "plain, without a store named");
+        truth(log.contains("All apps and a search that's open follow along too, also when you uninstall an app from its App info."),
+                "beta.8: App info's side panel named once, plainly");
+        truth(log.contains("With **Player app** on Auto, Vesper picks its player again when you're back. If a different Nuvio app takes priority, Open and Continue watching follow it.")
+                && !log.contains("can take over Open and Continue watching at once") && !log.contains("a Nuvio app installed this way is the one titles open in"),
+                "Auto picks again on return; another Nuvio app is followed only when Auto ranks it first (Arc stayed on the Shield), and not 'at once' (final review)");
+        truth(log.contains("Volume and mute still work while it plays."), "the welcome line says volume still works");
+    }
+
+    /** 1.6.1 release: Codex's final review (F1-F3) and its surviving fault. */
+    private static void v161FinalChecks(String home) throws Exception {
+        String search = readSource("SearchSheet.java"), all = readSource("AllAppsActivity.java"), nuvio = readSource("Nuvio.java");
+
+        // F1: two Continue watching reads finish in reverse order (Codex's probe, same profile and restore).
+        String arc = "com.nuvio.tv.test", std = "com.nuvio.tv";
+        String newest, row = null;
+        String readA = arc; newest = readA;   // Home reads from Arc; the read is slow
+        String picked = std;                  // Arc removed: Auto picks Nuvio now
+        String readB = picked; newest = readB; // and Home reads from Nuvio
+        int b = HomeActivity.cwResult(readB, newest, picked), a = HomeActivity.cwResult(readA, newest, picked);
+        if (b == HomeActivity.CW_SHOW) row = readB;  // Nuvio's read comes in first
+        if (a == HomeActivity.CW_SHOW) row = readA;  // then Arc's
+        equal(std, row, "Arc's late read doesn't put its row back over Nuvio's");
+        equal(HomeActivity.CW_DROP, a, "it's dropped, as a newer read is from another app");
+        equal(std, newest, "and Home still knows the row is Nuvio's, as it is");
+        equal(HomeActivity.CW_DROP, HomeActivity.cwResult(arc, std, std), "in the usual order too: Arc's read dropped");
+        equal(HomeActivity.CW_SHOW, HomeActivity.cwResult(std, std, std), "and Nuvio's shown");
+        equal(HomeActivity.CW_READ_AGAIN, HomeActivity.cwResult(arc, arc, std), "the pick moved on with no newer read: read again, from Nuvio");
+        equal(HomeActivity.CW_SHOW, HomeActivity.cwResult(arc, arc, arc), "nothing changed: shown");
+        String nl = cut(home, "private void loadNuvio() {", "private void applyNuvioResult(");
+        truth(ordered(nl, "final String from = U.nuvioPkg(this);", "cwFrom = from;", "Nuvio.load(getApplicationContext(), from, fill);",
+                "if (isDestroyed() || !TextUtils.equals(forProfile, shownProfileId) || forRestore != shownRestoreGen) return;",
+                "int next = cwResult(from, cwFrom, U.nuvioPkg(this));", "if (next == CW_SHOW) applyNuvioResult(r, pick, sig);",
+                "else if (next == CW_READ_AGAIN) followPlayer();"),
+                "one app per read: noted, read from, and checked when it comes in, after the profile and restore checks");
+        equal(1, count(home, "applyNuvioResult(r, pick, sig)"), "a read is shown only through that check");
+        truth(nuvio.contains("static Result load(Context c, boolean fillFromOthers) {\n        return load(c, U.nuvioPkg(c), fillFromOthers);\n    }"),
+                "Settings' reader picks the app itself");
+        equal(1, count(nuvio, "U.nuvioPkg("), "Home's reader uses the app Home noted, not a second lookup");
+        truth(nuvio.contains("static Result load(Context c, final String active, boolean fillFromOthers) {"), "which can't be changed on the way");
+
+        // F2: TMDB's answer comes in after you went to an app chip
+        truth(SearchSheet.resultsTakeFocus(true, true, false, false), "nothing else has the focus: the first film takes it");
+        truth(!SearchSheet.resultsTakeFocus(true, true, false, true), "on an app chip: it stays there (Codex's F2)");
+        truth(!SearchSheet.resultsTakeFocus(true, true, true, false), "typing: it stays in the field");
+        truth(!SearchSheet.resultsTakeFocus(true, false, false, false), "an older search's answer: never");
+        truth(!SearchSheet.resultsTakeFocus(false, true, false, false), "a closed search: never");
+        String rt = cut(search, "private void renderTmdbResults(", "static boolean resultsTakeFocus(");
+        equal(2, count(rt, "resultsTakeFocus(open, token == searchToken, input.hasFocus(), appsRow.hasFocus())"),
+                "checked before the post and again when it runs");
+        truth(ordered(rt, "ff.post(() -> {", "resultsTakeFocus(", "ff.requestFocus();"), "the second check is the one the post runs");
+        truth(!rt.contains("ff.post(ff::requestFocus)"), "no unchecked focus request left");
+
+        // F3 and the surviving fault: which tile keeps the focus after a read
+        equal(1, AllAppsActivity.focusAt(Arrays.asList("a", "b", "c"), "b"), "the app in the middle keeps it (surviving fault: the test turned round)");
+        equal(2, AllAppsActivity.focusAt(Arrays.asList("c", "a", "b"), "b"), "read again in another order: still that app");
+        equal(1, AllAppsActivity.focusAt(Arrays.asList("x", "b", "y", "z"), "b"), "with apps after it");
+        equal(0, AllAppsActivity.focusAt(Arrays.asList("a", "c"), "b"), "removed: the first tile");
+        equal(0, AllAppsActivity.focusAt(Arrays.asList("a", "c"), null), "nothing to keep: the first tile");
+        equal(-1, AllAppsActivity.focusAt(new ArrayList<>(), "b"), "no tiles: nothing to focus");
+        String bd = cut(all, "private void build(List<Apps.App> apps, String refocusKey) {", "static int focusAt(");
+        truth(ordered(bd, "final boolean onDock = refocusKey != null && refocusKey.startsWith(DOCK_TAG);",
+                "final String refocusPkg = onDock ? refocusKey.substring(DOCK_TAG.length()) : refocusKey;",
+                "dockFocused = rebuildDockStrip(onDock ? refocusPkg : null);", "tiles.add(t);", "tilePkgs.add(appItem.pkg);",
+                "int at = dockFocused ? -1 : focusAt(tilePkgs, onDock ? null : refocusPkg);", "final View target = tiles.get(at);",
+                "target.post(target::requestFocus);"), "a dock chip keeps the focus on the dock; a tile by the helper, in the order laid out");
+        equal(1, count(bd, "tiles.add("), "every tile counted once");
+        truth(all.contains("chip.setTag(DOCK_TAG + a.pkg);") && all.contains("wrap.setTag(a.pkg);"), "chips and tiles know their app, told apart");
+        truth(cut(all, "private boolean rebuildDockStrip(", "/** Concentric").contains("return toFocus != null;"), "the dock says whether it took the focus");
+        // ... and a change while an app is being moved waits for the move to end
+        truth(ordered(cut(all, "private void load(final String refocusKey) {", "@Override public void onBackPressed()"),
+                "if (gen != loadGen || isDestroyed()) return;", "if (movingPkg != null) { readAfterMove = true; return; }", "String now = focusKey();",
+                "build(apps, now != null ? now : refocusKey);"), "a read that comes in during a move isn't built under it; the focus as it is now wins");
+        equal(2, count(all, "readAfterMove = true"), "held back on return and when a read comes in");
+        truth(ordered(cut(all, "private void moveEnded(String pkg) {", "private void load("), "if (!readAfterMove) return;",
+                "readAfterMove = false;", "load(DOCK_TAG + pkg);"), "read once the move ends, the focus on the chip just moved");
+        truth(ordered(cut(all, "@Override public void onBackPressed() {", "private void build("), "String was = movingPkg;", "movingPkg = null;",
+                "rebuildDockStrip(was);", "moveEnded(was);"), "Back ends a move");
+        truth(ordered(all, "chip.setOnClickListener(v -> {", "movingPkg = isMoving ? null : a.pkg;", "rebuildDockStrip(a.pkg);",
+                "if (isMoving) moveEnded(a.pkg);"), "OK ends a move");
+        equal(3, count(all, "moveEnded("), "defined once, called by both ends");
+    }
+
+    /** 1.6.1-beta.6: an app added or removed while Home was away (Nuvio left out of a Chromecast's dock, 12 Dec). */
+    private static void v161Beta6Checks(String home) throws Exception {
+        equal(42, Apps.changeCount(n -> 42), "Android's count of app changes");
+        equal(0, Apps.changeCount(n -> null), "nothing since the box started: 0 (Android says null; beta.7 reads it the same in tests and on the TV)");
+        equal(-1, Apps.changeCount(n -> -3), "nonsense: unknown");
+        equal(-1, Apps.changeCount(n -> { throw new SecurityException("no"); }), "can't be read: unknown");
+        truth(Apps.changedSince(-1, n -> null), "unknown: look again");
+        truth(!Apps.changedSince(42, n -> null), "nothing since: no load");
+        truth(Apps.changedSince(42, n -> n == 42 ? 43 : null), "a change since: one quiet load");
+        truth(Apps.changedSince(42, n -> { throw new SecurityException("no"); }), "can't be told: look again");
+        String start = cut(home, "@Override protected void onStart() {", "@Override protected void onResume() {");
+        truth(ordered(start, "registerReceivers();", "if (Apps.changedSince(this, appsSeen)) {", "U.MAIN.removeCallbacks(quietAppsLoad);",
+                "U.MAIN.postDelayed(quietAppsLoad, APPS_SETTLE_MS);"), "back on Home after a change made while it was away: one quiet load");
+        String load = cut(home, "private void loadApps(boolean onlyIfChanged) {", "static boolean appsRedraw(");
+        truth(ordered(load, "\n        appsSeen = Apps.changeCount(this);", "U.IO.execute(() -> {", "Apps.load(getApplicationContext())"),
+                "the count is noted before the apps are read: a change during the read is seen again");
+        truth(home.contains("private final Runnable quietAppsLoad = () -> { if (!isDestroyed()) loadApps(true); };"), "and that load redraws only on a change");
+        // Why it showed: the dock holds only apps in Home's list, so a pick Home's old list didn't have stayed out of it
+        equal("[a]", Apps.dockPkgs("a,b", null, Arrays.asList("a"), null).toString(), "an old list: the new app is left out");
+        equal("[a, b]", Apps.dockPkgs("a,b", null, Arrays.asList("a", "b"), null).toString(), "the list read again: it's there");
+    }
+
+    /** 1.6.1-beta.5: Codex's beta.4 recheck (the column jump, F5's order, four test gaps) and the RC5-RC6 review P3s. */
+    private static void v161Beta5Checks(String home) throws Exception {
+        String settings = readSource("SettingsActivity.java"), gm = readSource("GlassMenu.java"), intro = readSource("IntroSky.java");
+
+        // P3: Up/Down from a just-refilled row waits for the layout on both sides (Codex's beta.4 recheck). Its grid:
+        // the side switch, A, B, C; B removed while focused, C takes its place (the third column) as a new card.
+        truth(Glide.awaitLayout(false, 0, new int[] {200, 200, 200, 200}), "the card you're on still 0 wide: wait (the beta.4 gap)");
+        truth(Glide.awaitLayout(true, 200, new int[] {200, 200, 200, 200}), "a row still to be laid out: wait");
+        truth(Glide.awaitLayout(false, 200, new int[] {200, 0, 200, 200}), "a card it could land on 0 wide: wait (beta.3)");
+        truth(!Glide.awaitLayout(false, 200, new int[] {200, 200, 200, 200}), "both laid out: go at once");
+        int[] svcL = {0, 200, 400, 600}, svcR = {200, 400, 600, 800};
+        equal(0, Glide.column(svcL, svcR, 0), "without the wait: C, still at the row's start, counts as the first column (service A)");
+        equal(2, Glide.column(svcL, svcR, 500), "after the layout: C's own column (service C)");
+        equal(3, Glide.LAYOUT_WAITS, "a few frames at most, then it goes with what's there");
+        String mv = cut(home, "private boolean moveByColumn(final View f, final boolean down, int waited) {", "private static int[] widthsOf(");
+        truth(ordered(mv, "int current = rows.indexOf((LinearLayout) f.getParent());", "LinearLayout from = rows.get(current);", "if (waited < Glide.LAYOUT_WAITS",
+                "&& Glide.awaitLayout(from.isLayoutRequested() || row.isLayoutRequested(), f.getWidth(), widthsOf(cards))) {",
+                "waitForColumn(f, down, waited + 1);", "return true;", "f.getLocationInWindow(locB);"),
+                "both rows and both sides are checked before the column is chosen");
+        truth(!mv.contains("row.post("), "no posted retry: it could run before the layout");
+        truth(home.contains("    private static int[] widthsOf(List<View> cards) {\n        int[] w = new int[cards.size()];\n"
+                + "        for (int i = 0; i < w.length; i++) w[i] = cards.get(i).getWidth();\n        return w;\n    }"),
+                "widths as they are: an unmeasured card is 0 (Codex's surviving fault: width 1)");
+        String wait = cut(home, "private void waitForColumn(final View f, final boolean down, final int waited) {", "private static int[] widthsOf(");
+        truth(ordered(wait, "dropColumnWait();", "final int at = inputVersion;", "tree.addOnPreDrawListener(columnWait);", "f.invalidate();"),
+                "one wait at a time, tied to the key that started it, with a frame to wait for");
+        truth(ordered(wait, "@Override public boolean onPreDraw() {", "dropColumnWait();",
+                "if (inputVersion == at && started && f.isAttachedToWindow() && f.isFocused()) moveByColumn(f, down, waited);", "return true;"),
+                "just before the frame: once, only for the same key, card and Home in front; the frame is drawn either way");
+        String dk = cut(home, "@Override public boolean dispatchKeyEvent(KeyEvent e) {", "private static boolean isDpad(int k) {");
+        truth(dk.contains("if (e.getAction() == KeyEvent.ACTION_DOWN) { firstKeyDone = true; inputVersion++; dropColumnWait(); }"),
+                "every key is a new input that ends a waiting move (Codex's surviving fault: no increment)");
+        truth(cut(home, "@Override protected void onStop() {", "@Override public void onTrimMemory(").contains("dropColumnWait();"), "Home stopping ends it too");
+        truth(dk.contains("if (moveByColumn(f, code == KeyEvent.KEYCODE_DPAD_DOWN, 0)) return true;"), "Down goes down, Up goes up (Codex's surviving fault: reversed)");
+        int[] tops = {100, 400, 700}; // Continue watching, Watchlist, services
+        equal(2, Glide.nextRow(tops, 1, true), "from the middle row, Down: the row below");
+        equal(0, Glide.nextRow(tops, 1, false), "from the middle row, Up: the row above");
+        equal(-1, Glide.nextRow(tops, 2, true), "below the last shelf: none (the usual route takes over)");
+
+        // The spotlight's real countdown on a made-up clock, with a same-title refresh every 7 s (Codex's surviving fault)
+        for (long speed : new long[] {8_000, 12_000}) {
+            HomeActivity.Countdown c = new HomeActivity.Countdown();
+            long start = 1_000, fireAt = start + c.arm(start, speed), changes = 0;
+            for (long t = start + 500; t <= start + 30_000; t += 500) {
+                if (t >= fireAt) { c.stop(); changes++; fireAt = t + c.arm(t, speed); } // trendTick: over, the next title, a fresh one
+                if ((t - start) % 7_000 == 0) fireAt = t + c.arm(t, c.left(t, speed));  // the same title refreshed: it goes on
+            }
+            equal(30_000 / speed, changes, "the real countdown, refreshed every 7 s: a change every " + speed / 1000 + " s");
+        }
+        HomeActivity.Countdown cd = new HomeActivity.Countdown();
+        equal(8_000L, cd.left(5_000, 8_000), "none running: a full one");
+        equal(8_000L, cd.arm(10_000, 8_000), "armed: the wait to post");
+        equal(3_000L, cd.left(15_000, 8_000), "running: what's left");
+        cd.stop();
+        equal(8_000L, cd.left(15_000, 8_000), "stopped: a full one again");
+        truth(cut(home, "private void armTrend(long delayMs) {", "private void disarmTrend() {")
+                .contains("U.MAIN.postDelayed(trendTick, trendClock.arm(SystemClock.uptimeMillis(), delayMs));"), "timer and countdown armed together, on uptime");
+
+        // F5's order: listening before the dot is first read (Codex's beta.4 recheck)
+        String resume = cut(settings, "@Override protected void onResume() {", "@Override protected void onPause() {");
+        truth(ordered(resume, "prefs.registerOnSharedPreferenceChangeListener(updaterKeys);", "refreshAll();", "checkForUpdates(false);"),
+                "an answer that lands while the dot is read still redraws it");
+        equal(1, count(resume, "refreshAll();"), "one read, after the listener");
+
+        // RC5-RC6 review P3-1: the update notice's quiet wait starts when the welcome lifts
+        String gone = cut(home, "private void introGone() {", "private final Runnable updateOffer");
+        truth(ordered(gone, "restUnderIntro(false);", "noteInput(); // it was just in front", "offerUpdateSoon(1300);"), "noted when it lifts");
+        equal(2_800L, Updater.Meta.offerWait(1_300, HomeActivity.OFFER_QUIET_MS), "so the notice comes about 4 s after the welcome, not after 1.3 s");
+
+        // P3-3: an offered menu's seen-check rests while Home is off the screen, and goes on when it's back
+        equal(GlassMenu.AWAY, GlassMenu.seenAt(false, 1_000, 5_000, 1f), "off the screen: not seen, even fully faded in");
+        equal(GlassMenu.AWAY, GlassMenu.seenAt(false, 1_000, 1_100, 0.4f), "Home went away mid-fade: not seen");
+        equal(GlassMenu.armAt(1_000, 2_500, 1f), GlassMenu.seenAt(true, 1_000, 2_500, 1f), "on the screen: as before");
+        equal(Long.MAX_VALUE, GlassMenu.seenAt(true, 1_000, 1_100, 0.4f), "on the screen, still fading in: the next frame");
+        truth(GlassMenu.AWAY < 0, "away is neither 'next frame' nor a time");
+        String offer = cut(gm, "void offer(String title,", "static final long ARM_MS");
+        truth(ordered(offer, "if (at == AWAY) {", "ov.whenShown = this;", "return;", "if (at == Long.MAX_VALUE) {", "ov.postOnAnimation(this); // next frame",
+                "armedAt = at;", "if (onSeen != null) onSeen.run();"), "away: parked, not asked again each frame, not marked seen");
+        String ovc = cut(gm, "static final class Overlay extends FrameLayout {", "private FrameLayout newOverlay() {");
+        truth(ordered(ovc, "super.onVisibilityAggregated(isVisible);", "if (!isVisible || whenShown == null) return;", "whenShown = null;", "postOnAnimation(check);"),
+                "back on the screen: the check goes on, so OK works and Later keeps the focus");
+        truth(gm.contains("final FrameLayout ov = new Overlay(act);") && count(gm, "whenShown = this") == 1, "every menu's layer; only an offer parks a check");
+
+        // P3-5: a key that reaches Home before the welcome's window has the focus is the welcome's
+        IntroSky.KeyGate g = new IntroSky.KeyGate();
+        int dn = KeyEvent.ACTION_DOWN, up = KeyEvent.ACTION_UP;
+        truth(!g.take(dn, KeyEvent.KEYCODE_VOLUME_UP, 3, 10) && !g.take(dn, KeyEvent.KEYCODE_VOLUME_MUTE, 3, 11) && !g.holding(),
+                "volume and mute aren't the welcome's, and aren't noted");
+        truth(g.take(dn, KeyEvent.KEYCODE_DPAD_DOWN, 3, 20) && g.holding(), "a Down before the welcome has the focus: the welcome's, noted");
+        truth(g.take(dn, KeyEvent.KEYCODE_DPAD_DOWN, 3, 20) && g.swallow(dn, KeyEvent.KEYCODE_DPAD_DOWN, 3, 20), "its repeats: the welcome's, and dropped after it");
+        truth(g.swallow(up, KeyEvent.KEYCODE_DPAD_DOWN, 3, 20) && !g.holding(), "its release: dropped, and that press is over");
+        truth(!g.swallow(dn, KeyEvent.KEYCODE_DPAD_DOWN, 3, 40), "a fresh press after it: Home's");
+        g.clear();
+        truth(g.take(up, KeyEvent.KEYCODE_DPAD_CENTER, 3, 50) && !g.holding(), "a release from before the welcome: the welcome's, nothing noted");
+        truth(ordered(dk, "if (introKeys.swallow(", "if (introUp() && introKeys.take(e.getAction(), e.getKeyCode(), e.getDeviceId(), e.getDownTime())) {",
+                "if (e.getAction() == KeyEvent.ACTION_DOWN) intro.skip();", "return true;", "inputVersion++;", "if (ambient) {", "navigated = true;"),
+                "Home hands it to the welcome before anything of its own hears it: no move, no navigation, no new input");
+
+        // P3-4: unknown start counts stay the same start, on purpose (written down)
+        equal(5_000L, IntroSky.lastShown(IntroSky.shownNote(-1, 5_000), -1, 9_000), "unknown both times: the same start (a missed welcome beats two)");
+        truth(intro.contains("Unknown on both sides counts as the same start, on purpose"), "the trade-off is written where it's decided");
+    }
+
+    /** 1.6.1-beta.4: Codex's beta.3 review (F1-F5) and its nine surviving faults. */
+    private static void v161Beta4Checks(String home) throws Exception {
+        String settings = readSource("SettingsActivity.java");
+
+        // F3: a refresh that leaves the same title up keeps the countdown (fake clock)
+        equal(8_000L, HomeActivity.trendLeft(0, 5_000, 8_000), "no countdown running: a full one");
+        equal(1_000L, HomeActivity.trendLeft(8_000, 7_000, 8_000), "a refresh at 7 s keeps the 8 s change at 8 s");
+        equal(0L, HomeActivity.trendLeft(8_000, 9_000, 8_000), "overdue: at once");
+        equal(8_000L, HomeActivity.trendLeft(40_000, 7_000, 8_000), "never longer than a full one (a faster speed)");
+        for (long speed : new long[] {8_000, 12_000}) {
+            long due = speed, changes = 0;
+            for (long t = 0; t <= 30_000; t += 500) {
+                if (t >= due) { changes++; due = t + speed; }               // the title moves on: a fresh countdown
+                if (t > 0 && t % 7_000 == 0) due = t + HomeActivity.trendLeft(due, t, speed); // a refresh every 7 s
+            }
+            equal(30_000 / speed, changes, "refreshes every 7 s: still a change every " + speed / 1000 + " s");
+        }
+        String sync = cut(home, "private void syncTrendHero() {", "/** Continue watching without clutter");
+        truth(sync.contains("showTrend(trendIdx, !now.equals(requested)); // the same title stays up: its countdown goes on"),
+                "a same-title refresh keeps the countdown; a new title gets a fresh one");
+        String show = cut(home, "private void showTrend(int i, boolean restart) {", "/** Prefetches TMDB wordmark");
+        truth(show.contains("armTrend(restart ? trendMs() : trendClock.left(SystemClock.uptimeMillis(), trendMs()));")
+                && show.contains("} else {\n            disarmTrend();"), "armed only while More info has focus");
+        truth(home.contains("private void showTrend(int i) { showTrend(i, true); }"), "every other caller starts a fresh countdown");
+        truth(home.contains("if (has) { updateDockCaption(null); showTrend(trendIdx); } // focus gained: a fresh countdown"),
+                "focus arriving on More info arms it (Codex's surviving fault)");
+        truth(home.contains("if (spotBtn != null && spotBtn.hasFocus()) armTrend(trendMs()); // a new speed starts a new countdown"), "a new speed: fresh");
+        String tick = cut(home, "private final Runnable trendTick = new Runnable() {", "private boolean spotReady()");
+        truth(ordered(tick, "trendClock.stop();", "showTrend(trendIdx + 1);"), "a fired countdown is over; moving on starts the next");
+        equal(2, count(home, "U.MAIN.removeCallbacks(trendTick)"), "the timer is only stopped through disarm/arm");
+        equal(1, count(home, "U.MAIN.postDelayed(trendTick"), "and only started through arm: one deadline to keep");
+
+        // F1: Home's own start-up work leaves focus alone once you've navigated
+        String dk = cut(home, "@Override public boolean dispatchKeyEvent(KeyEvent e) {", "private static boolean isDpad(int k) {");
+        truth(ordered(dk, "if (ambient) {", "if (sheetOpen()) return super.dispatchKeyEvent(e);", "if (isDpad(code)) navigated = true;"),
+                "navigation = a D-pad key on Home: not a wake from Ambient, not inside a sheet");
+        truth(!dk.substring(0, dk.indexOf("if (ambient) {")).contains("navigated"), "not the welcome's swallowed keys either");
+        truth(home.contains("if (!had && (!firstKeyDone || f == null || (!navigated && f.getId() == oldDefault))) focusDefault();"),
+                "Spotlight arriving doesn't pull you off a card you moved to");
+        String fd = cut(home, "private void focusDefault() {", "// --- continue watching");
+        truth(ordered(fd, "final int at = inputVersion;", "v.post(() -> {",
+                "if (inputVersion != at || !v.isAttachedToWindow() || v.getId() != defaultFocusId) return;", "if (!takeFocus(v)) return;", "smoothScrollTo(0, 0)"),
+                "a queued move to the start gives way to a newer key, before focusing or scrolling");
+        truth(!fd.contains("spotRow.setVisibility"), "More info isn't shown ahead of the move");
+
+        // F2: More info shows only when it's what takes focus
+        String rel = cut(home, "private void releaseFocus(HeldFocus h) {", "private boolean takeFocus(View t) {");
+        truth(!rel.contains("spotRow.setVisibility") && rel.contains("if (!takeFocus(t)) continue;"), "looking for a fallback doesn't show More info");
+        truth(rel.contains("if (i >= 0) tries.add(cards.get(i));"), "the first card counts too (Codex's surviving fault)");
+        equal(0, HomeActivity.preservedIndex(Arrays.asList("a", "b", "c"), "a", 2), "the first card, found by its tag");
+        String take = cut(home, "private boolean takeFocus(View t) {", "\n    }\n");
+        truth(ordered(take, "boolean reveal = t == spotBtn && spotReady() && was != View.VISIBLE;", "if (reveal) spotRow.setVisibility(View.VISIBLE);",
+                "if (t.requestFocus()) return true;", "if (reveal) spotRow.setVisibility(was);"), "shown for More info only, and put back if it can't take focus");
+
+        // F4: a just-refilled row waits for its layout before Up/Down chooses a card
+        truth(Glide.unplaced(3, new int[] {0, 0, 0}), "all 0 wide: not laid out");
+        truth(Glide.unplaced(3, new int[] {120, 0, 120}), "one 0 wide: not laid out");
+        truth(!Glide.unplaced(3, new int[] {120, 96, 120}), "laid out");
+        String mv = cut(home, "private boolean moveByColumn(final View f, final boolean down, int waited) {", "private static int[] widthsOf(");
+        truth(ordered(mv, "if (waited < Glide.LAYOUT_WAITS", "waitForColumn(f, down, waited + 1);", "return true;",
+                "int pick = Glide.column(lefts, rights, centre);"), "chosen after layout (beta.5: waits for both rows, see v161Beta5Checks)");
+
+        // F5: what the updater learns redraws the dot while Settings is in front
+        String resume = cut(settings, "@Override protected void onResume() {", "@Override protected void onPause() {");
+        String pause = cut(settings, "@Override protected void onPause() {", "private final Runnable updaterRefresh");
+        truth(resume.contains("prefs.registerOnSharedPreferenceChangeListener(updaterKeys);"), "listens while in front");
+        truth(pause.contains("prefs.unregisterOnSharedPreferenceChangeListener(updaterKeys);") && pause.contains("U.MAIN.removeCallbacks(updaterRefresh);"),
+                "and stops when it isn't");
+        String keys = cut(settings, "private final SharedPreferences.OnSharedPreferenceChangeListener updaterKeys", "private void refreshAll() {");
+        truth(ordered(keys, "if (key == null || !key.startsWith(\"upd_\")) return;", "U.MAIN.removeCallbacks(updaterRefresh);", "U.MAIN.post(updaterRefresh);"),
+                "only the updater's keys, one redraw for a check's few writes");
+        truth(settings.contains("private final Runnable updaterRefresh = () -> { if (!isFinishing() && !isDestroyed()) refreshAll(); };"), "never on a closed screen");
+
+        // Codex's other surviving faults: the effects, not just the words around them
+        String wl = cut(home, "private void fillWatchlist() {", "/** An add-on title's card tag");
+        truth(wl.contains("if (focusTag.equals(wlRow.getChildAt(i).getTag())) target = wlRow.getChildAt(i);"), "the Watchlist finds the same title by its tag");
+        truth(wl.contains("scroll.restoreFocusAfterRefresh(target, WL_SWITCH.equals(focusTag) ? 0 : scrollX, target::isFocused);"),
+                "the row's scroll comes back (0 only for the side switch)");
+        truth(settings.contains("badge.setText(hasUpdate() ? \"\\u25cf\" : \"\");"), "the menu's dot is the updater's answer");
+        String tg = cut(settings, "private View toggle(String title, String subtitle, final String key, final boolean def) {", "interface On {");
+        truth(tg.contains("prefs.edit().putBoolean(key, !prefs.getBoolean(key, def)).apply();"), "a switch writes its new value");
+    }
+
+    /** 1.6.1-beta.3: Hide setup checklist (GitHub #5), the update dot, and two more Fire TV focus gaps. */
+    private static void v161Beta3Checks(String home) throws Exception {
+        String settings = readSource("SettingsActivity.java");
+        String[] saved = {null, "", "setup", "sources", "look", "layout", "backup", "kids"};
+
+        // Default (not hidden): exactly the 1.6.0 rules, for every step count and saved page
+        for (int done = 0; done <= 4; done++) {
+            for (String last : saved) {
+                for (boolean extra : new boolean[] {false, true}) {
+                    for (String ep : new String[] {null, "profiles", "add_profile"}) {
+                        equal(SettingsActivity.initialCategory(extra, ep, done, last),
+                                SettingsActivity.initialCategory(extra, ep, done, last, false),
+                                "not hidden: the 1.6.0 rules (" + done + "/4, saved " + last + ", extra " + extra + ", " + ep + ")");
+                    }
+                }
+                equal(done < 4, SettingsActivity.setupInRail(false, done, false), "not hidden: in the menu below 4/4 (" + done + ")");
+            }
+        }
+        // Hidden: never opens on the checklist by itself, at 0-4 steps, whatever was saved
+        for (int done = 0; done <= 4; done++) {
+            for (String last : saved) {
+                String got = SettingsActivity.initialCategory(false, null, done, last, true);
+                truth(!"setup".equals(got), "hidden: Settings doesn't open on the checklist (" + done + "/4, saved " + last + ")");
+                String want = last != null && !last.isEmpty() && !"setup".equals(last) && !"kids".equals(last) ? last : SettingsActivity.FIRST_PAGE;
+                equal(want, got, "hidden: the last page it can show, else Layout & weather (" + done + "/4, saved " + last + ")");
+                equal("profiles", SettingsActivity.initialCategory(false, "profiles", done, last, true), "hidden: a profile request still opens Profiles");
+                equal("profiles", SettingsActivity.initialCategory(false, "add_profile", done, last, true), "hidden: adding a profile still opens Profiles");
+                equal("setup", SettingsActivity.initialCategory(true, null, done, last, true), "hidden: Home's own setup request still opens it");
+            }
+            truth(!SettingsActivity.setupInRail(false, done, true), "hidden: not in the menu (" + done + "/4)");
+            truth(SettingsActivity.setupInRail(true, done, true), "hidden: in the menu while opened on purpose (" + done + "/4)");
+        }
+        equal("setup", SettingsActivity.initialCategory(false, null, 2, "sources", false), "switched back: an unfinished TV opens it again");
+        equal("layout", SettingsActivity.initialCategory(false, null, 4, "setup", false), "switched back: a finished checklist stays out");
+        truth(!SettingsActivity.setupInRail(false, 4, false), "switched back: 4/4 stays out of the menu");
+
+        // Settings uses it the same way
+        truth(settings.contains("boolean setupHidden = prefs.getBoolean(P_HIDE_SETUP, false);")
+                && settings.contains("showSetupCat = setupInRail(openSetupExtra, setupDoneCount(), setupHidden);")
+                && settings.contains("page = initialCategory(openSetupExtra, ep, setupDoneCount(), prefs.getString(P_LAST_PAGE, null), setupHidden);"),
+                "Settings opens by the same rules it's tested with");
+        equal(3, count(settings, "P_HIDE_SETUP"), "named three times: its key, where Settings opens, and its switch");
+        String list = cut(settings, "private void buildSetupChecklist() {", "private void openGuidedAccessibility() {");
+        truth(list.contains("toggle(\"Hide setup checklist\",") && list.contains("P_HIDE_SETUP, false);"), "the switch, off by default");
+        truth(ordered(list, "4. Continue watching access", "Phone setup (QR)", "Hide setup checklist"), "at the bottom of the checklist");
+        truth(list.contains("always in Apps & sources \\u2192 Setup checklist"), "it says where the checklist always is");
+        truth(ordered(list, "1. TMDB API key", "2. Default home app", "3. Home button (Accessibility)", "4. Continue watching access")
+                && !list.contains("setupHidden"), "the steps stay as they are");
+        String count = cut(settings, "private int setupDoneCount() {", "private void buildSetupChecklist() {");
+        truth(!count.contains("P_HIDE_SETUP") && !count.contains("hidden"), "hiding never counts as a step done");
+        truth(settings.contains("action(SettingsIndex.CHECKLIST, () -> setupDoneCount() + \" / 4 done\", () -> selectCategory(\"setup\", true));"),
+                "Apps & sources still opens it");
+        truth(SettingsIndex.defs().contains(SettingsIndex.CHECKLIST), "Search settings still finds it");
+        String sel = cut(settings, "private void selectCategory(String catId, boolean focusDetail) {", "updateRailSelectionStyle();");
+        truth(sel.contains("if (\"setup\".equals(catId) && !showSetupCat) {\n            showSetupCat = true;\n            buildRail();"),
+                "opened on purpose, it's in the menu while you're there");
+        truth(!sel.contains("P_HIDE_SETUP"), "opening it never changes the switch");
+
+        // This TV's: profiles share it, backups leave it out, a restore keeps it
+        String key = SettingsActivity.P_HIDE_SETUP;
+        for (String[] l : new String[][] {Profiles.PERSONAL_STRINGS, Profiles.PERSONAL_INTS}) truth(!Arrays.asList(l).contains(key), "not a profile setting");
+        truth(!Arrays.asList(Profiles.PERSONAL_BOOLEANS).contains(key), "not a profile setting (switches)");
+        truth(Backup.Policy.isTransientKey(key), "never in a backup");
+        truth(!Backup.Policy.shouldExportSharedKey(key, true) && !Backup.Policy.shouldExportSharedKey(key, false, true), "never exported");
+        truth(!Backup.Policy.shouldRestoreKey(key), "an edited backup can't set it");
+        truth(Arrays.asList(Backup.Policy.KEPT_ON_RESTORE).contains(key), "a restore keeps this TV's choice");
+        String restore = cut(readSource("Backup.java"), "private static int restoreLocked(", "// Restore per-profile stores");
+        truth(ordered(restore, "hed.clear();", "for (String k : Policy.KEPT_ON_RESTORE) {\n            Object v = prevAll.get(k);\n            if (v instanceof Boolean) hed.putBoolean(k, (Boolean) v);",
+                "applyTypedObject(shared, hed);") && !restore.contains("hed.remove("),
+                "put back after the restore clears the settings");
+
+        // The update dot: where a download stops, the menu is refreshed too; progress stays cheap
+        String upd = cut(settings, "private void startInAppUpdate() {", "private void checkForUpdates(");
+        String ready = cut(upd, "@Override public void onReady() {", "@Override public void onNeedPermission() {");
+        String perm = cut(upd, "@Override public void onNeedPermission() {", "glassMenu.confirm(\"Allow installing updates\",");
+        String err = cut(upd, "@Override public void onError(String message) {", "\n            }\n");
+        String prog = cut(upd, "@Override public void onProgress(int pct) {", "@Override public void onReady() {");
+        truth(ready.contains("if (!isFinishing() && !isDestroyed()) refreshAll();"), "ready: both panes");
+        truth(ordered(perm, "if (isFinishing() || isDestroyed()) return;", "refreshAll();"), "permission: both panes, while open");
+        truth(err.contains("if (!isFinishing() && !isDestroyed()) refreshAll();"), "nothing newer, or a failure: both panes");
+        truth(!prog.contains("refreshAll") && !prog.contains("railRefreshers"), "progress: the page's rows only");
+        truth(cut(settings, "private void refreshAll() {", "private void build() {").contains("for (Runnable r : railRefreshers) r.run();"),
+                "refreshAll redraws the menu's dot");
+        truth(readSource("Updater.java").contains("return Meta.isNewerVersion(currentVersion(c), latestRelease(c));"), "the dot is what the updater knows");
+        truth(!Updater.Meta.isNewerVersion("1.6.0", "1.6.0"), "fixture: GitHub's newest is this version: no dot");
+        truth(Updater.Meta.isNewerVersion("1.6.0", "1.6.1"), "fixture: a real update kept after a failure: the dot stays");
+
+        // Fire TV: the Watchlist row holds focus too
+        String wl = cut(home, "private void fillWatchlist() {", "/** An add-on title's card tag");
+        truth(wl.contains("final HeldFocus held = hadFocus ? holdFocus(wlRow) : null;")
+                && ordered(wl, "holdFocus(wlRow)", "wlRow.removeAllViews();"), "the Watchlist holds focus before it's emptied");
+        truth(wl.contains("} finally {\n            releaseFocus(held);"), "and always lets go");
+        truth(wl.contains("if (target != null && held != null && target.requestFocus()) {"), "the card takes focus back at once");
+        truth(wl.contains("if (next != null && held != null) next.requestFocus();"), "an emptied row hands focus on at once");
+        equal(count(home, "holdFocus(") - 1, count(home, "releaseFocus(held)"), "every hold has its release");
+        // Fire TV: the first app list doesn't pull back a viewer who already moved
+        String fill = cut(home, "private void fillRows() {", "private void focusDefault() {");
+        truth(fill.contains("boolean youMoved = navigated && now != null && now != focusPark && ui.hasFocus();"),
+                "moved = a D-pad move on Home (the top bar counts too)");
+        truth(fill.contains("if (!hadFocus || (!firstFocusDone && !apps.isEmpty() && !youMoved)) focusDefault();"), "the first focus waits for nobody, but takes nobody back");
+        truth(ordered(fill, "focusDefault();", "if (!apps.isEmpty()) firstFocusDone = true;"), "the first app list counts as done either way");
+    }
+
+    /** 1.6.1-beta.2: a picked spotlight speed is kept in Evening mode (Kristof, 13 Dec; two Reddit reports). */
+    private static void v161SpotlightChecks(String home) throws Exception {
+        // Untouched: 12 s by day, 20 s in Evening mode (as before)
+        equal(12_000L, HomeActivity.spotlightMs(false, 12, false), "untouched by day: 12 s");
+        equal(20_000L, HomeActivity.spotlightMs(false, 12, true), "untouched in Evening mode: 20 s");
+        // Picked: the same day and night, 12 s included
+        for (int s : new int[] {8, 12, 20, 30, 60}) {
+            equal(s * 1000L, HomeActivity.spotlightMs(true, s, false), "picked " + s + " s by day");
+            equal(s * 1000L, HomeActivity.spotlightMs(true, s, true), "picked " + s + " s in Evening mode stays " + s + " s");
+        }
+        // Existing bounds stay
+        equal(5_000L, HomeActivity.spotlightMs(true, 1, true), "a stray tiny value still waits 5 s");
+        equal(20_000L, HomeActivity.spotlightMs(false, 3, true), "an untouched stray value still waits 20 s at night");
+
+        // Home reads "picked" from the key being there, never from the value
+        String ms = cut(home, "private long trendMs() {", "private List<Nuvio.Item> trend");
+        truth(ms.contains("spotlightMs(prefs.contains(U.P_HERO_SECS), prefs.getInt(U.P_HERO_SECS, 12), evening)"),
+                "picked = the profile has the key (an explicit 12 s counts)");
+        truth(!ms.contains("== 12") && !ms.contains("!= 12"), "never inferred from the value");
+        // Only Settings writes the key; profile swaps and backups keep a missing key missing
+        String settings = readSource("SettingsActivity.java");
+        equal(2, count(settings, "U.P_HERO_SECS"), "Settings names the speed twice: its row and the row's ring icon");
+        truth(settings.contains("choice(SettingsIndex.SPOT_SPEED, U.P_HERO_SECS, 12,")
+                && settings.contains("labelFns.put(U.P_HERO_SECS, (v, lab) ->"), "the row writes it, the icon only reads it");
+        String row = cut(settings, "private LinearLayout choice(String title, String subtitle, final String key,", "private View boolChoice(");
+        equal(1, count(row, "putInt("), "a choice row writes only when you change it");
+        truth(ordered(row, "int dir = 0;", "prefs.edit().putInt(key, values[n]).apply();"), "written by a key press, never by showing the row");
+        String personal = cut(readSource("Profiles.java"), "static void writePersonal(", "for (String k : PERSONAL_STRING_SETS)");
+        truth(personal.contains("for (String k : PERSONAL_INTS) {\n            if (src.contains(k)) dst.putInt(k, src.getInt(k, 0));\n            else dst.remove(k);"),
+                "a profile without a picked speed swaps in without one");
+        // The help says what it does
+        truth(SettingsIndex.EVENING.help.contains("unless you picked its speed"), "Evening mode's help names the exception");
+        // Rotation stays tied to More info: each countdown is armed only while it has focus
+        String tick = cut(home, "private final Runnable trendTick = new Runnable() {", "private boolean spotReady()");
+        truth(tick.contains("if (!started || spotBtn == null || !spotBtn.hasFocus()) return;"), "no rotation while browsing another row");
+        equal(1, count(home, "private final Runnable trendTick"), "one timer");
+    }
+
     /** A 48 x 27 picture of {@code base} with {@code paint} over the part l, t, r, b (parts of the picture). */
     private static int[] picture(int base, int paint, float l, float t, float r, float b) {
         int w = Tone.SAMPLE_W, h = Tone.SAMPLE_H;
@@ -5036,7 +5778,11 @@ public final class RefreshRegression {
             for (String hit : namedWords(sha, addonNames, text)) namedDocs.add(doc + ": " + hit);
         }
         equal("[]", namedDocs.toString(), "the README and the changelog name no add-on either");
-        truth(namedWords(sha, addonNames, "Lists from " + new String(new char[] {'T', 'r', 'a', 'k', 't'}) + ", say").size() == 1
+        // The check itself, on a made-up word and its test-only hash: no real name is spelled here (RC5-RC6 review, P3-7)
+        java.util.Set<String> withProbe = new java.util.HashSet<>(addonNames);
+        withProbe.add("36fe88fdc31ef9e4"); // "zzvesperprobe"
+        truth(namedWords(sha, withProbe, "Lists from Zzvesperprobe, say").size() == 1
+                && namedWords(sha, addonNames, "Lists from Zzvesperprobe, say").isEmpty()
                 && namedWords(sha, addonNames, "Lists from your add-ons").isEmpty(), "the name check finds a name, and only a name");
         equal("[]", addon.toString(), "on-screen text spells it add-on");
         truth(strings > 3000, "the scan read the sources (" + strings + " strings)");
@@ -5261,9 +6007,8 @@ public final class RefreshRegression {
         truth(!drawCode.contains("new "), "drawing a frame allocates nothing either (the trail's gradient is laid on by a matrix)");
         truth(intro.contains("trail.setLocalMatrix(trailAt);") && intro.contains("line.setAlpha(Math.round(255 * clamp01(0.95f * f.shootA * all)));"),
                 "the trail fades with the shooting star");
-        truth(intro.contains("if (k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN || k == KeyEvent.KEYCODE_VOLUME_MUTE) {\n"
-                + "                            return super.dispatchKeyEvent(e);")
-                && intro.contains("if (e.getAction() == KeyEvent.ACTION_DOWN) {\n                            keys.took(k, e.getDeviceId(), e.getDownTime());\n                            skip();")
+        truth(intro.contains("if (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN || code == KeyEvent.KEYCODE_VOLUME_MUTE) return false;")
+                && intro.contains("if (!keys.take(e.getAction(), e.getKeyCode(), e.getDeviceId(), e.getDownTime())) {\n                            return super.dispatchKeyEvent(e); // volume and mute\n                        }\n                        if (e.getAction() == KeyEvent.ACTION_DOWN) skip();")
                 && intro.contains("return true; // the press only skips the welcome: it doesn't go on to Home"),
                 "volume still works; every other button only skips the welcome, and Home hears which one");
         truth(intro.contains("                dialog.show();\n                U.MAIN.postAtTime(finish, goneAt(reduced, sky.startAt, -1));")
@@ -5335,7 +6080,7 @@ public final class RefreshRegression {
                 "resting = no drift, no glass blur; picking up only on a Home that's in front and not in Ambient");
         truth(home.contains("if (started && !ambient && !introUp()) {") && home.contains("if (wall != null && !introUp()) wall.resume();"),
                 "nothing else wakes the drift while it's up");
-        truth(home.contains("                    || introUp()) { // no new picture behind the welcome either\n                U.MAIN.postDelayed(this, trendMs());"),
+        truth(home.contains("                    || introUp()) { // no new picture behind the welcome either\n                armTrend(trendMs());"),
                 "the spotlight doesn't turn to a new film behind it");
         truth(intro.contains("else postOnAnimationDelayed(nextFrame, HOLD_BEAT_MS);") && !intro.contains("postInvalidateDelayed(33)")
                 && intro.contains("private final Runnable nextFrame = this::invalidate;"), "the slow part keeps to the screen's beat");
@@ -5397,7 +6142,7 @@ public final class RefreshRegression {
         String gm = readSource("GlassMenu.java");
         truth(gm.contains("|| early(code, ev.getDownTime(), armedAt)); // its press and its release: no pick")
                 && gm.contains("        dismissImmediate(false);\n        armedAt = 0; // offer() arms its own after this")
-                && gm.contains("        showInternal(title, message, options, initialFocus, -1, pick);\n        final FrameLayout ov = overlay;\n        if (ov == null) return;\n"
+                && gm.contains("        showInternal(title, message, options, initialFocus, -1, pick);\n        if (!(overlay instanceof Overlay)) return;\n        final Overlay ov = (Overlay) overlay;\n"
                         + "        final long openedAt = android.os.SystemClock.uptimeMillis();\n        armedAt = Long.MAX_VALUE; // no OK counts yet"),
                 "each option asks; only the offered menu is armed late");
         // Settings starts the update only for Home's ticket (Codex, RC4: Settings can be opened by other apps)
@@ -5501,8 +6246,9 @@ public final class RefreshRegression {
         g.clear();
         g.took(ok, 5, 50);
         truth(g.swallow(up, ok, 5, 50) && !g.swallow(dn, ok, 5, -1) && !g.swallow(up, ok, 5, -1), "no down time: never one of them, not even a freed place");
-        truth(intro.contains("                        } else {\n                            keys.swallow(e.getAction(), k, e.getDeviceId(), e.getDownTime()); // let go while it's still up\n"
-                + "                        }\n                        return true; // the press only skips the welcome"), "the welcome's own window: a release just ends that press");
+        truth(intro.contains("            if (action == KeyEvent.ACTION_DOWN) took(code, device, downTime);\n"
+                + "            else swallow(action, code, device, downTime); // let go while it's still up\n            return true;"),
+                "the welcome's own window: a release just ends that press");
 
         // ---- 2. The welcome's clock and its end, exactly once
         long big = 5_000_000_000L;
@@ -5532,7 +6278,9 @@ public final class RefreshRegression {
         truth(GlassMenu.early(ok, Long.MAX_VALUE - 1, Long.MAX_VALUE), "while it isn't there: no OK counts");
         truth(GlassMenu.early(KeyEvent.KEYCODE_SPACE, 0, 1000), "a keyboard's space counts as OK too");
         truth(gm.contains("                if (overlay != ov) return; // closed or replaced before it was seen\n"
-                + "                long at = armAt(openedAt, android.os.SystemClock.uptimeMillis(), ov.getAlpha());\n"
+                + "                long at = seenAt(ov.isShown() && ov.getWindowVisibility() == View.VISIBLE, openedAt,\n"
+                + "                        android.os.SystemClock.uptimeMillis(), ov.getAlpha());\n")
+                && gm.contains("                    ov.whenShown = this;\n                    return;\n                }\n"
                 + "                if (at == Long.MAX_VALUE) {\n                    ov.postOnAnimation(this); // next frame\n                    return;\n                }\n"
                 + "                armedAt = at;\n                if (onSeen != null) onSeen.run();\n") && count(gm, "onSeen.run()") == 1,
                 "checked each frame; armed and marked as seen once, never after it went, never before it's there");
@@ -5813,6 +6561,17 @@ public final class RefreshRegression {
     private static String readSource(String file) throws Exception {
         return new String(java.nio.file.Files.readAllBytes(new java.io.File("launcher/src/com/vesper/home/" + file).toPath()),
                 java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /** Every part is there, in this order (a missing one fails: indexOf's -1 can't pass an ordering check). */
+    private static boolean ordered(String s, String... parts) {
+        int at = -1;
+        for (String part : parts) {
+            int i = s.indexOf(part, at + 1);
+            if (i < 0 || i <= at) return false;
+            at = i;
+        }
+        return true;
     }
 
     private static int count(String s, String part) {

@@ -29,6 +29,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
@@ -78,6 +79,26 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     private int pictureGen;
     /** Goes up with each load of the apps; see {@link #loadApps}. */
     private int appsGen;
+    /** What the screen shows of the apps ({@link Apps#signature}), and whether a load that must redraw is still due. */
+    private String appsSig;
+    private boolean appsForce;
+    /** How long Android's app changes must be quiet before Home loads the apps again (a burst is one load). */
+    static final long APPS_SETTLE_MS = 700;
+    private final Runnable quietAppsLoad = () -> { if (!isDestroyed()) loadApps(true); };
+    /**
+     * Android's count of app changes when Home last read its apps ({@link Apps#changeCount}). Home hears of app
+     * changes only while it's started, so one made while it was away is caught when it's back (1.6.1: an app
+     * installed from another app, Nuvio on a Chromecast, was left out of the dock; one removed stayed in it).
+     */
+    private int appsSeen = -1;
+    /**
+     * The same count when Home last forgot the player Auto picked ({@link #forgetPlayer}). Kept apart from
+     * {@link #appsSeen}: a quiet load that runs while Home is away moves that one on, and the pick must still be made
+     * again when Home is back (Codex's beta.6 review, F1).
+     */
+    private int playersSeen = -1;
+    /** The Nuvio app Continue watching was last read from: another one after an app change reads it again. */
+    private String cwFrom;
     /** Your wallpapers on the TV (ids), the one shown last and since when, and whether the backdrop shows one now. */
     private List<String> wallpapers = new ArrayList<>();
     private String wpShownId;
@@ -102,6 +123,13 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     private View heroScrim, shelvesScrim;
     /** 1.6.0: the one focus ring of the content shelves (see Glide), and Reduced motion for this profile. */
     private FocusRing focusRing;
+    /**
+     * Holds focus for the moment a shelf is refilled under the focused card (see {@link #holdFocus}). Without it,
+     * Android hands focus to the first button on screen, Search, as soon as the card goes (1.6.1: reported on a
+     * Fire TV, where Home's refreshes and Fire OS's bursts of app changes kept it on Search for seconds).
+     * Invisible, and focusable only while it holds focus, so the D-pad never lands on it.
+     */
+    private View focusPark;
     private boolean reducedMotion;
     /** When the last D-pad key went down, and its repeat count: a run of presses doesn't glide. */
     private long lastDpadAt;
@@ -153,6 +181,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     // rows & Cinema Dock
     private LinearLayout cwBlock, cwRow, wlBlock, wlRow, svcRow, appsRow;
+    private TextView svcSub; // "on Nuvio" beside Streaming services
     /**
      * The Watchlist shelf's heading, and its side on screen: {@link #SIDE_WL}, {@link #SIDE_FY}, or {@link #SIDE_AO}
      * and the key of an add-on list (the switch tile goes round them).
@@ -168,6 +197,9 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     private boolean firstFocusDone;
     /** No button pressed yet since Home started: late-loading rows may still move the focus to the spotlight. */
     private boolean firstKeyDone;
+    /** A D-pad move on Home itself: not a wake, the welcome's skip or a key inside a sheet. After one, Home's own
+     *  start-up work (apps, spotlight) no longer moves focus (1.6.1, Codex's beta.3 review). */
+    private boolean navigated;
     private int inputVersion;
 
     // data
@@ -335,7 +367,13 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         @Override public void onReceive(Context c, Intent i) { updateClock(); updateEvening(true); updateSleepChip(); }
     };
     private final BroadcastReceiver pkgRx = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) { U.clearNuvioCache(); loadApps(); }
+        // Fire OS sends these in bursts for its own parts: one quiet load once a burst settles, and only a change
+        // you'd see redraws Home (1.6.1)
+        @Override public void onReceive(Context c, Intent i) {
+            forgetPlayer();
+            U.MAIN.removeCallbacks(quietAppsLoad);
+            U.MAIN.postDelayed(quietAppsLoad, APPS_SETTLE_MS);
+        }
     };
 
     // ================================================================== lifecycle
@@ -449,6 +487,14 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         U.MAIN.removeCallbacks(staggerTrend);
         U.MAIN.removeCallbacks(staggerLiveWeather);
         registerReceivers();
+        if (Apps.changedSince(this, playersSeen)) { // before Continue watching is read below: Auto may pick another player now
+            forgetPlayer();
+            showPlayerName();
+        }
+        if (Apps.changedSince(this, appsSeen)) { // an app added, removed or updated while Home was away
+            U.MAIN.removeCallbacks(quietAppsLoad);
+            U.MAIN.postDelayed(quietAppsLoad, APPS_SETTLE_MS);
+        }
         updateClock();
         updateEvening(false);
         updateSleepChip();
@@ -467,7 +513,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             U.MAIN.postDelayed(staggerTrend, 560);
             U.MAIN.postDelayed(staggerLiveWeather, 880);
         }
-        if (spotBtn != null && spotBtn.hasFocus()) { U.MAIN.removeCallbacks(trendTick); U.MAIN.postDelayed(trendTick, trendMs()); }
+        if (spotBtn != null && spotBtn.hasFocus()) armTrend(trendMs());
         U.MAIN.removeCallbacks(idleTick);
         U.MAIN.postDelayed(idleTick, 10000);
     }
@@ -575,7 +621,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         stopLivePreview();
         U.MAIN.removeCallbacks(idleTick);
         U.MAIN.removeCallbacks(resumeWall);
-        U.MAIN.removeCallbacks(trendTick);
+        disarmTrend();
+        dropColumnWait();
         U.MAIN.removeCallbacks(ambientShiftTick);
         U.MAIN.removeCallbacks(staggerNuvio);
         U.MAIN.removeCallbacks(staggerTrend);
@@ -696,6 +743,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         }
         if (searchSheet != null) searchSheet.destroyVoice();
         U.MAIN.removeCallbacks(restoreReload);
+        U.MAIN.removeCallbacks(quietAppsLoad);
         if (prefs != null) prefs.unregisterOnSharedPreferenceChangeListener(this); // null for a stray copy
     }
 
@@ -746,7 +794,18 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         noteInput();
         // The button that skipped the welcome, still held after it has gone: its repeats and release aren't Home's
         if (introKeys.swallow(e.getAction(), e.getKeyCode(), e.getDeviceId(), e.getDownTime())) return true;
-        if (e.getAction() == KeyEvent.ACTION_DOWN) { firstKeyDone = true; inputVersion++; }
+        // A key before the welcome's own window has the focus reaches Home: it's the welcome's all the same (it skips
+        // it, and moves or opens nothing behind it; RC5-RC6 review). Volume and mute go on.
+        if (introUp() && introKeys.take(e.getAction(), e.getKeyCode(), e.getDeviceId(), e.getDownTime())) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN) intro.skip();
+            return true;
+        }
+        // A repeat of the Up/Down that's waiting for its rows' layout: that press moves once, when they're laid out
+        // (Codex's beta.6 review, F2: each repeat started the wait over, so a held key could stall). Its release, a
+        // new press, focus moving and Home stopping still end the wait as before.
+        if (columnWait != null && e.getAction() == KeyEvent.ACTION_DOWN
+                && Glide.sameHeldPress(e.getRepeatCount(), e.getKeyCode(), e.getDownTime(), columnWaitCode, columnWaitDownTime)) return true;
+        if (e.getAction() == KeyEvent.ACTION_DOWN) { firstKeyDone = true; inputVersion++; dropColumnWait(); }
         if (atmosphere != null && e.getAction() == KeyEvent.ACTION_DOWN) {
             int k = e.getKeyCode();
             if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN
@@ -776,7 +835,15 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         if (e.getAction() == KeyEvent.ACTION_DOWN) {
             if (sheetOpen()) return super.dispatchKeyEvent(e);
             int code = e.getKeyCode();
+            if (isDpad(code)) navigated = true;
             View f = getCurrentFocus();
+            if (f != null && f == focusPark) {
+                // Only between a shelf's refill and the card taking focus back, so practically never: Home's starting
+                // point rather than whatever lies nearest the screen's corner
+                View d = defaultFocusId != View.NO_ID ? findViewById(defaultFocusId) : null;
+                if (d == null || !takeFocus(d)) focusPark.setFocusable(false);
+                return true;
+            }
             if (movingPkg != null && dockMoveKey(code, f)) return true;
             // A shelf ends at its first and last card. Left/Right there used to leak out of the row (Right on the
             // last For you card landed on the Settings gear); now focus stays and the card nudges.
@@ -848,9 +915,10 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
                     return true;
                 }
             }
-            if ((code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) && isShelfCard(f)
-                    && moveByColumn(f, code == KeyEvent.KEYCODE_DPAD_DOWN)) {
-                return true;
+            if ((code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) && isShelfCard(f)) {
+                columnWaitCode = code; // the press a wait for the layout belongs to
+                columnWaitDownTime = e.getDownTime();
+                if (moveByColumn(f, code == KeyEvent.KEYCODE_DPAD_DOWN, 0)) return true;
             }
         }
         return super.dispatchKeyEvent(e);
@@ -864,9 +932,10 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     /**
      * Up or Down from a shelf card: to the row above or below on screen, onto the card under this one (by where its
      * middle is), not wherever Android's search lands after a row has scrolled. False when there's no such row
-     * (the usual routes, to the spotlight or the dock, take over).
+     * (the usual routes, to the spotlight or the dock, take over). {@code waited}: frames this move has already
+     * waited for a layout ({@link #waitForColumn}); a key starts at 0.
      */
-    private boolean moveByColumn(View f, boolean down) {
+    private boolean moveByColumn(final View f, final boolean down, int waited) {
         List<LinearLayout> rows = new ArrayList<>();
         for (LinearLayout r : new LinearLayout[] {cwRow, wlRow, svcRow, appsRow}) {
             if (r != null && r.getChildCount() > 0 && r.isShown()) rows.add(r);
@@ -887,6 +956,14 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             if (c.isFocusable() && c.getVisibility() == View.VISIBLE) cards.add(c);
         }
         if (cards.isEmpty()) return false;
+        LinearLayout from = rows.get(current);
+        if (waited < Glide.LAYOUT_WAITS
+                && Glide.awaitLayout(from.isLayoutRequested() || row.isLayoutRequested(), f.getWidth(), widthsOf(cards))) {
+            // A row was just refilled and isn't laid out yet: its new cards sit 0 wide at the row's start, so the card
+            // you're on (Codex's beta.4 review) or the ones under it (beta.3) would count as the first column.
+            waitForColumn(f, down, waited + 1);
+            return true;
+        }
         int[] lefts = new int[cards.size()], rights = new int[cards.size()];
         for (int i = 0; i < cards.size(); i++) {
             View c = cards.get(i);
@@ -896,9 +973,50 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             rights[i] = lefts[i] + c.getWidth();
         }
         f.getLocationInWindow(locB);
-        int centre = Math.round(locB[0] + f.getWidth() * f.getScaleX() / 2f);
+        int centre = Glide.centreOf(locB[0], f.getWidth(), f.getScaleX());
         int pick = Glide.column(lefts, rights, centre);
         return pick >= 0 && cards.get(pick).requestFocus();
+    }
+
+    /** An Up/Down waiting for its rows' layout ({@link #waitForColumn}): one at a time. */
+    private ViewTreeObserver.OnPreDrawListener columnWait;
+    private ViewTreeObserver columnWaitTree;
+    /** The key and press (its down time) the waiting move came from: its repeats wait with it ({@link Glide#sameHeldPress}). */
+    private int columnWaitCode;
+    private long columnWaitDownTime;
+
+    /**
+     * Makes the move just before the next frame is drawn: by then the layout has run and the row's scroll is back
+     * (a posted retry could still run before the layout, Codex's beta.4 review). It goes only if no other key came
+     * first and the card still has the focus on a Home in front; a newer key or Home stopping drops it.
+     */
+    private void waitForColumn(final View f, final boolean down, final int waited) {
+        dropColumnWait();
+        final int at = inputVersion;
+        final ViewTreeObserver tree = f.getViewTreeObserver();
+        if (!tree.isAlive()) return;
+        columnWait = new ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                dropColumnWait();
+                if (inputVersion == at && started && f.isAttachedToWindow() && f.isFocused()) moveByColumn(f, down, waited);
+                return true;
+            }
+        };
+        columnWaitTree = tree;
+        tree.addOnPreDrawListener(columnWait);
+        f.invalidate(); // a frame to wait for, even if nothing else asked for one
+    }
+
+    private void dropColumnWait() {
+        if (columnWait != null && columnWaitTree != null && columnWaitTree.isAlive()) columnWaitTree.removeOnPreDrawListener(columnWait);
+        columnWait = null;
+        columnWaitTree = null;
+    }
+
+    private static int[] widthsOf(List<View> cards) {
+        int[] w = new int[cards.size()];
+        for (int i = 0; i < w.length; i++) w[i] = cards.get(i).getWidth();
+        return w;
     }
 
     @Override public void onSharedPreferenceChanged(SharedPreferences p, String key) {
@@ -947,10 +1065,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             fillWatchlist();
             if (wlRow != null) V.unclip(wlRow);
         } else if (U.P_HERO_SECS.equals(key)) {
-            if (spotBtn != null && spotBtn.hasFocus()) {
-                U.MAIN.removeCallbacks(trendTick);
-                U.MAIN.postDelayed(trendTick, trendMs());
-            }
+            if (spotBtn != null && spotBtn.hasFocus()) armTrend(trendMs()); // a new speed starts a new countdown
         } else if ("evening".equals(key)) {
             updateEvening(true);
         } else if (Sleep.P_AT.equals(key)) {
@@ -984,6 +1099,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             loadForYou();
         } else if (U.P_PLAYER_PKG.equals(key)) {
             U.clearNuvioCache();
+            showPlayerName();
         } else if (U.P_CW_HIDDEN.equals(key)) {
             nuvioSig = null;
             loadNuvio();
@@ -998,7 +1114,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             if (trendInFlight) trendReloadQueued = true;
             else loadTrending();
         } else if (U.P_HERO_FILL.equals(key) || "tmdb_key".equals(key) || U.P_NUVIO_PKG.equals(key)) {
-            if (U.P_NUVIO_PKG.equals(key)) U.clearNuvioCache();
+            if (U.P_NUVIO_PKG.equals(key)) { U.clearNuvioCache(); showPlayerName(); }
             trendBatch = -1;
             trendFailAt = 0;
             loadNuvio();
@@ -1013,6 +1129,13 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         } else if (U.P_DOCK_ORDER.equals(key)) {
             if (cinemaDock) fillApps(); // the dock keeps its own focus
             else refillKeepingFocus(appsRow, this::fillApps);
+            // Pinned from an app Home hasn't read yet (All apps knew it): read the apps again, on boxes whose change
+            // record never says an app came (Codex's beta.6 review, F4). Only for an app that's really installed.
+            if (Apps.namesUnknown(prefs.getString(U.P_DOCK_ORDER, null), appPkgs(), this::installed)) {
+                forgetPlayer();
+                U.MAIN.removeCallbacks(quietAppsLoad);
+                U.MAIN.postDelayed(quietAppsLoad, APPS_SETTLE_MS);
+            }
         } else if (Wallpapers.P_MODE.equals(key) || Wallpapers.P_REV.equals(key)) {
             wallpapersChanged();
         } else if (Addons.P_SHELF.equals(key) || Addons.P_REV.equals(key)) {
@@ -1180,6 +1303,11 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         // over the shelves: one ring that follows focus from card to card (1.6.0)
         focusRing = new FocusRing(this);
         ui.addView(focusRing, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+        // 1 x 1 and empty: Android 9+ won't focus a view with no size, and nothing about it is ever drawn
+        focusPark = new View(this);
+        focusPark.setFocusable(false);
+        focusPark.setOnFocusChangeListener((v, has) -> { if (!has) v.setFocusable(false); });
+        ui.addView(focusPark, U.flp(1, 1, Gravity.TOP | Gravity.START));
         col.setPadding(0, 0, 0, V.dp(22 + (EDGE - 48) / 2));
         cinemaDock = prefs.getBoolean(U.P_CINEMA_DOCK, true);
         // Classic: the column stops below the clock, and the hero gets what the rows leave (FitHero)
@@ -2561,7 +2689,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     private void buildServices(LinearLayout col) {
         LinearLayout block = U.col(this);
-        header(block, "Streaming services").setText("on " + U.playerLabel(this, U.playerPkg(this)));
+        svcSub = header(block, "Streaming services");
+        showPlayerName();
         svcRow = row(block, SHELF_GAP, CARD_PAD);
         col.addView(block, new LinearLayout.LayoutParams(U.MATCH, U.WRAP));
     }
@@ -2689,7 +2818,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         if (!onTrend) {
             showTrend(trendIdx);
             if (spotRow != null) spotRow.setVisibility(View.VISIBLE);
-            if (spotBtn == null || !spotBtn.hasFocus()) U.MAIN.removeCallbacks(trendTick);
+            if (spotBtn == null || !spotBtn.hasFocus()) disarmTrend();
         }
     }
 
@@ -2862,32 +2991,44 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     private void fillRows() {
         if (cwRow == null) return;
         boolean hadFocus = getCurrentFocus() != null && ui.hasFocus();
-        fillContinue();
-        fillWatchlist();
-        fillServices();
-        fillApps();
-        V.unclip(root);
-        if (cinemaDock) {
-            defaultFocusId = spotReady() ? spotBtn.getId()
-                    : (dockRow != null && dockRow.getChildCount() > 0 ? dockRow.getChildAt(0).getId() : View.NO_ID);
-        } else {
-            View topShelf = firstShelfItem();
-            defaultFocusId = spotReady() ? spotBtn.getId()
-                    : (topShelf != null ? topShelf.getId()
-                    : (appsRow.getChildCount() > 0 ? appsRow.getChildAt(0).getId() : View.NO_ID));
+        // Continue watching, the services and the classic apps row don't keep focus themselves while refilled (the
+        // Watchlist and the dock do): hold it, so it isn't dropped on Search (1.6.1)
+        HeldFocus held = holdFocus(cwRow, svcRow, cinemaDock ? null : appsRow);
+        try {
+            fillContinue();
+            fillWatchlist();
+            fillServices();
+            fillApps();
+            V.unclip(root);
+            if (cinemaDock) {
+                defaultFocusId = spotReady() ? spotBtn.getId()
+                        : (dockRow != null && dockRow.getChildCount() > 0 ? dockRow.getChildAt(0).getId() : View.NO_ID);
+            } else {
+                View topShelf = firstShelfItem();
+                defaultFocusId = spotReady() ? spotBtn.getId()
+                        : (topShelf != null ? topShelf.getId()
+                        : (appsRow.getChildCount() > 0 ? appsRow.getChildAt(0).getId() : View.NO_ID));
+            }
+        } finally {
+            releaseFocus(held);
         }
-        if (!hadFocus || (!firstFocusDone && !apps.isEmpty())) {
-            focusDefault();
-            if (!apps.isEmpty()) firstFocusDone = true;
-        }
+        // The first app list puts focus on Home's starting point, over Android's own first pick (a top-bar button).
+        // Not when you already went on to a card or More info while the apps loaded (1.6.1: a Fire TV often starts
+        // Home afresh when you come back from an app, and an early Down was pulled back).
+        View now = getCurrentFocus();
+        boolean youMoved = navigated && now != null && now != focusPark && ui.hasFocus(); // the top bar too, if you went there
+        if (!hadFocus || (!firstFocusDone && !apps.isEmpty() && !youMoved)) focusDefault();
+        if (!apps.isEmpty()) firstFocusDone = true;
     }
 
     private void focusDefault() {
         if (defaultFocusId == View.NO_ID) return;
-        if (spotReady() && defaultFocusId == spotBtn.getId()) spotRow.setVisibility(View.VISIBLE);
         final View v = findViewById(defaultFocusId);
+        final int at = inputVersion;
         if (v != null) v.post(() -> {
-            v.requestFocus();
+            // a key pressed since decides where focus goes; a Home rebuilt meanwhile has its own starting point
+            if (inputVersion != at || !v.isAttachedToWindow() || v.getId() != defaultFocusId) return;
+            if (!takeFocus(v)) return; // More info shows only as it takes focus
             ViewGroup p = (ViewGroup) v.getParent();
             if (p != null && p.getParent() instanceof HorizontalScrollView) ((HorizontalScrollView) p.getParent()).smoothScrollTo(0, 0);
         });
@@ -3198,92 +3339,103 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         final AnchoredRow scroll = wlRow.getParent() instanceof AnchoredRow ? (AnchoredRow) wlRow.getParent() : null;
         final int scrollX = scroll != null ? scroll.getScrollX() : 0;
         final String wasSide = wlSide;
-        wlRow.removeAllViews();
-        List<Nuvio.Item> saved = Watchlist.load(this);
-        boolean hasFy = prefs.getBoolean(U.P_FY_ON, true) && !fyItems.isEmpty();
-        final List<String> sides = new ArrayList<>();
-        if (!saved.isEmpty()) sides.add(SIDE_WL);
-        if (hasFy) sides.add(SIDE_FY);
-        for (Addons.HomeList h : aoLists) {
-            List<Nuvio.Item> l = aoItems.get(h.key);
-            if (l != null && !l.isEmpty()) sides.add(SIDE_AO + h.key);
-        }
-        if (sides.isEmpty()) {
-            wlSide = SIDE_WL;
-            wlBlock.setVisibility(View.GONE);
+        // 1.6.1: its own hand-back below waited for the next layout, and Android put focus on Search meanwhile: a
+        // Down pressed in between (held, say) went on from Search. Held now, like the other shelves (holdFocus).
+        final HeldFocus held = hadFocus ? holdFocus(wlRow) : null;
+        try {
+            wlRow.removeAllViews();
+            List<Nuvio.Item> saved = Watchlist.load(this);
+            boolean hasFy = prefs.getBoolean(U.P_FY_ON, true) && !fyItems.isEmpty();
+            final List<String> sides = new ArrayList<>();
+            if (!saved.isEmpty()) sides.add(SIDE_WL);
+            if (hasFy) sides.add(SIDE_FY);
+            for (Addons.HomeList h : aoLists) {
+                List<Nuvio.Item> l = aoItems.get(h.key);
+                if (l != null && !l.isEmpty()) sides.add(SIDE_AO + h.key);
+            }
+            if (sides.isEmpty()) {
+                wlSide = SIDE_WL;
+                wlBlock.setVisibility(View.GONE);
+                syncClassicStack();
+                refreshDockCaption();
+                if (hadFocus) {
+                    View next = firstShelfItem();
+                    if (next != null && held != null) next.requestFocus();
+                    else if (next != null) next.post(next::requestFocus);
+                }
+                return;
+            }
+            // Keep the side the viewer is on while they are in the row (e.g. adding a For you title to the Watchlist).
+            String want = hadFocus ? wasSide : savedSide();
+            // a list that's gone (or not loaded yet) falls back to the Watchlist / For you choice
+            if (!sides.contains(want) && !hadFocus) want = prefs.getBoolean(U.P_WL_FY, false) ? SIDE_FY : SIDE_WL;
+            wlSide = sides.contains(want) ? want : sides.get(0);
+            final Addons.HomeList aoList = aoListOf(wlSide);
+            wlBlock.setVisibility(View.VISIBLE);
             syncClassicStack();
+            if (wlTitle != null) wlTitle.setText(sideName(wlSide));
+            if (wlExtra != null) {
+                wlExtra.setText(SIDE_FY.equals(wlSide) ? FY_EXTRA : aoList != null ? "from " + aoList.addonName : "saved");
+            }
+            if (sides.size() > 1) {
+                String next = sides.get((sides.indexOf(wlSide) + 1) % sides.size());
+                addToRow(wlRow, makeShelfSwitch(next));
+            }
+            if (SIDE_FY.equals(wlSide)) {
+                for (final Nuvio.Item it : fyItems) {
+                    final String reason = TextUtils.isEmpty(it.channel) ? "For you" : it.channel;
+                    FrameLayout wrap = makeTitleCard(it, reason, 0f, () -> showForYouMenu(it), this::applyFyPendingOnLeave);
+                    wrap.setTag("fy:" + ForYou.itemKey(it));
+                    if (cinemaDock) {
+                        // The hero drops its eyebrow while the shelves are open, so the heading carries the reason.
+                        final View.OnFocusChangeListener base = wrap.getOnFocusChangeListener();
+                        final String why = fyReasonPhrase(it.channel);
+                        wrap.setOnFocusChangeListener((v, has) -> {
+                            base.onFocusChange(v, has);
+                            showFyReason(has ? why : null);
+                        });
+                    }
+                    addToRow(wlRow, wrap);
+                }
+            } else if (aoList != null) {
+                for (final Nuvio.Item it : aoItems.get(aoList.key)) {
+                    FrameLayout wrap = makeTitleCard(it, aoList.name, 0f, () -> showAddonItemMenu(it), this::applyFyPendingOnLeave);
+                    wrap.setTag("ao:" + aoItemKey(it));
+                    addToRow(wlRow, wrap);
+                }
+            } else {
+                for (final Nuvio.Item it : saved) {
+                    final Nuvio.Item cwInit = findInContinue(it);
+                    final float cwProg = cwInit != null ? cwInit.progress() : 0f;
+                    FrameLayout wrap = makeTitleCard(it, "Watchlist", cwProg, () -> showWatchlistMenu(it), this::applyFyPendingOnLeave);
+                    wrap.setTag("wl:" + ForYou.itemKey(it));
+                    addToRow(wlRow, wrap);
+                }
+            }
             refreshDockCaption();
             if (hadFocus) {
-                View next = firstShelfItem();
-                if (next != null) next.post(next::requestFocus);
-            }
-            return;
-        }
-        // Keep the side the viewer is on while they are in the row (e.g. adding a For you title to the Watchlist).
-        String want = hadFocus ? wasSide : savedSide();
-        // a list that's gone (or not loaded yet) falls back to the Watchlist / For you choice
-        if (!sides.contains(want) && !hadFocus) want = prefs.getBoolean(U.P_WL_FY, false) ? SIDE_FY : SIDE_WL;
-        wlSide = sides.contains(want) ? want : sides.get(0);
-        final Addons.HomeList aoList = aoListOf(wlSide);
-        wlBlock.setVisibility(View.VISIBLE);
-        syncClassicStack();
-        if (wlTitle != null) wlTitle.setText(sideName(wlSide));
-        if (wlExtra != null) {
-            wlExtra.setText(SIDE_FY.equals(wlSide) ? FY_EXTRA : aoList != null ? "from " + aoList.addonName : "saved");
-        }
-        if (sides.size() > 1) {
-            String next = sides.get((sides.indexOf(wlSide) + 1) % sides.size());
-            addToRow(wlRow, makeShelfSwitch(next));
-        }
-        if (SIDE_FY.equals(wlSide)) {
-            for (final Nuvio.Item it : fyItems) {
-                final String reason = TextUtils.isEmpty(it.channel) ? "For you" : it.channel;
-                FrameLayout wrap = makeTitleCard(it, reason, 0f, () -> showForYouMenu(it), this::applyFyPendingOnLeave);
-                wrap.setTag("fy:" + ForYou.itemKey(it));
-                if (cinemaDock) {
-                    // The hero drops its eyebrow while the shelves are open, so the heading carries the reason.
-                    final View.OnFocusChangeListener base = wrap.getOnFocusChangeListener();
-                    final String why = fyReasonPhrase(it.channel);
-                    wrap.setOnFocusChangeListener((v, has) -> {
-                        base.onFocusChange(v, has);
-                        showFyReason(has ? why : null);
-                    });
+                View target = null;
+                if (focusTag != null) {
+                    for (int i = 0; i < wlRow.getChildCount() && target == null; i++) {
+                        if (focusTag.equals(wlRow.getChildAt(i).getTag())) target = wlRow.getChildAt(i);
+                    }
                 }
-                addToRow(wlRow, wrap);
-            }
-        } else if (aoList != null) {
-            for (final Nuvio.Item it : aoItems.get(aoList.key)) {
-                FrameLayout wrap = makeTitleCard(it, aoList.name, 0f, () -> showAddonItemMenu(it), this::applyFyPendingOnLeave);
-                wrap.setTag("ao:" + aoItemKey(it));
-                addToRow(wlRow, wrap);
-            }
-        } else {
-            for (final Nuvio.Item it : saved) {
-                final Nuvio.Item cwInit = findInContinue(it);
-                final float cwProg = cwInit != null ? cwInit.progress() : 0f;
-                FrameLayout wrap = makeTitleCard(it, "Watchlist", cwProg, () -> showWatchlistMenu(it), this::applyFyPendingOnLeave);
-                wrap.setTag("wl:" + ForYou.itemKey(it));
-                addToRow(wlRow, wrap);
-            }
-        }
-        refreshDockCaption();
-        if (hadFocus) {
-            View target = null;
-            if (focusTag != null) {
-                for (int i = 0; i < wlRow.getChildCount() && target == null; i++) {
-                    if (focusTag.equals(wlRow.getChildAt(i).getTag())) target = wlRow.getChildAt(i);
+                if (target == null && wlRow.getChildCount() > 0) {
+                    target = wlRow.getChildAt(Math.max(0, Math.min(focusIdx, wlRow.getChildCount() - 1)));
+                }
+                if (target != null && held != null && target.requestFocus()) {
+                    // back at once; the row's scroll follows once the new cards are laid out
+                    if (scroll != null) scroll.restoreFocusAfterRefresh(target, WL_SWITCH.equals(focusTag) ? 0 : scrollX, target::isFocused);
+                } else if (target != null && scroll != null) {
+                    final int restoreInput = inputVersion;
+                    scroll.restoreFocusAfterRefresh(target, WL_SWITCH.equals(focusTag) ? 0 : scrollX,
+                            () -> inputVersion == restoreInput && started && (!cinemaDock || shelvesOpen));
+                } else if (target != null) {
+                    target.post(target::requestFocus);
                 }
             }
-            if (target == null && wlRow.getChildCount() > 0) {
-                target = wlRow.getChildAt(Math.max(0, Math.min(focusIdx, wlRow.getChildCount() - 1)));
-            }
-            if (target != null && scroll != null) {
-                final int restoreInput = inputVersion;
-                scroll.restoreFocusAfterRefresh(target, WL_SWITCH.equals(focusTag) ? 0 : scrollX,
-                        () -> inputVersion == restoreInput && started && (!cinemaDock || shelvesOpen));
-            } else if (target != null) {
-                target.post(target::requestFocus);
-            }
+        } finally {
+            releaseFocus(held); // only acts if nothing above took focus
         }
     }
 
@@ -3836,7 +3988,23 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     // --- streaming services (Nuvio Personalized folders)
 
+    /** The services heading: "on" the player Auto picks now, or the one chosen. */
+    private void showPlayerName() {
+        if (svcSub != null) svcSub.setText("on " + U.playerLabel(this, U.playerPkg(this)));
+    }
+
+    /**
+     * Forgets the player Auto picked, so the next look picks from the apps installed now (Codex's beta.6 review, F1:
+     * Nuvio installed while Home was away reached the dock, but Open and Continue watching still used the old pick).
+     * The count is read first, so a change after it is seen on the next return. A chosen player stays chosen.
+     */
+    private void forgetPlayer() {
+        playersSeen = Apps.changeCount(this);
+        U.clearNuvioCache();
+    }
+
     private void fillServices() {
+        showPlayerName(); // the app list changed: Auto's player may have too
         svcRow.removeAllViews();
         int tw = tileW(), th = tileH();
         // With the Cinema Dock, Live TV already has its own dock icon on the first page.
@@ -4520,6 +4688,86 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         });
     }
 
+    /** Where focus was on a shelf about to be refilled: the row, the card's tag and place, and the row's scroll. */
+    private static final class HeldFocus {
+        final LinearLayout row;
+        final String tag;
+        final int at, scrollX;
+
+        HeldFocus(LinearLayout row, String tag, int at, int scrollX) {
+            this.row = row;
+            this.tag = tag;
+            this.at = at;
+            this.scrollX = scrollX;
+        }
+    }
+
+    /**
+     * Call right before refilling any of {@code rows}. If the focused card is in one of them, focus moves to
+     * {@link #focusPark} until {@link #releaseFocus} gives it back; null when focus is elsewhere or can't be held
+     * (the refill then goes on as before 1.6.1). Every hold must be released, in a finally.
+     */
+    private HeldFocus holdFocus(LinearLayout... rows) {
+        View f = getCurrentFocus();
+        if (f == null || focusPark == null || !focusPark.isAttachedToWindow()) return null;
+        for (LinearLayout row : rows) {
+            if (row == null || f.getParent() != row) continue;
+            String tag = f.getTag() instanceof String ? (String) f.getTag() : null;
+            int at = focusableCards(row, null).indexOf(f);
+            int scrollX = row.getParent() instanceof View ? ((View) row.getParent()).getScrollX() : 0;
+            focusPark.setFocusable(true);
+            if (focusPark.requestFocus()) return new HeldFocus(row, tag, at, scrollX);
+            focusPark.setFocusable(false);
+            return null;
+        }
+        return null;
+    }
+
+    /**
+     * After the refill, in the same frame: the same card takes focus back (by its tag) wherever it is now, or the
+     * card that took its place; a row that is now empty or hidden hands it to the top shelf, then to Home's
+     * starting point. Search never gets it, and the ring (which waits {@link FocusRing#LOSE_MS} for the next card)
+     * stays put. A fill that already put focus somewhere itself is left alone.
+     */
+    private void releaseFocus(HeldFocus h) {
+        if (h == null || focusPark == null || !focusPark.isFocused()) return;
+        List<View> tries = new ArrayList<>();
+        if (h.row.isShown()) {
+            List<String> keys = new ArrayList<>();
+            List<View> cards = focusableCards(h.row, keys);
+            int i = preservedIndex(keys, h.tag, h.at);
+            if (i >= 0) tries.add(cards.get(i));
+        }
+        View top = firstShelfItem();
+        if (top != null) tries.add(top);
+        if (defaultFocusId != View.NO_ID) {
+            View d = findViewById(defaultFocusId);
+            if (d != null) tries.add(d);
+        }
+        for (View t : tries) {
+            if (!takeFocus(t)) continue;
+            if (t.getParent() == h.row && h.row.getParent() instanceof AnchoredRow) {
+                // the row's scroll as it was, once the new cards are laid out (as Continue watching did already)
+                ((AnchoredRow) h.row.getParent()).restoreFocusAfterRefresh(t, h.scrollX, t::isFocused);
+            }
+            return; // the park lost focus, and with it its focusability (its listener)
+        }
+        focusPark.setFocusable(false); // nothing could take it: Android picks, as before 1.6.1
+    }
+
+    /**
+     * Focus to {@code t}. More info (with its dots) is shown only when it's the one that takes focus: shown while
+     * just looking for a fallback, it stayed up over a service that kept focus (Codex's beta.3 review).
+     */
+    private boolean takeFocus(View t) {
+        int was = spotRow != null ? spotRow.getVisibility() : View.VISIBLE;
+        boolean reveal = t == spotBtn && spotReady() && was != View.VISIBLE;
+        if (reveal) spotRow.setVisibility(View.VISIBLE);
+        if (t.requestFocus()) return true;
+        if (reveal) spotRow.setVisibility(was);
+        return false;
+    }
+
     /**
      * Refills {@code row}; if a card in it had focus, focus stays with the same one (by its tag) wherever it
      * is now, or goes to the card that took its place.
@@ -4781,22 +5029,82 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     // ================================================================== data
 
-    private void loadApps() {
+    private void loadApps() { loadApps(false); }
+
+    /**
+     * {@code onlyIfChanged}: from Android's app changes. Home is redrawn only when something it shows changed (an
+     * app added, removed, updated, renamed or hidden); a redraw a forced load still owes is never skipped.
+     */
+    private void loadApps(boolean onlyIfChanged) {
         // Loads can overlap (an icon pack picked, then None): only the newest one's apps go on screen, so a slower
         // older load can't bring back icons that were just switched off.
         final int gen = ++appsGen;
+        if (!onlyIfChanged) appsForce = true; // a newer quiet load replaces this one: it must still redraw
+        appsSeen = Apps.changeCount(this); // before reading: a change while it reads is seen again
         U.IO.execute(() -> {
             final List<Apps.App> list = Apps.load(getApplicationContext());
+            final String sig = Apps.signature(list);
             U.MAIN.post(() -> {
                 if (gen != appsGen) return;
+                followPlayer(); // before the check below: a Nuvio app you've hidden changes the pick, not what Home shows
+                if (!appsRedraw(appsForce, sig, appsSig)) return;
+                appsForce = false;
+                appsSig = sig;
                 apps = list;
                 fillRows();
+                if (searchSheet != null) searchSheet.appsChanged(); // a search on screen follows the new list (F3)
             });
         });
     }
 
+    private java.util.Set<String> appPkgs() {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (Apps.App a : apps) out.add(a.pkg);
+        return out;
+    }
+
+    /** An app Home's list would have: installed, and hidden neither by you nor by Vesper. */
+    private boolean installed(String pkg) {
+        return !Apps.HIDDEN.contains(pkg) && !prefs.getBoolean("hide_" + pkg, false) && U.isInstalled(getPackageManager(), pkg);
+    }
+
+    /**
+     * After an app change: the services heading names Auto's pick as it is now, and Continue watching is read again
+     * when it was read from another Nuvio app (Codex's beta.6 review, F1). Also when Home's list stays the same: a
+     * Nuvio app you've hidden from Home, installed or removed, still changes the pick (Codex's final review).
+     */
+    private void followPlayer() {
+        showPlayerName();
+        if (started && cwFrom != null && !cwFrom.equals(U.nuvioPkg(this))) {
+            nuvioSig = null;
+            loadNuvio();
+        }
+    }
+
+    /** A finished Continue watching read: shown, dropped, or read again from the Nuvio app Auto picks now. */
+    static final int CW_SHOW = 0, CW_DROP = 1, CW_READ_AGAIN = 2;
+
+    /**
+     * What a finished Continue watching read does. Reads can finish out of order, so a slow read from an app that
+     * was just removed could land after the new app's and put its row back (Codex's final review, F1). A read is
+     * shown only when it's from the app the newest read is from, and Auto still picks that app; when Auto picks
+     * another one since, and no newer read is on its way, it's read again from that one.
+     */
+    static int cwResult(String readFrom, String newestFrom, String pickedNow) {
+        if (!java.util.Objects.equals(readFrom, newestFrom)) return CW_DROP; // a newer read, from another app, is on its way
+        return java.util.Objects.equals(readFrom, pickedNow) ? CW_SHOW : CW_READ_AGAIN;
+    }
+
+    /** Whether a load of the apps redraws Home: when forced, the first time, or when what it shows changed. */
+    static boolean appsRedraw(boolean force, String sig, String shownSig) {
+        return force || shownSig == null || !shownSig.equals(sig);
+    }
+
     private void loadNuvio() {
         nuvioAt = System.currentTimeMillis();
+        // The Nuvio app this read is from, noted once: the read below uses the same one (Codex's final review)
+        final String from = U.nuvioPkg(this);
+        cwFrom = from;
         // Continue watching is filtered for the profile on screen now; a switch or restore before this comes back
         // starts its own load (handleProfileChange), so this one's result is then dropped.
         final String forProfile = shownProfileId;
@@ -4805,7 +5113,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         nuvioQuiet = false;
         final boolean fill = prefs.getBoolean(U.P_HERO_FILL, true);
         U.IO.execute(() -> {
-            final Nuvio.Result r = Nuvio.load(getApplicationContext(), fill);
+            final Nuvio.Result r = Nuvio.load(getApplicationContext(), from, fill);
             Streaming.classify(getApplicationContext(), r.continueWatching);
             tidyContinue(r.continueWatching);
             filterHiddenCw(r.continueWatching, parseHiddenCw(prefs.getString(U.P_CW_HIDDEN, "")));
@@ -4820,7 +5128,9 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             final Nuvio.Item pick = Streaming.becauseYouWatched(getApplicationContext(), r.continueWatching);
             U.MAIN.post(() -> {
                 if (isDestroyed() || !TextUtils.equals(forProfile, shownProfileId) || forRestore != shownRestoreGen) return;
-                applyNuvioResult(r, pick, sig);
+                int next = cwResult(from, cwFrom, U.nuvioPkg(this));
+                if (next == CW_SHOW) applyNuvioResult(r, pick, sig);
+                else if (next == CW_READ_AGAIN) followPlayer(); // Auto picks another app now: read from that one
             });
         });
     }
@@ -4840,34 +5150,43 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         AnchoredRow cwScroll = (AnchoredRow) cwRow.getParent();
         int scrollX = cwScroll.getScrollX();
         int restoreInput = inputVersion;
-        fillContinue();
-        if (wlBlock != null && wlBlock.getVisibility() == View.VISIBLE && (f == null || f.getParent() != wlRow)) {
-            fillWatchlist();
-            if (wlRow != null) V.unclip(wlRow);
-        }
-        loadForYou();
-        if (cinemaDock) {
-            defaultFocusId = spotReady() ? spotBtn.getId()
-                    : (dockRow != null && dockRow.getChildCount() > 0 ? dockRow.getChildAt(0).getId() : defaultFocusId);
-        } else {
-            defaultFocusId = spotReady() ? spotBtn.getId() : cwRow.getChildCount() > 0 ? cwRow.getChildAt(0).getId()
-                    : svcRow.getChildCount() > 0 ? svcRow.getChildAt(0).getId() : defaultFocusId;
-        }
-        if (onCw && (!cinemaDock || shelvesOpen)) {
-            View target = continueFocusTarget(focusedKey, focusedIndex);
-            if (target != null) {
-                cwScroll.restoreFocusAfterRefresh(target, scrollX,
-                        () -> inputVersion == restoreInput && started && (!cinemaDock || shelvesOpen));
-            } else {
-                View nextShelf = firstShelfItem();
-                if (nextShelf != null) nextShelf.post(() -> {
-                    if (inputVersion == restoreInput && started) nextShelf.requestFocus();
-                });
-                else focusDefault();
+        // Held from here: until 1.6.1 focus sat on Search from the refill until the next layout, and stayed there
+        // when a key came in between (or Home wasn't started)
+        HeldFocus held = onCw ? holdFocus(cwRow) : null;
+        try {
+            fillContinue();
+            if (wlBlock != null && wlBlock.getVisibility() == View.VISIBLE && (f == null || f.getParent() != wlRow)) {
+                fillWatchlist();
+                if (wlRow != null) V.unclip(wlRow);
             }
-        } else if (getCurrentFocus() == null || !firstKeyDone) focusDefault();
+            loadForYou();
+            if (cinemaDock) {
+                defaultFocusId = spotReady() ? spotBtn.getId()
+                        : (dockRow != null && dockRow.getChildCount() > 0 ? dockRow.getChildAt(0).getId() : defaultFocusId);
+            } else {
+                defaultFocusId = spotReady() ? spotBtn.getId() : cwRow.getChildCount() > 0 ? cwRow.getChildAt(0).getId()
+                        : svcRow.getChildCount() > 0 ? svcRow.getChildAt(0).getId() : defaultFocusId;
+            }
+            if (onCw && (!cinemaDock || shelvesOpen)) {
+                View target = continueFocusTarget(focusedKey, focusedIndex);
+                if (target != null) {
+                    if (held != null) target.requestFocus(); // at once; the layout pass below only puts the scroll back
+                    cwScroll.restoreFocusAfterRefresh(target, scrollX,
+                            () -> inputVersion == restoreInput && started && (!cinemaDock || shelvesOpen));
+                } else {
+                    View nextShelf = firstShelfItem();
+                    if (nextShelf != null && held != null) nextShelf.requestFocus();
+                    else if (nextShelf != null) nextShelf.post(() -> {
+                        if (inputVersion == restoreInput && started) nextShelf.requestFocus();
+                    });
+                    else focusDefault();
+                }
+            } else if (getCurrentFocus() == null || !firstKeyDone) focusDefault();
+        } finally {
+            releaseFocus(held); // only acts if nothing above took focus
+        }
         syncTrendHero();
-        if (!firstKeyDone && becausePick != null && spotBtn != null && spotBtn.hasFocus()) showTrend(0);
+        if (!firstKeyDone && becausePick != null && spotBtn != null && spotBtn.hasFocus()) showTrend(0, trendIdx != 0);
     }
 
     /** Restore by program, with the nearest remaining card when that program disappeared. */
@@ -5001,8 +5320,18 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     // a new title every 10 s while the "Open in Nuvio" button has focus, left/right to flip, OK opens it.
 
     private long trendMs() {
-        int secs = Math.max(5, prefs.getInt(U.P_HERO_SECS, 12));
-        return (evening ? Math.max(20, secs) : secs) * 1000L; // calmer after sunset
+        return spotlightMs(prefs.contains(U.P_HERO_SECS), prefs.getInt(U.P_HERO_SECS, 12), evening);
+    }
+
+    /**
+     * How long a spotlight title stays. Evening mode slows an untouched spotlight to 20 s after sunset; a speed
+     * picked in Settings (Change title every) is kept as it is, 12 s included (1.6.1: 8 s and 12 s looked broken
+     * at night). Whether it was picked is whether the profile has the key: profile swaps and backups keep a missing
+     * key missing.
+     */
+    static long spotlightMs(boolean picked, int secs, boolean evening) {
+        int s = Math.max(5, secs);
+        return (evening && !picked ? Math.max(20, s) : s) * 1000L; // calmer after sunset, unless you chose
     }
     private List<Nuvio.Item> trend = new ArrayList<>();
     /** Title wordmarks by spotlight key, kept across list refreshes (a refresh brings new items without logos).
@@ -5015,12 +5344,13 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     private final Runnable trendTick = new Runnable() {
         @Override public void run() {
+            trendClock.stop(); // this countdown is over; whatever comes next starts its own
             if (!started || spotBtn == null || !spotBtn.hasFocus()) return;
             if (ambient || trend.isEmpty() || (detailsSheet != null && detailsSheet.isOpen())
                     || (searchSheet != null && searchSheet.isOpen())
                     || (glassMenu != null && glassMenu.isOpen())
                     || introUp()) { // no new picture behind the welcome either
-                U.MAIN.postDelayed(this, trendMs());
+                armTrend(trendMs());
                 return;
             }
             showTrend(trendIdx + 1);
@@ -5151,7 +5481,10 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     /** A data refresh must not replace a pending service/shelf hero, or leave a stale spotlight. */
     private void syncTrendHero() {
         Object requested = pendingHeroKey != null ? pendingHeroKey : heroKey;
-        if (!trend.isEmpty() && isTrendKey(requested)) showTrend(trendIdx);
+        if (trend.isEmpty() || !isTrendKey(requested)) return;
+        int n = trend.size();
+        String now = trendKey(trend.get(((trendIdx % n) + n) % n));
+        showTrend(trendIdx, !now.equals(requested)); // the same title stays up: its countdown goes on
     }
 
     /** Continue watching without clutter: most recent first, each title once (both Nuvio apps report them), films just
@@ -5239,8 +5572,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             styleSpotBtn(has);
             btn.animate().scaleX(cardZoom(btn, has)).scaleY(cardZoom(btn, has))
                     .setDuration(focusMs()).setInterpolator(new DecelerateInterpolator()).start();
-            U.MAIN.removeCallbacks(trendTick);
-            if (has) { updateDockCaption(null); showTrend(trendIdx); }
+            disarmTrend();
+            if (has) { updateDockCaption(null); showTrend(trendIdx); } // focus gained: a fresh countdown
         });
         spotBtn = btn;
         styleSpotBtn(false);
@@ -5342,19 +5675,68 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         int oldDefault = defaultFocusId;
         defaultFocusId = spotBtn.getId();
         View f = getCurrentFocus();
-        if (!had && (!firstKeyDone || f == null || f.getId() == oldDefault)) focusDefault();
+        if (!had && (!firstKeyDone || f == null || (!navigated && f.getId() == oldDefault))) focusDefault();
         syncTrendHero();
     }
 
-    private void showTrend(int i) {
+    /**
+     * The spotlight's countdown to its next title. A refresh that leaves the same
+     * title up keeps it (1.6.1, Codex's beta.3 review: a Continue watching result every 7 s kept an 8 s or 12 s
+     * spotlight from ever moving on; possibly the "starts only after one manual change" report). Focus arriving on
+     * More info, a new speed and every new title start a fresh one.
+     */
+    private final Countdown trendClock = new Countdown();
+
+    /**
+     * The spotlight's countdown on a clock it's handed (uptime ms): when the next change is due, 0 while none runs.
+     * A class of its own so the checks can drive it with a made-up clock (Codex's beta.4 recheck).
+     */
+    static final class Countdown {
+        private long dueAt;
+
+        /** A countdown of {@code ms} from {@code now}; returns the wait to post. */
+        long arm(long now, long ms) {
+            dueAt = now + ms;
+            return ms;
+        }
+
+        void stop() { dueAt = 0; }
+
+        /** The wait for the one that goes on: what's left of it, at most {@code fullMs}; a full one when none runs. */
+        long left(long now, long fullMs) { return trendLeft(dueAt, now, fullMs); }
+    }
+
+    private void armTrend(long delayMs) {
+        U.MAIN.removeCallbacks(trendTick);
+        U.MAIN.postDelayed(trendTick, trendClock.arm(SystemClock.uptimeMillis(), delayMs));
+    }
+
+    private void disarmTrend() {
+        U.MAIN.removeCallbacks(trendTick);
+        trendClock.stop();
+    }
+
+    /** The wait for a countdown that goes on: what's left of it, at most a full one; a full one when none ran. */
+    static long trendLeft(long dueAt, long now, long fullMs) {
+        if (dueAt <= 0) return fullMs;
+        return Math.max(0, Math.min(fullMs, dueAt - now));
+    }
+
+    private void showTrend(int i) { showTrend(i, true); }
+
+    /** {@code restart}: a fresh countdown; otherwise one already running goes on (the same title, refreshed). */
+    private void showTrend(int i, boolean restart) {
         if (trend.isEmpty()) return;
         int n = trend.size();
         trendIdx = ((i % n) + n) % n;
         final int idx = trendIdx;
         final Nuvio.Item it = trend.get(idx);
         final String key = trendKey(it);
-        U.MAIN.removeCallbacks(trendTick);
-        if (spotBtn != null && spotBtn.hasFocus()) U.MAIN.postDelayed(trendTick, trendMs());
+        if (spotBtn != null && spotBtn.hasFocus()) {
+            armTrend(restart ? trendMs() : trendClock.left(SystemClock.uptimeMillis(), trendMs()));
+        } else {
+            disarmTrend();
+        }
         updateSpotDots();
         // Update hero immediately instead of waiting on a TMDB logo HTTP round-trip
         showTrendNow(idx);

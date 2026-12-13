@@ -198,10 +198,14 @@ final class Nuvio {
     private Nuvio() {}
 
     static Result load(Context c, boolean fillFromOthers) {
+        return load(c, U.nuvioPkg(c), fillFromOthers);
+    }
+
+    /** Reads the rows as Nuvio app {@code active} published them: Home passes the app it noted for this read. */
+    static Result load(Context c, final String active, boolean fillFromOthers) {
         Result r = new Result();
         // Only the Nuvio app in use counts. Other Nuvio builds on the device (a backup install signed in
         // to the same account publishes the same list) are left out entirely, also from "other apps".
-        final String active = U.nuvioPkg(c);
         Map<Long, String> channelNames = new HashMap<>();
         Cursor ch = null;
         try {

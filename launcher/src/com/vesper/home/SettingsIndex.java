@@ -134,7 +134,8 @@ final class SettingsIndex {
     static final Def BRIGHT = def("layout.bright", "layout", "Brighter service backdrops",
             "Show service poster walls with a lighter shade", "brightness shade dim posters walls");
     static final Def EVENING = def("layout.evening", "layout", "Evening mode",
-            "After sunset the artwork dims and warms and the spotlight slows down", "night dim warm sunset bedtime");
+            "After sunset the artwork dims and warms, and the spotlight slows to 20 s unless you picked its speed",
+            "night dim warm sunset bedtime");
     static final Def AMBIENT_ART = add(new Def("layout.ambient_art", "layout", "Art-Frame backdrop rotation",
             "Art-Frame backdrop rotation", "In Ambient mode, crossfade cinema stills every 60 seconds",
             "stills idle", "device.ambient", "Set Ambient mode after first", null));

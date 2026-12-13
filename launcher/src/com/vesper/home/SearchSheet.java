@@ -65,6 +65,9 @@ final class SearchSheet {
     private boolean listening;
     private SpeechRecognizer speech;
     private int searchToken;
+    /** The query whose results are on screen (null: none, the recent searches show), and whether its TMDB part is in. */
+    private String shownQuery;
+    private boolean tmdbShown;
     /** The result last opened from here; Search comes back focused on it after Back. */
     private View lastPicked;
     private final Runnable runSearch = this::performSearch;
@@ -601,6 +604,8 @@ final class SearchSheet {
         titlesSec.setVisibility(View.GONE);
         peopleSec.setVisibility(View.GONE);
 
+        shownQuery = null;
+        tmdbShown = false;
         if (q.length() < 2) {
             emptyHint.setText("Press Voice or type to search movies, series, actors, directors, and apps.");
             emptyHint.setVisibility(View.VISIBLE);
@@ -608,8 +613,27 @@ final class SearchSheet {
             return;
         }
         recentSec.setVisibility(View.GONE);
+        shownQuery = q;
 
         // 1. Instant local app matches
+        boolean anyApps = fillAppMatches(q);
+
+        emptyHint.setText("Searching TMDB for \"" + q + "\"\u2026");
+        emptyHint.setVisibility(anyApps ? View.GONE : View.VISIBLE);
+
+        // 2. TMDB multi-search (Movies, Series, Actors & Directors)
+        final Context app = act.getApplicationContext();
+        U.IO.execute(() -> {
+            final Streaming.SearchResults res = Streaming.searchMulti(app, q);
+            U.MAIN.post(() -> {
+                if (token != searchToken || !open) return;
+                renderTmdbResults(q, res, appsRow.getChildCount() > 0, token); // as the app matches are now
+            });
+        });
+    }
+
+    /** The installed apps whose name has {@code q} in it, as chips (8 at most): whether there were any. */
+    private boolean fillAppMatches(final String q) {
         String ql = q.toLowerCase(Locale.ROOT);
         List<Apps.App> matchedApps = new ArrayList<>();
         for (Apps.App a : cb.installedApps()) {
@@ -621,6 +645,7 @@ final class SearchSheet {
                 final Apps.App a = matchedApps.get(i);
                 LinearLayout chip = U.row(act);
                 chip.setGravity(Gravity.CENTER_VERTICAL);
+                chip.setTag(a.pkg); // focus stays on this app when the list is read again
                 chip.setFocusable(true);
                 chip.setFocusableInTouchMode(true);
                 chip.setPadding(V.dp(8), V.dp(6), V.dp(12), V.dp(6));
@@ -655,22 +680,42 @@ final class SearchSheet {
                 appsRow.addView(chip, lp(U.WRAP, U.WRAP, i == 0 ? 0 : 8, 0, 0, 0));
             }
         }
+        return !matchedApps.isEmpty();
+    }
 
-        emptyHint.setText("Searching TMDB for \"" + q + "\"\u2026");
-        emptyHint.setVisibility(matchedApps.isEmpty() ? View.VISIBLE : View.GONE);
-
-        // 2. TMDB multi-search (Movies, Series, Actors & Directors)
-        final Context app = act.getApplicationContext();
-        U.IO.execute(() -> {
-            final Streaming.SearchResults res = Streaming.searchMulti(app, q);
-            U.MAIN.post(() -> {
-                if (token != searchToken || !open) return;
-                renderTmdbResults(q, res, !matchedApps.isEmpty(), token);
-            });
-        });
+    /**
+     * Home read its apps again (one installed or removed while it was away): the app matches of the search on screen
+     * follow, its titles and people stay (Codex's beta.6 review, F3). Focus on an app chip stays on that app, else
+     * the one now in its place, else the first title or Voice.
+     */
+    void appsChanged() {
+        if (!open || shownQuery == null) return;
+        View cur = act.getCurrentFocus();
+        boolean inApps = cur != null && cur.getParent() == appsRow;
+        Object pkg = inApps ? cur.getTag() : null;
+        int at = inApps ? appsRow.indexOfChild(cur) : -1;
+        emptyRow(appsRow); // focus put back below scrolls the row to it
+        appsSec.setVisibility(View.GONE);
+        boolean any = fillAppMatches(shownQuery);
+        boolean others = titlesSec.getVisibility() == View.VISIBLE || peopleSec.getVisibility() == View.VISIBLE;
+        if (any || others) {
+            emptyHint.setVisibility(View.GONE);
+        } else {
+            emptyHint.setText(tmdbShown ? "No matches found for \"" + shownQuery + "\"." : "Searching TMDB for \"" + shownQuery + "\"\u2026");
+            emptyHint.setVisibility(View.VISIBLE);
+        }
+        if (!inApps) return;
+        View to = null;
+        for (int i = 0; i < appsRow.getChildCount() && to == null; i++) {
+            if (pkg != null && pkg.equals(appsRow.getChildAt(i).getTag())) to = appsRow.getChildAt(i);
+        }
+        if (to == null && appsRow.getChildCount() > 0) to = appsRow.getChildAt(Math.min(at, appsRow.getChildCount() - 1));
+        if (to == null) to = titlesRow.getChildCount() > 0 ? titlesRow.getChildAt(0) : voiceBtn;
+        to.requestFocus();
     }
 
     private void renderTmdbResults(String q, Streaming.SearchResults res, boolean hadApps, final int token) {
+        tmdbShown = true;
         boolean any = hadApps || !res.titles.isEmpty() || !res.people.isEmpty();
         if (!any) {
             emptyHint.setText("No matches found for \"" + q + "\".");
@@ -814,10 +859,19 @@ final class SearchSheet {
             }
         }
 
-        if (firstFocus != null && !input.hasFocus()) {
+        // The first film or person takes the focus only when it's in neither the search field nor an app chip,
+        // also by the time the post runs: an app you went to while TMDB answered keeps it (Codex's final review, F2).
+        if (firstFocus != null && resultsTakeFocus(open, token == searchToken, input.hasFocus(), appsRow.hasFocus())) {
             final View ff = firstFocus;
-            ff.post(ff::requestFocus);
+            ff.post(() -> {
+                if (resultsTakeFocus(open, token == searchToken, input.hasFocus(), appsRow.hasFocus())) ff.requestFocus();
+            });
         }
+    }
+
+    /** Whether TMDB's results may take the focus: the search still open and current, the focus not in the field or on an app. */
+    static boolean resultsTakeFocus(boolean open, boolean current, boolean inField, boolean onApp) {
+        return open && current && !inField && !onApp;
     }
 
     private void renderRecent() {

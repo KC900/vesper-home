@@ -38,6 +38,8 @@ final class Apps {
     static final class App {
         String pkg;
         ComponentName component;
+        /** The activity's class name ({@link #component}'s), and where the installed app lives: it changes with each update. */
+        String cls, stamp;
         String label;
         Drawable banner;
         Drawable icon;
@@ -46,7 +48,7 @@ final class Apps {
     }
 
     private static final Map<String, String> KNOWN = new HashMap<>();
-    private static final Set<String> HIDDEN = new HashSet<>();
+    static final Set<String> HIDDEN = new HashSet<>(); // never listed (Vesper itself, system helpers)
     /** Default order before the launcher has learned what you use. */
     static final String[] SEED = {
             "com.nuvio.tv.test", "com.nuvio.tv", "com.nuvio.tv.ke", "com.nuvio.enhanced", "com.netflix.ninja", "com.amazon.amazonvideo.livingroom",
@@ -88,6 +90,71 @@ final class Apps {
 
     private Apps() {}
 
+    /**
+     * Android's record of app changes ({@code PackageManager.getChangedPackages}): {@code since(n)} is its count of
+     * changes (added, removed, updated) since the box started when anything changed after count {@code n}, else null.
+     */
+    interface ChangeLog {
+        Integer since(int n) throws Exception;
+    }
+
+    /** This box's change record: the one place Android is asked (everything else goes through {@link ChangeLog}). */
+    static ChangeLog changeLog(Context c) {
+        final PackageManager pm = c.getPackageManager();
+        return n -> {
+            android.content.pm.ChangedPackages ch = pm.getChangedPackages(n);
+            return ch == null ? null : ch.getSequenceNumber();
+        };
+    }
+
+    /**
+     * Android's count of app changes since the box started, -1 when it can't be read. Home notes it when it reads its
+     * apps; {@link #changedSince} then tells whether anything changed while it was away (1.6.1: an app installed from
+     * another app, Nuvio from the Play Store say, never reached the dock). Nothing since the start is 0.
+     */
+    static int changeCount(Context c) {
+        return changeCount(changeLog(c));
+    }
+
+    static int changeCount(ChangeLog log) {
+        try {
+            Integer n = log.since(0);
+            if (n == null) return 0; // nothing changed since the box started
+            return n >= 0 ? n : -1;
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    /** Whether an app was added, removed or updated since the count {@code seen}: true when it can't be told (look again). */
+    static boolean changedSince(Context c, int seen) {
+        return changedSince(seen, changeLog(c));
+    }
+
+    static boolean changedSince(int seen, ChangeLog log) {
+        if (seen < 0) return true;
+        try {
+            return log.since(seen) != null;
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    /**
+     * Whether the saved dock order names an installed app that isn't in {@code known} (Home's list): pinned from All
+     * apps right after an install Home hasn't heard of, on a box whose change record never says so (Codex's beta.6
+     * review, F4). An app that's gone since it was pinned, or hidden, doesn't count ({@code installed} says), so it
+     * can't cause a reload each time.
+     */
+    static boolean namesUnknown(String order, java.util.Collection<String> known, java.util.function.Predicate<String> installed) {
+        if (order == null || order.isEmpty()) return false;
+        for (String s : order.split(",")) {
+            String pkg = s.trim();
+            if (!pkg.isEmpty() && !known.contains(pkg) && installed.test(pkg)) return true; // read as dockPkgs reads it
+        }
+        return false;
+    }
+
     static List<App> load(Context c) {
         PackageManager pm = c.getPackageManager();
         SharedPreferences prefs = U.prefs(c);
@@ -108,6 +175,9 @@ final class Apps {
         App a = new App();
         a.pkg = pkg;
         a.component = new ComponentName(pkg, ri.activityInfo.name);
+        a.cls = ri.activityInfo.name;
+        ApplicationInfo ai = ri.activityInfo.applicationInfo;
+        a.stamp = ai == null ? "" : ai.sourceDir + (ai.enabled ? "" : ":off");
         CharSequence l = ri.loadLabel(pm);
         a.label = l == null ? pkg : l.toString();
         if ("com.xgimi.atmosphere".equals(pkg)) a.label = "XGIMI Wall";
@@ -135,6 +205,19 @@ final class Apps {
         if (a.category == null) a.category = guess(ri.activityInfo.applicationInfo, pkg);
         a.color = dominant(a.icon);
         map.put(pkg, a);
+    }
+
+    /**
+     * What Home shows of these apps, as one string; the same string means nothing to redraw (1.6.1). Icon packs
+     * and your own icons come through Settings, which always redraws.
+     */
+    static String signature(List<App> apps) {
+        StringBuilder sb = new StringBuilder();
+        for (App a : apps) {
+            sb.append(a.pkg).append('/').append(a.cls).append('|').append(a.label).append('|').append(a.category)
+                    .append('|').append(a.banner != null ? 'b' : '-').append('|').append(a.stamp).append('\n');
+        }
+        return sb.toString();
     }
 
     static String guess(ApplicationInfo ai, String pkg) {

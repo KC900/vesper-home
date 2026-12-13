@@ -81,14 +81,21 @@ final class GlassMenu {
      */
     void offer(String title, String message, String[] options, int initialFocus, final Runnable onSeen, final Pick pick) {
         showInternal(title, message, options, initialFocus, -1, pick);
-        final FrameLayout ov = overlay;
-        if (ov == null) return;
+        if (!(overlay instanceof Overlay)) return;
+        final Overlay ov = (Overlay) overlay;
         final long openedAt = android.os.SystemClock.uptimeMillis();
         armedAt = Long.MAX_VALUE; // no OK counts yet
         ov.postOnAnimation(new Runnable() {
             @Override public void run() {
                 if (overlay != ov) return; // closed or replaced before it was seen
-                long at = armAt(openedAt, android.os.SystemClock.uptimeMillis(), ov.getAlpha());
+                long at = seenAt(ov.isShown() && ov.getWindowVisibility() == View.VISIBLE, openedAt,
+                        android.os.SystemClock.uptimeMillis(), ov.getAlpha());
+                if (at == AWAY) {
+                    // Home went away while it faded in: no frame-by-frame wait while it's gone (Android 14 pauses the
+                    // fade there, RC5-RC6 review), and not seen; the check goes on when Home is back
+                    ov.whenShown = this;
+                    return;
+                }
                 if (at == Long.MAX_VALUE) {
                     ov.postOnAnimation(this); // next frame
                     return;
@@ -103,6 +110,14 @@ final class GlassMenu {
     static final long ARM_MS = 300;
     /** How far an offered menu has faded in when it counts as seen. */
     static final float SEEN_ALPHA = 0.98f;
+    /** {@link #seenAt}: the menu isn't on the screen (Home has gone away), so it can't count as seen yet. */
+    static final long AWAY = Long.MIN_VALUE;
+
+    /** {@link #armAt}, for a menu that's on the screen ({@code onScreen}); {@link #AWAY} for one that isn't. */
+    static long seenAt(boolean onScreen, long openedAt, long now, float alpha) {
+        return onScreen ? armAt(openedAt, now, alpha) : AWAY;
+    }
+
     /** Presses that began before this (uptime) pick nothing; 0 for a menu opened by a press (no press began before 0). */
     private long armedAt;
 
@@ -479,8 +494,24 @@ final class GlassMenu {
         }
     }
 
+    /** The dark layer behind a menu. An offered menu's seen-check waits here while Home is off the screen. */
+    static final class Overlay extends FrameLayout {
+        /** The seen-check, parked while the menu isn't on the screen: it goes on at the next frame once it is again. */
+        Runnable whenShown;
+
+        Overlay(Context c) { super(c); }
+
+        @Override public void onVisibilityAggregated(boolean isVisible) {
+            super.onVisibilityAggregated(isVisible);
+            if (!isVisible || whenShown == null) return;
+            Runnable check = whenShown;
+            whenShown = null;
+            postOnAnimation(check);
+        }
+    }
+
     private FrameLayout newOverlay() {
-        final FrameLayout ov = new FrameLayout(act);
+        final FrameLayout ov = new Overlay(act);
         ov.setBackgroundColor(0xD605070C); // dark enough that video, subtitles and rows behind don't compete
         ov.setClickable(true);
         ov.setOnClickListener(v -> dismiss(true));

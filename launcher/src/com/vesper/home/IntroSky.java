@@ -103,6 +103,13 @@ final class IntroSky {
      * When the welcome last showed, as this TV notes it ("boot elapsed", in a file of its own: not in a backup, and
      * kept when Android restarts Vesper). A note from an earlier start of the box doesn't count (0): its clock has
      * started again. {@code boot} is the box's start count ({@link CrashGuard#bootId}), -1 when it can't be read.
+     * <p>
+     * Unknown on both sides counts as the same start, on purpose (RC5-RC6 review, P3-4; kept for 1.6.1). Android has
+     * the count from 7.0 and Vesper needs 8.0, so it's unknown only where the firmware hides it. There, a welcome from
+     * the start before can make this start skip its welcome (when it showed earlier in that start's clock and less
+     * than {@link #AGAIN_AFTER_MS} before now). Telling starts apart there would take the wall clock, which jumps
+     * when a box without a clock battery sets its time, and then one start can get two welcomes: worse than a
+     * missed one.
      */
     static long lastShown(String note, long boot, long now) {
         if (note == null) return 0;
@@ -170,6 +177,18 @@ final class IntroSky {
         }
 
         void clear() { java.util.Arrays.fill(downs, -1L); }
+
+        /**
+         * A key while the welcome is up, wherever it arrived: its own window, or Home's before the welcome's window
+         * had the focus (the RC5-RC6 review). Volume and mute aren't the welcome's (false). Anything else is (true):
+         * a press is noted (it skips the welcome), and a noted press's repeats and release are taken with it.
+         */
+        boolean take(int action, int code, int device, long downTime) {
+            if (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN || code == KeyEvent.KEYCODE_VOLUME_MUTE) return false;
+            if (action == KeyEvent.ACTION_DOWN) took(code, device, downTime);
+            else swallow(action, code, device, downTime); // let go while it's still up
+            return true;
+        }
 
         boolean holding() {
             for (long d : downs) if (d >= 0) return true;
@@ -804,16 +823,10 @@ final class IntroSky {
             try {
                 dialog = new Dialog(act, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen) {
                     @Override public boolean dispatchKeyEvent(KeyEvent e) {
-                        int k = e.getKeyCode();
-                        if (k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN || k == KeyEvent.KEYCODE_VOLUME_MUTE) {
-                            return super.dispatchKeyEvent(e);
+                        if (!keys.take(e.getAction(), e.getKeyCode(), e.getDeviceId(), e.getDownTime())) {
+                            return super.dispatchKeyEvent(e); // volume and mute
                         }
-                        if (e.getAction() == KeyEvent.ACTION_DOWN) {
-                            keys.took(k, e.getDeviceId(), e.getDownTime());
-                            skip();
-                        } else {
-                            keys.swallow(e.getAction(), k, e.getDeviceId(), e.getDownTime()); // let go while it's still up
-                        }
+                        if (e.getAction() == KeyEvent.ACTION_DOWN) skip();
                         return true; // the press only skips the welcome: it doesn't go on to Home
                     }
                 };

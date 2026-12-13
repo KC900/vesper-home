@@ -40,7 +40,8 @@ final class Backup {
             "pl_err", "pl_guide_err", "pl_guide_try",
             U.P_PROFILE_REV, U.P_ICON_REV, U.P_WX_REV, U.P_CW_SEEN, Addons.P_REV,
             Wallpapers.P_REV, // the pictures themselves aren't in a backup
-            SettingsActivity.P_LAST_PAGE // where Settings was left: this TV's, not a setting
+            SettingsActivity.P_LAST_PAGE, // where Settings was left: this TV's, not a setting
+            SettingsActivity.P_HIDE_SETUP // this TV's own setup checklist, hidden or not (1.6.1, GitHub #5)
     ));
 
     private static final Set<String> MANUAL_CITY_KEYS = new HashSet<>(Arrays.asList("wx_lat", "wx_lon", Weather.P_CC));
@@ -78,8 +79,12 @@ final class Backup {
          * (edited, or older) can't make Home offer a version GitHub didn't (Codex, RC5).
          */
         static boolean shouldRestoreKey(String key) {
-            return key != null && !SettingsActivity.P_LAST_PAGE.equals(key) && !key.startsWith("upd_");
+            return key != null && !SettingsActivity.P_LAST_PAGE.equals(key) && !key.startsWith("upd_")
+                    && !SettingsActivity.P_HIDE_SETUP.equals(key);
         }
+
+        /** This TV's own switches a restore leaves as they are: never in a backup, and not cleared by one (1.6.1). */
+        static final String[] KEPT_ON_RESTORE = {SettingsActivity.P_HIDE_SETUP};
 
         /**
          * Where a city picked by hand is (wx_lat, wx_lon, wx_cc) is part of that setting, so a backup keeps it.
@@ -565,6 +570,10 @@ final class Backup {
                 Object v = prevAll.get(sec);
                 if (v instanceof String) hed.putString(sec, (String) v);
             }
+        }
+        for (String k : Policy.KEPT_ON_RESTORE) {
+            Object v = prevAll.get(k);
+            if (v instanceof Boolean) hed.putBoolean(k, (Boolean) v);
         }
         applyTypedObject(shared, hed);
 

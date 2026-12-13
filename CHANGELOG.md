@@ -7,6 +7,7 @@ What changed in each release of **Vesper Home** (`com.vesper.home`).
 
 | Version | Date | In short |
 |---|---|---|
+| [v1.6.1](#v161) | 13 Dec 2026 | Your place on the shelf kept while Home refreshes, the spotlight speed you picked kept after dark, a setup checklist you can hide, apps installed from another app ready to pin |
 | [v1.6.0](#v160) | 12 Dec 2026 | A starry welcome when the TV turns on, an update notice on Home, Search settings, a gliding focus ring and Reduced motion, New at home, More from a collection, passphrase-locked backups, add-on health, faster pictures, a safety net if Home keeps stopping |
 | [v1.5.1](#v151) | 11 Dec 2026 | Google TV home screen fixes, an HDMI input picker, Continue watching access, Polish |
 | [v1.5.0](#v150) | 11 Dec 2026 | Stremio-compatible add-ons in Live TV and on the Watchlist shelf, your own wallpapers, icon packs, hide Live TV, an 8-app dock, India's languages, lighter on Fire TV Sticks |
@@ -22,6 +23,22 @@ What changed in each release of **Vesper Home** (`com.vesper.home`).
 | [v1.1.1](#v111) | 5 Dec 2026 | Custom icons for Vesper's tiles, safe uninstall, setup checklist, update check |
 | [v1.1.0](#v110) | 5 Dec 2026 | Phone setup (QR), °C / °F, Nuvio forks |
 | [v1.0.0](#v100) | 3 Dec 2026 | First release |
+
+---
+
+## v1.6.1
+
+*13 December 2026*
+
+**In short:** come back from a film and keep your place on the shelf as Home refreshes. The spotlight keeps the speed you picked, and the setup checklist can step aside.
+
+- **Your place on the shelf:** Home refreshes its rows when you come back to it. Before, a row could be rebuilt under the card you were on, and the selection jumped to Search, sometimes several times in the first seconds; Fire TV announces app changes in bursts, and each one redrew Home. Now every shelf keeps your place while it refreshes: the same card, or the one that took its place, with the row's scroll as it was. After a refresh, Up and Down wait briefly for the cards to settle. Once you move, Home's own start-up work leaves your focus alone. A burst of app changes is handled once it settles, and Home redraws only when something you'd see has changed. Thanks to the Fire TV Stick 4K Max owner who reported it.
+- **The spotlight keeps time:** a speed you pick in **Spotlight & For you → Change title every** now holds day and night. Evening mode used to stretch every title to at least 20 seconds after sunset. If you never picked a speed, the spotlight still slows from 12 s to 20 s in Evening mode. Home's background refreshes no longer restart the countdown either, so a title moves on when it should.
+- **Hide the setup checklist:** a new **Hide setup checklist** switch at the bottom of the checklist, off by default. Turn it on, and the next time you open Settings the checklist is gone from the menu, and Settings no longer opens on it, however many steps are done. It's always in **Apps & sources → Setup checklist**, and Search settings still finds it. The choice belongs to this TV: every profile shares it, and backups leave it out. Thanks to the GitHub user who asked for it.
+- **Apps you install from another app:** an app installed while Home was away can now be pinned without restarting Vesper. Before, Home only learned about it after a restart, so pinning it seemed to do nothing. All apps and a search that's open follow along too, also when you uninstall an app from its App info. With **Player app** on Auto, Vesper picks its player again when you're back. If a different Nuvio app takes priority, Open and Continue watching follow it. An app removed in the meantime no longer leaves its tile behind.
+- **The welcome:** a button pressed just as the welcome appears now only skips it. Before, it could also move the selection on Home behind it. Volume and mute still work while it plays. If you leave Home while the update notice is fading in, the notice waits until you're back, and isn't counted as seen until you've seen it.
+- **Update dot:** when **Install now** found nothing newer, the dot on **Backup & updates** in Settings' menu stayed. It now goes as soon as the answer comes in.
+- **No What's new card:** 1.6.0's notes stay.
 
 ---
 

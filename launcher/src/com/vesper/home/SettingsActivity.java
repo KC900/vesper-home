@@ -113,15 +113,36 @@ public class SettingsActivity extends Activity {
     /** Where Settings opens the first time: dock, posters and weather, not the theme and atmosphere picker. */
     static final String FIRST_PAGE = "layout";
 
+    /**
+     * This TV hides the setup checklist (GitHub #5, 1.6.1): it leaves the rail and Settings never opens on it by
+     * itself, however many steps are done. Apps & sources → Setup checklist, Search settings and Home's own setup
+     * request still open it. Only the switch at the bottom of the checklist sets it. This TV's, like
+     * {@link #P_LAST_PAGE}: shared by every profile, never in a backup, and a restore leaves it as it is.
+     */
+    static final String P_HIDE_SETUP = "setup_hidden";
+
     static String initialCategory(boolean setupChecklistExtra, String extraPage, int setupDoneCount, String lastPage) {
+        return initialCategory(setupChecklistExtra, extraPage, setupDoneCount, lastPage, false);
+    }
+
+    static String initialCategory(boolean setupChecklistExtra, String extraPage, int setupDoneCount, String lastPage,
+                                  boolean setupHidden) {
         if (setupChecklistExtra) return "setup";
         if ("profiles".equals(extraPage) || "add_profile".equals(extraPage)) return "profiles";
-        // A new TV opens on the checklist; with one step left (often Default home on a TV that uses the Home button)
-        // Settings opens where you left off and the checklist waits in the rail with its 3/4.
-        if (setupDoneCount < 3) return "setup";
-        if ("setup".equals(lastPage)) return setupDoneCount < 4 ? "setup" : FIRST_PAGE; // a finished checklist leaves the rail
+        if (!setupHidden) {
+            // A new TV opens on the checklist; with one step left (often Default home on a TV that uses the Home
+            // button) Settings opens where you left off and the checklist waits in the rail with its 3/4.
+            if (setupDoneCount < 3) return "setup";
+            if ("setup".equals(lastPage)) return setupDoneCount < 4 ? "setup" : FIRST_PAGE; // a finished checklist leaves the rail
+        }
+        // categories(false) has no checklist: hidden, a checklist left open last time opens the first page
         if (lastPage != null) for (Cat c : categories(false)) if (c.id.equals(lastPage)) return lastPage;
         return FIRST_PAGE; // the first time, or a category that's gone
+    }
+
+    /** Whether the rail shows Get started and the checklist when Settings opens. */
+    static boolean setupInRail(boolean setupChecklistExtra, int setupDoneCount, boolean setupHidden) {
+        return setupChecklistExtra || (!setupHidden && setupDoneCount < 4);
     }
 
     static boolean isPeekCategory(String catId) {
@@ -368,8 +389,9 @@ public class SettingsActivity extends Activity {
         String ep = getIntent() != null ? getIntent().getStringExtra(EXTRA_PAGE) : null;
         boolean autoAddProfile = "add_profile".equals(ep);
         boolean focusDetailOnEntry = openSetupExtra || "profiles".equals(ep) || autoAddProfile;
-        showSetupCat = openSetupExtra || setupDoneCount() < 4;
-        page = initialCategory(openSetupExtra, ep, setupDoneCount(), prefs.getString(P_LAST_PAGE, null));
+        boolean setupHidden = prefs.getBoolean(P_HIDE_SETUP, false);
+        showSetupCat = setupInRail(openSetupExtra, setupDoneCount(), setupHidden);
+        page = initialCategory(openSetupExtra, ep, setupDoneCount(), prefs.getString(P_LAST_PAGE, null), setupHidden);
 
         buildRail();
         selectCategory(page, false);
@@ -505,10 +527,31 @@ public class SettingsActivity extends Activity {
                 }
             }
         }
+        // Listening first: an answer that lands while the dot is read still redraws it (Codex's beta.4 recheck)
+        prefs.registerOnSharedPreferenceChangeListener(updaterKeys);
         refreshAll();
         updateConnectionStatus();
         checkForUpdates(false);
     }
+
+    @Override protected void onPause() {
+        super.onPause();
+        prefs.unregisterOnSharedPreferenceChangeListener(updaterKeys);
+        U.MAIN.removeCallbacks(updaterRefresh);
+    }
+
+    /**
+     * While Settings is in front, whatever the updater learns redraws the dot and About & updates: also an answer to
+     * an Install now or a check that an earlier Settings screen started, whose own callback no longer redraws
+     * anything (1.6.1, Codex's beta.3 review). One redraw for the few keys a check writes at once. Kept in a field:
+     * Android holds these listeners weakly.
+     */
+    private final Runnable updaterRefresh = () -> { if (!isFinishing() && !isDestroyed()) refreshAll(); };
+    private final SharedPreferences.OnSharedPreferenceChangeListener updaterKeys = (p, key) -> {
+        if (key == null || !key.startsWith("upd_")) return;
+        U.MAIN.removeCallbacks(updaterRefresh);
+        U.MAIN.post(updaterRefresh);
+    };
 
     private void refreshAll() {
         for (Runnable r : railRefreshers) r.run();
@@ -1943,6 +1986,12 @@ public class SettingsActivity extends Activity {
         section("CUSTOMIZE");
         action("Phone setup (QR)", "Upload custom icons for apps, Live TV, All apps & Settings or set your weather city",
                 () -> "QR \u203a", this::showPhoneSetup);
+        // GitHub #5 (1.6.1): done with it, or don't need every step? Off by default; the rail entry stays while you're
+        // here, and the steps keep their real count.
+        section("WHEN YOU\u2019RE DONE");
+        toggle("Hide setup checklist",
+                "Takes it out of the menu, and Settings stops opening on it. It\u2019s always in Apps & sources \u2192 Setup checklist",
+                P_HIDE_SETUP, false);
     }
 
     private void openGuidedAccessibility() {
@@ -2089,15 +2138,19 @@ public class SettingsActivity extends Activity {
                 for (Runnable r : refreshers) r.run();
             }
 
+            // Where a download stops, both panes show what the updater knows now: Install now checks GitHub again
+            // first, and when that finds nothing newer the menu's dot on Backup & updates goes too, not only the
+            // page's own row (1.6.1; seen on the Chromecast). A failed check leaves a real update, and its dot.
+            // Progress stays cheap: the page's rows only.
             @Override public void onReady() {
                 updateDownloadStatus = null;
-                if (!isFinishing() && !isDestroyed()) for (Runnable r : refreshers) r.run();
+                if (!isFinishing() && !isDestroyed()) refreshAll();
             }
 
             @Override public void onNeedPermission() {
                 updateDownloadStatus = null;
                 if (isFinishing() || isDestroyed()) return;
-                for (Runnable r : refreshers) r.run();
+                refreshAll();
                 glassMenu.confirm("Allow installing updates",
                         "Android needs permission for Vesper Home to install updates. Allow \"Install unknown apps\" for Vesper Home, then press Back to install.",
                         "Open permission", () -> {
@@ -2113,7 +2166,7 @@ public class SettingsActivity extends Activity {
             @Override public void onError(String message) {
                 updateDownloadStatus = null;
                 say(message, Toast.LENGTH_LONG);
-                if (!isFinishing() && !isDestroyed()) for (Runnable r : refreshers) r.run();
+                if (!isFinishing() && !isDestroyed()) refreshAll();
             }
         });
     }
