@@ -40,6 +40,24 @@ What changed in each release of **Vesper Home** (`com.vesper.home`).
 - **Update dot:** when **Install now** found nothing newer, the dot on **Backup & updates** in Settings' menu stayed. It now goes as soon as the answer comes in.
 - **No What's new card:** 1.6.0's notes stay.
 
+### Fixed in 1.6.1
+
+What 1.6.1 fixes. If you reported one of these, this is the update to get.
+
+- **The selection stays put when Home refreshes**, right after you open Vesper or come back from a film, instead of jumping to Search. Reported on a Fire TV Stick 4K Max, on 1.5.1 and 1.6.0.
+- **The spotlight keeps the speed you picked after dark**, also with Evening mode on.
+- **The spotlight moves on when it should**, instead of sometimes staying on one title too long.
+- **An app installed from another app can be pinned right away**, without restarting Vesper. Search and All apps show it too. Seen on a Chromecast with Google TV.
+- **An uninstalled app no longer leaves its tile behind.**
+- **Player app on Auto notices Nuvio apps you install or remove.**
+- **A button pressed as the welcome appears only skips the welcome.**
+- **The update notice counts as seen only once you've seen it.**
+- **The update dot goes** when **Install now** finds nothing newer. Seen on a Chromecast with Google TV.
+
+### Asked for in 1.6.1
+
+- **Hide the setup checklist** ([#5](https://github.com/KC900/vesper-home/issues/5)): the new **Hide setup checklist** switch described above.
+
 ---
 
 ## v1.6.0
