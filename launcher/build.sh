@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds VesperHome.apk without Gradle.
-# Needs: JDK 17+, Python 3, and the Android SDK (build-tools 30+ and platform android-30).
+# Needs: JDK 17+, Python 3.8+, and the Android SDK (build-tools 30+ and platform android-30).
 #   ANDROID_HOME   path to the Android SDK            (default: ~/Android/Sdk)
 #   BUILD_TOOLS    build-tools version to use         (default: newest installed)
 #   VERSION_NAME   e.g. 1.2.3 (default: versionName in AndroidManifest.xml); the build number follows (102030)
@@ -35,10 +35,23 @@ case "$VN" in
 esac
 VC="${VERSION_CODE:-$V_CORE}"
 echo "SDK: $SDK  build-tools: $BTV  platform: $JAR"
+# On-screen text first: a broken placeholder in any language can crash a screen, so it stops the build here.
+python3 strings_check.py
 rm -rf build && mkdir -p build/res build/classes build/dex
 "$BT/aapt2" compile --dir res -o build/res/res.zip
-"$BT/aapt2" link -I "$JAR" -A assets --manifest AndroidManifest.xml -o build/base.apk build/res/res.zip \
+# A language goes into the app only once it's listed in translations/OFFERED (two reviews reconciled, seen on a TV).
+LANG_FLATS=()
+OFFERED_LANGS=$(python3 strings_check.py --offered)
+for L in $OFFERED_LANGS; do
+  "$BT/aapt2" compile "translations/values-$L/strings.xml" -o build/res/
+  LANG_FLATS+=("build/res/values-${L}_strings.arsc.flat")
+done
+"$BT/aapt2" link -I "$JAR" -A assets --manifest AndroidManifest.xml -o build/base.apk build/res/res.zip ${LANG_FLATS[@]+"${LANG_FLATS[@]}"} \
     --java build/gen --min-sdk-version 26 --target-sdk-version 35 --version-code "$VC" --version-name "$VN" --replace-version --auto-add-overlay
+# The built app must hold exactly the offered languages, whatever kind of resource brought one in, each with every text.
+"$BT/aapt2" dump badging build/base.apk > build/res/badging.txt
+"$BT/aapt2" dump resources build/base.apk > build/res/resources.txt
+python3 strings_check.py --apk build/res/badging.txt build/res/resources.txt
 LAMBDA="$BT/core-lambda-stubs.jar"
 javac -nowarn -Xlint:-options -source 8 -target 8 -encoding UTF-8 -bootclasspath "$JAR" -classpath "$JAR:$LAMBDA" \
     -d build/classes $(find src build/gen -name '*.java')

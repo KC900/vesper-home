@@ -120,7 +120,7 @@ final class SearchSheet {
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setClipChildren(false);
 
-        voiceBtn = pill(Icon.MIC, "Voice", v -> cb.onVoiceRequest());
+        voiceBtn = pill(Icon.MIC, Tr.s(R.string.sr_voice), v -> cb.onVoiceRequest());
         voiceLabel = (TextView) voiceBtn.getChildAt(1);
         bar.addView(voiceBtn, new LinearLayout.LayoutParams(U.WRAP, V.dp(36)));
 
@@ -140,7 +140,7 @@ final class SearchSheet {
         clearBtn.setFocusable(true);
         clearBtn.setFocusableInTouchMode(true);
         clearBtn.setVisibility(View.GONE);
-        clearBtn.setContentDescription("Clear search");
+        clearBtn.setContentDescription(Tr.s(R.string.sr_clear_search));
         clearBtn.setOnFocusChangeListener((v, has) -> {
             if (has) {
                 GradientDrawable cf = V.shape(0x26FFFFFF, 12, 0);
@@ -160,7 +160,7 @@ final class SearchSheet {
             performSearch();
             voiceBtn.post(voiceBtn::requestFocus);
         });
-        input.setHint("Search movies, series, actors or apps\u2026");
+        input.setHint(Tr.s(R.string.sr_hint));
         input.setHintTextColor(0x78FFFFFF);
         input.setTextColor(V.TEXT);
         input.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, V.dpf(13));
@@ -204,7 +204,7 @@ final class SearchSheet {
         bar.addView(inputBox, lp(0, V.dp(36), 10, 0, 10, 0));
         ((LinearLayout.LayoutParams) inputBox.getLayoutParams()).weight = 1f;
 
-        LinearLayout closeBtn = pill(-1, "Close", v -> dismiss());
+        LinearLayout closeBtn = pill(-1, Tr.s(R.string.close), v -> dismiss());
         bar.addView(closeBtn, new LinearLayout.LayoutParams(U.WRAP, V.dp(36)));
         // Down from the bar always lands on the first result. Left to Android, it picks whichever card sits
         // under the middle of the wide search field (often the 2nd) and scrolls the 1st half out of view.
@@ -248,7 +248,7 @@ final class SearchSheet {
         results.setClipToPadding(false);
         results.setPadding(0, V.dp(2), 0, V.dp(8));
 
-        emptyHint = V.text(a, "Press Voice or type to search movies, series, actors, directors, and apps.",
+        emptyHint = V.text(a, Tr.s(R.string.sr_press_voice, Tr.s(R.string.sr_voice)),
                 12, 400, U.alpha(V.TEXT, 0.62f));
         emptyHint.setPadding(0, V.dp(16), 0, V.dp(10));
         results.addView(emptyHint);
@@ -256,7 +256,7 @@ final class SearchSheet {
         // Recent searches section (shown when input is empty)
         recentSec = U.col(a);
         recentSec.setClipChildren(false);
-        recentSec.addView(V.caps(a, "Recent searches", 8.5f, V.accent()));
+        recentSec.addView(V.caps(a, Tr.s(R.string.sr_recent), 8.5f, V.accent()));
         recentRow = hRow(a, recentSec);
         recentSec.setVisibility(View.GONE);
         results.addView(recentSec, lp(U.MATCH, U.WRAP, 0, 4, 0, 10));
@@ -264,7 +264,7 @@ final class SearchSheet {
         // Apps section
         appsSec = U.col(a);
         appsSec.setClipChildren(false);
-        appsSec.addView(V.caps(a, "Apps", 8.5f, V.accent()));
+        appsSec.addView(V.caps(a, Tr.s(R.string.sr_apps), 8.5f, V.accent()));
         appsRow = hRow(a, appsSec);
         appsSec.setVisibility(View.GONE);
         results.addView(appsSec, lp(U.MATCH, U.WRAP, 0, 0, 0, 10));
@@ -272,7 +272,7 @@ final class SearchSheet {
         // Movies & Series section
         titlesSec = U.col(a);
         titlesSec.setClipChildren(false);
-        titlesSec.addView(V.caps(a, "Movies & Series", 8.5f, V.accent()));
+        titlesSec.addView(V.caps(a, Tr.s(R.string.sr_titles), 8.5f, V.accent()));
         titlesRow = hRow(a, titlesSec);
         titlesSec.setVisibility(View.GONE);
         results.addView(titlesSec, lp(U.MATCH, U.WRAP, 0, 0, 0, 10));
@@ -280,7 +280,7 @@ final class SearchSheet {
         // People section
         peopleSec = U.col(a);
         peopleSec.setClipChildren(false);
-        peopleSec.addView(V.caps(a, "Actors & Directors", 8.5f, V.accent()));
+        peopleSec.addView(V.caps(a, Tr.s(R.string.sr_people), 8.5f, V.accent()));
         peopleRow = hRow(a, peopleSec);
         peopleSec.setVisibility(View.GONE);
         results.addView(peopleSec, lp(U.MATCH, U.WRAP, 0, 0, 0, 4));
@@ -428,17 +428,17 @@ final class SearchSheet {
                     @Override public void onReadyForSpeech(Bundle params) {
                         Log.i("VesperVoice", "readyForSpeech");
                         if (emptyHint != null && titlesSec.getVisibility() != View.VISIBLE && appsSec.getVisibility() != View.VISIBLE) {
-                            emptyHint.setText("Listening\u2026 speak a movie, series, actor or app.");
+                            emptyHint.setText(Tr.s(R.string.sr_listening_hint));
                             emptyHint.setVisibility(View.VISIBLE);
                         }
                     }
                     @Override public void onBeginningOfSpeech() {
-                        if (voiceLabel != null && listening) voiceLabel.setText("Hearing\u2026");
+                        if (voiceLabel != null && listening) voiceLabel.setText(Tr.s(R.string.sr_hearing));
                     }
                     @Override public void onRmsChanged(float rmsdB) {}
                     @Override public void onBufferReceived(byte[] buffer) {}
                     @Override public void onEndOfSpeech() {
-                        if (voiceLabel != null && listening) voiceLabel.setText("Searching\u2026");
+                        if (voiceLabel != null && listening) voiceLabel.setText(Tr.s(R.string.sr_searching));
                     }
                     @Override public void onError(int error) {
                         Log.w("VesperVoice", "speech error=" + error);
@@ -449,13 +449,13 @@ final class SearchSheet {
                         }
                         String msg;
                         if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                            msg = "Didn't catch that \u2014 press Voice to try again.";
+                            msg = Tr.s(R.string.sr_didnt_catch, Tr.s(R.string.sr_voice));
                         } else if (error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) {
-                            msg = "Network unavailable for voice search.";
+                            msg = Tr.s(R.string.sr_no_network);
                         } else if (error == SpeechRecognizer.ERROR_AUDIO || error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
-                            msg = "Microphone unavailable \u2014 check remote mic or permission.";
+                            msg = Tr.s(R.string.sr_no_mic);
                         } else {
-                            msg = "Voice search couldn't start \u2014 try again or type.";
+                            msg = Tr.s(R.string.sr_voice_failed);
                         }
                         if (emptyHint != null && titlesSec.getVisibility() != View.VISIBLE && appsSec.getVisibility() != View.VISIBLE) {
                             emptyHint.setText(msg);
@@ -470,7 +470,7 @@ final class SearchSheet {
                             Log.i("VesperVoice", "result=" + matches.get(0));
                             setVoiceQuery(matches.get(0));
                         } else if (emptyHint != null && titlesSec.getVisibility() != View.VISIBLE) {
-                            emptyHint.setText("Didn't catch that \u2014 press Voice to try again.");
+                            emptyHint.setText(Tr.s(R.string.sr_didnt_catch, Tr.s(R.string.sr_voice)));
                             emptyHint.setVisibility(View.VISIBLE);
                         }
                     }
@@ -520,7 +520,7 @@ final class SearchSheet {
 
     private void updateVoicePill() {
         if (voiceBtn == null || voiceLabel == null) return;
-        voiceLabel.setText(listening ? "Listening\u2026" : "Voice");
+        voiceLabel.setText(listening ? Tr.s(R.string.sr_listening) : Tr.s(R.string.sr_voice));
         if (listening) {
             GradientDrawable bg = V.shape(U.alpha(V.accent(), 0.28f), 18, 0);
             bg.setStroke(Math.max(1, V.dp(1.5f)), V.accent());
@@ -607,7 +607,7 @@ final class SearchSheet {
         shownQuery = null;
         tmdbShown = false;
         if (q.length() < 2) {
-            emptyHint.setText("Press Voice or type to search movies, series, actors, directors, and apps.");
+            emptyHint.setText(Tr.s(R.string.sr_press_voice, Tr.s(R.string.sr_voice)));
             emptyHint.setVisibility(View.VISIBLE);
             renderRecent();
             return;
@@ -618,7 +618,7 @@ final class SearchSheet {
         // 1. Instant local app matches
         boolean anyApps = fillAppMatches(q);
 
-        emptyHint.setText("Searching TMDB for \"" + q + "\"\u2026");
+        emptyHint.setText(Tr.s(R.string.sr_searching_for, q));
         emptyHint.setVisibility(anyApps ? View.GONE : View.VISIBLE);
 
         // 2. TMDB multi-search (Movies, Series, Actors & Directors)
@@ -701,7 +701,7 @@ final class SearchSheet {
         if (any || others) {
             emptyHint.setVisibility(View.GONE);
         } else {
-            emptyHint.setText(tmdbShown ? "No matches found for \"" + shownQuery + "\"." : "Searching TMDB for \"" + shownQuery + "\"\u2026");
+            emptyHint.setText(tmdbShown ? Tr.s(R.string.sr_no_matches, shownQuery) : Tr.s(R.string.sr_searching_for, shownQuery));
             emptyHint.setVisibility(View.VISIBLE);
         }
         if (!inApps) return;
@@ -718,7 +718,7 @@ final class SearchSheet {
         tmdbShown = true;
         boolean any = hadApps || !res.titles.isEmpty() || !res.people.isEmpty();
         if (!any) {
-            emptyHint.setText("No matches found for \"" + q + "\".");
+            emptyHint.setText(Tr.s(R.string.sr_no_matches, q));
             emptyHint.setVisibility(View.VISIBLE);
             return;
         }
@@ -892,7 +892,7 @@ final class SearchSheet {
             });
             recentRow.addView(chip, lp(U.WRAP, V.dp(30), i == 0 ? 0 : 8, 0, 0, 0));
         }
-        LinearLayout clr = pill(-1, "Clear", v -> {
+        LinearLayout clr = pill(-1, Tr.s(R.string.sr_clear), v -> {
             U.prefs(act).edit().remove(PREF_RECENT).apply();
             renderRecent();
             voiceBtn.post(voiceBtn::requestFocus);

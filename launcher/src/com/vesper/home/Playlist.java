@@ -43,7 +43,8 @@ final class Playlist {
     static final String CC = "playlist";
     /** Source key in the guide's source filter. */
     static final String SRC = "my";
-    static final String NAME = "My playlist";
+    /** Its name, as Settings calls it (a text id). */
+    static final int NAME = R.string.set_livetv_playlist;
 
     static final String P_URL = "pl_url", P_GUIDE = "pl_guide_url";
     private static final String P_COUNT = "pl_count", P_AT = "pl_at", P_FP = "pl_fp";
@@ -115,13 +116,13 @@ final class Playlist {
     private static File guideFile(Context c) { return new File(c.getCacheDir(), "playlist_guide.tsv"); }
     private static File guideTmp(Context c) { return new File(c.getCacheDir(), "playlist_guide.tmp"); }
     private static final String CH_TMP = "playlist_channels-";
-    private static final String STORE_FAILED = "Couldn't store the channels on this TV: its storage may be full";
+    private static final int STORE_FAILED = R.string.pl_store_failed;
 
     /** For Settings and the phone page: how many channels, never any part of the link. */
     static String label(Context c) {
         if (!configured(c)) return "";
         int n = count(c);
-        return n > 0 ? String.format(Locale.getDefault(), "%,d channels", n) : "";
+        return n > 0 ? Tr.n(R.plurals.pl_channels, n) : "";
     }
 
     /** "155 channels · 20 with guide" (or just the channels), "" before the first load. */
@@ -129,7 +130,7 @@ final class Playlist {
         String l = label(c);
         if (l.isEmpty()) return "";
         int g = guideCount(c);
-        return g > 0 ? l + String.format(Locale.getDefault(), "  ·  %,d with guide", g) : l;
+        return g > 0 ? l + "  \u00b7  " + Tr.n(R.plurals.pl_with_guide, g) : l;
     }
 
     // ------------------------------------------------------------------ saving
@@ -160,7 +161,7 @@ final class Playlist {
             }
         }
         // written outside the lock; writeChannels checks again that this link is still the one set
-        if (!writeChannels(c, url, r) && url.equals(url(c))) throw new Failure(STORE_FAILED, true);
+        if (!writeChannels(c, url, r) && url.equals(url(c))) throw new Failure(Tr.t(STORE_FAILED), true);
         return r.channels.size();
     }
 
@@ -252,7 +253,7 @@ final class Playlist {
      */
     static String reload(Context c) throws Failure {
         String url = url(c);
-        if (url.isEmpty()) throw new Failure("No playlist is set", false);
+        if (url.isEmpty()) throw new Failure(Tr.s(R.string.pl_none), false);
         PlaylistParser.Result r;
         synchronized (FETCH_LOCK) {
             int mine = LIST_GEN.get();
@@ -266,26 +267,21 @@ final class Playlist {
                 throw f;
             }
             if (!writeChannels(c, url, r)) {
-                if (!url.equals(url(c))) throw new Failure("The playlist was changed or removed meanwhile", false);
-                note(c, url, P_ERR, STORE_FAILED);
-                throw new Failure(STORE_FAILED, true);
+                if (!url.equals(url(c))) throw new Failure(Tr.s(R.string.pl_changed), false);
+                note(c, url, P_ERR, Tr.t(STORE_FAILED));
+                throw new Failure(Tr.t(STORE_FAILED), true);
             }
             chFailAt = 0;
         }
         String gUrl = guideLink(c, r);
-        if (gUrl == null) return label(c) + "  ·  no guide";
+        if (gUrl == null) return label(c) + "  \u00b7  " + Tr.s(R.string.pl_no_guide);
         guideFailAt = 0;
         String gErr = ensureGuide(c, r, gUrl, true, true);
         Map<String, List<PlaylistParser.Prog>> g = guide(c, r, false, false, true);
         int n = 0;
         for (PlaylistParser.Entry e : r.channels) if (g.containsKey(PlaylistParser.guideKey(e))) n++;
-        String s = label(c) + String.format(Locale.getDefault(), "  ·  %,d with guide", n);
-        return gErr == null ? s : s + "  ·  guide: " + lower(gErr);
-    }
-
-    private static String lower(String s) {
-        return s.length() > 1 && Character.isUpperCase(s.charAt(0)) && !Character.isUpperCase(s.charAt(1))
-                ? Character.toLowerCase(s.charAt(0)) + s.substring(1) : s;
+        String s = label(c) + "  \u00b7  " + Tr.n(R.plurals.pl_with_guide, n);
+        return gErr == null ? s : s + "  \u00b7  " + Tr.s(R.string.pl_guide_problem, Tr.lowerFirst(gErr));
     }
 
     /** Records a problem for Settings, unless the playlist was replaced or removed meanwhile. */
@@ -304,7 +300,7 @@ final class Playlist {
      */
     static PlaylistParser.Result channels(Context c, boolean allowFetch) throws Failure {
         String url = url(c);
-        if (url.isEmpty()) throw new Failure("No playlist is set", false);
+        if (url.isEmpty()) throw new Failure(Tr.s(R.string.pl_none), false);
         Failure failed = null;
         if (allowFetch && stale(c, url)) {
             synchronized (FETCH_LOCK) {
@@ -314,7 +310,7 @@ final class Playlist {
                     try {
                         PlaylistParser.Result r = download(c, url, LIST_GEN, mine);
                         if (writeChannels(c, url, r)) { chFailAt = 0; return r; }
-                        if (!url.equals(url(c))) throw new Failure("The playlist was changed or removed meanwhile", false);
+                        if (!url.equals(url(c))) throw new Failure(Tr.s(R.string.pl_changed), false);
                         chFailAt = now; // a full disk: don't download again right away, but show what came in
                         return r;
                     } catch (Failure e) {
@@ -330,7 +326,7 @@ final class Playlist {
         }
         PlaylistParser.Result m = cached(c, url);
         if (m != null) return m;
-        throw failed != null ? failed : new Failure("The playlist hasn't loaded yet", true);
+        throw failed != null ? failed : new Failure(Tr.s(R.string.pl_not_loaded_yet), true);
     }
 
     /** The saved copy of the current list without downloading anything, or null when there is none yet. */
@@ -363,9 +359,9 @@ final class Playlist {
             m = PlaylistParser.parseM3u(br);
         } catch (IOException e) {
             if (!url.equals(url(c))) return null; // removed or replaced meanwhile
-            throw new Failure("Couldn't read the saved playlist", true);
+            throw new Failure(Tr.s(R.string.pl_saved_unreadable), true);
         } catch (OutOfMemoryError e) {
-            throw new Failure("The playlist is too big for this TV's memory", false);
+            throw new Failure(Tr.s(R.string.pl_too_big), false);
         }
         m.srcFp = fp;
         synchronized (CH_LOCK) {
@@ -438,9 +434,9 @@ final class Playlist {
             try (InputStream in = PlaylistParser.maybeGunzip(new PlaylistParser.Capped(guard(con.getInputStream(), gen, mine), MAX_LIST))) {
                 r = PlaylistParser.parseM3u(new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8), 65536));
             }
-            if (r.notPlaylist) throw new Failure("That link isn't an M3U playlist", false);
-            if (r.hlsStream) throw new Failure("That link is a single video stream, not a list of channels", false);
-            if (r.channels.isEmpty()) throw new Failure(r.skippedVod > 0 ? "It only has films and series, no live channels" : "No live channels found in it", false);
+            if (r.notPlaylist) throw new Failure(Tr.s(R.string.pl_not_m3u), false);
+            if (r.hlsStream) throw new Failure(Tr.s(R.string.pl_single_stream), false);
+            if (r.channels.isEmpty()) throw new Failure(r.skippedVod > 0 ? Tr.s(R.string.pl_only_vod) : Tr.s(R.string.pl_no_channels), false);
             r.srcFp = PlaylistParser.fingerprint(url);
             return r;
         } catch (Failure f) {
@@ -448,9 +444,9 @@ final class Playlist {
         } catch (IOException e) {
             throw failure(c, e);
         } catch (OutOfMemoryError e) {
-            throw new Failure("The playlist is too big for this TV's memory", false);
+            throw new Failure(Tr.s(R.string.pl_too_big), false);
         } catch (Exception e) {
-            throw new Failure("Couldn't read it", true);
+            throw new Failure(Tr.s(R.string.pl_unreadable), true);
         } finally {
             if (con != null) con.disconnect();
         }
@@ -462,17 +458,17 @@ final class Playlist {
      */
     private static Failure failure(Context c, IOException e) {
         String m = e.getMessage();
-        if ("too large".equals(m)) return new Failure("That link is too large to be a playlist", false);
-        if ("aborted".equals(m)) return new Failure("The playlist was changed or removed meanwhile", false);
-        if (e instanceof MalformedURLException) return new Failure("That isn't a valid web address", false);
+        if ("too large".equals(m)) return new Failure(Tr.s(R.string.pl_too_large), false);
+        if ("aborted".equals(m)) return new Failure(Tr.s(R.string.pl_changed), false);
+        if (e instanceof MalformedURLException) return new Failure(Tr.s(R.string.pl_bad_address), false);
         if (e instanceof UnknownHostException) {
-            return online(c) ? new Failure("Couldn't find that server (check the address)", false)
-                    : new Failure("The TV is offline right now", true);
+            return online(c) ? new Failure(Tr.s(R.string.pl_no_server), false)
+                    : new Failure(Tr.s(R.string.pl_offline), true);
         }
         if (e instanceof javax.net.ssl.SSLException && !dropped(e)) {
-            return new Failure("The secure connection failed (if your provider only works over plain HTTP, use http://)", false);
+            return new Failure(Tr.s(R.string.pl_secure_failed), false);
         }
-        return new Failure("Couldn't reach it right now", true);
+        return new Failure(Tr.s(R.string.pl_unreachable), true);
     }
 
     /**
@@ -530,16 +526,16 @@ final class Playlist {
             try {
                 target = new URL(u);
             } catch (MalformedURLException e) {
-                throw new Failure(hop == 0 ? "That isn't a valid web address" : "The server sent a broken redirect", false);
+                throw new Failure(hop == 0 ? Tr.s(R.string.pl_bad_address) : Tr.s(R.string.pl_bad_redirect), false);
             }
             String proto = target.getProtocol();
-            if (!"http".equals(proto) && !"https".equals(proto)) throw new Failure("That link isn't a web address", false);
+            if (!"http".equals(proto) && !"https".equals(proto)) throw new Failure(Tr.s(R.string.pl_not_web), false);
             HttpURLConnection con;
             int code;
             try {
                 con = (HttpURLConnection) target.openConnection();
             } catch (IllegalArgumentException e) {
-                throw new Failure("That isn't a valid web address", false);
+                throw new Failure(Tr.s(R.string.pl_bad_address), false);
             }
             try {
                 con.setInstanceFollowRedirects(false);
@@ -550,28 +546,28 @@ final class Playlist {
             } catch (IOException | RuntimeException e) {
                 con.disconnect();
                 if (e instanceof IOException) throw (IOException) e;
-                throw new Failure("That isn't a valid web address", false);
+                throw new Failure(Tr.s(R.string.pl_bad_address), false);
             }
             if (code >= 300 && code < 400 && code != 304) {
                 String loc = con.getHeaderField("Location");
                 con.disconnect();
-                if (loc == null) throw new Failure("The server sent an empty redirect", false);
+                if (loc == null) throw new Failure(Tr.s(R.string.pl_empty_redirect), false);
                 try {
                     u = new URL(target, loc).toString();
                 } catch (MalformedURLException e) {
-                    throw new Failure("The server sent a broken redirect", false);
+                    throw new Failure(Tr.s(R.string.pl_bad_redirect), false);
                 }
                 continue;
             }
             if (code != 200) {
                 con.disconnect();
                 boolean again = code >= 500 || code == 408 || code == 429;
-                throw new Failure("The server answered HTTP " + code + (code == 401 || code == 403 ? " (check your login or subscription)"
-                        : code == 404 ? " (not found: check the link)" : ""), again);
+                throw new Failure(code == 401 || code == 403 ? Tr.s(R.string.pl_http_login, code)
+                        : code == 404 ? Tr.s(R.string.pl_http_not_found, code) : Tr.s(R.string.pl_http, code), again);
             }
             return con;
         }
-        throw new Failure("Too many redirects", false);
+        throw new Failure(Tr.s(R.string.pl_too_many_redirects), false);
     }
 
     // ------------------------------------------------------------------ guide
@@ -632,11 +628,11 @@ final class Playlist {
             } catch (Failure f) {
                 why = f.getMessage();
             } catch (OutOfMemoryError e) {
-                why = "The guide is too big for this TV's memory";
+                why = Tr.s(R.string.pl_guide_too_big);
             } catch (IOException e) {
                 why = failure(c, e).getMessage();
             } catch (Exception e) {
-                why = "Couldn't read the guide"; // nothing logged: the message could name the link
+                why = Tr.s(R.string.pl_guide_unreadable); // nothing logged: the message could name the link
             }
             if (gen == GUIDE_GEN.get()) { // not one stopped by a new link or Remove
                 guideFailAt = System.currentTimeMillis();
@@ -663,9 +659,12 @@ final class Playlist {
         try { GUIDE_LOCK.lockInterruptibly(); return true; } catch (InterruptedException e) { return false; }
     }
 
-    private static final String GUIDE_CUT = "It broke off before the end, so some channels may be missing; it tries again in a few hours";
-    private static final String GUIDE_CUT_AGAIN = "It broke off before the end again, so some channels may be missing; it tries again tomorrow";
-    private static final String GUIDE_BIG = "It's too big to read in full, so some channels may be missing";
+    private static final int GUIDE_CUT = R.string.pl_guide_cut, GUIDE_CUT_AGAIN = R.string.pl_guide_cut_again, GUIDE_BIG = R.string.pl_guide_big;
+
+    /** Whether a saved note is this text: in the TV's language, or in English (as 1.6 and earlier saved it). */
+    static boolean said(String note, int id) {
+        return note != null && !note.isEmpty() && (note.equals(Tr.t(id)) || note.equals(Tr.en(id)));
+    }
 
     /** Returns null when the whole guide was read, or why it came up short (what was read is still kept). */
     private static String downloadGuide(Context c, String gUrl, String fp, PlaylistParser.Result r, int gen) throws Exception {
@@ -705,9 +704,9 @@ final class Playlist {
                 String why;
                 boolean soon = false;
                 if (cut[0] == null) why = null;
-                else if ("big".equals(cut[0])) why = GUIDE_BIG;
-                else if (GUIDE_CUT.equals(before) || GUIDE_CUT_AGAIN.equals(before)) why = GUIDE_CUT_AGAIN;
-                else { why = GUIDE_CUT; soon = true; }
+                else if ("big".equals(cut[0])) why = Tr.t(GUIDE_BIG);
+                else if (said(before, GUIDE_CUT) || said(before, GUIDE_CUT_AGAIN)) why = Tr.t(GUIDE_CUT_AGAIN);
+                else { why = Tr.t(GUIDE_CUT); soon = true; }
                 long at = System.currentTimeMillis() - (soon ? REFRESH_MS - CUT_RETRY_MS : 0);
                 SharedPreferences.Editor ed = U.prefs(c).edit().putString(P_GUIDE_FP, fp).putLong(P_GUIDE_AT, at).putInt(P_GUIDE_N, matched);
                 if (why == null) ed.remove(P_GUIDE_ERR); else ed.putString(P_GUIDE_ERR, why);

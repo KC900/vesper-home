@@ -36,9 +36,22 @@ public class SafeActivity extends Activity {
     /** Everything on this screen but its plain background: stepped out of the way while Vesper settings is over it. */
     private View content;
     private boolean resumed;
+    /**
+     * The language this screen was built in. Like Home it keeps running through a configuration change (the manifest
+     * lists locale), so a new TV language would leave its texts in the old one: build it again instead (1.7.0). The same
+     * line as Home's, written out: this screen leans on nothing of Vesper but the guard and Settings.
+     */
+    private String builtIn;
+
+    @Override public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        String now = c.getLocales().get(0).toLanguageTag();
+        if (builtIn != null && !builtIn.equals(now) && !isFinishing()) recreate();
+    }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        builtIn = getResources().getConfiguration().getLocales().get(0).toLanguageTag();
         // From here on a fault is this screen's, also one Android's drawing code reports without this class in its
         // trace (its first layout runs after onCreate): this screen must never be the trap (1.6.0-beta.7).
         CrashGuard.safeUp(this, true);
@@ -54,24 +67,23 @@ public class SafeActivity extends Activity {
         scroll.addView(col, new ScrollView.LayoutParams(ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
         content = col;
 
-        col.addView(text("Vesper Home kept stopping", 24, TEXT, true));
-        TextView why = text("Home stopped several times in a row, so this plain screen is here instead. Your settings and "
-                + "profiles are untouched. Try again, or look for an update in Vesper settings: a new version brings Home "
-                + "back by itself.", 14, DIM, false);
+        col.addView(text(getString(R.string.safe_title), 24, TEXT, true));
+        TextView why = text(getString(R.string.safe_why), 14, DIM, false);
         why.setLineSpacing(dp(3), 1f);
         col.addView(why, margins(dp(620), 0, dp(8), 0, dp(22)));
 
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        View again = button("Try Vesper again", v -> tryAgain());
+        View again = button(getString(R.string.safe_try_again), v -> tryAgain());
         actions.addView(again, margins(LinearLayout.LayoutParams.WRAP_CONTENT, 0, 0, dp(10), 0));
-        actions.addView(button("Vesper settings", v -> openSettings()),
+        actions.addView(button(getString(R.string.hm_settings), v -> openSettings()),
                 margins(LinearLayout.LayoutParams.WRAP_CONTENT, 0, 0, dp(10), 0));
-        actions.addView(button("Android settings", v -> open(new Intent(android.provider.Settings.ACTION_SETTINGS))),
+        actions.addView(button(getString(R.string.safe_android_settings), v -> open(new Intent(android.provider.Settings.ACTION_SETTINGS))),
                 margins(LinearLayout.LayoutParams.WRAP_CONTENT, 0, 0, 0, 0));
         col.addView(actions);
 
-        TextView heading = text("YOUR APPS", 11, DIM, true);
+        TextView heading = text(getString(R.string.safe_your_apps), 11, DIM, true);
+        heading.setAllCaps(true);
         heading.setLetterSpacing(0.14f);
         col.addView(heading, margins(LinearLayout.LayoutParams.WRAP_CONTENT, 0, dp(30), 0, dp(10)));
         LinearLayout apps = new LinearLayout(this);
@@ -79,7 +91,7 @@ public class SafeActivity extends Activity {
         col.addView(apps);
 
         // For a bug report, typed over by hand: nothing is sent from here.
-        TextView report = text("For a bug report: " + reportLine(), 11, DIM, false);
+        TextView report = text(getString(R.string.safe_bug_report) + " " + reportLine(), 11, DIM, false);
         col.addView(report, margins(LinearLayout.LayoutParams.WRAP_CONTENT, 0, dp(22), 0, 0));
 
         setContentView(scroll);
@@ -130,7 +142,7 @@ public class SafeActivity extends Activity {
             startActivity(homeIntent());
             finish();
         } catch (Throwable t) {
-            say("Couldn't open Vesper's Home");
+            say(getString(R.string.safe_home_failed));
         }
     }
 
@@ -139,7 +151,7 @@ public class SafeActivity extends Activity {
             startActivity(i);
             return true;
         } catch (Throwable t) {
-            say("Couldn't open it");
+            say(getString(R.string.safe_open_failed));
             return false;
         }
     }
@@ -172,10 +184,10 @@ public class SafeActivity extends Activity {
             PackageManager pm = getPackageManager();
             Intent i = pm.getLeanbackLaunchIntentForPackage(pkg);
             if (i == null) i = pm.getLaunchIntentForPackage(pkg);
-            if (i == null) { say("Couldn't open it"); return; }
+            if (i == null) { say(getString(R.string.safe_open_failed)); return; }
             startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (Throwable t) {
-            say("Couldn't open it");
+            say(getString(R.string.safe_open_failed));
         }
     }
 
@@ -207,7 +219,7 @@ public class SafeActivity extends Activity {
     private void showApps(LinearLayout into, List<String[]> apps) {
         into.removeAllViews();
         if (apps.isEmpty()) {
-            into.addView(text("No apps found. Android settings lists them under Apps.", 13, DIM, false));
+            into.addView(text(getString(R.string.safe_no_apps), 13, DIM, false));
             return;
         }
         LinearLayout row = null;

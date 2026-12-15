@@ -169,10 +169,10 @@ public class AllAppsActivity extends Activity {
         // Header
         LinearLayout hdr = U.row(this);
         hdr.setGravity(Gravity.BOTTOM);
-        TextView title = V.text(this, "All apps", 24, 800, V.TEXT);
+        TextView title = V.text(this, Tr.s(R.string.hm_all_apps), 24, 800, V.TEXT);
         title.setShadowLayer(V.dpf(10), 0, V.dpf(2), 0xB3000000);
         hdr.addView(title);
-        TextView sub = V.text(this, "OK to open  \u00b7  Long-press for options", 10.5f, 500, U.alpha(V.TEXT, 0.58f));
+        TextView sub = V.text(this, Tr.s(R.string.aa_ok_open) + "  \u00b7  " + Tr.s(R.string.aa_long_press), 10.5f, 500, U.alpha(V.TEXT, 0.58f));
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(U.WRAP, U.WRAP);
         sp.leftMargin = V.dp(14);
         sp.bottomMargin = V.dp(3);
@@ -194,8 +194,8 @@ public class AllAppsActivity extends Activity {
 
             LinearLayout sh = U.row(this);
             sh.setGravity(Gravity.CENTER_VERTICAL);
-            sh.addView(V.caps(this, "Cinema Dock Order", 8.5f, V.accent()));
-            dockOrderHint = V.text(this, "Press OK on an icon to move it left or right", 9.5f, 500, U.alpha(V.TEXT, 0.62f));
+            sh.addView(V.caps(this, Tr.s(R.string.aa_dock_order), 8.5f, V.accent()));
+            dockOrderHint = V.text(this, Tr.s(R.string.aa_move_hint), 9.5f, 500, U.alpha(V.TEXT, 0.62f));
             LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(U.WRAP, U.WRAP);
             hp.leftMargin = V.dp(12);
             sh.addView(dockOrderHint, hp);
@@ -227,7 +227,7 @@ public class AllAppsActivity extends Activity {
 
         // Categorized Liquid Glass App Grid
         String[] cats = {Apps.WATCH, Apps.PLAY, Apps.LISTEN, Apps.TOOLS, Apps.OTHER};
-        String[] names = {"Watch", "Play", "Listen", "Tools", "Everything else"};
+        String[] names = {Tr.s(R.string.aa_watch), Tr.s(R.string.aa_play), Tr.s(R.string.aa_listen), Tr.s(R.string.aa_tools), Tr.s(R.string.aa_other)};
         List<View> tiles = new ArrayList<>();
         List<String> tilePkgs = new ArrayList<>();
         int pad = V.dp(3);
@@ -299,8 +299,8 @@ public class AllAppsActivity extends Activity {
         dockOrderRow.removeAllViews();
         if (dockOrderHint != null) {
             dockOrderHint.setText(movingPkg != null
-                    ? "\u25c0  Use Left / Right to reorder  \u25b6  \u00b7  OK to drop"
-                    : "Press OK on an icon to move it left or right");
+                    ? "\u25c0  " + Tr.s(R.string.aa_reorder) + "  \u25b6  \u00b7  " + Tr.s(R.string.aa_ok_drop)
+                    : Tr.s(R.string.aa_move_hint));
             dockOrderHint.setTextColor(movingPkg != null ? V.accent() : U.alpha(V.TEXT, 0.62f));
         }
         View toFocus = null;
@@ -457,13 +457,13 @@ public class AllAppsActivity extends Activity {
             // "Move to" leaves out the group the app is already in.
             final List<String> labels = new ArrayList<>();
             final List<Integer> actions = new ArrayList<>();
-            labels.add(pinnedNow ? "Unpin from Cinema Dock" : "Pin to Cinema Dock"); actions.add(0);
-            String[][] groups = {{Apps.WATCH, "Watch"}, {Apps.PLAY, "Play"}, {Apps.LISTEN, "Listen"}, {Apps.TOOLS, "Tools"}};
+            labels.add(pinnedNow ? Tr.s(R.string.aa_unpin) : Tr.s(R.string.aa_pin)); actions.add(0);
+            String[][] groups = {{Apps.WATCH, Tr.s(R.string.aa_watch)}, {Apps.PLAY, Tr.s(R.string.aa_play)}, {Apps.LISTEN, Tr.s(R.string.aa_listen)}, {Apps.TOOLS, Tr.s(R.string.aa_tools)}};
             for (int g = 0; g < groups.length; g++) {
-                if (!groups[g][0].equals(a.category)) { labels.add("Move to " + groups[g][1]); actions.add(g + 1); }
+                if (!groups[g][0].equals(a.category)) { labels.add(Tr.s(R.string.aa_move_to, groups[g][1])); actions.add(g + 1); }
             }
-            labels.add("Hide"); actions.add(5);
-            labels.add("App info"); actions.add(6);
+            labels.add(Tr.s(R.string.aa_hide)); actions.add(5);
+            labels.add(Tr.s(R.string.hm_app_info)); actions.add(6);
             glassMenu.show(a.label, labels.toArray(new String[0]), pick -> {
                 final int which = actions.get(pick);
                 SharedPreferences.Editor e = prefs.edit();
@@ -474,7 +474,7 @@ public class AllAppsActivity extends Activity {
                         for (Apps.App d : dockApps) if (!d.pkg.equals(a.pkg)) order.add(d.pkg);
                         if (!pinnedNow) {
                             if (order.size() >= Apps.DOCK_MAX) {
-                                Toast.makeText(this, "The dock is full: unpin an app first", Toast.LENGTH_SHORT).show();
+                                Toast.makeText(this, Tr.s(R.string.aa_dock_full), Toast.LENGTH_SHORT).show();
                                 return;
                             }
                             order.add(a.pkg); // at the end, as on Home; move it from there if you like

@@ -39,6 +39,8 @@ final class GlassMenu {
     private final FrameLayout host;
     private final Runnable onStateChange;
     private FrameLayout overlay;
+    /** Runs once when the dialog on screen goes, however it goes; see {@link #onClose}. */
+    private Runnable closeHook;
     private View returnFocus;
     private final List<ViewGroup> blockedSiblings = new ArrayList<>();
     private final List<Integer> savedFocusability = new ArrayList<>();
@@ -57,6 +59,21 @@ final class GlassMenu {
     }
 
     boolean isOpen() { return overlay != null; }
+
+    /**
+     * Runs {@code r} once when the dialog now on screen goes, whichever way: a pick, Back, a click beside it, or
+     * another dialog taking its place. Call it right after showing that dialog.
+     */
+    void onClose(Runnable r) {
+        closeHook = overlay == null ? null : r;
+    }
+
+    /** The dialog that just went: its close hook, once. */
+    private void closed() {
+        Runnable h = closeHook;
+        closeHook = null;
+        if (h != null) h.run();
+    }
 
     void show(String title, String[] options, final Pick pick) {
         showInternal(title, null, options, 0, -1, pick);
@@ -143,14 +160,14 @@ final class GlassMenu {
     }
 
     void confirm(String title, String message, String yesLabel, final Runnable onYes) {
-        showInternal(title, message, new String[] {yesLabel, "Cancel"}, 0, -1, which -> {
+        showInternal(title, message, new String[] {yesLabel, Tr.s(R.string.cancel)}, 0, -1, which -> {
             if (which == 0 && onYes != null) onYes.run();
         });
     }
 
     /** For something that can't be undone: Cancel comes first and has focus, the action is red. */
     void confirmDanger(String title, String message, String yesLabel, final Runnable onYes) {
-        showInternal(title, message, new String[] {"Cancel", yesLabel}, 0, 1, which -> {
+        showInternal(title, message, new String[] {Tr.s(R.string.cancel), yesLabel}, 0, 1, which -> {
             if (which == 1 && onYes != null) onYes.run();
         });
     }
@@ -309,7 +326,7 @@ final class GlassMenu {
         LinearLayout.LayoutParams op = new LinearLayout.LayoutParams(U.MATCH, U.WRAP);
         op.topMargin = V.dp(14);
         card.addView(ok, op);
-        TextView cancel = optionRow("Cancel", false);
+        TextView cancel = optionRow(Tr.s(R.string.cancel), false);
         cancel.setOnClickListener(v -> dismiss(true));
         LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(U.MATCH, U.WRAP);
         np.topMargin = V.dp(7);
@@ -425,7 +442,7 @@ final class GlassMenu {
                 });
                 results.addView(row, U.llp(U.MATCH, U.WRAP, 0, 6, 0, 0));
             }
-            String n = q.isEmpty() ? idle : rows.isEmpty() ? "Nothing found for \u201c" + q + "\u201d" : "";
+            String n = q.isEmpty() ? idle : rows.isEmpty() ? Tr.s(R.string.gm_nothing_found, q) : "";
             note.setText(n);
             note.setVisibility(n.isEmpty() ? View.GONE : View.VISIBLE);
         };
@@ -599,6 +616,7 @@ final class GlassMenu {
             if (ov.getParent() == host) host.removeView(ov);
         }).start();
         restoreFocusIfNeeded(restoreFocus);
+        closed();
         if (onStateChange != null) onStateChange.run();
     }
 
@@ -611,6 +629,7 @@ final class GlassMenu {
         ov.animate().cancel();
         if (ov.getParent() == host) host.removeView(ov);
         restoreFocusIfNeeded(restoreFocus);
+        closed();
         if (onStateChange != null) onStateChange.run();
     }
 

@@ -13,42 +13,127 @@ import java.util.Set;
  * Every setting Settings can jump to, defined once: Settings builds its rows from these titles and help lines, and
  * Search settings looks through them (title, help and a few other words people use). Plain Java, for the host checks.
  * Only fixed wording goes in here: never a value, so no key, token, playlist or add-on link can ever be found.
+ *
+ * <p>1.7.0: a setting's texts come from strings.xml, by id, in the TV's language; Search matches each word against
+ * that language and English. A setting whose text hasn't moved yet still carries its English here.
  */
 final class SettingsIndex {
     private SettingsIndex() {}
 
     /** One setting. {@code id} never changes once shipped; the title and help may. */
     static final class Def {
-        final String id, cat, title, help, words;
-        /** The row's tag in Settings ("|" between alternatives; null: the page's first row or the theme in use). */
-        final String tag;
-        /** The row that has to be on first for this one to show (another Def's id), and what to tell you then. */
-        final String parent, needs;
-        /** Only on some devices: "shield" or "xgimi"; null for all. */
+        final String id, cat;
+        /** The row that has to be on first for this one to show (another Def's id). */
+        final String parent;
+        /** Only on some devices: "shield", "xgimi", or "hdmi" (a TV with HDMI inputs); null for all. */
         final String only;
-        final String[] titleWords, otherWords, helpWords;
-        final String titleNorm;
+        /**
+         * Its texts in strings.xml (1.7.0): the title, help line, other words people search with, and what to tell
+         * you when {@code parent} is off; 0 for none. The tags are the texts the row is found by on screen, one id per
+         * alternative (the title's own when the row shows its title; none: the page's first row or the theme in use).
+         */
+        final int titleId, helpId, wordsId, needsId;
+        private final int[] tagIds;
+        /** The English of a setting whose text hasn't moved into strings.xml yet ("|" between tag alternatives). */
+        private final String title0, tag0, help0, words0, needs0;
 
         Def(String id, String cat, String title, String tag, String help, String words, String parent, String needs, String only) {
             this.id = id;
             this.cat = cat;
-            this.title = title;
-            this.tag = tag;
-            this.help = help;
-            this.words = words == null ? "" : words;
+            this.title0 = title;
+            this.tag0 = tag;
+            this.help0 = help;
+            this.words0 = words == null ? "" : words;
             this.parent = parent;
-            this.needs = needs;
+            this.needs0 = needs;
             this.only = only;
-            this.titleNorm = norm(title);
-            this.titleWords = split(titleNorm);
-            this.otherWords = split(norm(this.words));
-            this.helpWords = split(norm(help));
+            this.titleId = this.helpId = this.wordsId = this.needsId = 0;
+            this.tagIds = null;
+        }
+
+        /** A setting whose texts are in strings.xml: {@code tags} empty for the page's first row. */
+        Def(String id, String cat, int title, int[] tags, int help, int words, String parent, int needs, String only) {
+            this.id = id;
+            this.cat = cat;
+            this.titleId = title;
+            this.tagIds = tags.clone();
+            this.helpId = help;
+            this.wordsId = words;
+            this.parent = parent;
+            this.needsId = needs;
+            this.only = only;
+            this.title0 = this.tag0 = this.help0 = this.words0 = this.needs0 = null;
+        }
+
+        boolean moved() {
+            return titleId != 0;
+        }
+
+        /** The title, in the TV's language. */
+        String title() {
+            return moved() ? Tr.t(titleId) : title0;
+        }
+
+        /** The help line, or null when the row has none. */
+        String help() {
+            return moved() ? (helpId == 0 ? null : Tr.t(helpId)) : help0;
+        }
+
+        /** The other words people search with ("" for none). */
+        String words() {
+            return moved() ? (wordsId == 0 ? "" : Tr.t(wordsId)) : words0;
+        }
+
+        /** What to tell you while {@code parent} is off, or null. */
+        String needs() {
+            return moved() ? (needsId == 0 ? null : Tr.t(needsId)) : needs0;
+        }
+
+        /** The texts the row is found by on screen, each alternative in turn, in the TV's language. */
+        List<String> tags() {
+            List<String> out = new ArrayList<>();
+            if (moved()) {
+                for (int t : tagIds) out.add(Tr.t(t));
+            } else if (tag0 != null) {
+                out.addAll(Arrays.asList(tag0.split("\\|")));
+            }
+            return out;
+        }
+
+        /** The first of {@link #tags()}, or null: what a row that isn't built by the usual row pieces is tagged with. */
+        String tag() {
+            List<String> t = tags();
+            return t.isEmpty() ? null : t.get(0);
         }
 
         /** What Search settings shows under the title: the page, then the help line. */
         String detail(String catLabel) {
-            String h = help == null ? "" : help;
-            return h.isEmpty() ? catLabel : catLabel + "  ·  " + h;
+            String h = help();
+            return h == null || h.isEmpty() ? catLabel : catLabel + "  \u00b7  " + h;
+        }
+
+        /** What Search compares a query with: the TV's language, and English when that's another. */
+        List<Forms> forms() {
+            Forms local = new Forms(title(), words(), help());
+            if (!moved()) return Collections.singletonList(local);
+            Forms en = new Forms(Tr.en(titleId), wordsId == 0 ? "" : Tr.en(wordsId), helpId == 0 ? null : Tr.en(helpId));
+            return en.titleNorm.equals(local.titleNorm) && en.other.equals(local.other) && en.helpNorm.equals(local.helpNorm)
+                    ? Collections.singletonList(local) : Arrays.asList(local, en);
+        }
+    }
+
+    /** One language's words of a setting, normalized for Search. */
+    static final class Forms {
+        final String titleNorm, other, helpNorm;
+        final String[] titleWords, otherWords, helpWords;
+
+        Forms(String title, String words, String help) {
+            titleNorm = norm(title);
+            other = norm(words);
+            helpNorm = norm(help);
+            titleWords = split(titleNorm);
+            otherWords = split(other);
+            helpWords = split(helpNorm);
         }
     }
 
@@ -58,186 +143,173 @@ final class SettingsIndex {
         return add(new Def(id, cat, title, title, help, words, null, null, null));
     }
 
+    /** A setting whose texts are in strings.xml, found on screen by its title (0: no help line, or no other words). */
+    private static Def def(String id, String cat, int title, int help, int words) {
+        return add(new Def(id, cat, title, new int[] {title}, help, words, null, 0, null));
+    }
+
     private static Def add(Def d) {
         DEFS.add(d);
         return d;
     }
 
     // ---- Look & theme (personal)
-    static final Def THEME = add(new Def("look.theme", "look", "Theme", null,
-            "Colours your accents and the subtle tint of the glass", "colour color accent palette tint glass", null, null, null));
-    static final Def ATMOSPHERE = add(new Def("look.atmosphere", "look", "Atmosphere", "Atmosphere:",
-            "Off, Live Weather, Special Days, Christmas, Storm, Cosy, Cinema Night or Autumn",
-            "animation particles snow rain mood effects ambience seasonal", null, null, null));
-    static final Def BACKDROP = add(new Def("look.backdrop", "look", "Backdrop", "Backdrop",
-            "What fills the screen behind Home: the film or series in focus, or your own wallpapers",
-            "background art fanart picture image", null, null, null));
-    static final Def WALLPAPERS = add(new Def("look.wallpapers", "look", "Your wallpapers", "Your wallpapers",
-            "Your own pictures, added with Phone setup (QR). Shared by everyone on this TV",
-            "photos pictures images background custom upload", null, null, null));
+    static final Def THEME = add(new Def("look.theme", "look", R.string.set_look_theme, new int[] {},
+            R.string.set_look_theme_help, R.string.set_look_theme_words, null, 0, null));
+    static final Def ATMOSPHERE = add(new Def("look.atmosphere", "look", R.string.set_look_atmosphere, new int[] {R.string.set_look_atmosphere_tag},
+            R.string.set_look_atmosphere_help, R.string.set_look_atmosphere_words, null, 0, null));
+    static final Def BACKDROP = def("look.backdrop", "look", R.string.set_look_backdrop,
+            R.string.set_look_backdrop_help, R.string.set_look_backdrop_words);
+    static final Def WALLPAPERS = def("look.wallpapers", "look", R.string.set_look_wallpapers,
+            R.string.set_look_wallpapers_help, R.string.set_look_wallpapers_words);
 
-    static final Def REDUCED_MOTION = def("look.reduced_motion", "look", "Reduced motion",
-            "Home changes in place: no gliding ring, card zoom, sliding shelves, smooth row scrolling or drifting backdrop",
-            "animation accessibility calm still movement");
+    static final Def REDUCED_MOTION = def("look.reduced_motion", "look", R.string.set_look_reduced_motion,
+            R.string.set_look_reduced_motion_help, R.string.set_look_reduced_motion_words);
 
     // ---- Spotlight & For you (personal)
-    static final Def SPOT_TYPE = def("spotlight.type", "spotlight", "Spotlight shows",
-            "Choose films, series or both for Home", "movies films series tv shows hero banner");
-    static final Def SPOT_RATING = def("spotlight.rating", "spotlight", "Minimum rating",
-            "Keep lower-rated titles out of the spotlight", "score stars quality filter imdb tmdb");
-    static final Def SPOT_SPEED = def("spotlight.speed", "spotlight", "Change title every",
-            "Spotlight advances while More info has focus", "rotation interval speed seconds hero carousel");
-    static final Def SPOT_REFRESH = def("spotlight.refresh", "spotlight", "New titles every",
-            "How often the spotlight picks a fresh batch of titles", "refresh batch interval hours daily");
-    static final Def LANGUAGE = def("spotlight.language", "spotlight", "Content language",
-            "Language for TMDB titles, descriptions, logos and search (falls back to English if unavailable)",
-            "translation locale dutch nederlands french german spanish italian");
-    static final Def MIX_FY = def("spotlight.mix_fy", "spotlight", "Mix For you in spotlight",
-            "Weave personalized picks from what you watch and save into the Home spotlight", "recommendations personal");
-    static final Def FOR_YOU = def("spotlight.for_you", "spotlight", "For you picks",
-            "Show personalized TMDB recommendations alongside your Watchlist (built on your TV)",
-            "recommendations suggestions personal");
-    static final Def SHELF_LISTS = def("spotlight.shelf_lists", "spotlight", "Lists from add-ons",
-            "Up to 3 film or series lists from your add-ons as more sides of the Watchlist shelf; "
-                    + "its first tile switches. Your add-ons are under Apps & sources",
-            "watchlist shelf catalogs sides addons");
+    static final Def SPOT_TYPE = def("spotlight.type", "spotlight", R.string.set_spotlight_type,
+            R.string.set_spotlight_type_help, R.string.set_spotlight_type_words);
+    static final Def SPOT_RATING = def("spotlight.rating", "spotlight", R.string.set_spotlight_rating,
+            R.string.set_spotlight_rating_help, R.string.set_spotlight_rating_words);
+    static final Def SPOT_SPEED = def("spotlight.speed", "spotlight", R.string.set_spotlight_speed,
+            R.string.set_spotlight_speed_help, R.string.set_spotlight_speed_words);
+    static final Def SPOT_REFRESH = def("spotlight.refresh", "spotlight", R.string.set_spotlight_refresh,
+            R.string.set_spotlight_refresh_help, R.string.set_spotlight_refresh_words);
+    static final Def LANGUAGE = def("spotlight.language", "spotlight", R.string.set_spotlight_language,
+            R.string.set_spotlight_language_help, R.string.set_spotlight_language_words);
+    static final Def MIX_FY = def("spotlight.mix_fy", "spotlight", R.string.set_spotlight_mix_fy,
+            R.string.set_spotlight_mix_fy_help, R.string.set_spotlight_mix_fy_words);
+    static final Def FOR_YOU = def("spotlight.for_you", "spotlight", R.string.set_spotlight_for_you,
+            R.string.set_spotlight_for_you_help, R.string.set_spotlight_for_you_words);
+    static final Def SHELF_LISTS = def("spotlight.shelf_lists", "spotlight", R.string.set_spotlight_shelf_lists,
+            R.string.set_spotlight_shelf_lists_help, R.string.set_spotlight_shelf_lists_words);
 
     // ---- Profiles
-    static final Def ADD_PROFILE = add(new Def("profiles.add", "profiles", "Add profile", "+ Add profile",
-            "Create a profile with its own Watchlist, For you, Continue watching, theme & language",
-            "people family person user account new", null, null, null));
-    static final Def PROFILE_WAKE = add(new Def("profiles.wake", "profiles", "Ask who’s watching on wake",
-            "Ask who’s watching on wake",
-            "Show the profile picker when the TV starts or wakes from standby. It waits for your pick; Back keeps the current profile",
-            "picker startup standby chooser", "profiles.add", "Add a second profile first", null));
-    static final Def PROFILE_BACKUP = def("profiles.backup", "profiles", "Backup & restore (QR)",
-            "Export or restore all settings, profiles, watchlists and avatar photos as a single file on your phone",
-            "export import save phone file");
+    static final Def ADD_PROFILE = add(new Def("profiles.add", "profiles", R.string.set_profiles_add, new int[] {R.string.set_profiles_add_tag},
+            R.string.set_profiles_add_help, R.string.set_profiles_add_words, null, 0, null));
+    static final Def PROFILE_WAKE = add(new Def("profiles.wake", "profiles", R.string.set_profiles_wake, new int[] {R.string.set_profiles_wake},
+            R.string.set_profiles_wake_help, R.string.set_profiles_wake_words, "profiles.add", R.string.set_needs_profiles_add, null));
+    static final Def PROFILE_BACKUP = def("profiles.backup", "profiles", R.string.set_profiles_backup,
+            R.string.set_profiles_backup_help, R.string.set_profiles_backup_words);
 
     // ---- Layout & weather
-    static final Def DOCK = def("layout.dock", "layout", "Cinema Dock layout",
-            "Floating glass dock; press Down for Continue watching and services", "classic layout style home");
-    static final Def APPS_FIRST = add(new Def("layout.apps_first", "layout", "Apps row first", "Apps row first",
-            "In Classic layout, put apps above streaming services", "order classic services rows",
-            "layout.dock", "Turn off Cinema Dock layout first", null));
-    static final Def POSTER_LABELS = def("layout.poster_labels", "layout", "Poster labels",
-            "Show title and year when a poster has focus", "titles year captions names");
-    static final Def EDGE = def("layout.edge", "layout", "Screen edge margin", null,
-            "overscan safe area cropped border padding edges");
-    static final Def CLOCK_24H = def("layout.clock_24h", "layout", "24-hour clock",
-            "Show 13:00 instead of 1:00 PM", "time format am pm 12 hour");
-    static final Def INTRO = def("layout.intro", "layout", "Welcome animation",
-            "A short starry Vesper welcome when the TV turns on, then Home by itself. Any button skips it",
-            "intro startup start splash boot logo stars sky welcome turn on");
-    static final Def ART_COLOURS = def("layout.art_colours", "layout", "Colours from artwork",
-            "Subtle artwork colour across the glass and section labels", "color tint accent dynamic");
-    static final Def BRIGHT = def("layout.bright", "layout", "Brighter service backdrops",
-            "Show service poster walls with a lighter shade", "brightness shade dim posters walls");
-    static final Def EVENING = def("layout.evening", "layout", "Evening mode",
-            "After sunset the artwork dims and warms, and the spotlight slows to 20 s unless you picked its speed",
-            "night dim warm sunset bedtime");
-    static final Def AMBIENT_ART = add(new Def("layout.ambient_art", "layout", "Art-Frame backdrop rotation",
-            "Art-Frame backdrop rotation", "In Ambient mode, crossfade cinema stills every 60 seconds",
-            "stills idle", "device.ambient", "Set Ambient mode after first", null));
-    static final Def AMBIENT_CLOCK = add(new Def("layout.ambient_clock", "layout", "Clock in ambient mode",
-            "Clock in ambient mode", "A dimmed, gently shifting clock and weather while idle",
-            "idle time", "device.ambient", "Set Ambient mode after first", null));
-    static final Def REGION = def("layout.region", "layout", "Content region",
-            "Local releases, titles made there and what streams there, in the spotlight and service pages (needs a TMDB key)",
-            "country streaming availability local");
-    static final Def WEATHER = def("layout.weather", "layout", "Weather", "Temperature next to the clock", "forecast");
-    static final Def TEMP_UNIT = add(new Def("layout.temp_unit", "layout", "Temperature", "Temperature",
-            "Choose Celsius (°C) or Fahrenheit (°F) for weather", "units degrees",
-            "layout.weather", "Turn on Weather first", null));
-    static final Def WEATHER_PLACE = add(new Def("layout.weather_place", "layout", "Weather location", "Weather location",
-            "Set your city manually if automatic IP location isn't working, or use Automatic", "city place town",
-            "layout.weather", "Turn on Weather first", null));
+    static final Def DOCK = def("layout.dock", "layout", R.string.set_layout_dock, R.string.set_layout_dock_help, R.string.set_layout_dock_words);
+    static final Def APPS_FIRST = add(new Def("layout.apps_first", "layout", R.string.set_layout_apps_first, new int[] {R.string.set_layout_apps_first},
+            R.string.set_layout_apps_first_help, R.string.set_layout_apps_first_words, "layout.dock", R.string.set_needs_layout_dock, null));
+    static final Def POSTER_LABELS = def("layout.poster_labels", "layout", R.string.set_layout_poster_labels,
+            R.string.set_layout_poster_labels_help, R.string.set_layout_poster_labels_words);
+    static final Def EDGE = def("layout.edge", "layout", R.string.set_layout_edge, 0, R.string.set_layout_edge_words);
+    static final Def CLOCK_24H = def("layout.clock_24h", "layout", R.string.set_layout_clock_24h,
+            R.string.set_layout_clock_24h_help, R.string.set_layout_clock_24h_words);
+    static final Def HDMI = add(new Def("layout.hdmi", "layout", R.string.set_layout_hdmi, new int[] {R.string.set_layout_hdmi},
+            R.string.set_layout_hdmi_help, R.string.set_layout_hdmi_words, null, 0, "hdmi"));
+    static final Def INTRO = def("layout.intro", "layout", R.string.set_layout_intro,
+            R.string.set_layout_intro_help, R.string.set_layout_intro_words);
+    static final Def ART_COLOURS = def("layout.art_colours", "layout", R.string.set_layout_art_colours,
+            R.string.set_layout_art_colours_help, R.string.set_layout_art_colours_words);
+    static final Def BRIGHT = def("layout.bright", "layout", R.string.set_layout_bright,
+            R.string.set_layout_bright_help, R.string.set_layout_bright_words);
+    static final Def EVENING = def("layout.evening", "layout", R.string.set_layout_evening,
+            R.string.set_layout_evening_help, R.string.set_layout_evening_words);
+    static final Def AMBIENT_ART = add(new Def("layout.ambient_art", "layout", R.string.set_layout_ambient_art, new int[] {R.string.set_layout_ambient_art},
+            R.string.set_layout_ambient_art_help, R.string.set_layout_ambient_art_words, "device.ambient", R.string.set_needs_device_ambient, null));
+    static final Def AMBIENT_CLOCK = add(new Def("layout.ambient_clock", "layout", R.string.set_layout_ambient_clock,
+            new int[] {R.string.set_layout_ambient_clock},
+            R.string.set_layout_ambient_clock_help, R.string.set_layout_ambient_clock_words, "device.ambient", R.string.set_needs_device_ambient, null));
+    static final Def REGION = def("layout.region", "layout", R.string.set_layout_region,
+            R.string.set_layout_region_help, R.string.set_layout_region_words);
+    static final Def WEATHER = def("layout.weather", "layout", R.string.set_layout_weather,
+            R.string.set_layout_weather_help, R.string.set_layout_weather_words);
+    static final Def TEMP_UNIT = add(new Def("layout.temp_unit", "layout", R.string.set_layout_temp_unit, new int[] {R.string.set_layout_temp_unit},
+            R.string.set_layout_temp_unit_help, R.string.set_layout_temp_unit_words, "layout.weather", R.string.set_needs_layout_weather, null));
+    static final Def WEATHER_PLACE = add(new Def("layout.weather_place", "layout", R.string.set_layout_weather_place,
+            new int[] {R.string.set_layout_weather_place},
+            R.string.set_layout_weather_place_help, R.string.set_layout_weather_place_words, "layout.weather", R.string.set_needs_layout_weather, null));
 
     // ---- Apps & sources
-    static final Def CHECKLIST = def("sources.checklist", "sources", "Setup checklist",
-            "Check TMDB key, default home, Home button and Nuvio in one place", "getting started steps");
-    static final Def PHONE_SETUP = def("sources.phone_setup", "sources", "Phone setup (QR)",
-            "Set up TMDB, weather city, custom app icons, wallpapers, add-ons, your Live TV playlist, or NextDNS over Wi-Fi",
-            "qr code phone upload");
-    static final Def ICON_PACK = def("sources.icon_pack", "sources", "Icon pack",
-            "Icons from an icon pack app for your apps on Home and in All apps. Icons you upload with Phone setup still come first",
-            "app icons");
-    static final Def TMDB_KEY = def("sources.tmdb_key", "sources", "TMDB API key",
-            "Paste either TMDB's short 32-char API Key or long Read Access Token", "token");
-    static final Def PLAYER = def("sources.player", "sources", "Player app",
-            "Default app for opening titles (Auto, any installed Nuvio fork, or Stremio)", "open with default play");
-    static final Def FILL = def("sources.fill", "sources", "Fill in from other apps",
-            "Add available titles from YouTube, Prime Video and other apps", "watch next");
-    static final Def HIDDEN_CW = def("sources.hidden_cw", "sources", "Show hidden Continue watching",
-            "Restore titles you hid from Continue watching", "unhide restore");
-    static final Def HIDDEN_FY = def("sources.hidden_fy", "sources", "Show hidden For you titles",
-            "Restore titles you marked Not interested", "unhide restore");
-    static final Def CW_ACCESS = def("sources.cw_access", "sources", "Continue watching access",
-            "Whether Vesper may read Continue watching from Nuvio and your other apps", "nuvio permission progress");
-    static final Def ADDONS = def("sources.addons", "sources", "Add-ons",
-            "Stremio-compatible add-ons: the links Stremio and Nuvio use, read by Vesper itself. TV add-ons add channels to "
-                    + "Live TV, list add-ons fill the Watchlist shelf. Add them with Phone setup (QR)",
-            "addons catalogs extensions");
-    static final Def SHELF = def("sources.shelf", "sources", "Lists on the Watchlist shelf",
-            "Up to 3 film or series lists from your add-ons as more sides of the Watchlist shelf. Each profile picks its own; "
-                    + "also under Spotlight & For you",
-            "sides catalogs");
-    static final Def HIDDEN_APPS = def("sources.hidden_apps", "sources", "Show hidden apps again", null, "unhide restore");
-    static final Def HIDDEN_SERVICES = def("sources.hidden_services", "sources", "Show hidden services again", null,
-            "unhide restore streaming");
+    static final Def CHECKLIST = def("sources.checklist", "sources", R.string.set_sources_checklist,
+            R.string.set_sources_checklist_help, R.string.set_sources_checklist_words);
+    static final Def PHONE_SETUP = def("sources.phone_setup", "sources", R.string.set_sources_phone_setup,
+            R.string.set_sources_phone_setup_help, R.string.set_sources_phone_setup_words);
+    static final Def ICON_PACK = def("sources.icon_pack", "sources", R.string.set_sources_icon_pack,
+            R.string.set_sources_icon_pack_help, R.string.set_sources_icon_pack_words);
+    static final Def TMDB_KEY = def("sources.tmdb_key", "sources", R.string.set_sources_tmdb_key,
+            R.string.set_sources_tmdb_key_help, R.string.set_sources_tmdb_key_words);
+    static final Def PLAYER = def("sources.player", "sources", R.string.set_sources_player,
+            R.string.set_sources_player_help, R.string.set_sources_player_words);
+    static final Def FILL = def("sources.fill", "sources", R.string.set_sources_fill,
+            R.string.set_sources_fill_help, R.string.set_sources_fill_words);
+    static final Def FILL_APPS = def("sources.fill_apps", "sources", R.string.set_sources_fill_apps,
+            R.string.set_sources_fill_apps_help, R.string.set_sources_fill_apps_words); // 1.7.0
+    static final Def HIDDEN_CW = def("sources.hidden_cw", "sources", R.string.set_sources_hidden_cw,
+            R.string.set_sources_hidden_cw_help, R.string.set_sources_hidden_cw_words);
+    static final Def HIDDEN_FY = def("sources.hidden_fy", "sources", R.string.set_sources_hidden_fy,
+            R.string.set_sources_hidden_fy_help, R.string.set_sources_hidden_fy_words);
+    static final Def CW_ACCESS = def("sources.cw_access", "sources", R.string.set_sources_cw_access,
+            R.string.set_sources_cw_access_help, R.string.set_sources_cw_access_words);
+    static final Def ADDONS = def("sources.addons", "sources", R.string.set_sources_addons,
+            R.string.set_sources_addons_help, R.string.set_sources_addons_words);
+    static final Def SHELF = def("sources.shelf", "sources", R.string.set_sources_shelf,
+            R.string.set_sources_shelf_help, R.string.set_sources_shelf_words);
+    static final Def HIDDEN_APPS = def("sources.hidden_apps", "sources", R.string.set_sources_hidden_apps, 0, R.string.set_sources_hidden_apps_words);
+    static final Def HIDDEN_SERVICES = def("sources.hidden_services", "sources", R.string.set_sources_hidden_services,
+            0, R.string.set_sources_hidden_services_words);
 
     // ---- Live TV
-    static final Def GUIDE = def("livetv.guide", "livetv", "Open TV guide",
-            "Channels and listings from your playlist or Live TV add-on", "epg channels listings");
-    static final Def LIVE_HOME = def("livetv.home", "livetv", "Live TV on Home",
-            "Show Live TV in the dock (or the services row in Classic layout). Off, the guide still opens from here", "dock");
-    static final Def PLAYLIST = def("livetv.playlist", "livetv", "My playlist",
-            "Your own M3U list as a source in the TV guide. Add it with Phone setup (QR)", "m3u iptv channels xmltv epg");
-    static final Def TV_ADDONS = def("livetv.addons", "livetv", "TV add-ons",
-            "Channel lists from your add-ons show up in the guide next to your playlist. Add them with Phone setup (QR)",
-            "addons channels");
-    static final Def NUVIO_LIVE = def("livetv.nuvio", "livetv", "Install Live TV in Nuvio",
-            "Adds the add-on with the \u201cTV GUIDE\u201d link to the Nuvio profile in use", "addon");
+    static final Def GUIDE = def("livetv.guide", "livetv", R.string.set_livetv_guide,
+            R.string.set_livetv_guide_help, R.string.set_livetv_guide_words);
+    static final Def LIVE_HOME = def("livetv.home", "livetv", R.string.set_livetv_home,
+            R.string.set_livetv_home_help, R.string.set_livetv_home_words);
+    static final Def LIVE_OPENS = def("livetv.opens", "livetv", R.string.set_livetv_opens,
+            R.string.set_livetv_opens_help, R.string.set_livetv_opens_words); // 1.7.0
+    static final Def PLAYLIST = def("livetv.playlist", "livetv", R.string.set_livetv_playlist,
+            R.string.set_livetv_playlist_help, R.string.set_livetv_playlist_words);
+    static final Def TV_ADDONS = def("livetv.addons", "livetv", R.string.set_livetv_addons,
+            R.string.set_livetv_addons_help, R.string.set_livetv_addons_words);
+    static final Def NUVIO_LIVE = def("livetv.nuvio", "livetv", R.string.set_livetv_nuvio,
+            R.string.set_livetv_nuvio_help, R.string.set_livetv_nuvio_words);
 
     // ---- Device & storage
-    static final Def CACHES = def("device.caches", "device", "Clear app caches",
-            "Shows free space; press OK to clear every app's cache", "storage space free memory disk internal");
-    static final Def BIGGEST = def("device.biggest", "device", "Show biggest apps", null, "storage app sizes space");
-    static final Def HOME_SCREEN = def("device.home_screen", "device", "Home screen", null, "launcher default google tv");
-    static final Def DNS = def("device.dns", "device", "Ad & tracker blocking", null, "nextdns dns ads trackers privacy");
-    static final Def POWER = add(new Def("device.power", "device", "Power button", "Power button", null,
-            "shutdown standby projector", null, null, "xgimi"));
-    static final Def NETFLIX = add(new Def("device.netflix", "device", "Disable Netflix button", "Disable Netflix button",
-            "The remote's Netflix button keeps you where you are instead of opening Netflix", "remote key",
-            null, null, "shield"));
-    static final Def ANIMATION = def("device.animation", "device", "Animation speed", null, "animations fast transitions");
-    static final Def TV_RECS = def("device.tv_recs", "device", "Google TV recommendations", null, "background service memory");
-    static final Def DEFAULT_HOME = def("device.default_home", "device", "Default home app (no PC)",
-            "Use Android's built-in chooser so your TV boots into Vesper without Network debugging", "launcher boot");
-    static final Def HOME_BUTTON = def("device.home_button", "device", "Home button (Accessibility)",
-            "Turn on Vesper Home button under Accessibility so the remote Home button opens Vesper (no PC needed)", "remote");
-    static final Def AMBIENT = def("device.ambient", "device", "Ambient mode after",
-            "Set to Never to let your TV\u2019s own screensaver start instead", "screensaver idle timeout");
-    static final Def NETWORK = def("device.network", "device", "Network", "Wi-Fi and Ethernet settings", "wifi internet");
-    static final Def SYSTEM = add(new Def("device.system", "device", "System settings",
-            "Shield settings|Projector settings|System settings", "Display, sound, network and apps",
-            "android picture sound display keystone projector", null, null, null));
-    static final Def UNINSTALL = def("device.uninstall", "device", "Uninstall Vesper",
-            "Safely restores Google's home screen and accessibility first, then opens Android's uninstall screen", "remove");
+    static final Def CACHES = def("device.caches", "device", R.string.set_device_caches,
+            R.string.set_device_caches_help, R.string.set_device_caches_words);
+    static final Def BIGGEST = def("device.biggest", "device", R.string.set_device_biggest, 0, R.string.set_device_biggest_words);
+    static final Def HOME_SCREEN = def("device.home_screen", "device", R.string.set_device_home_screen, 0, R.string.set_device_home_screen_words);
+    static final Def DNS = def("device.dns", "device", R.string.set_device_dns, 0, R.string.set_device_dns_words);
+    static final Def POWER = add(new Def("device.power", "device", R.string.set_device_power, new int[] {R.string.set_device_power},
+            0, R.string.set_device_power_words, null, 0, "xgimi"));
+    static final Def NETFLIX = add(new Def("device.netflix", "device", R.string.set_device_netflix, new int[] {R.string.set_device_netflix},
+            R.string.set_device_netflix_help, R.string.set_device_netflix_words, null, 0, "shield"));
+    static final Def ANIMATION = def("device.animation", "device", R.string.set_device_animation, 0, R.string.set_device_animation_words);
+    static final Def TV_RECS = def("device.tv_recs", "device", R.string.set_device_tv_recs, 0, R.string.set_device_tv_recs_words);
+    static final Def DEFAULT_HOME = def("device.default_home", "device", R.string.set_device_default_home,
+            R.string.set_device_default_home_help, R.string.set_device_default_home_words);
+    static final Def HOME_BUTTON = def("device.home_button", "device", R.string.set_device_home_button,
+            R.string.set_device_home_button_help, R.string.set_device_home_button_words);
+    static final Def REMOTE = def("device.remote", "device", R.string.remote_title,
+            R.string.set_device_remote_help, R.string.set_device_remote_words);
+    static final Def AMBIENT = def("device.ambient", "device", R.string.set_device_ambient,
+            R.string.set_device_ambient_help, R.string.set_device_ambient_words);
+    static final Def SCREENSAVER = def("device.screensaver", "device", R.string.screensaver_title,
+            R.string.set_device_screensaver_help, R.string.set_device_screensaver_words);
+    static final Def NETWORK = def("device.network", "device", R.string.set_device_network,
+            R.string.set_device_network_help, R.string.set_device_network_words);
+    static final Def SYSTEM = add(new Def("device.system", "device", R.string.set_device_system,
+            new int[] {R.string.set_device_system_shield, R.string.set_device_system_projector, R.string.set_device_system},
+            R.string.set_device_system_help, R.string.set_device_system_words, null, 0, null));
+    static final Def UNINSTALL = def("device.uninstall", "device", R.string.set_device_uninstall,
+            R.string.set_device_uninstall_help, R.string.set_device_uninstall_words);
 
     // ---- Backup & updates
-    static final Def BACKUP_CARD = def("backup.phone", "backup", "Phone setup & backup",
-            "Scan a QR code on your phone over Wi-Fi to back up or restore all settings, profiles, watchlists and avatar photos.",
-            "qr export import restore passphrase");
-    static final Def AUTO_UPDATE = def("backup.auto_update", "backup", "Check for updates",
-            "Quietly check GitHub once a day for new Vesper versions", "update version daily");
-    static final Def WHATS_NEW = def("backup.whats_new", "backup", "What’s new",
-            "The highlights of this Vesper version", "changelog release notes");
-    static final Def ABOUT = def("backup.about", "backup", "About & updates", null, "version update install");
+    static final Def BACKUP_CARD = def("backup.phone", "backup", R.string.set_backup_phone,
+            R.string.set_backup_phone_help, R.string.set_backup_phone_words);
+    static final Def AUTO_UPDATE = def("backup.auto_update", "backup", R.string.set_backup_auto_update,
+            R.string.set_backup_auto_update_help, R.string.set_backup_auto_update_words);
+    static final Def WHATS_NEW = def("backup.whats_new", "backup", R.string.set_backup_whats_new,
+            R.string.set_backup_whats_new_help, R.string.set_backup_whats_new_words);
+    static final Def ABOUT = def("backup.about", "backup", R.string.set_backup_about, 0, R.string.set_backup_about_words);
 
     // ---- the rail's footer
-    static final Def SLEEP = def("rail.sleep", "rail", "Sleep timer",
-            "This device and the TV go to sleep: OK for 30, 60 or 90 minutes or after your film", "off bedtime");
+    static final Def SLEEP = def("rail.sleep", "rail", R.string.set_rail_sleep, R.string.set_rail_sleep_help, R.string.set_rail_sleep_words);
 
     /** The settings, in Settings' own order. */
     static List<Def> defs() {
@@ -250,22 +322,33 @@ final class SettingsIndex {
     }
 
     /** A category of the rail as a result of its own: Search settings shows it after the settings it holds. */
-    static Def page(String catId, String label, String subtitle) {
-        return new Def("page." + catId, catId, label, null, subtitle, "", null, null, null);
+    static Def page(String catId, int label, int subtitle) {
+        return new Def("page." + catId, catId, label, new int[] {}, subtitle, 0, null, 0, null);
     }
 
     // ------------------------------------------------------------------ search
 
-    /** Words that only carry the question ("how do I change the clock"): left out unless nothing else is left. */
-    private static final Set<String> FILLER = new HashSet<>(Arrays.asList(
-            "a", "an", "the", "to", "of", "for", "in", "on", "off", "my", "me", "i", "how", "do", "does", "can", "where",
-            "what", "is", "are", "change", "set", "turn", "show", "find", "open", "settings", "setting", "please",
-            "vesper", "and", "with", "it", "its", "you", "your"));
+    /**
+     * Words that only carry the question ("how do I change the clock"): left out unless nothing else is left. The
+     * English ones and the TV's language's (a translated text, so a Dutch "de klok" still finds the clock).
+     */
+    private static Set<String> filler() {
+        Set<String> out = new HashSet<>(Arrays.asList(split(norm(Tr.en(R.string.settings_search_filler)))));
+        out.addAll(Arrays.asList(split(norm(Tr.t(R.string.settings_search_filler)))));
+        return out;
+    }
 
-    /** Lower case, accents and punctuation gone, single spaces: "Wi-Fi & Ethernet" -> "wi fi ethernet". */
+    /**
+     * Lower case, accents and punctuation gone, single spaces: "Wi-Fi & Ethernet" -> "wi fi ethernet". The letters
+     * NFD doesn't take apart become their plain look-alikes first (Polish "wyłącz" -> "wylacz", German "Größe" ->
+     * "grosse"), or they would vanish with the punctuation.
+     */
     static String norm(String s) {
         if (s == null) return "";
-        String t = Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
+        String t = s.replace("\u0142", "l").replace("\u0141", "L").replace("\u00df", "ss").replace("\u1e9e", "SS")
+                .replace("\u00f8", "o").replace("\u00d8", "O").replace("\u00e6", "ae").replace("\u00c6", "AE")
+                .replace("\u0153", "oe").replace("\u0152", "OE").replace("\u0111", "d").replace("\u0110", "D");
+        t = Normalizer.normalize(t, Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
         t = t.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", " ").trim();
         return t;
     }
@@ -277,8 +360,9 @@ final class SettingsIndex {
     /** The words of a query that count: fillers left out, unless they're all there is. */
     static List<String> tokens(String query) {
         String[] all = split(norm(query));
+        Set<String> filler = filler();
         List<String> out = new ArrayList<>();
-        for (String w : all) if (!FILLER.contains(w)) out.add(w);
+        for (String w : all) if (!filler.contains(w)) out.add(w);
         if (out.isEmpty()) out.addAll(Arrays.asList(all));
         return out;
     }
@@ -293,18 +377,21 @@ final class SettingsIndex {
         return false;
     }
 
-    /** How well one word of the query fits; 0 when it doesn't fit at all (then the setting isn't a result). */
-    private static int tokenScore(Def d, String token) {
+    /**
+     * How well one word of the query fits, in whichever language fits it best; 0 when it doesn't fit at all (then
+     * the setting isn't a result).
+     */
+    private static int tokenScore(List<Forms> langs, String token) {
         String[] forms = token.length() > 4 && token.endsWith("s")
                 ? new String[] {token, token.substring(0, token.length() - 1)} : new String[] {token};
         int best = 0;
-        for (String t : forms) {
-            if (equal(d.titleWords, t)) best = Math.max(best, 7);
-            else if (starts(d.titleWords, t)) best = Math.max(best, 6);
-            else if (starts(d.otherWords, t)) best = Math.max(best, 4);
-            else if (starts(d.helpWords, t)) best = Math.max(best, 2);
-            else if (t.length() >= 4 && (d.titleNorm.contains(t) || String.join(" ", d.otherWords).contains(t))) {
-                best = Math.max(best, 1);
+        for (Forms d : langs) {
+            for (String t : forms) {
+                if (equal(d.titleWords, t)) best = Math.max(best, 7);
+                else if (starts(d.titleWords, t)) best = Math.max(best, 6);
+                else if (starts(d.otherWords, t)) best = Math.max(best, 4);
+                else if (starts(d.helpWords, t)) best = Math.max(best, 2);
+                else if (t.length() >= 4 && (d.titleNorm.contains(t) || d.other.contains(t))) best = Math.max(best, 1);
             }
         }
         return best;
@@ -312,31 +399,44 @@ final class SettingsIndex {
 
     /** How well the whole query fits {@code d}; 0 when one of its words doesn't fit. */
     static int score(Def d, String query) {
+        return score(d.forms(), query);
+    }
+
+    /** {@link #score(Def, String)} on a device: the TV's settings row is also found by the name this device shows. */
+    static int score(Def d, String query, String device) {
+        return score(forms(d, device), query);
+    }
+
+    private static int score(List<Forms> langs, String query) {
         List<String> tokens = tokens(query);
         if (tokens.isEmpty()) return 0;
         int total = 0;
         for (String t : tokens) {
-            int s = tokenScore(d, t);
+            int s = tokenScore(langs, t);
             if (s == 0) return 0;
             total += s;
         }
         String q = norm(query);
-        if (d.titleNorm.equals(q)) total += 7;
-        else if (q.length() >= 2 && d.titleNorm.startsWith(q)) total += 5;
-        else if (q.length() >= 3 && d.titleNorm.contains(q)) total += 3;
-        return total;
+        int title = 0;
+        for (Forms f : langs) {
+            if (f.titleNorm.equals(q)) title = Math.max(title, 7);
+            else if (q.length() >= 2 && f.titleNorm.startsWith(q)) title = Math.max(title, 5);
+            else if (q.length() >= 3 && f.titleNorm.contains(q)) title = Math.max(title, 3);
+        }
+        return total + title;
     }
 
     /**
      * The best {@code max} results for {@code query} among {@code all}, best first; equal ones keep their order.
-     * {@code device} is "shield", "xgimi" or "" (a setting only some devices have is left out elsewhere).
+     * {@code device} names what this TV is and has, by spaces: "shield", "xgimi", "hdmi" (HDMI inputs), or "" (a
+     * setting only some devices have is left out elsewhere).
      */
     static List<Def> find(List<Def> all, String query, String device, int max) {
         List<int[]> scored = new ArrayList<>(); // {score, index}
         for (int i = 0; i < all.size(); i++) {
             Def d = all.get(i);
-            if (d.only != null && !d.only.equals(device)) continue;
-            int s = score(d, query);
+            if (d.only != null && !(" " + device + " ").contains(" " + d.only + " ")) continue;
+            int s = score(d, query, device);
             if (s > 0) scored.add(new int[] {s, i});
         }
         Collections.sort(scored, (a, b) -> a[0] != b[0] ? Integer.compare(b[0], a[0]) : Integer.compare(a[1], b[1]));
@@ -347,7 +447,39 @@ final class SettingsIndex {
 
     /** The tag to look for on screen for {@code d}: each alternative in turn. */
     static List<String> tags(Def d) {
-        return d.tag == null ? Collections.<String>emptyList() : Arrays.asList(d.tag.split("\\|"));
+        return d.tags();
+    }
+
+    /** Which of {@link #SYSTEM}'s names a device shows (its tags): a projector's, a Shield's, or the plain one. */
+    static int systemTag(String device) {
+        String dev = " " + device + " ";
+        return dev.contains(" xgimi ") ? 1 : dev.contains(" shield ") ? 0 : 2;
+    }
+
+    /**
+     * The name {@code d} has on this device's screen: the TV's own settings are named as the device names them
+     * ("Shield settings"), everything else by its title. Search settings shows this (1.7.0: it said "System settings"
+     * on a Shield, beside a rail row saying "Shield settings").
+     */
+    static String shownTitle(Def d, String device) {
+        return d == SYSTEM ? d.tags().get(systemTag(device)) : d.title();
+    }
+
+    /**
+     * {@link Def#forms()}, plus, for the TV's settings row, the name this device shows and "TV settings" (what people
+     * type for them, and "TV" alone is in many titles), each with its English.
+     */
+    static List<Forms> forms(Def d, String device) {
+        if (d != SYSTEM || !d.moved()) return d.forms();
+        List<Forms> out = new ArrayList<>(d.forms());
+        for (int name : new int[] {d.tagIds[systemTag(device)], R.string.set_device_system_tv}) {
+            out.add(new Forms(Tr.t(name), d.words(), d.help()));
+            String en = Tr.en(name);
+            if (!norm(en).equals(norm(Tr.t(name)))) {
+                out.add(new Forms(en, d.wordsId == 0 ? "" : Tr.en(d.wordsId), d.helpId == 0 ? null : Tr.en(d.helpId)));
+            }
+        }
+        return out;
     }
 
     private static final java.util.regex.Pattern LOOKS_SECRET = java.util.regex.Pattern.compile(
@@ -360,13 +492,16 @@ final class SettingsIndex {
         for (Def d : all) {
             if (!d.id.matches("[a-z]+\\.[a-z0-9_]+")) bad.add(d.id + ": id");
             if (!ids.add(d.id)) bad.add(d.id + ": id twice");
-            if (!titles.add(d.cat + "/" + d.title)) bad.add(d.id + ": title twice on its page");
+            if (!titles.add(d.cat + "/" + d.title())) bad.add(d.id + ": title twice on its page");
             if (!cats.contains(d.cat) && !"rail".equals(d.cat)) bad.add(d.id + ": no page " + d.cat);
-            if (d.title.trim().isEmpty()) bad.add(d.id + ": no title");
-            if ((d.parent == null) != (d.needs == null)) bad.add(d.id + ": parent and needs go together");
+            if (d.title() == null || d.title().trim().isEmpty()) bad.add(d.id + ": no title");
+            if (d.moved() && d.tags().size() != d.tagIds.length) bad.add(d.id + ": tags");
+            if ((d.parent == null) != (d.needs() == null)) bad.add(d.id + ": parent and needs go together");
             if (d.parent != null && (d.parent.equals(d.id) || byId(d.parent) == null)) bad.add(d.id + ": parent");
-            if (d.only != null && !d.only.equals("shield") && !d.only.equals("xgimi")) bad.add(d.id + ": only");
-            for (String text : new String[] {d.title, d.help, d.words, d.tag, d.needs}) {
+            if (d.only != null && !d.only.matches("shield|xgimi|hdmi")) bad.add(d.id + ": only");
+            List<String> texts = new ArrayList<>(Arrays.asList(d.title(), d.help(), d.words(), d.needs()));
+            texts.addAll(d.tags());
+            for (String text : texts) {
                 if (text != null && LOOKS_SECRET.matcher(text).find()) bad.add(d.id + ": looks like a link or a key");
             }
         }

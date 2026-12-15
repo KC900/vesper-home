@@ -426,8 +426,22 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         return true;
     }
 
+    /**
+     * The language Home was built in. Home keeps running through a configuration change (the manifest lists locale),
+     * so a new TV language, or Vesper's own on Android 13+, would leave what's on screen in the old one, half and half
+     * with the new texts: build Home again instead (1.7.0). Only a real change of language does it.
+     */
+    private String builtIn;
+
+    @Override public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        String now = c.getLocales().get(0).toLanguageTag();
+        if (builtIn != null && !builtIn.equals(now) && !isFinishing()) recreate();
+    }
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        builtIn = getResources().getConfiguration().getLocales().get(0).toLanguageTag();
         if (strayCopy()) return;
         if (heldBack()) return;
         CrashGuard.homeUp(this, true);
@@ -478,9 +492,19 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         Img.trim(this);
     }
 
+    /** The copy of Home started last: Settings asks it whether Home is the screen behind its panel (1.7.0). */
+    private static java.lang.ref.WeakReference<HomeActivity> startedCopy;
+
+    /** Home is on screen (perhaps under Settings' see-through window), not stopped behind another app. */
+    static boolean onScreen() {
+        HomeActivity h = startedCopy == null ? null : startedCopy.get();
+        return h != null && h.started && !h.isFinishing();
+    }
+
     @Override protected void onStart() {
         super.onStart();
         started = true;
+        startedCopy = new java.lang.ref.WeakReference<>(this);
         U.MAIN.removeCallbacks(awayCheck);
         noteInput();
         U.MAIN.removeCallbacks(staggerNuvio);
@@ -1042,7 +1066,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             return;
         }
         if ("edge".equals(key) || "theme".equals(key) || "art_colours".equals(key)
-                || U.P_APPS_FIRST.equals(key) || U.P_CINEMA_DOCK.equals(key)) {
+                || U.P_APPS_FIRST.equals(key) || U.P_CINEMA_DOCK.equals(key) || U.P_HDMI_BUTTON.equals(key)) {
             V.loadTheme(this);
             build(true);
             if (started) startBackground();
@@ -1113,6 +1137,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             trendFailAt = 0;
             if (trendInFlight) trendReloadQueued = true;
             else loadTrending();
+        } else if (U.P_FILL_OFF.equals(key)) {
+            loadNuvio(); // apps turned on or off under Apps that fill in (1.7.0): Continue watching follows
         } else if (U.P_HERO_FILL.equals(key) || "tmdb_key".equals(key) || U.P_NUVIO_PKG.equals(key)) {
             if (U.P_NUVIO_PKG.equals(key)) { U.clearNuvioCache(); showPlayerName(); }
             trendBatch = -1;
@@ -1142,6 +1168,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             loadAddonShelf(); // lists picked or dropped in Settings, or an add-on added, reloaded or removed
         } else if (U.P_LIVE_HOME.equals(key)) {
             liveHomeChanged();
+        } else if (U.P_LIVE_OPENS.equals(key)) {
+            liveOpensChanged();
         } else if (U.P_ICON_REV.equals(key)) {
             loadApps();
             refreshSettingsButtonIcon();
@@ -1187,7 +1215,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             if (results != null && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
                 startVoiceSearch();
             } else {
-                Toast.makeText(this, "Allow microphone permission to use voice search", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, Tr.s(R.string.hm_mic_needed), Toast.LENGTH_LONG).show();
             }
             return;
         }
@@ -1290,7 +1318,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
                 new int[] {0x0006080C, 0x0006080C, 0x0006080C, 0x5C06080C, 0x8006080C, 0x9406080C}));
         shelvesScrim.setAlpha(0f);
         ui.addView(shelvesScrim, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
-        Glass.clearHosts();
+        Glass.clearHosts(this); // Home's old views only: Settings over Home keeps its own
         buildTopBar();
 
         buildAmbientOverlay();
@@ -1553,7 +1581,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         sleepChip.setId(View.generateViewId());
         sleepChip.setFocusable(true);
         sleepChip.setFocusableInTouchMode(true);
-        sleepChip.setContentDescription("Sleep timer");
+        sleepChip.setContentDescription(Tr.s(R.string.hm_sleep_timer));
         sleepChip.setGravity(Gravity.CENTER_VERTICAL);
         sleepChip.setPadding(V.dp(11), 0, V.dp(12), 0);
         final Glass.Panel sleepGlass = new Glass.Panel(sleepChip, V.dp(barH / 2f) / U.k, TOP_GLASS, 14);
@@ -1581,7 +1609,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         right.setClipChildren(false);
         topBarBtns.clear();
         topBarBtns.add(sleepChip);
-        showHdmi = hasHdmiInput();
+        showHdmi = prefs.getBoolean(U.P_HDMI_BUTTON, true) && hasHdmiInput(this); // 1.7.0: it can be hidden
         profileAvatarView = new AvatarArt.AvatarView(this);
         profileBtn = glassProfileButton(profileAvatarView, barH, v -> {
             if (profileOverlay != null) { profileOverlay.show(false); updateAtmospherePause(); }
@@ -1590,7 +1618,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         topBarBtns.add(profileBtn);
         right.addView(profileBtn, lp(V.dp(barH), V.dp(barH), 0, 0, 8, 0));
 
-        searchBtn = glassIconButton(new Icon(this, Icon.SEARCH), "Search", barH, v -> {
+        searchBtn = glassIconButton(new Icon(this, Icon.SEARCH), Tr.s(R.string.search), barH, v -> {
             if (searchSheet != null) { searchSheet.show(); updateAtmospherePause(); }
         });
         topBarBtns.add(searchBtn);
@@ -1604,7 +1632,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             right.addView(hdmiBtn, lp(V.dp(barH), V.dp(barH), 8, 0, 0, 0));
         }
         settingsGearIcon = new Icon(this, Icon.GEAR);
-        View settingsBtn = glassIconButton(settingsGearIcon, "Vesper settings", barH, v -> openSettings(new Intent(this, SettingsActivity.class)));
+        View settingsBtn = glassIconButton(settingsGearIcon, Tr.s(R.string.hm_settings), barH, v -> openSettings(new Intent(this, SettingsActivity.class)));
         settingsBtnView = (FrameLayout) settingsBtn;
         settingsCustomIcon = V.image(this, ImageView.ScaleType.CENTER_CROP);
         settingsCustomIcon.setVisibility(View.GONE);
@@ -1618,6 +1646,11 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         topBarBtns.add(settingsBtn);
         settingsBtn.setId(View.generateViewId());
         settingsBtn.setNextFocusRightId(settingsBtn.getId());
+        // 1.7.0 (a Reddit ask): hold OK on the gear for the TV's own settings, as Settings' rail offers too
+        settingsBtn.setOnLongClickListener(v -> {
+            openSetting(Settings.ACTION_SETTINGS);
+            return true;
+        });
         right.addView(settingsBtn, lp(V.dp(barH), V.dp(barH), 8, 0, 0, 0));
         bar.addView(right, U.flp(U.WRAP, V.dp(barH), Gravity.END | Gravity.CENTER_VERTICAL));
     }
@@ -1800,7 +1833,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         }
         // Later has the focus, and a press that began before the notice could be seen picks nothing (Codex, RC4)
         // Offered once it's there to see (also when Home is left while it's open): not when it goes before it has faded in
-        glassMenu.offer("Vesper Home " + latest + " is here", UPDATE_OFFER_TEXT, new String[] {"Install now", "Later"}, 1,
+        glassMenu.offer(Tr.s(R.string.hm_update_title, latest), Tr.s(R.string.hm_update_text),
+                new String[] {Tr.s(R.string.upd_install_now_button), Tr.s(R.string.later)}, 1,
                 () -> Updater.markOffered(this, latest), which -> {
                     if (which == 0) {
                         Intent i = new Intent(this, SettingsActivity.class);
@@ -1813,7 +1847,6 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     /** The update notice waits until the remote has been still this long. */
     static final long OFFER_QUIET_MS = 4000;
 
-    static final String UPDATE_OFFER_TEXT = "Install it now, or later from Settings \u203a Backup & updates. Your settings stay as they are.";
 
     /**
      * Home is going away (the TV sleeps, another app comes up, Home is rebuilt): the welcome goes at once, without
@@ -1847,7 +1880,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         final FrameLayout b = new FrameLayout(this);
         b.setFocusable(true);
         b.setFocusableInTouchMode(true);
-        b.setContentDescription("Switch profile");
+        b.setContentDescription(Tr.s(R.string.hm_switch_profile));
         final Glass.Panel gp = new Glass.Panel(b, V.dp(barH / 2f) / U.k, TOP_GLASS, 14);
         gp.setEdge(TOP_BAR_EDGE);
         b.setBackground(gp);
@@ -1871,7 +1904,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         if (multi) {
             Profiles.Profile active = Profiles.active(this);
             profileAvatarView.bind(this, active);
-            profileBtn.setContentDescription("Profile: " + (active == null ? "" : active.name));
+            profileBtn.setContentDescription(Tr.s(R.string.hm_profile_desc, active == null ? "" : active.name));
             profileBtn.setNextFocusLeftId(sleepChip != null && sleepChip.getVisibility() == View.VISIBLE ? sleepChip.getId() : profileBtn.getId());
             if (searchBtn != null) {
                 profileBtn.setNextFocusRightId(searchBtn.getId());
@@ -1951,7 +1984,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         }
         // Only between profiles: turning profiles off also changes the active id, but nobody switched.
         if (switched && !restored && toastIfSwitched && active != null && Profiles.isMultiProfile(this)) {
-            Toast.makeText(this, "Switched to " + active.name, Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Tr.s(R.string.hm_switched_to, active.name), Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -1981,7 +2014,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             try {
                 requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQ_MIC_PERM);
             } catch (Throwable t) {
-                Toast.makeText(this, "Allow microphone permission in App info for voice search", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, Tr.s(R.string.hm_mic_app_info), Toast.LENGTH_LONG).show();
             }
             return;
         }
@@ -1994,10 +2027,10 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             vi.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
             vi.putExtra(android.speech.RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
             vi.putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 5);
-            vi.putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Search movies, series, actors or apps");
+            vi.putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, Tr.s(R.string.voice_prompt_home));
             startActivityForResult(vi, REQ_VOICE);
         } catch (Throwable t) {
-            Toast.makeText(this, "Voice search isn't available — type in the search box", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Tr.s(R.string.hm_voice_missing), Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -2012,10 +2045,11 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         }
     }
 
-    private boolean hasHdmiInput() {
+    /** This TV has HDMI inputs (an XGIMI projector always): Home can show its HDMI button, Settings its switch. */
+    static boolean hasHdmiInput(Context c) {
         if (U.isXgimi()) return true;
         try {
-            TvInputManager tim = (TvInputManager) getSystemService(TV_INPUT_SERVICE);
+            TvInputManager tim = (TvInputManager) c.getSystemService(TV_INPUT_SERVICE);
             if (tim != null) for (TvInputInfo info : tim.getTvInputList()) {
                 if (info.isPassthroughInput() && info.getType() == TvInputInfo.TYPE_HDMI) return true;
             }
@@ -2458,18 +2492,19 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     private void showGreeting(boolean instant) {
         String label, hi, line;
         if (needsSetup()) {
-            label = "WELCOME TO VESPER";
-            hi = "Set up Vesper";
-            line = "4 quick steps: TMDB key (QR), default home, Home button & Nuvio";
-            if (spotBtnLabel != null) spotBtnLabel.setText("Open setup checklist");
+            label = Tr.s(R.string.hm_welcome);
+            hi = Tr.s(R.string.hm_setup_title);
+            line = Tr.s(R.string.hm_setup_line);
+            if (spotBtnLabel != null) spotBtnLabel.setText(Tr.s(R.string.hm_setup_button));
             if (spotDots != null) spotDots.setVisibility(View.GONE);
         } else {
             Calendar cal = Calendar.getInstance();
             String name = prefs.getString(U.P_NAME, "");
-            hi = U.greeting(cal.get(Calendar.HOUR_OF_DAY)) + (TextUtils.isEmpty(name) ? "" : ", " + name);
+            String greet = greeting(cal.get(Calendar.HOUR_OF_DAY));
+            hi = TextUtils.isEmpty(name) ? greet : Tr.s(R.string.hm_greeting_name, greet, name);
             label = "Vesper";
-            line = DateFormat.format("EEEE, d MMMM", new Date()).toString();
-            if (spotBtnLabel != null) spotBtnLabel.setText("More info");
+            line = DateFormat.format(Tr.datePattern(Locale.getDefault(), "EEEE, d MMMM", "EEEEdMMMM"), new Date()).toString();
+            if (spotBtnLabel != null) spotBtnLabel.setText(Tr.s(R.string.more_info));
             if (spotDots != null) spotDots.setVisibility(View.VISIBLE);
         }
         heroKey = null;
@@ -2650,7 +2685,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         LinearLayout h = U.row(this);
         h.setGravity(Gravity.BOTTOM);
         h.setPadding(V.dp(EDGE), 0, V.dp(EDGE), 0);
-        h.addView(V.caps(this, "Continue watching", 9.5f, U.alpha(V.TEXT, 0.85f)));
+        h.addView(V.caps(this, Tr.s(R.string.hm_cw), 9.5f, U.alpha(V.TEXT, 0.85f)));
         cwCount = V.text(this, "", EXTRA_SP, 500, U.alpha(V.TEXT, EXTRA_ALPHA));
         h.addView(cwCount, lp(U.WRAP, U.WRAP, 9, 0, 0, 0));
         cwTonight = V.text(this, "", EXTRA_SP, 500, U.alpha(V.TEXT, EXTRA_ALPHA));
@@ -2667,8 +2702,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     /** One shelf for the Watchlist and For you; a switch tile at its start flips between them. */
     private void buildWatchlist(LinearLayout col) {
         wlBlock = U.col(this);
-        wlExtra = header(wlBlock, "Watchlist");
-        wlExtra.setText("saved");
+        wlExtra = header(wlBlock, Tr.s(R.string.hm_watchlist));
+        wlExtra.setText(Tr.s(R.string.hm_saved));
         // One line, so a long "because you liked …" can't make the shelf jump.
         wlExtra.setSingleLine(true);
         wlExtra.setEllipsize(TextUtils.TruncateAt.END);
@@ -2689,7 +2724,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     private void buildServices(LinearLayout col) {
         LinearLayout block = U.col(this);
-        svcSub = header(block, "Streaming services");
+        svcSub = header(block, Tr.s(R.string.hm_services));
         showPlayerName();
         svcRow = row(block, SHELF_GAP, CARD_PAD);
         col.addView(block, new LinearLayout.LayoutParams(U.MATCH, U.WRAP));
@@ -2768,7 +2803,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
         dockArea.addView(dockWrap, new LinearLayout.LayoutParams(U.WRAP, U.WRAP));
 
-        dockCaption = V.text(this, "\u2193  Continue watching \u00b7 Streaming services", 9.5f, 500, U.alpha(V.TEXT, 0.78f));
+        dockCaption = V.text(this, "\u2193  " + Tr.s(R.string.hm_cw) + " \u00b7 " + Tr.s(R.string.hm_services), 9.5f, 500, U.alpha(V.TEXT, 0.78f));
         dockCaption.setGravity(Gravity.CENTER);
         dockCaption.setShadowLayer(V.dpf(8), 0, V.dpf(1.5f), 0xB3000000);
         dockArea.addView(dockCaption, lp(U.WRAP, U.WRAP, 0, 8, 0, 0));
@@ -2956,15 +2991,15 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         if (dockCaption == null) return;
         if (movingPkg != null && !TextUtils.isEmpty(focusedName)) {
             dockCaption.setTextColor(V.accent());
-            dockCaption.setText("\u25c0  \u25b6  Move " + focusedName + "  \u00b7  OK when done");
+            dockCaption.setText("\u25c0  \u25b6  " + Tr.s(R.string.hm_move_app, focusedName) + "  \u00b7  " + Tr.s(R.string.hm_ok_done));
             return;
         }
-        if (livePlaying && LIVE_LABEL.equals(focusedName)) focusedName = "OK to watch";
+        if (livePlaying && Tr.s(R.string.hm_live_guide).equals(focusedName)) focusedName = Tr.s(R.string.hm_ok_watch);
         boolean has = !TextUtils.isEmpty(focusedName);
         List<String> names = new ArrayList<>();
-        if (shelfShown(cwBlock, cwRow)) names.add("Continue watching");
+        if (shelfShown(cwBlock, cwRow)) names.add(Tr.s(R.string.hm_cw));
         if (shelfShown(wlBlock, wlRow)) names.add(sideName(wlSide));
-        names.add("Services");
+        names.add(Tr.s(R.string.hm_services_short));
         String first = names.get(0);
         dockCaption.setTextColor(U.alpha(V.TEXT, has ? 0.90f : 0.78f));
         dockCaption.setText(has
@@ -3043,11 +3078,6 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         cwBlock.setVisibility(cwItems.isEmpty() ? View.GONE : View.VISIBLE);
         syncClassicStack();
         int queued = queuedMinutes(cwItems);
-        // When the row mixes grown-up and kids' titles, the kids' ones carry a KIDS badge on the thumbnail
-        // (a chip between the cards used to take a slot and push the last card off screen).
-        boolean anyGrown = false, anyKids = false;
-        for (Nuvio.Item it : cwItems) { if (it.kids) anyKids = true; else anyGrown = true; }
-        final boolean markKids = anyGrown && anyKids;
         final int cardWidth = cwW();
         for (int i = 0; i < cwItems.size(); i++) {
             final Nuvio.Item it = cwItems.get(i);
@@ -3074,20 +3104,13 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
                 bar.addView(fill, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
                 thumb.addView(bar, U.flp(U.MATCH, V.dp(2.5f), Gravity.BOTTOM));
             }
-            if (it.kids && markKids) {
-                TextView kb = V.caps(this, "Kids", 6.5f, V.TEXT);
-                kb.setGravity(Gravity.CENTER);
-                kb.setPadding(V.dp(4), 0, V.dp(4), 0);
-                kb.setBackground(V.shape(0xCC080A10, 4.5f, V.EDGE_LIGHT));
-                thumb.addView(kb, U.flp(U.WRAP, V.dp(12), Gravity.TOP | Gravity.START, 4, 4, 0, 0)); // U units: 3 dp
-            }
             p.addView(thumb, new LinearLayout.LayoutParams(V.dp(66), V.dp(42)));
             LinearLayout tx = U.col(this);
             TextView t = V.text(this, it.title, 12, 700, V.TEXT);
             t.setShadowLayer(V.dpf(4), 0, V.dpf(1), 0xB3000000);
             V.ellipsize(t);
             String sub = !TextUtils.isEmpty(it.episode) ? it.episode : remainingLine(it);
-            TextView s = V.dim(V.text(this, sub == null ? "Movie" : sub, 9.5f, 500, V.TEXT), 0.85f);
+            TextView s = V.dim(V.text(this, sub == null ? Tr.s(R.string.hm_movie) : sub, 9.5f, 500, V.TEXT), 0.85f);
             s.setShadowLayer(V.dpf(4), 0, V.dpf(1), 0xB3000000);
             V.ellipsize(s);
             // Equal-width cards keep the shelf calm: a cut-off title ends in "…" and scrolls while focused.
@@ -3101,7 +3124,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
                 V.marquee(t, has);
                 V.marquee(s, has);
                 if (has) {
-                    cwCount.setText(cwItems.size() > 1 ? (idx + 1) + " of " + cwItems.size() : "");
+                    cwCount.setText(cwItems.size() > 1 ? Tr.s(R.string.hm_cw_position, idx + 1, cwItems.size()) : "");
                     showItem(it, Nuvio.Resume.heroLabel(it.watchNextType));
                 }
             });
@@ -3113,7 +3136,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             addToRow(cwRow, p);
         }
         int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-        cwTonight.setText((hour >= 17 || hour < 3) && queued >= 10 ? "·  Tonight · about " + Nuvio.duration(queued * 60000L) + " to catch up" : "");
+        cwTonight.setText((hour >= 17 || hour < 3) && queued >= 10 ? "\u00b7  " + Tr.s(R.string.hm_tonight, Nuvio.duration(queued * 60000L)) : "");
         refreshDockCaption();
     }
 
@@ -3279,19 +3302,30 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     }
 
     private static final String WL_SWITCH = "wl:switch";
-    private static final String FY_EXTRA = "picked from what you save and watch";
 
-    /** "Because you liked Dune" reads as "because you liked Dune" after the FOR YOU heading; null = no reason. */
+    /** Home's greeting for this hour. From 20:00 a text of its own: Spanish says "buenas tardes" until about 20:00. */
+    static String greeting(int hour) {
+        if (hour < 5) return Tr.s(R.string.hm_good_night);
+        if (hour < 12) return Tr.s(R.string.hm_good_morning);
+        if (hour < 17) return Tr.s(R.string.hm_good_afternoon);
+        if (hour < 20) return Tr.s(R.string.hm_good_evening);
+        return Tr.s(R.string.hm_good_late_evening);
+    }
+
+    /**
+     * "Because you liked Dune" reads as "because you liked Dune" after the FOR YOU heading, in any language
+     * (Tr.lowerFirst: German keeps its capital); null = no reason.
+     */
     static String fyReasonPhrase(String channel) {
-        if (TextUtils.isEmpty(channel) || "For you".equals(channel)) return null;
-        return channel.startsWith("Because ") ? "b" + channel.substring(1) : channel;
+        if (channel == null || channel.isEmpty() || "For you".equals(channel)) return null; // not TextUtils: the host checks run this
+        return Tr.lowerFirst(channel);
     }
 
     /** Puts the focused pick's reason next to the For you heading, or the usual line when none is focused. */
     private void showFyReason(String why) {
         if (wlExtra == null || !SIDE_FY.equals(wlSide)) return;
         boolean has = !TextUtils.isEmpty(why);
-        wlExtra.setText(has ? why : FY_EXTRA);
+        wlExtra.setText(has ? why : Tr.s(R.string.hm_fy_extra));
     }
 
     /** Sides of the Watchlist shelf: the Watchlist, For you, and "ao:" with the key of an add-on list. */
@@ -3305,10 +3339,15 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         return null;
     }
 
+    /** A pick's own reason, or For you (also for a pick an older Vesper kept with the English "For you"). */
+    static String fyLabel(String channel) {
+        return channel == null || channel.isEmpty() || "For you".equals(channel) ? Tr.s(R.string.hm_for_you) : channel;
+    }
+
     private String sideName(String side) {
-        if (SIDE_FY.equals(side)) return "For you";
+        if (SIDE_FY.equals(side)) return Tr.s(R.string.hm_for_you);
         Addons.HomeList h = aoListOf(side);
-        return h != null ? h.name : "Watchlist";
+        return h != null ? h.name : Tr.s(R.string.hm_watchlist);
     }
 
     /** The side the viewer last picked (this profile). */
@@ -3375,7 +3414,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             syncClassicStack();
             if (wlTitle != null) wlTitle.setText(sideName(wlSide));
             if (wlExtra != null) {
-                wlExtra.setText(SIDE_FY.equals(wlSide) ? FY_EXTRA : aoList != null ? "from " + aoList.addonName : "saved");
+                wlExtra.setText(SIDE_FY.equals(wlSide) ? Tr.s(R.string.hm_fy_extra)
+                        : aoList != null ? Tr.s(R.string.hm_from_addon, aoList.addonName) : Tr.s(R.string.hm_saved));
             }
             if (sides.size() > 1) {
                 String next = sides.get((sides.indexOf(wlSide) + 1) % sides.size());
@@ -3383,7 +3423,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             }
             if (SIDE_FY.equals(wlSide)) {
                 for (final Nuvio.Item it : fyItems) {
-                    final String reason = TextUtils.isEmpty(it.channel) ? "For you" : it.channel;
+                    final String reason = fyLabel(it.channel);
                     FrameLayout wrap = makeTitleCard(it, reason, 0f, () -> showForYouMenu(it), this::applyFyPendingOnLeave);
                     wrap.setTag("fy:" + ForYou.itemKey(it));
                     if (cinemaDock) {
@@ -3407,7 +3447,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
                 for (final Nuvio.Item it : saved) {
                     final Nuvio.Item cwInit = findInContinue(it);
                     final float cwProg = cwInit != null ? cwInit.progress() : 0f;
-                    FrameLayout wrap = makeTitleCard(it, "Watchlist", cwProg, () -> showWatchlistMenu(it), this::applyFyPendingOnLeave);
+                    FrameLayout wrap = makeTitleCard(it, Tr.s(R.string.hm_watchlist), cwProg, () -> showWatchlistMenu(it), this::applyFyPendingOnLeave);
                     wrap.setTag("wl:" + ForYou.itemKey(it));
                     addToRow(wlRow, wrap);
                 }
@@ -3474,7 +3514,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         label.setMaxLines(2);
         label.setEllipsize(TextUtils.TruncateAt.END);
         t.addView(label, lp(U.WRAP, U.WRAP, 0, 5, 0, 0));
-        TextView hint = V.text(this, "OK to switch", 8.5f, 600, U.alpha(V.TEXT, EXTRA_ALPHA));
+        TextView hint = V.text(this, Tr.s(R.string.hm_ok_switch), 8.5f, 600, U.alpha(V.TEXT, EXTRA_ALPHA));
         hint.setSingleLine(true);
         t.addView(hint, lp(U.WRAP, U.WRAP, 0, 2, 0, 0));
         wrap.addView(t, new FrameLayout.LayoutParams(tw, th, Gravity.CENTER));
@@ -3486,7 +3526,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         ring.setAlpha(0f);
         wrap.addView(ring, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
 
-        wrap.setContentDescription("Show " + name);
+        wrap.setContentDescription(Tr.s(R.string.hm_show_side, name));
         wrap.setOnFocusChangeListener((v, has) -> {
             wrap.animate().scaleX(cardZoom(wrap, has)).scaleY(cardZoom(wrap, has))
                     .setDuration(focusMs()).setInterpolator(new DecelerateInterpolator()).start();
@@ -3520,10 +3560,10 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         final boolean multi = players.size() > 1;
         final String openLbl = cwMatch != null
                 ? Nuvio.Resume.label(cwMatch.watchNextType, cwMatch.positionMs, U.nuvioLabel(this, cwMatch.pkg))
-                : "Open in " + U.playerLabel(this, U.playerPkg(this));
+                : Tr.s(R.string.open_in, U.playerLabel(this, U.playerPkg(this)));
         String[] opts = multi
-                ? new String[] {"Details", openLbl, "Open with\u2026", "Remove from Watchlist"}
-                : new String[] {"Details", openLbl, "Remove from Watchlist"};
+                ? new String[] {Tr.s(R.string.details), openLbl, Tr.s(R.string.open_with), Tr.s(R.string.wl_remove)}
+                : new String[] {Tr.s(R.string.details), openLbl, Tr.s(R.string.wl_remove)};
         glassMenu.show(it.title, opts, which -> {
             if (which == 0) {
                 openDetails(cwMatch != null ? cwMatch : it);
@@ -3572,12 +3612,12 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         if (it == null || glassMenu == null) return;
         final List<String> players = U.installedPlayerPkgs(this);
         final boolean multi = players.size() > 1;
-        final String openLbl = "Open in " + U.playerLabel(this, U.playerPkg(this));
+        final String openLbl = Tr.s(R.string.open_in, U.playerLabel(this, U.playerPkg(this)));
         final boolean saved = Watchlist.contains(this, it);
-        final String wlLbl = saved ? "Remove from Watchlist" : "+ Add to Watchlist";
+        final String wlLbl = saved ? Tr.s(R.string.wl_remove) : Tr.s(R.string.wl_add);
         String[] opts = multi
-                ? new String[] {"Details", openLbl, "Open with\u2026", wlLbl, "Not interested"}
-                : new String[] {"Details", openLbl, wlLbl, "Not interested"};
+                ? new String[] {Tr.s(R.string.details), openLbl, Tr.s(R.string.open_with), wlLbl, Tr.s(R.string.not_interested)}
+                : new String[] {Tr.s(R.string.details), openLbl, wlLbl, Tr.s(R.string.not_interested)};
         glassMenu.show(it.title, opts, which -> {
             if (which == 0) {
                 openDetails(it);
@@ -3598,7 +3638,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
                 fyPending = null;
                 fillWatchlist();
                 if (wlRow != null) V.unclip(wlRow);
-                Toast.makeText(this, "Got it \u2014 fewer like this", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, Tr.s(R.string.hm_fy_fewer), Toast.LENGTH_SHORT).show();
             }
         });
     }
@@ -3607,12 +3647,12 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         if (it == null || glassMenu == null) return;
         final List<String> players = U.installedPlayerPkgs(this);
         final boolean multi = players.size() > 1;
-        final String openLbl = "Open in " + U.playerLabel(this, U.playerPkg(this));
+        final String openLbl = Tr.s(R.string.open_in, U.playerLabel(this, U.playerPkg(this)));
         final boolean saved = Watchlist.contains(this, it);
-        final String wlLbl = saved ? "Remove from Watchlist" : "+ Add to Watchlist";
+        final String wlLbl = saved ? Tr.s(R.string.wl_remove) : Tr.s(R.string.wl_add);
         String[] opts = multi
-                ? new String[] {"Details", openLbl, "Open with\u2026", wlLbl}
-                : new String[] {"Details", openLbl, wlLbl};
+                ? new String[] {Tr.s(R.string.details), openLbl, Tr.s(R.string.open_with), wlLbl}
+                : new String[] {Tr.s(R.string.details), openLbl, wlLbl};
         glassMenu.show(it.title, opts, which -> {
             if (which == 0) {
                 openDetails(it);
@@ -3787,7 +3827,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         if (it == null || glassMenu == null || players == null || players.isEmpty()) return;
         String[] labels = new String[players.size()];
         for (int i = 0; i < players.size(); i++) labels[i] = U.playerLabel(this, players.get(i));
-        glassMenu.show("Open with\u2026", labels, pi -> Streaming.openIn(this, it, players.get(pi)));
+        glassMenu.show(Tr.s(R.string.open_with), labels, pi -> Streaming.openIn(this, it, players.get(pi)));
     }
 
     private void showContinueMenu(final Nuvio.Item it) {
@@ -3798,49 +3838,49 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         final String openLbl = Nuvio.Resume.label(it.watchNextType, it.positionMs, U.nuvioLabel(this, it.pkg));
         final List<String> opts = new ArrayList<>();
         final List<Runnable> acts = new ArrayList<>();
-        opts.add("Details");
+        opts.add(Tr.s(R.string.details));
         acts.add(() -> openDetails(it));
         opts.add(openLbl);
         acts.add(() -> Nuvio.open(this, it));
         if (multiPlayer) {
-            opts.add("Open with\u2026");
+            opts.add(Tr.s(R.string.open_with));
             acts.add(() -> showOpenWithMenu(it, players));
         }
         if (multiProfile) {
             final String activeId = Profiles.activeId(this);
             final List<Profiles.Profile> others = new ArrayList<>();
             for (Profiles.Profile p : Profiles.list(this)) if (!p.id.equals(activeId)) others.add(p);
-            opts.add("Not mine");
+            opts.add(Tr.s(R.string.hm_cw_not_mine));
             acts.add(() -> {
                 Profiles.markCwNotMine(this, it);
-                Toast.makeText(this, "Removed from your Continue watching", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, Tr.s(R.string.hm_cw_removed), Toast.LENGTH_SHORT).show();
             });
             if (others.size() == 1) {
                 final Profiles.Profile other = others.get(0);
-                opts.add("It\u2019s " + other.name + "\u2019s");
+                opts.add(Tr.s(R.string.hm_cw_its, other.name));
                 acts.add(() -> {
                     Profiles.assignCwTo(this, it, other.id);
-                    Toast.makeText(this, "Moved to " + other.name + "\u2019s Continue watching", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, Tr.s(R.string.hm_cw_moved, other.name), Toast.LENGTH_SHORT).show();
                 });
             } else if (others.size() > 1) {
-                opts.add("Move to another profile\u2026");
+                opts.add(Tr.s(R.string.hm_cw_move_other));
                 acts.add(() -> {
                     String[] names = new String[others.size()];
                     for (int i = 0; i < others.size(); i++) names[i] = others.get(i).name;
-                    glassMenu.show("Move to profile", names, idx -> {
+                    glassMenu.show(Tr.s(R.string.hm_cw_move_title), names, idx -> {
                         Profiles.Profile target = others.get(idx);
                         Profiles.assignCwTo(this, it, target.id);
-                        Toast.makeText(this, "Moved to " + target.name + "\u2019s Continue watching", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, Tr.s(R.string.hm_cw_moved, target.name), Toast.LENGTH_SHORT).show();
                     });
                 });
             }
-            opts.add("Show for everyone");
+            opts.add(Tr.s(R.string.hm_cw_share));
             acts.add(() -> {
                 Profiles.shareCwForAll(this, it);
-                Toast.makeText(this, "Shown for all profiles", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, Tr.s(R.string.hm_cw_shared), Toast.LENGTH_SHORT).show();
             });
         }
-        opts.add("Hide from Continue watching");
+        opts.add(Tr.s(R.string.hm_cw_hide));
         acts.add(() -> hideContinueItem(it));
         glassMenu.show(it.title, opts.toArray(new String[0]), which -> acts.get(which).run());
     }
@@ -3853,7 +3893,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         long stamp = Math.max(it.engaged, System.currentTimeMillis());
         map.put(key, stamp);
         prefs.edit().putString(U.P_CW_HIDDEN, formatHiddenCw(map)).apply();
-        Toast.makeText(this, "Hidden from Continue watching", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, Tr.s(R.string.hm_cw_hidden), Toast.LENGTH_SHORT).show();
     }
 
     /** Clean Liquid Glass long-press menu: Details, Continue watching / Open in <player>, optional Open with…. */
@@ -3861,10 +3901,10 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         if (it == null || glassMenu == null) return;
         final List<String> players = U.installedPlayerPkgs(this);
         final boolean multi = players.size() > 1;
-        final String openLbl = isWatching ? "Continue watching" : "Open in " + U.playerLabel(this, U.playerPkg(this));
+        final String openLbl = isWatching ? Tr.s(R.string.hm_continue_action) : Tr.s(R.string.open_in, U.playerLabel(this, U.playerPkg(this)));
         String[] opts = multi
-                ? new String[] {"Details", openLbl, "Open with\u2026"}
-                : new String[] {"Details", openLbl};
+                ? new String[] {Tr.s(R.string.details), openLbl, Tr.s(R.string.open_with)}
+                : new String[] {Tr.s(R.string.details), openLbl};
         glassMenu.show(it.title, opts, which -> {
             if (which == 0) openDetails(it);
             else if (which == 1) onLaunch.run();
@@ -3962,7 +4002,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             String doneAt = prefs.getBoolean(U.P_CLOCK_24H, true)
                     ? DateFormat.format("HH:mm", c.getTime()).toString()
                     : DateFormat.getTimeFormat(this).format(c.getTime());
-            remaining = it.leftLine() + " · done by " + doneAt;
+            remaining = it.leftLine() + " \u00b7 " + Tr.s(R.string.hm_done_by, doneAt);
         }
         String logo = it.logo;
         final String k = it.key();
@@ -3990,7 +4030,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     /** The services heading: "on" the player Auto picks now, or the one chosen. */
     private void showPlayerName() {
-        if (svcSub != null) svcSub.setText("on " + U.playerLabel(this, U.playerPkg(this)));
+        if (svcSub != null) svcSub.setText(Tr.s(R.string.hm_on_player, U.playerLabel(this, U.playerPkg(this))));
     }
 
     /**
@@ -4072,8 +4112,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
                 if (!glideFocus(wrap, has)) ring.animate().alpha(has ? 1f : 0f).setDuration(focusMs()).start();
                 tileBg.setColor(tileFill[has ? 1 : 0]);
                 if (has) {
-                    setHero("svc:" + sv.key, "Streaming on Nuvio", sv.name, sv.logo,
-                            "Top 10 movies · Popular series · New releases", 0, null, sv.hero);
+                    setHero("svc:" + sv.key, Tr.s(R.string.hm_svc_label), sv.name, sv.logo,
+                            Tr.s(R.string.hm_svc_line), 0, null, sv.hero);
                 }
             });
             wrap.setTag("svc:" + sv.key); // focus and Details' return find the same service after a refill
@@ -4111,9 +4151,10 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         final boolean pinned = prefs.getBoolean("svc_pin_" + sv.key, false);
         int hiddenCount = 0;
         for (Streaming.Service s : Streaming.ALL) if (prefs.getBoolean("svc_hide_" + s.key, false)) hiddenCount++;
+        final String pin = pinned ? Tr.s(R.string.hm_svc_unpin) : Tr.s(R.string.hm_svc_pin);
         final String[] items = hiddenCount > 0
-                ? new String[] {pinned ? "Unpin service" : "Pin to front", "Hide from Home", "Show all hidden services (" + hiddenCount + ")"}
-                : new String[] {pinned ? "Unpin service" : "Pin to front", "Hide from Home"};
+                ? new String[] {pin, Tr.s(R.string.hide_from_home), Tr.s(R.string.hm_svc_show_hidden, hiddenCount)}
+                : new String[] {pin, Tr.s(R.string.hide_from_home)};
         glassMenu.show(sv.name, items, which -> {
             if (which == 0) prefs.edit().putBoolean("svc_pin_" + sv.key, !pinned).apply();
             else if (which == 1) prefs.edit().putBoolean("svc_hide_" + sv.key, true).apply();
@@ -4141,10 +4182,10 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         col.setPadding(V.dp(14), 0, V.dp(10), 0);
-        TextView dot = V.caps(this, "● Live", 8.5f, 0xFFFF6B6B);
+        TextView dot = V.caps(this, "\u25cf " + Tr.s(R.string.hm_live), 8.5f, 0xFFFF6B6B);
         dot.setSingleLine(true);
         col.addView(dot, new LinearLayout.LayoutParams(-2, -2));
-        TextView name = V.text(this, "TV Guide", 13, 800, V.TEXT);
+        TextView name = V.text(this, Tr.s(R.string.hm_tv_guide), 13, 800, V.TEXT);
         name.setSingleLine(true);
         LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(-2, -2);
         np.topMargin = V.dp(2);
@@ -4159,7 +4200,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         ring.setAlpha(0f);
         wrap.addView(ring, new FrameLayout.LayoutParams(-1, -1));
 
-        wrap.setContentDescription("Live TV guide");
+        wrap.setContentDescription(Tr.s(R.string.hm_live_guide_desc));
         wrap.setOnFocusChangeListener((v, has) -> {
             wrap.animate().scaleX(cardZoom(wrap, has)).scaleY(cardZoom(wrap, has))
                     .setDuration(focusMs()).setInterpolator(new DecelerateInterpolator()).start();
@@ -4181,15 +4222,23 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     /** Shows currently airing Live TV program in the hero when the Live TV tile is focused. */
     private void showLiveHero() {
+        String app = Apps.liveTvApp(this);
+        if (app != null) {
+            // Live TV opens another app (1.7.0): its name, no "on now" from Vesper's guide
+            liveChips = null;
+            setHero("svc:live", Tr.s(R.string.hm_live_tv), Apps.labelOf(this, app), null,
+                    Tr.s(R.string.hm_live_app_line), 0, null, null);
+            return;
+        }
         GuideActivity.LiveNow ln = liveNow;
         if (ln != null && ln.isCurrent()) {
             liveChips = ln.others.isEmpty() ? null : ln.others;
-            setHero("svc:live", "\u25cf Live TV  \u00b7  On now", ln.titleLine(), null,
+            setHero("svc:live", "\u25cf " + Tr.s(R.string.hm_live_tv) + "  \u00b7  " + Tr.s(R.string.hm_on_now), ln.titleLine(), null,
                     ln.subtitleShort(), ln.progress(), ln.remainingLine(), null);
         } else {
             liveChips = null; // not the channels of a playlist that was removed meanwhile
-            setHero("svc:live", "Live TV", "TV Guide", null,
-                    "Channels with a full TV guide \u00b7 watch here or in Nuvio", 0, null, null);
+            setHero("svc:live", Tr.s(R.string.hm_live_tv), Tr.s(R.string.hm_tv_guide), null,
+                    Tr.s(R.string.hm_live_line), 0, null, null);
         }
         if (ln == null || !ln.isCurrent() || System.currentTimeMillis() - liveNowAt > 5 * 60_000L) {
             loadLiveNow(false);
@@ -4198,6 +4247,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     private void loadLiveNow(boolean force) {
         if (!liveOnHome()) return; // nothing on Home shows what's on now
+        if (Apps.liveTvApp(this) != null) return; // Live TV opens another app: Vesper's guide isn't read (1.7.0)
         if (!force && liveNow != null && liveNow.isCurrent() && System.currentTimeMillis() - liveNowAt < 5 * 60_000L) return;
         liveNowAt = System.currentTimeMillis();
         final Context app = getApplicationContext();
@@ -4248,8 +4298,6 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     // ------------------------------------------------------------------ live preview behind Live TV
 
-    private static final String LIVE_LABEL = "Live TV Guide";
-
     /** After Live TV has had focus for a moment, the channel on now starts playing muted behind it. */
     private void queueLivePreview() {
         U.MAIN.removeCallbacks(liveStart);
@@ -4265,6 +4313,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     private void startLivePreview() {
         final GuideActivity.LiveNow ln = liveNow;
         if (!started || ambient || ln == null || !ln.isCurrent() || ln.streams == null || ln.streams.length() == 0) return;
+        if (Apps.liveTvApp(this) != null) return; // Live TV opens another app: no preview of Vesper's channels (1.7.0)
         if (liveNowGone()) return;
         if (liveFocusView == null || !liveFocusView.hasFocus()) return;
         JSONObject st = ln.streams.optJSONObject(0);
@@ -4332,8 +4381,16 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         if (was) refreshDockCaption();
     }
 
-    /** OK on Live TV: full screen on the channel already playing, otherwise the TV guide. */
+    /**
+     * OK on Live TV: the app chosen under Settings › Live TV › Live TV opens (1.7.0); otherwise full screen on the
+     * channel already playing, or the TV guide. An app that won't open falls back to the guide.
+     */
     private void openLiveGuide() {
+        String app = Apps.liveTvApp(this);
+        if (app != null) {
+            stopLivePreview();
+            if (Apps.launchPackage(this, app)) return;
+        }
         Intent i = new Intent(this, GuideActivity.class);
         GuideActivity.LiveNow ln = liveNow;
         if (livePlaying && ln != null && ln.chKey != null && ln.chKey.indexOf(':') > 0 && !liveNowGone()) {
@@ -4439,13 +4496,13 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     private void openSleepMenu() {
         if (glassMenu == null || !Sleep.active(this)) return;
         String label = Sleep.label(this);
-        String heading = TextUtils.isEmpty(label) ? "Sleep timer" : "Sleep timer  \u00b7  " + label;
-        glassMenu.show(heading, new String[] {"+15 minutes", "+30 minutes", "Cancel timer"}, which -> {
+        String heading = TextUtils.isEmpty(label) ? Tr.s(R.string.hm_sleep_timer) : Tr.s(R.string.hm_sleep_timer) + "  \u00b7  " + label;
+        glassMenu.show(heading, new String[] {Tr.s(R.string.hm_sleep_15), Tr.s(R.string.hm_sleep_30), Tr.s(R.string.hm_sleep_cancel)}, which -> {
             if (which == 0 || which == 1) {
                 int add = which == 0 ? 15 : 30;
                 long nextAt = Math.max(System.currentTimeMillis(), Sleep.at(this)) + add * 60_000L;
                 int mode = Sleep.mode(this);
-                Sleep.set(this, mode != 0 ? mode : add, nextAt, "Until " + Sleep.clock(this, nextAt));
+                Sleep.set(this, mode != 0 ? mode : add, nextAt, Tr.s(R.string.hm_sleep_until, Sleep.clock(this, nextAt)));
             } else if (which == 2) {
                 Sleep.cancel(this);
             }
@@ -4535,7 +4592,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         Icon g = new Icon(this, Icon.GRID9);
         dot.addView(g, U.flp(V.dp(15), V.dp(15), Gravity.CENTER));
         all.addView(dot, new LinearLayout.LayoutParams(V.dp(30), V.dp(30)));
-        all.addView(V.text(this, "All apps", 11.5f, 600, V.TEXT), lp(U.WRAP, U.WRAP, 10, 0, 0, 0));
+        all.addView(V.text(this, Tr.s(R.string.hm_all_apps), 11.5f, 600, V.TEXT), lp(U.WRAP, U.WRAP, 10, 0, 0, 0));
         V.tint(all, V.TEXT);
         all.setTag("app:*all");
         all.setOnClickListener(v -> startActivity(new Intent(this, AllAppsActivity.class)));
@@ -4597,9 +4654,9 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             defAll.addView(gridIcon, U.flp(V.dp(18), V.dp(18), Gravity.CENTER));
             allInner = defAll;
         }
-        FrameLayout allItem = dockIconWrap(allInner, "All apps", this::restoreSpotlightIfNeeded);
+        FrameLayout allItem = dockIconWrap(allInner, Tr.s(R.string.hm_all_apps), this::restoreSpotlightIfNeeded);
         allItem.setOnClickListener(v -> startActivity(new Intent(this, AllAppsActivity.class)));
-        allItem.setOnLongClickListener(v -> tileIconMenu(Apps.ICON_ALLAPPS, "All apps"));
+        allItem.setOnLongClickListener(v -> tileIconMenu(Apps.ICON_ALLAPPS, Tr.s(R.string.hm_all_apps)));
         dockRow.addView(allItem);
         allItem.setTag(DOCK_TAG + "all");
 
@@ -4623,7 +4680,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             LinearLayout defLive = U.col(this);
             defLive.setGravity(Gravity.CENTER);
             defLive.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] {0xA67A1420, 0x661A0A0E}));
-            TextView dot = V.caps(this, "\u25cf Live", 7.5f, 0xFFFF7A7A);
+            TextView dot = V.caps(this, "\u25cf " + Tr.s(R.string.hm_live), 7.5f, 0xFFFF7A7A);
             dot.setLetterSpacing(0.06f);
             dot.setGravity(Gravity.CENTER);
             dot.setSingleLine(true);
@@ -4636,7 +4693,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             liveInner = defLive;
         }
         final FrameLayout[] liveRef = new FrameLayout[1];
-        final FrameLayout liveItem = dockIconWrap(liveInner, LIVE_LABEL, () -> {
+        final FrameLayout liveItem = dockIconWrap(liveInner, Tr.s(R.string.hm_live_guide), () -> {
             liveFocusView = liveRef[0];
             showLiveHero();
             showLiveBackdrop();
@@ -4658,17 +4715,32 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     /** Long-press on Live TV: hide it from Home, or reset its custom icon. */
     private void liveTileMenu() {
         final boolean custom = Apps.hasCustomIcon(this, Apps.ICON_LIVETV);
-        final String[] items = custom ? new String[] {"Hide from Home", "Reset custom icon"} : new String[] {"Hide from Home"};
-        glassMenu.show("Live TV", items, which -> {
+        final String[] items = custom ? new String[] {Tr.s(R.string.hide_from_home), Tr.s(R.string.reset_icon)} : new String[] {Tr.s(R.string.hide_from_home)};
+        glassMenu.show(Tr.s(R.string.hm_live_tv), items, which -> {
             if (which == 0) {
                 stopLivePreview();
                 prefs.edit().putBoolean(U.P_LIVE_HOME, false).apply(); // the change listener redraws the dock or row
-                Toast.makeText(this, "Live TV is hidden. Settings › Live TV brings it back", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, Tr.s(R.string.hm_live_hidden), Toast.LENGTH_LONG).show();
             } else {
                 Apps.clearCustomIcon(this, Apps.ICON_LIVETV);
-                Toast.makeText(this, "Restored default icon for Live TV", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, Tr.s(R.string.icon_restored, Tr.s(R.string.hm_live_tv)), Toast.LENGTH_SHORT).show();
             }
         });
+    }
+
+    /**
+     * Live TV now opens another app, or Vesper's guide again (1.7.0): the preview and "on now" of Vesper's channels
+     * go (or come back when the tile next has focus), and the spotlight text follows at once if it's on Live TV.
+     */
+    private void liveOpensChanged() {
+        stopLivePreview();
+        liveNow = null;
+        liveNowAt = 0;
+        liveChips = null;
+        if ("svc:live".equals(heroKey)) {
+            heroKey = null;
+            showLiveHero(); // also reads what's on now again when it's the guide
+        }
     }
 
     /** Live TV was hidden or shown again: redraw where its tile lives, keeping focus in that row. */
@@ -4929,9 +5001,9 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     private boolean tileIconMenu(final String tileId, final String label) {
         if (!Apps.hasCustomIcon(this, tileId)) return false;
-        glassMenu.show(label, new String[] {"Reset custom icon"}, which -> {
+        glassMenu.show(label, new String[] {Tr.s(R.string.reset_icon)}, which -> {
             Apps.clearCustomIcon(this, tileId);
-            Toast.makeText(this, "Restored default icon for " + label, Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Tr.s(R.string.icon_restored, label), Toast.LENGTH_SHORT).show();
         });
         return true;
     }
@@ -4942,31 +5014,34 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         final boolean inDock = dock.contains(a.pkg);
         final boolean canMove = cinemaDock && inDock && dock.size() > 1;
         final List<String> items = new ArrayList<>();
-        if (canMove) items.add("Move left or right");
-        items.add(inDock ? (cinemaDock ? "Remove from dock" : "Unpin from Home") : (cinemaDock ? "Add to dock" : "Pin to Home"));
-        if (Apps.hasCustomIcon(this, a.pkg)) items.add("Reset custom icon");
-        items.add("Hide app");
-        items.add("App info");
+        final List<Integer> ids = new ArrayList<>(); // what each item does, by its text: the label is in the TV's language
+        if (canMove) ids.add(R.string.hm_app_move);
+        ids.add(inDock ? (cinemaDock ? R.string.hm_app_dock_remove : R.string.hm_app_unpin)
+                : (cinemaDock ? R.string.hm_app_dock_add : R.string.hm_app_pin));
+        if (Apps.hasCustomIcon(this, a.pkg)) ids.add(R.string.reset_icon);
+        ids.add(R.string.hm_app_hide);
+        ids.add(R.string.hm_app_info);
+        for (int id : ids) items.add(Tr.t(id));
         glassMenu.show(a.label, items.toArray(new String[0]), which -> {
-            String pick = items.get(which);
-            if (pick.startsWith("Move")) {
+            final int pick = ids.get(which);
+            if (pick == R.string.hm_app_move) {
                 startDockMove(a.pkg);
-            } else if (pick.startsWith("Remove") || pick.startsWith("Unpin")) {
+            } else if (pick == R.string.hm_app_dock_remove || pick == R.string.hm_app_unpin) {
                 int at = dock.indexOf(a.pkg);
                 dock.remove(a.pkg);
                 Apps.saveDock(this, dock);
                 focusDockSlot(at);
-            } else if (pick.startsWith("Add") || pick.startsWith("Pin")) {
+            } else if (pick == R.string.hm_app_dock_add || pick == R.string.hm_app_pin) {
                 if (dock.size() >= Apps.DOCK_MAX) {
-                    android.widget.Toast.makeText(this, "The dock is full: remove an app first", android.widget.Toast.LENGTH_SHORT).show();
+                    android.widget.Toast.makeText(this, Tr.s(R.string.hm_dock_full), android.widget.Toast.LENGTH_SHORT).show();
                     return;
                 }
                 dock.add(a.pkg);
                 Apps.saveDock(this, dock);
-            } else if (pick.startsWith("Reset custom")) {
+            } else if (pick == R.string.reset_icon) {
                 Apps.clearCustomIcon(this, a.pkg);
-                android.widget.Toast.makeText(this, "Restored default icon for " + a.label, android.widget.Toast.LENGTH_SHORT).show();
-            } else if (pick.startsWith("Hide")) {
+                android.widget.Toast.makeText(this, Tr.s(R.string.icon_restored, a.label), android.widget.Toast.LENGTH_SHORT).show();
+            } else if (pick == R.string.hm_app_hide) {
                 // Hidden apps leave the dock too, and nothing takes their place.
                 int at = dock.indexOf(a.pkg);
                 if (dock.remove(a.pkg)) Apps.saveDock(this, dock);
@@ -5361,7 +5436,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     private Nuvio.Item becausePick;
 
-    private static boolean isPick(Nuvio.Item it) { return it.channel != null && it.channel.startsWith("Because you watched"); }
+    private static boolean isPick(Nuvio.Item it) { return it.watchedPick; }
 
     /** TMDB film and series IDs occupy separate namespaces; row position is never an identity. */
     static String trendKey(Nuvio.Item it) {
@@ -5425,7 +5500,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             copy.year = fy.year; copy.vote = fy.vote; copy.rating = fy.rating; copy.genre = fy.genre;
             copy.logo = fy.logo;
             copy.channel = fy.channel;
-            copy.spot = (fy.channel != null && !fy.channel.isEmpty()) ? fy.channel : "For you";
+            copy.spot = fyLabel(fy.channel);
             copy.mixedIn = true;
             extras.add(copy);
         }
@@ -5488,23 +5563,23 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     }
 
     /** Continue watching without clutter: most recent first, each title once (both Nuvio apps report them), films just
-     *  started (see {@link #barelyStarted}) and anything untouched for 90 days left out, kids' titles last. */
+     *  started (see {@link #barelyStarted}) and anything untouched for 90 days left out. The order is the order watched,
+     *  Kids or not (GitHub #7: TMDB's genres mark much anime and animation as Kids, which sent the newest to the end). */
     static void tidyContinue(List<Nuvio.Item> list) {
         long now = System.currentTimeMillis();
         List<Nuvio.Item> sorted = new ArrayList<>(list);
         java.util.Collections.sort(sorted, (a, b) -> Long.compare(b.engaged, a.engaged));
         java.util.Set<String> seen = new java.util.HashSet<>();
-        List<Nuvio.Item> grown = new ArrayList<>(), kids = new ArrayList<>();
+        List<Nuvio.Item> kept = new ArrayList<>();
         for (Nuvio.Item it : sorted) {
             boolean film = it.episode == null || it.episode.isEmpty(); // not TextUtils: the host checks run this
             if (film && barelyStarted(it)) continue;
             if (it.engaged > 0 && now - it.engaged > 90L * 86400000L) continue;
             if (!seen.add(it.title.trim().toLowerCase(java.util.Locale.ROOT))) continue;
-            (it.kids ? kids : grown).add(it);
+            kept.add(it);
         }
         list.clear();
-        list.addAll(grown);
-        list.addAll(kids);
+        list.addAll(kept);
     }
 
     /**
@@ -5536,11 +5611,11 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         btn.setFocusableInTouchMode(true);
         btn.setElevation(0f);
         btn.addView(new Icon(this, Icon.INFO), new LinearLayout.LayoutParams(V.dp(11), V.dp(11)));
-        TextView btnTxt = V.text(this, "More info", 10.5f, 600, V.TEXT);
+        TextView btnTxt = V.text(this, Tr.s(R.string.more_info), 10.5f, 600, V.TEXT);
         btnTxt.setShadowLayer(V.dpf(4), 0, V.dpf(1), 0xB3000000);
         spotBtnLabel = btnTxt;
         btn.addView(btnTxt, lp(U.WRAP, U.WRAP, 6, 0, 0, 0));
-        btn.setContentDescription("More info (long-press for Details or Open)");
+        btn.setContentDescription(Tr.s(R.string.hm_more_info_desc));
         btn.setOnClickListener(v -> {
             if (trend.isEmpty() && needsSetup()) {
                 openSettings(new Intent(this, SettingsActivity.class).putExtra(SettingsActivity.EXTRA_SETUP_CHECKLIST, true));
@@ -5661,7 +5736,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     private void applyTrending(List<Nuvio.Item> list) {
         if (list.isEmpty() || spotBtn == null) return;
-        if (spotBtnLabel != null) spotBtnLabel.setText("More info");
+        if (spotBtnLabel != null) spotBtnLabel.setText(Tr.s(R.string.more_info));
         if (spotDots != null) spotDots.setVisibility(View.VISIBLE);
         boolean had = !trend.isEmpty();
         Nuvio.Item selected = selectedTrendItem();
@@ -5772,11 +5847,11 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         if (idx >= trend.size()) return;
         Nuvio.Item it = trend.get(idx);
         List<String> parts = new ArrayList<>();
-        parts.add("series".equals(it.type) ? "Series" : "Film");
+        parts.add("series".equals(it.type) ? Tr.s(R.string.one_series) : Tr.s(R.string.film));
         if (!TextUtils.isEmpty(it.year)) parts.add(it.year);
         if (!TextUtils.isEmpty(it.rating)) parts.add(it.rating);
         if (!TextUtils.isEmpty(it.genre)) parts.add(it.genre);
-        setHero(trendKey(it), isPick(it) ? it.channel : !TextUtils.isEmpty(it.spot) ? it.spot : Streaming.SPOT_TRENDING,
+        setHero(trendKey(it), isPick(it) ? it.channel : !TextUtils.isEmpty(it.spot) ? it.spot : Tr.t(Streaming.SPOT_TRENDING),
                 it.title, it.logo, TextUtils.join("  ·  ", parts), 0, null, Img.sized(it.poster, tmdbWallSize()));
     }
 
@@ -6003,7 +6078,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         clock.setText(tm);
         if (ambientClock != null) {
             ambientClock.setText(tm);
-            ambientDate.setText(DateFormat.format("EEEE, d MMMM", now));
+            ambientDate.setText(DateFormat.format(Tr.datePattern(Locale.getDefault(), "EEEE, d MMMM", "EEEEdMMMM"), now));
         }
     }
 
@@ -6081,17 +6156,17 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             String[] opts = new String[pick.size()];
             for (int n = 0; n < opts.length; n++) {
                 String name = names.get(pick.get(n));
-                opts[n] = TextUtils.isEmpty(name) ? "HDMI " + (n + 1) : name;
+                opts[n] = TextUtils.isEmpty(name) ? Tr.s(R.string.hm_hdmi_n, n + 1) : name;
             }
-            glassMenu.show("HDMI input", opts, which -> openHdmiInput(ids.get(pick.get(which))));
+            glassMenu.show(Tr.s(R.string.hm_hdmi_title), opts, which -> openHdmiInput(ids.get(pick.get(which))));
         } else {
-            Toast.makeText(this, "Couldn't open the HDMI input", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Tr.s(R.string.hm_hdmi_failed), Toast.LENGTH_SHORT).show();
         }
     }
 
     private void openHdmiInput(String id) {
         if (!Apps.start(this, new Intent(Intent.ACTION_VIEW, TvContract.buildChannelUriForPassthroughInput(id)))) {
-            Toast.makeText(this, "Couldn't open the HDMI input", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, Tr.s(R.string.hm_hdmi_failed), Toast.LENGTH_SHORT).show();
         }
     }
 

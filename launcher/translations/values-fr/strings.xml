@@ -1,0 +1,4224 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Vesper Home in French (Français).
+    Right above each text is the English it was translated from ("en: ..."). Change only the text between the tags.
+    When the English changes, the checker says so: update the text, then copy the new English into its
+    "en:" comment (launcher/strings_check.py can do that for you: see the top of that file).
+    A note of your own goes in a comment above the "en:" ones. Nothing goes inside a <plurals>.
+    Keep %s, %d and %1$s as they are: they are filled in on screen. Write ' as \' and a line break as \n.
+    This file is built into Vesper only once the language is listed in translations/OFFERED.
+-->
+<resources>
+    <!-- en: en -->
+    <string name="tr_language">fr</string>
+
+    <!-- en: Vesper Home button -->
+    <string name="a11y_label">Bouton Accueil de Vesper</string>
+
+    <!-- en: Lets the remote\'s Home button open Vesper Home. It only acts on the Home key, on buttons you gave a job in Vesper\'s settings, and on which app is in front; it never reads the screen. -->
+    <string name="a11y_desc">Permet au bouton Accueil de la télécommande d\'ouvrir Vesper Home. Il ne réagit qu\'au bouton Accueil, aux boutons auxquels vous avez donné un rôle dans les paramètres de Vesper et à l\'application au premier plan ; il ne lit jamais l\'écran.</string>
+
+    <!-- en: Remote buttons -->
+    <string name="remote_title">Boutons de la télécommande</string>
+
+    <!-- en: Give a spare button a job. Home, Back, the arrows, OK, volume and power always stay as they are. -->
+    <string name="remote_help">Donnez un rôle à un bouton libre. Accueil, Retour, les flèches, OK, le volume et l\'alimentation restent inchangés.</string>
+
+    <!-- en: Add a button… -->
+    <string name="remote_add">Ajouter un bouton…</string>
+
+    <!-- en: None -->
+    <string name="remote_none">Aucun</string>
+
+    <!-- en one: %d set -->
+    <!-- en other: %d set -->
+    <plurals name="remote_count">
+        <item quantity="one">%d défini</item>
+        <item quantity="other">%d définis</item>
+    </plurals>
+
+    <!-- en: Remote buttons need the Home button service -->
+    <string name="remote_needs_service_title">Les boutons de la télécommande ont besoin du service du bouton Accueil</string>
+
+    <!-- en: Vesper sees the remote\'s buttons through its Home button service. Turn that on first. -->
+    <string name="remote_needs_service_text">Vesper voit les boutons de la télécommande grâce à son service du bouton Accueil. Activez-le d\'abord.</string>
+
+    <!-- en: Turn it on -->
+    <string name="remote_needs_service_action">Activer</string>
+
+    <!-- en: Fire TV\'s own -->
+    <string name="homebtn_firetv_value">Celui de Fire TV</string>
+
+    <!-- en: A Fire TV\'s Home button always opens Amazon\'s home screen -->
+    <string name="homebtn_firetv_help">Sur une Fire TV, le bouton Accueil ouvre toujours l\'écran d\'accueil d\'Amazon</string>
+
+    <!-- en: Fire TV keeps its Home button -->
+    <string name="homebtn_firetv_title">Fire TV garde son bouton Accueil</string>
+
+    <!-- en: On a Fire TV, Amazon opens its own home screen before any app sees the Home button, so Vesper can\'t take it. Open Vesper from your apps on Amazon\'s home screen. -->
+    <string name="homebtn_firetv_text">Sur une Fire TV, Amazon ouvre son propre écran d\'accueil avant qu\'une application voie le bouton Accueil : Vesper ne peut donc pas le prendre. Ouvrez Vesper depuis vos applications sur l\'écran d\'accueil d\'Amazon.</string>
+
+    <!-- en: Not on Fire TV yet: it doesn\'t list Vesper\'s Home button service under Accessibility -->
+    <string name="remote_firetv_help">Pas encore sur Fire TV : elle n\'affiche pas le service du bouton Accueil de Vesper dans Accessibilité</string>
+
+    <!-- en: Not on Fire TV yet -->
+    <string name="remote_firetv_title">Pas encore sur Fire TV</string>
+
+    <!-- en: Vesper sees the remote\'s buttons through its Home button service, and a Fire TV doesn\'t list that service in its Accessibility settings, so it can\'t be switched on there. -->
+    <string name="remote_firetv_text">Vesper voit les boutons de la télécommande grâce à son service du bouton Accueil, et une Fire TV n\'affiche pas ce service dans ses paramètres d\'Accessibilité : il ne peut donc pas y être activé.</string>
+
+    <!-- en: Press the button -->
+    <string name="remote_press_title">Appuyez sur le bouton</string>
+
+    <!-- en: Press the button on the remote that should get a job. Back cancels. -->
+    <string name="remote_press_text">Appuyez sur le bouton de la télécommande qui doit recevoir un rôle. Retour annule.</string>
+
+    <!-- en: No button pressed -->
+    <string name="remote_no_press">Aucun appui détecté</string>
+
+    <!-- en: The TV needs that button itself, so it keeps its job -->
+    <string name="remote_needed_button">La TV a elle-même besoin de ce bouton, il garde donc son rôle</string>
+
+    <!-- en: What should this button do? -->
+    <string name="remote_pick_job">Que doit faire ce bouton ?</string>
+
+    <!-- en: Netflix button -->
+    <string name="remote_netflix_name">Bouton Netflix</string>
+
+    <!-- en: What should it do? Netflix may show for a moment first. The Netflix app itself stays on. -->
+    <string name="remote_pick_job_netflix">Que doit-il faire ? Netflix peut d\'abord s\'afficher un instant. L\'application Netflix reste activée.</string>
+
+    <!-- en: Open an app… -->
+    <string name="remote_job_open_app_menu">Ouvrir une application…</string>
+
+    <!-- en: Nothing (switch the button off) -->
+    <string name="remote_job_nothing_menu">Rien (désactiver le bouton)</string>
+
+    <!-- en: Open which app? -->
+    <string name="remote_pick_app">Quelle application ouvrir ?</string>
+
+    <!-- en: No apps found -->
+    <string name="remote_no_apps">Aucune application trouvée</string>
+
+    <!-- en: %1$s: %2$s -->
+    <string name="remote_set_to">%1$s : %2$s</string>
+
+    <!-- en: That\'s as many buttons as Vesper keeps (%d). Give one back first. -->
+    <string name="remote_full">Vesper gère au maximum %d boutons. Libérez-en un d\'abord.</string>
+
+    <!-- en: Change what it does -->
+    <string name="remote_change">Changer ce qu\'il fait</string>
+
+    <!-- en: Give the button back -->
+    <string name="remote_give_back">Libérer le bouton</string>
+
+    <!-- en: %s is the TV\'s again -->
+    <string name="remote_given_back">%s est de nouveau géré par la TV</string>
+
+    <!-- en: The app for %s can\'t be opened -->
+    <string name="remote_app_cant_open">%s : impossible d\'ouvrir l\'application</string>
+
+    <!-- en: Button %d -->
+    <string name="remote_button_number">Bouton %d</string>
+
+    <!-- en: Nothing -->
+    <string name="remote_job_nothing">Rien</string>
+
+    <!-- en: An app that can\'t be opened -->
+    <string name="remote_job_missing_app">Application impossible à ouvrir</string>
+
+    <!-- en: Open %s -->
+    <string name="remote_job_open_app">Ouvrir %s</string>
+
+    <!-- en: All apps -->
+    <string name="remote_job_all_apps">Toutes les applications</string>
+
+    <!-- en: Live TV -->
+    <string name="remote_job_live_tv">TV en direct</string>
+
+    <!-- en: Vesper settings -->
+    <string name="remote_job_settings">Paramètres de Vesper</string>
+
+    <!-- en: Theme -->
+    <string name="set_look_theme">Thème</string>
+
+    <!-- en: Colours your accents and the subtle tint of the glass -->
+    <string name="set_look_theme_help">Couleur des accents et légère teinte du verre</string>
+
+    <!-- en: colour color accent palette tint glass -->
+    <string name="set_look_theme_words">couleur accent palette teinte verre thème</string>
+
+    <!-- en: Atmosphere -->
+    <string name="set_look_atmosphere">Ambiance</string>
+
+    <!-- en: Off, Live Weather, Special Days, Christmas, Storm, Cosy, Cinema Night or Autumn -->
+    <string name="set_look_atmosphere_help">Désactivé, Météo en direct, Jours spéciaux, Noël, Orage, Cosy, Soirée cinéma ou Automne</string>
+
+    <!-- en: animation particles snow rain mood effects ambience seasonal -->
+    <string name="set_look_atmosphere_words">animation particules neige pluie humeur effets ambiance saison saisonnier</string>
+
+    <!-- en: Backdrop -->
+    <string name="set_look_backdrop">Arrière-plan</string>
+
+    <!-- en: What fills the screen behind Home: the film or series in focus, or your own wallpapers -->
+    <string name="set_look_backdrop_help">Ce qui remplit l\'écran derrière l\'accueil : le film ou la série sélectionnés, ou vos fonds d\'écran</string>
+
+    <!-- en: background art fanart picture image -->
+    <string name="set_look_backdrop_words">fond image illustration fanart photo arrière-plan</string>
+
+    <!-- en: Your wallpapers -->
+    <string name="set_look_wallpapers">Vos fonds d\'écran</string>
+
+    <!-- en: Your own pictures, added with Phone setup (QR). Shared by everyone on this TV -->
+    <string name="set_look_wallpapers_help">Vos propres images, ajoutées via Configuration par téléphone (QR). Communes à tous sur cette TV</string>
+
+    <!-- en: photos pictures images background custom upload -->
+    <string name="set_look_wallpapers_words">photos images fond personnalisé envoyer importer</string>
+
+    <!-- en: Reduced motion -->
+    <string name="set_look_reduced_motion">Animations réduites</string>
+
+    <!-- en: Home changes in place: no gliding ring, card zoom, sliding shelves, smooth row scrolling or drifting backdrop -->
+    <string name="set_look_reduced_motion_help">L\'accueil change sur place : sans cadre ni rangées qui glissent, sans zoom des cartes, défilement fluide ni arrière-plan qui dérive</string>
+
+    <!-- en: animation accessibility calm still movement -->
+    <string name="set_look_reduced_motion_words">animation accessibilité calme immobile mouvement</string>
+
+    <!-- en: Spotlight shows -->
+    <string name="set_spotlight_type">Contenu à la une</string>
+
+    <!-- en: Choose films, series or both for Home -->
+    <string name="set_spotlight_type_help">Choisissez films, séries ou les deux pour l\'accueil</string>
+
+    <!-- en: movies films series tv shows hero banner -->
+    <string name="set_spotlight_type_words">films séries émissions bannière une</string>
+
+    <!-- en: Minimum rating -->
+    <string name="set_spotlight_rating">Note minimale</string>
+
+    <!-- en: Keep lower-rated titles out of the spotlight -->
+    <string name="set_spotlight_rating_help">Écarte de la une les titres moins bien notés</string>
+
+    <!-- en: score stars quality filter imdb tmdb -->
+    <string name="set_spotlight_rating_words">note score étoiles qualité filtre imdb tmdb</string>
+
+    <!-- en: Change title every -->
+    <string name="set_spotlight_speed">Changer de titre toutes les</string>
+
+    <!-- en: Spotlight advances while More info has focus -->
+    <string name="set_spotlight_speed_help">La une continue d\'avancer quand Plus d\'infos est sélectionné</string>
+
+    <!-- en: rotation interval speed seconds hero carousel -->
+    <string name="set_spotlight_speed_words">rotation intervalle vitesse secondes bannière carrousel défilement</string>
+
+    <!-- en: New titles every -->
+    <string name="set_spotlight_refresh">Nouveaux titres toutes les</string>
+
+    <!-- en: How often the spotlight picks a fresh batch of titles -->
+    <string name="set_spotlight_refresh_help">À quelle fréquence la une se renouvelle avec d\'autres titres</string>
+
+    <!-- en: refresh batch interval hours daily -->
+    <string name="set_spotlight_refresh_words">actualiser renouveler intervalle heures quotidien</string>
+
+    <!-- en: Content language -->
+    <string name="set_spotlight_language">Langue du contenu</string>
+
+    <!-- en: Language for TMDB titles, descriptions, logos and search (falls back to English if unavailable) -->
+    <string name="set_spotlight_language_help">Langue des titres, résumés, logos et recherches TMDB (anglais si indisponible)</string>
+
+    <!-- en: translation locale dutch nederlands french german spanish italian -->
+    <string name="set_spotlight_language_words">traduction langue français anglais allemand espagnol italien néerlandais</string>
+
+    <!-- en: Mix For you in spotlight -->
+    <string name="set_spotlight_mix_fy">Mélanger Pour vous à la une</string>
+
+    <!-- en: Weave personalized picks from what you watch and save into the Home spotlight -->
+    <string name="set_spotlight_mix_fy_help">Mêle à la une de l\'accueil des suggestions personnalisées d\'après ce que vous regardez et enregistrez</string>
+
+    <!-- en: recommendations personal -->
+    <string name="set_spotlight_mix_fy_words">recommandations personnel suggestions</string>
+
+    <!-- en: For you picks -->
+    <string name="set_spotlight_for_you">Suggestions Pour vous</string>
+
+    <!-- en: Show personalized TMDB recommendations alongside your Watchlist (built on your TV) -->
+    <string name="set_spotlight_for_you_help">Affiche des recommandations TMDB personnalisées à côté de Ma liste (calculées sur votre TV)</string>
+
+    <!-- en: recommendations suggestions personal -->
+    <string name="set_spotlight_for_you_words">recommandations suggestions personnel</string>
+
+    <!-- en: Lists from add-ons -->
+    <string name="set_spotlight_shelf_lists">Listes des extensions</string>
+
+    <!-- en: Up to 3 film or series lists from your add-ons as more sides of the Watchlist shelf; its first tile switches. Your add-ons are under Apps & sources -->
+    <string name="set_spotlight_shelf_lists_help">Jusqu\'à 3 listes de films ou séries de vos extensions, en faces supplémentaires de la rangée Ma liste ; sa première vignette change de face. Vos extensions sont dans Applications et sources</string>
+
+    <!-- en: watchlist shelf catalogs sides addons -->
+    <string name="set_spotlight_shelf_lists_words">ma liste rangée catalogues faces extensions addons</string>
+
+    <!-- en: Add profile -->
+    <string name="set_profiles_add">Ajouter un profil</string>
+
+    <!-- en: + Add profile -->
+    <string name="set_profiles_add_tag">+ Ajouter un profil</string>
+
+    <!-- en: Create a profile with its own Watchlist, For you, Continue watching, theme & language -->
+    <string name="set_profiles_add_help">Crée un profil indépendant : Ma liste, Pour vous, Continuer à regarder, thème et langue</string>
+
+    <!-- en: people family person user account new -->
+    <string name="set_profiles_add_words">personnes famille personne utilisateur compte nouveau profil</string>
+
+    <!-- en: Ask who’s watching on wake -->
+    <string name="set_profiles_wake">Demander qui regarde au réveil</string>
+
+    <!-- en: Show the profile picker when the TV starts or wakes from standby. It waits for your pick; Back keeps the current profile -->
+    <string name="set_profiles_wake_help">Affiche le choix du profil quand la TV démarre ou sort de veille. Il attend votre choix ; Retour garde le profil actuel</string>
+
+    <!-- en: picker startup standby chooser -->
+    <string name="set_profiles_wake_words">choix démarrage veille sélecteur réveil</string>
+
+    <!-- en: Add a second profile first -->
+    <string name="set_needs_profiles_add">Ajoutez d\'abord un deuxième profil</string>
+
+    <!-- en: Backup & restore (QR) -->
+    <string name="set_profiles_backup">Sauvegarde et restauration (QR)</string>
+
+    <!-- en: Export or restore all settings, profiles, watchlists and avatar photos as a single file on your phone -->
+    <string name="set_profiles_backup_help">Exporte ou restaure tous les paramètres, profils, listes et photos d\'avatar dans un seul fichier sur votre téléphone</string>
+
+    <!-- en: export import save phone file -->
+    <string name="set_profiles_backup_words">exporter importer sauvegarder téléphone fichier</string>
+
+    <!-- en: Cinema Dock layout -->
+    <string name="set_layout_dock">Disposition Cinema Dock</string>
+
+    <!-- en: Floating glass dock; press Down for Continue watching and services -->
+    <string name="set_layout_dock_help">Dock en verre flottant ; appuyez sur Bas pour Continuer à regarder et les services</string>
+
+    <!-- en: classic layout style home -->
+    <string name="set_layout_dock_words">classique disposition style accueil</string>
+
+    <!-- en: Apps row first -->
+    <string name="set_layout_apps_first">Applications en premier</string>
+
+    <!-- en: In Classic layout, put apps above streaming services -->
+    <string name="set_layout_apps_first_help">En disposition Classique, met les applications au-dessus des services de streaming</string>
+
+    <!-- en: order classic services rows -->
+    <string name="set_layout_apps_first_words">ordre classique services rangées</string>
+
+    <!-- en: Turn off Cinema Dock layout first -->
+    <string name="set_needs_layout_dock">Désactivez d\'abord la disposition Cinema Dock</string>
+
+    <!-- en: Poster labels -->
+    <string name="set_layout_poster_labels">Légendes des affiches</string>
+
+    <!-- en: Show title and year when a poster has focus -->
+    <string name="set_layout_poster_labels_help">Affiche le titre et l\'année quand une affiche est sélectionnée</string>
+
+    <!-- en: titles year captions names -->
+    <string name="set_layout_poster_labels_words">titres année légendes noms</string>
+
+    <!-- en: Screen edge margin -->
+    <string name="set_layout_edge">Marge des bords de l\'écran</string>
+
+    <!-- en: overscan safe area cropped border padding edges -->
+    <string name="set_layout_edge_words">overscan zone sûre rogné coupé bord bords marge</string>
+
+    <!-- en: 24-hour clock -->
+    <string name="set_layout_clock_24h">Horloge 24 h</string>
+
+    <!-- en: Show 13:00 instead of 1:00 PM -->
+    <string name="set_layout_clock_24h_help">Affiche 13:00 au lieu de 1:00 PM</string>
+
+    <!-- en: time format am pm 12 hour -->
+    <string name="set_layout_clock_24h_words">heure format am pm 12 heures</string>
+
+    <!-- en: HDMI button -->
+    <string name="set_layout_hdmi">Bouton HDMI</string>
+
+    <!-- en: The HDMI button at the top of Home, for this TV\'s inputs -->
+    <string name="set_layout_hdmi_help">Le bouton HDMI en haut de l\'accueil, pour les entrées de cette TV</string>
+
+    <!-- en: hdmi inputs source top bar hide -->
+    <string name="set_layout_hdmi_words">hdmi entrées source barre du haut masquer</string>
+
+    <!-- en: Welcome animation -->
+    <string name="set_layout_intro">Animation de bienvenue</string>
+
+    <!-- en: A short starry Vesper welcome when the TV turns on, then Home by itself. Any button skips it -->
+    <string name="set_layout_intro_help">Courte animation étoilée de bienvenue à l\'allumage, puis l\'accueil s\'ouvre seul. N\'importe quel bouton la passe</string>
+
+    <!-- en: intro startup start splash boot logo stars sky welcome turn on -->
+    <string name="set_layout_intro_words">intro démarrage lancement logo étoiles ciel bienvenue allumer</string>
+
+    <!-- en: Colours from artwork -->
+    <string name="set_layout_art_colours">Couleurs des visuels</string>
+
+    <!-- en: Subtle artwork colour across the glass and section labels -->
+    <string name="set_layout_art_colours_help">Une légère couleur des visuels sur le verre et les titres de section</string>
+
+    <!-- en: color tint accent dynamic -->
+    <string name="set_layout_art_colours_words">couleur teinte accent dynamique</string>
+
+    <!-- en: Brighter service backdrops -->
+    <string name="set_layout_bright">Fonds des services plus clairs</string>
+
+    <!-- en: Show service poster walls with a lighter shade -->
+    <string name="set_layout_bright_help">Affiche les murs d\'affiches des services dans une teinte plus claire</string>
+
+    <!-- en: brightness shade dim posters walls -->
+    <string name="set_layout_bright_words">luminosité teinte sombre affiches murs</string>
+
+    <!-- en: Evening mode -->
+    <string name="set_layout_evening">Mode soir</string>
+
+    <!-- en: After sunset the artwork dims and warms, and the spotlight slows to 20 s unless you picked its speed -->
+    <string name="set_layout_evening_help">Après le coucher du soleil, les visuels s\'assombrissent et se réchauffent, et la une ralentit à 20 s sauf si vous avez choisi sa vitesse</string>
+
+    <!-- en: night dim warm sunset bedtime -->
+    <string name="set_layout_evening_words">nuit sombre chaud coucher soleil soirée</string>
+
+    <!-- en: Art-Frame backdrop rotation -->
+    <string name="set_layout_ambient_art">Rotation des images Art-Frame</string>
+
+    <!-- en: In Ambient mode, crossfade cinema stills every 60 seconds -->
+    <string name="set_layout_ambient_art_help">En mode Ambient, fondu entre des images de films toutes les 60 secondes</string>
+
+    <!-- en: stills idle -->
+    <string name="set_layout_ambient_art_words">images photos veille inactif</string>
+
+    <!-- en: Set Ambient mode after, or make Vesper\'s Ambient the TV screensaver, first -->
+    <string name="set_needs_device_ambient">Réglez d\'abord « Mode Ambient après », ou faites du mode Ambient de Vesper l\'économiseur d\'écran de la TV</string>
+
+    <!-- en: Clock in Ambient mode -->
+    <string name="set_layout_ambient_clock">Horloge en mode Ambient</string>
+
+    <!-- en: A dimmed, gently shifting clock and weather while idle -->
+    <string name="set_layout_ambient_clock_help">Une horloge et la météo, atténuées et qui bougent doucement, quand la TV est inactive</string>
+
+    <!-- en: idle time -->
+    <string name="set_layout_ambient_clock_words">veille heure inactif</string>
+
+    <!-- en: Content region -->
+    <string name="set_layout_region">Région du contenu</string>
+
+    <!-- en: Local releases, titles made there and what streams there, in the spotlight and service pages (needs a TMDB key) -->
+    <string name="set_layout_region_help">Sorties locales, titres produits sur place et ce qui y est diffusé, à la une et dans les pages des services (clé TMDB requise)</string>
+
+    <!-- en: country streaming availability local -->
+    <string name="set_layout_region_words">pays streaming disponibilité local région</string>
+
+    <!-- en: Weather -->
+    <string name="set_layout_weather">Météo</string>
+
+    <!-- en: Temperature next to the clock -->
+    <string name="set_layout_weather_help">La température à côté de l\'horloge</string>
+
+    <!-- en: forecast -->
+    <string name="set_layout_weather_words">prévisions temps</string>
+
+    <!-- en: Temperature -->
+    <string name="set_layout_temp_unit">Température</string>
+
+    <!-- en: Choose Celsius (°C) or Fahrenheit (°F) for weather -->
+    <string name="set_layout_temp_unit_help">Choisissez Celsius (°C) ou Fahrenheit (°F) pour la météo</string>
+
+    <!-- en: units degrees -->
+    <string name="set_layout_temp_unit_words">unités degrés</string>
+
+    <!-- en: Turn on Weather first -->
+    <string name="set_needs_layout_weather">Activez d\'abord Météo</string>
+
+    <!-- en: Weather location -->
+    <string name="set_layout_weather_place">Lieu de la météo</string>
+
+    <!-- en: Set your city manually if automatic IP location isn\'t working, or use Automatic -->
+    <string name="set_layout_weather_place_help">Indiquez votre ville si la localisation automatique par IP ne marche pas, ou choisissez Automatique</string>
+
+    <!-- en: city place town -->
+    <string name="set_layout_weather_place_words">ville lieu localité commune</string>
+
+    <!-- en: Setup checklist -->
+    <string name="set_sources_checklist">Liste de démarrage</string>
+
+    <!-- en: Check TMDB key, default home, Home button and Nuvio in one place -->
+    <string name="set_sources_checklist_help">Vérifiez la clé TMDB, l\'accueil par défaut, le bouton Accueil et Nuvio au même endroit</string>
+
+    <!-- en: getting started steps -->
+    <string name="set_sources_checklist_words">démarrer premiers pas étapes configuration</string>
+
+    <!-- en: Phone setup (QR) -->
+    <string name="set_sources_phone_setup">Configuration par téléphone (QR)</string>
+
+    <!-- en: Set up TMDB, weather city, custom app icons, wallpapers, add-ons, your Live TV playlist, or NextDNS over Wi-Fi -->
+    <string name="set_sources_phone_setup_help">Configurez TMDB, la ville météo, vos icônes, fonds d\'écran, extensions, votre playlist TV en direct ou NextDNS via le Wi-Fi</string>
+
+    <!-- en: qr code phone upload -->
+    <string name="set_sources_phone_setup_words">code qr téléphone envoyer</string>
+
+    <!-- en: Icon pack -->
+    <string name="set_sources_icon_pack">Pack d\'icônes</string>
+
+    <!-- en: Icons from an icon pack app for your apps on Home and in All apps. Icons you upload with Phone setup still come first -->
+    <string name="set_sources_icon_pack_help">Utilise un pack d\'icônes pour vos applications sur l\'accueil et dans Toutes les applications. Les icônes envoyées par téléphone restent prioritaires</string>
+
+    <!-- en: app icons -->
+    <string name="set_sources_icon_pack_words">icônes applications</string>
+
+    <!-- en: TMDB API key -->
+    <string name="set_sources_tmdb_key">Clé API TMDB</string>
+
+    <!-- en: Paste either TMDB\'s short 32-char API Key or long Read Access Token -->
+    <string name="set_sources_tmdb_key_help">Collez la clé API courte de TMDB (32 caractères) ou son long jeton d\'accès en lecture</string>
+
+    <!-- en: token -->
+    <string name="set_sources_tmdb_key_words">jeton token clé</string>
+
+    <!-- en: Player app -->
+    <string name="set_sources_player">Lecteur</string>
+
+    <!-- en: Default app for opening titles (Auto, any installed Nuvio fork, or Stremio) -->
+    <string name="set_sources_player_help">Application par défaut pour ouvrir les titres (Auto, tout fork de Nuvio installé, ou Stremio)</string>
+
+    <!-- en: open with default play -->
+    <string name="set_sources_player_words">ouvrir avec défaut lire lecture</string>
+
+    <!-- en: Fill in from other apps -->
+    <string name="set_sources_fill">Titres d\'autres applications</string>
+
+    <!-- en: Add available titles from YouTube, Prime Video and other apps -->
+    <string name="set_sources_fill_help">Ajoute les titres disponibles de YouTube, Prime Video et d\'autres applications</string>
+
+    <!-- en: watch next -->
+    <string name="set_sources_fill_words">watch next à suivre</string>
+
+    <!-- en: Apps that fill in -->
+    <string name="set_sources_fill_apps">Applications autorisées</string>
+
+    <!-- en: Which apps may add their titles when Fill in from other apps is on -->
+    <string name="set_sources_fill_apps_help">Les applications qui peuvent ajouter leurs titres quand Titres d\'autres applications est activé</string>
+
+    <!-- en: continue watching youtube prime video -->
+    <string name="set_sources_fill_apps_words">continue watching continuer à regarder youtube prime video</string>
+
+    <!-- en: All apps -->
+    <string name="set_sources_fill_apps_all">Toutes les applications</string>
+
+    <!-- en: No other app shares titles with this TV right now -->
+    <string name="set_sources_fill_apps_none">Aucune autre application ne partage de titres avec cette TV pour le moment</string>
+
+    <!-- en: Show hidden Continue watching -->
+    <string name="set_sources_hidden_cw">Continuer à regarder : tout réafficher</string>
+
+    <!-- en: Restore titles you hid from Continue watching -->
+    <string name="set_sources_hidden_cw_help">Rétablit les titres masqués dans Continuer à regarder</string>
+
+    <!-- en: unhide restore -->
+    <string name="set_sources_hidden_cw_words">réafficher restaurer masqués</string>
+
+    <!-- en: Show hidden For you titles -->
+    <string name="set_sources_hidden_fy">Pour vous : tout réafficher</string>
+
+    <!-- en: Restore titles you marked Not interested -->
+    <string name="set_sources_hidden_fy_help">Rétablit les titres marqués Pas intéressé</string>
+
+    <!-- en: unhide restore -->
+    <string name="set_sources_hidden_fy_words">réafficher restaurer masqués</string>
+
+    <!-- en: Continue watching access -->
+    <string name="set_sources_cw_access">Accès à Continuer à regarder</string>
+
+    <!-- en: Whether Vesper may read Continue watching from Nuvio and your other apps -->
+    <string name="set_sources_cw_access_help">Si Vesper peut lire Continuer à regarder depuis Nuvio et vos autres applications</string>
+
+    <!-- en: nuvio permission progress -->
+    <string name="set_sources_cw_access_words">nuvio autorisation progression accès</string>
+
+    <!-- en: Add-ons -->
+    <string name="set_sources_addons">Extensions</string>
+
+    <!-- en: Stremio-compatible add-ons: the links Stremio and Nuvio use, read by Vesper itself. TV add-ons add channels to Live TV, list add-ons fill the Watchlist shelf. Add them with Phone setup (QR) -->
+    <string name="set_sources_addons_help">Extensions compatibles Stremio : les liens qu\'utilisent Stremio et Nuvio, lus par Vesper lui-même. Les extensions TV ajoutent des chaînes à TV en direct, les extensions de listes remplissent la rangée Ma liste. Ajoutez-les via Configuration par téléphone (QR)</string>
+
+    <!-- en: addons catalogs extensions -->
+    <string name="set_sources_addons_words">extensions addons add-ons catalogues</string>
+
+    <!-- en: Lists on the Watchlist shelf -->
+    <string name="set_sources_shelf">Listes sur la rangée Ma liste</string>
+
+    <!-- en: Up to 3 film or series lists from your add-ons as more sides of the Watchlist shelf. Each profile picks its own; also under Spotlight & For you -->
+    <string name="set_sources_shelf_help">Jusqu\'à 3 listes de films ou séries de vos extensions, en faces supplémentaires de la rangée Ma liste. Chaque profil choisit les siennes ; aussi dans À la une et Pour vous</string>
+
+    <!-- en: sides catalogs -->
+    <string name="set_sources_shelf_words">faces catalogues listes</string>
+
+    <!-- en: Show hidden apps again -->
+    <string name="set_sources_hidden_apps">Réafficher les applications</string>
+
+    <!-- en: unhide restore -->
+    <string name="set_sources_hidden_apps_words">réafficher restaurer masquées</string>
+
+    <!-- en: Show hidden services again -->
+    <string name="set_sources_hidden_services">Réafficher les services masqués</string>
+
+    <!-- en: unhide restore streaming -->
+    <string name="set_sources_hidden_services_words">réafficher restaurer streaming</string>
+
+    <!-- en: Open TV guide -->
+    <string name="set_livetv_guide">Ouvrir le guide TV</string>
+
+    <!-- en: Channels and listings from your playlist or Live TV add-on -->
+    <string name="set_livetv_guide_help">Chaînes et programmes de votre playlist ou de votre extension TV en direct</string>
+
+    <!-- en: epg channels listings -->
+    <string name="set_livetv_guide_words">epg chaînes programmes guide</string>
+
+    <!-- en: Live TV on Home -->
+    <string name="set_livetv_home">TV en direct sur l\'accueil</string>
+
+    <!-- en: Show Live TV in the dock (or the services row in Classic layout). Off, the guide still opens from here -->
+    <string name="set_livetv_home_help">Affiche TV en direct dans le dock (ou la rangée des services en disposition Classique). Désactivé, le guide s\'ouvre toujours d\'ici</string>
+
+    <!-- en: dock -->
+    <string name="set_livetv_home_words">dock</string>
+
+    <!-- en: Live TV opens -->
+    <string name="set_livetv_opens">TV en direct ouvre</string>
+
+    <!-- en: Vesper\'s TV guide, or another app with its own guide, such as Nuvio or an IPTV app -->
+    <string name="set_livetv_opens_help">Le guide TV de Vesper, ou une autre application avec son propre guide, comme Nuvio ou une application IPTV</string>
+
+    <!-- en: iptv app guide channels -->
+    <string name="set_livetv_opens_words">iptv app guide channels chaînes application</string>
+
+    <!-- en: Vesper\'s TV guide -->
+    <string name="set_livetv_opens_vesper">Guide TV de Vesper</string>
+
+    <!-- en: Another app… -->
+    <string name="set_livetv_opens_other">Une autre application…</string>
+
+    <!-- en: My playlist -->
+    <string name="set_livetv_playlist">Ma playlist</string>
+
+    <!-- en: Your own M3U list as a source in the TV guide. Add it with Phone setup (QR) -->
+    <string name="set_livetv_playlist_help">Votre propre liste M3U comme source du guide TV. Ajoutez-la via Configuration par téléphone (QR)</string>
+
+    <!-- en: m3u iptv channels xmltv epg -->
+    <string name="set_livetv_playlist_words">m3u iptv chaînes xmltv epg</string>
+
+    <!-- en: TV add-ons -->
+    <string name="set_livetv_addons">Extensions TV</string>
+
+    <!-- en: Channel lists from your add-ons show up in the guide next to your playlist. Add them with Phone setup (QR) -->
+    <string name="set_livetv_addons_help">Les listes de chaînes de vos extensions apparaissent dans le guide à côté de votre playlist. Ajoutez-les via Configuration par téléphone (QR)</string>
+
+    <!-- en: addons channels -->
+    <string name="set_livetv_addons_words">extensions addons chaînes</string>
+
+    <!-- en: Install Live TV in Nuvio -->
+    <string name="set_livetv_nuvio">Installer TV en direct dans Nuvio</string>
+
+    <!-- en: Adds the add-on with the “TV GUIDE” link to the Nuvio profile in use -->
+    <string name="set_livetv_nuvio_help">Ajoute l\'extension avec le lien « TV GUIDE » au profil Nuvio actif</string>
+
+    <!-- en: addon -->
+    <string name="set_livetv_nuvio_words">extension addon</string>
+
+    <!-- en: Clear app caches -->
+    <string name="set_device_caches">Vider le cache des applications</string>
+
+    <!-- en: Shows free space; press OK to clear every app\'s cache -->
+    <string name="set_device_caches_help">Affiche l\'espace libre ; OK vide le cache de toutes les applications</string>
+
+    <!-- en: storage space free memory disk internal -->
+    <string name="set_device_caches_words">stockage espace libre mémoire disque interne</string>
+
+    <!-- en: Show biggest apps -->
+    <string name="set_device_biggest">Applications les plus lourdes</string>
+
+    <!-- en: storage app sizes space -->
+    <string name="set_device_biggest_words">stockage taille applications espace</string>
+
+    <!-- en: Home screen -->
+    <string name="set_device_home_screen">Écran d\'accueil</string>
+
+    <!-- en: launcher default google tv -->
+    <string name="set_device_home_screen_words">launcher lanceur défaut google tv accueil</string>
+
+    <!-- en: Ad & tracker blocking -->
+    <string name="set_device_dns">Blocage des pubs et traqueurs</string>
+
+    <!-- en: nextdns dns ads trackers privacy -->
+    <string name="set_device_dns_words">nextdns dns publicités pubs traqueurs confidentialité</string>
+
+    <!-- en: Power button -->
+    <string name="set_device_power">Bouton marche/arrêt</string>
+
+    <!-- en: shutdown standby projector -->
+    <string name="set_device_power_words">éteindre veille projecteur alimentation</string>
+
+    <!-- en: Disable Netflix button -->
+    <string name="set_device_netflix">Désactiver le bouton Netflix</string>
+
+    <!-- en: The remote\'s Netflix button keeps you where you are instead of opening Netflix -->
+    <string name="set_device_netflix_help">Le bouton Netflix de la télécommande vous laisse où vous êtes au lieu d\'ouvrir Netflix</string>
+
+    <!-- en: remote key -->
+    <string name="set_device_netflix_words">télécommande touche</string>
+
+    <!-- en: Animation speed -->
+    <string name="set_device_animation">Vitesse des animations</string>
+
+    <!-- en: animations fast transitions -->
+    <string name="set_device_animation_words">animations rapide transitions</string>
+
+    <!-- en: Google TV recommendations -->
+    <string name="set_device_tv_recs">Recommandations Google TV</string>
+
+    <!-- en: background service memory -->
+    <string name="set_device_tv_recs_words">arrière-plan service mémoire</string>
+
+    <!-- en: Default home app (no PC) -->
+    <string name="set_device_default_home">Accueil par défaut (sans PC)</string>
+
+    <!-- en: Use Android\'s built-in chooser so your TV boots into Vesper without Network debugging -->
+    <string name="set_device_default_home_help">Utilise le sélecteur intégré d\'Android pour que la TV démarre sur Vesper sans débogage réseau</string>
+
+    <!-- en: launcher boot -->
+    <string name="set_device_default_home_words">launcher lanceur démarrage</string>
+
+    <!-- en: Home button (Accessibility) -->
+    <string name="set_device_home_button">Bouton Accueil (Accessibilité)</string>
+
+    <!-- en: Turn on Vesper Home button under Accessibility so the remote Home button opens Vesper (no PC needed) -->
+    <string name="set_device_home_button_help">Activez Bouton Accueil de Vesper dans Accessibilité pour que le bouton Accueil de la télécommande ouvre Vesper (sans PC)</string>
+
+    <!-- en: remote -->
+    <string name="set_device_home_button_words">télécommande</string>
+
+    <!-- en: Ambient mode after -->
+    <string name="set_device_ambient">Mode Ambient après</string>
+
+    <!-- en: Set to Never to let your TV’s own screensaver start instead -->
+    <string name="set_device_ambient_help">Choisissez Jamais pour laisser démarrer l\'économiseur d\'écran de la TV</string>
+
+    <!-- en: screensaver idle timeout -->
+    <string name="set_device_ambient_words">économiseur veille délai inactivité</string>
+
+    <!-- en: Use Vesper\'s Ambient as this TV\'s own screensaver, whatever app is open -->
+    <string name="set_device_screensaver_help">Le mode Ambient de Vesper devient l\'économiseur d\'écran de la TV, quelle que soit l\'application</string>
+
+    <!-- en: daydream dream idle art frame -->
+    <string name="set_device_screensaver_words">daydream veille inactif art frame</string>
+
+    <!-- en: Network -->
+    <string name="set_device_network">Réseau</string>
+
+    <!-- en: Wi-Fi and Ethernet settings -->
+    <string name="set_device_network_help">Paramètres Wi-Fi et Ethernet</string>
+
+    <!-- en: wifi internet -->
+    <string name="set_device_network_words">wifi internet</string>
+
+    <!-- en: System settings -->
+    <string name="set_device_system">Paramètres système</string>
+
+    <!-- en: Shield settings -->
+    <string name="set_device_system_shield">Paramètres Shield</string>
+
+    <!-- en: Projector settings -->
+    <string name="set_device_system_projector">Paramètres du projecteur</string>
+
+    <!-- en: TV settings -->
+    <string name="set_device_system_tv">Paramètres TV</string>
+
+    <!-- en: Display, sound, network and apps -->
+    <string name="set_device_system_help">Affichage, son, réseau et applications</string>
+
+    <!-- en: android tv picture sound display keystone projector -->
+    <string name="set_device_system_words">android tv image son affichage réglages keystone trapèze projecteur</string>
+
+    <!-- en: Uninstall Vesper -->
+    <string name="set_device_uninstall">Désinstaller Vesper</string>
+
+    <!-- en: Safely restores Google\'s home screen and accessibility first, then opens Android\'s uninstall screen -->
+    <string name="set_device_uninstall_help">Rétablit d\'abord l\'écran d\'accueil de Google et l\'accessibilité, puis ouvre l\'écran de désinstallation d\'Android</string>
+
+    <!-- en: remove -->
+    <string name="set_device_uninstall_words">supprimer retirer</string>
+
+    <!-- en: Phone setup & backup -->
+    <string name="set_backup_phone">Téléphone et sauvegarde</string>
+
+    <!-- en: Scan a QR code on your phone over Wi-Fi to back up or restore all settings, profiles, watchlists and avatar photos -->
+    <string name="set_backup_phone_help">Scannez un code QR avec votre téléphone, sur le même Wi-Fi, pour sauvegarder ou restaurer tous les paramètres, profils, listes et photos d\'avatar</string>
+
+    <!-- en: qr export import restore passphrase -->
+    <string name="set_backup_phone_words">qr exporter importer restaurer phrase secrète</string>
+
+    <!-- en: Check for updates -->
+    <string name="set_backup_auto_update">Rechercher les mises à jour</string>
+
+    <!-- en: Quietly check GitHub once a day for new Vesper versions -->
+    <string name="set_backup_auto_update_help">Cherche discrètement une nouvelle version de Vesper sur GitHub une fois par jour</string>
+
+    <!-- en: update version daily -->
+    <string name="set_backup_auto_update_words">mise à jour version quotidien</string>
+
+    <!-- en: What’s new -->
+    <string name="set_backup_whats_new">Nouveautés</string>
+
+    <!-- en: The highlights of this Vesper version -->
+    <string name="set_backup_whats_new_help">Les points forts de cette version de Vesper</string>
+
+    <!-- en: changelog release notes -->
+    <string name="set_backup_whats_new_words">changelog notes version nouveautés</string>
+
+    <!-- en: About & updates -->
+    <string name="set_backup_about">À propos et mises à jour</string>
+
+    <!-- en: version update install -->
+    <string name="set_backup_about_words">version mise à jour installer</string>
+
+    <!-- en: Sleep timer -->
+    <string name="set_rail_sleep">Minuteur de veille</string>
+
+    <!-- en: This device and the TV go to sleep: OK for 30, 60 or 90 minutes or after your film -->
+    <string name="set_rail_sleep_help">Cet appareil et la TV se mettent en veille : OK pour 30, 60 ou 90 minutes ou après votre film</string>
+
+    <!-- en: off bedtime -->
+    <string name="set_rail_sleep_words">arrêt coucher dormir</string>
+
+    <!-- en: Give a spare button on the remote a job: an app, All apps, Live TV or Vesper\'s settings -->
+    <string name="set_device_remote_help">Donnez un rôle à un bouton libre de la télécommande : une application, Toutes les applications, TV en direct ou les paramètres de Vesper</string>
+
+    <!-- en: remap key shortcut map assign netflix -->
+    <string name="set_device_remote_words">raccourci touche attribuer associer bouton netflix</string>
+
+    <!-- en: a an the to of for in on off my me i how do does can where what is are change set turn show find open settings setting please vesper and with it its you your -->
+    <string name="settings_search_filler">le la les l un une des de du d au aux à pour dans sur mon ma mes je comment faire peut peux puis où quoi que qu qui quel quelle est sont ce cette ces c s en changer modifier mettre régler afficher trouver ouvrir paramètres paramètre vesper et avec il elle on vous votre vos</string>
+
+    <!-- en: Cancel -->
+    <string name="common_cancel">Annuler</string>
+
+    <!-- en: TV screensaver -->
+    <string name="screensaver_title">Économiseur d\'écran de la TV</string>
+
+    <!-- en: Set -->
+    <string name="screensaver_set">Configurer</string>
+
+    <!-- en: Android starts the screensaver when the TV has been idle, whatever app is open. Vesper\'s shows what Ambient shows: your wallpapers or the spotlight\'s titles, with the clock.\n\nIf the TV\'s own screensaver settings don\'t list Vesper Ambient, come back and choose the first option. -->
+    <string name="screensaver_explain">Android lance l\'économiseur d\'écran quand la TV est restée inactive, quelle que soit l\'application ouverte. Celui de Vesper montre ce que montre Ambient : vos fonds d\'écran ou les titres à la une, avec l\'horloge.\n\nSi les paramètres d\'économiseur d\'écran de la TV ne proposent pas Vesper Ambient, revenez ici et choisissez la première option.</string>
+
+    <!-- en: Vesper\'s Ambient is this TV\'s screensaver. The TV decides when it starts, in its own settings. -->
+    <string name="screensaver_is_ours">Le mode Ambient de Vesper est l\'économiseur d\'écran de cette TV. La TV décide quand il démarre, dans ses propres paramètres.</string>
+
+    <!-- en: Use Vesper\'s Ambient -->
+    <string name="screensaver_use">Utiliser le mode Ambient de Vesper</string>
+
+    <!-- en: Give it back to the TV\'s own -->
+    <string name="screensaver_give_back">Revenir à l\'économiseur d\'écran de la TV</string>
+
+    <!-- en: Open the TV\'s screensaver settings -->
+    <string name="screensaver_open_tv">Ouvrir les paramètres d\'économiseur d\'écran de la TV</string>
+
+    <!-- en: This TV has no screensaver page of its own. Use the first option instead. -->
+    <string name="screensaver_no_page">Cette TV n\'a pas de page d\'économiseur d\'écran. Utilisez plutôt la première option.</string>
+
+    <!-- en: Use Vesper\'s Ambient as the screensaver? -->
+    <string name="screensaver_use_title">Utiliser le mode Ambient de Vesper comme économiseur d\'écran ?</string>
+
+    <!-- en: This changes Android\'s screensaver setting on this TV. You can give it back here at any time. -->
+    <string name="screensaver_use_text">Cela modifie le paramètre d\'économiseur d\'écran d\'Android sur cette TV. Vous pouvez le rendre ici à tout moment.</string>
+
+    <!-- en: Vesper\'s Ambient is now this TV\'s screensaver -->
+    <string name="screensaver_now_ours">Le mode Ambient de Vesper est maintenant l\'économiseur d\'écran de cette TV</string>
+
+    <!-- en: Give the screensaver back? -->
+    <string name="screensaver_give_back_title">Revenir à l\'économiseur d\'écran de la TV ?</string>
+
+    <!-- en: The TV goes back to the screensaver it had before Vesper\'s. -->
+    <string name="screensaver_give_back_text">La TV retrouve l\'économiseur d\'écran qu\'elle avait avant celui de Vesper.</string>
+
+    <!-- en: The TV has its own screensaver again -->
+    <string name="screensaver_given_back">La TV a retrouvé son propre économiseur d\'écran</string>
+
+    <!-- en: Fire TV\'s own -->
+    <string name="screensaver_firetv_value">Celui de Fire TV</string>
+
+    <!-- en: This Fire TV shows Amazon\'s Ambient Experience as its screensaver, whatever screensaver is set, so Vesper\'s Ambient can\'t take its place. Over Vesper\'s Home, Vesper\'s Ambient still comes on by itself: set Ambient mode after. -->
+    <string name="screensaver_firetv_text">Cette Fire TV affiche Ambient Experience d\'Amazon comme économiseur d\'écran, quel que soit l\'économiseur choisi : le mode Ambient de Vesper ne peut donc pas prendre sa place. Sur l\'accueil de Vesper, il s\'affiche quand même tout seul : réglez « Mode Ambient après ».</string>
+
+    <!-- en: Fire TV doesn\'t allow this -->
+    <string name="firetv_no_tweaks_title">Fire TV ne le permet pas</string>
+
+    <!-- en: This Fire TV\'s ADB debugging is on, but it only answers a computer, never an app on the TV itself, so Vesper can\'t make this change from here. -->
+    <string name="firetv_no_tweaks_text">Le débogage ADB est activé sur cette Fire TV, mais il ne répond qu\'à un ordinateur, jamais à une application de la TV elle-même : Vesper ne peut donc pas faire ce changement d\'ici.</string>
+
+    <!-- en: This tweak uses ADB debugging on the TV itself:\n1. Settings → My Fire TV → Developer options (not there? About → press your Fire TV\'s name 7 times)\n2. Turn on ADB debugging\n3. Try again and pick \"Always allow\" if a prompt appears\n\nNewer Fire TVs only let a computer use it; Vesper then says so. -->
+    <string name="firetv_debugging_steps">Ce réglage utilise le débogage ADB sur la TV elle-même :\n1. Paramètres → Ma Fire TV → Options pour les développeurs (absent ? À propos → appuyez 7 fois sur le nom de votre Fire TV)\n2. Activez le débogage ADB\n3. Réessayez et choisissez « Toujours autoriser » si une demande s\'affiche\n\nLes Fire TV récentes ne le permettent qu\'à un ordinateur ; Vesper vous le dira alors.</string>
+
+
+    <!-- en: Fire TV shows Amazon\'s Ambient Experience as its screensaver -->
+    <string name="screensaver_firetv_help">Fire TV affiche Ambient Experience d\'Amazon comme économiseur d\'écran</string>
+
+    <!-- en: Opens Android\'s uninstall screen. Amazon\'s home screen stays on a Fire TV -->
+    <string name="uninstall_firetv_help">Ouvre l\'écran de désinstallation d\'Android. L\'écran d\'accueil d\'Amazon reste sur une Fire TV</string>
+
+    <!-- en: Uninstall Vesper? -->
+    <string name="uninstall_firetv_title">Désinstaller Vesper ?</string>
+
+    <!-- en: Amazon\'s home screen stays on a Fire TV, so nothing needs to be put back first. Android\'s uninstall screen opens next. -->
+    <string name="uninstall_firetv_text">L\'écran d\'accueil d\'Amazon reste sur une Fire TV : rien n\'est à remettre en place avant. L\'écran de désinstallation d\'Android s\'ouvre ensuite.</string>
+
+    <!-- en: Uninstall -->
+    <string name="uninstall_firetv_yes">Désinstaller</string>
+
+    <!-- en: Amazon\'s home screen is switched off on this Fire TV, so without Vesper it would have none. Switch it back on from a computer first: adb shell pm enable com.amazon.tv.launcher -->
+    <string name="uninstall_firetv_no_home">L\'écran d\'accueil d\'Amazon est désactivé sur cette Fire TV : sans Vesper, elle n\'en aurait plus. Réactivez-le d\'abord depuis un ordinateur : adb shell pm enable com.amazon.tv.launcher</string>
+
+    <!-- en: OK -->
+    <string name="ok">OK</string>
+
+    <!-- en: Off -->
+    <string name="off">Désactivé</string>
+
+    <!-- en: None -->
+    <string name="none">Aucun</string>
+
+    <!-- en: Done -->
+    <string name="done">Terminé</string>
+
+    <!-- en: Remove -->
+    <string name="remove">Supprimer</string>
+
+    <!-- en: Reload now -->
+    <string name="reload_now">Recharger maintenant</string>
+
+    <!-- en: Remove from this TV -->
+    <string name="remove_from_tv">Supprimer de cette TV</string>
+
+    <!-- en: Remove %s? -->
+    <string name="remove_name_q">Supprimer %s ?</string>
+
+    <!-- en: Films & series -->
+    <string name="films_series">Films et séries</string>
+
+    <!-- en: Films -->
+    <string name="films">Films</string>
+
+    <!-- en: Series -->
+    <string name="series">Séries</string>
+
+    <!-- en: Not set -->
+    <string name="value_not_set">Non défini</string>
+
+    <!-- en: Not installed -->
+    <string name="value_not_installed">Non installé</string>
+
+    <!-- en: Pick › -->
+    <string name="value_pick">Choisir ›</string>
+
+    <!-- en: %1$d of %2$d -->
+    <string name="count_of_max">%1$d sur %2$d</string>
+
+    <!-- en: %1$d of %2$d on this TV -->
+    <string name="count_of_max_tv">Cette TV : %1$d sur %2$d</string>
+
+    <!-- en one: %d on this TV -->
+    <!-- en other: %d on this TV -->
+    <plurals name="on_this_tv">
+        <item quantity="one">%d sur cette TV</item>
+        <item quantity="other">%d sur cette TV</item>
+    </plurals>
+
+    <!-- en one: %d hidden -->
+    <!-- en other: %d hidden -->
+    <plurals name="hidden_count">
+        <item quantity="one">%d élément masqué</item>
+        <item quantity="other">%d éléments masqués</item>
+    </plurals>
+
+    <!-- en one: %d hour -->
+    <!-- en other: %d hours -->
+    <plurals name="hours">
+        <item quantity="one">%d heure</item>
+        <item quantity="other">%d heures</item>
+    </plurals>
+
+    <!-- en: %d s -->
+    <string name="unit_seconds">%d s</string>
+
+    <!-- en: %d min -->
+    <string name="unit_minutes">%d min</string>
+
+    <!-- en: Setup checklist -->
+    <string name="page_setup">Liste de démarrage</string>
+
+    <!-- en: Finish TMDB key, default home, Home button and Continue watching in one place. -->
+    <string name="page_setup_about">Terminez la configuration au même endroit : clé TMDB, accueil par défaut, bouton Accueil et Continuer à regarder.</string>
+
+    <!-- en: Look & theme -->
+    <string name="page_look">Apparence et thème</string>
+
+    <!-- en: Theme colours, subtle atmosphere, and the backdrop: film art or your own wallpapers. -->
+    <string name="page_look_about">Couleurs du thème, ambiance discrète et arrière-plan : images de films ou vos fonds d\'écran.</string>
+
+    <!-- en: Spotlight & For you -->
+    <string name="page_spotlight">À la une et Pour vous</string>
+
+    <!-- en: What the spotlight shows, how often it changes, language, For you picks and add-on lists. -->
+    <string name="page_spotlight_about">Ce que montre la une, son rythme, la langue, les suggestions Pour vous et les listes des extensions.</string>
+
+    <!-- en: Profiles -->
+    <string name="page_profiles">Profils</string>
+
+    <!-- en: Separate Watchlists, For you, Continue watching, theme & language. -->
+    <string name="page_profiles_about">Ma liste, Pour vous, Continuer à regarder, thème et langue propres à chacun.</string>
+
+    <!-- en: Layout & weather -->
+    <string name="page_layout">Disposition et météo</string>
+
+    <!-- en: Dock layout, posters, artwork mood, content region and weather. -->
+    <string name="page_layout_about">Disposition du dock, affiches, ambiance des visuels, région du contenu et météo.</string>
+
+    <!-- en: Apps & sources -->
+    <string name="page_sources">Applications et sources</string>
+
+    <!-- en: TMDB key, icon pack, default player, add-ons, Watch Next and hidden items. -->
+    <string name="page_sources_about">Clé TMDB, pack d\'icônes, lecteur par défaut, extensions, Watch Next et éléments masqués.</string>
+
+    <!-- en: Live TV -->
+    <string name="page_livetv">TV en direct</string>
+
+    <!-- en: TV guide, M3U playlist, TV add-ons and the Nuvio Live TV add-on. -->
+    <string name="page_livetv_about">Guide TV, playlist M3U, extensions TV et l\'extension TV en direct de Nuvio.</string>
+
+    <!-- en: Device & storage -->
+    <string name="page_device">Appareil et stockage</string>
+
+    <!-- en: Storage & caches, Home screen, ad blocking and system tweaks. -->
+    <string name="page_device_about">Stockage et caches, écran d\'accueil, blocage des pubs et réglages système.</string>
+
+    <!-- en: Backup & updates -->
+    <string name="page_backup">Sauvegarde et mises à jour</string>
+
+    <!-- en: Phone setup & backup (QR), daily update checks and version info. -->
+    <string name="page_backup_about">Téléphone et sauvegarde (QR), recherche quotidienne de mises à jour et version.</string>
+
+    <!-- en: Personal to profile -->
+    <string name="scope_personal">Propre au profil</string>
+
+    <!-- en: Personal to %s -->
+    <string name="scope_personal_to">Propre à %s</string>
+
+    <!-- en: Shared on this TV -->
+    <string name="scope_shared">Commun à cette TV</string>
+
+    <!-- en: Changes here only affect %s’s profile. -->
+    <string name="scope_only_affects">Ces changements ne concernent que le profil %s.</string>
+
+    <!-- en: Applies to every profile on this TV. %s -->
+    <string name="scope_applies_all">S\'applique à tous les profils de cette TV. %s</string>
+
+    <!-- en: Theme -->
+    <string name="sec_theme">Thème</string>
+
+    <!-- en: Atmosphere -->
+    <string name="sec_atmosphere">Ambiance</string>
+
+    <!-- en: Backdrop -->
+    <string name="sec_backdrop">Arrière-plan</string>
+
+    <!-- en: Motion -->
+    <string name="sec_motion">Mouvement</string>
+
+    <!-- en: Spotlight -->
+    <string name="sec_spotlight">À la une</string>
+
+    <!-- en: For you -->
+    <string name="sec_for_you">Pour vous</string>
+
+    <!-- en: Watchlist shelf -->
+    <string name="sec_watchlist_shelf">Rangée Ma liste</string>
+
+    <!-- en: Layout -->
+    <string name="sec_layout">Disposition</string>
+
+    <!-- en: Artwork -->
+    <string name="sec_artwork">Visuels</string>
+
+    <!-- en: Region & weather -->
+    <string name="sec_region_weather">Région et météo</string>
+
+    <!-- en: Setup & icons -->
+    <string name="sec_setup_icons">Configuration et icônes</string>
+
+    <!-- en: Players & Watch Next -->
+    <string name="sec_players">Lecteurs et Watch Next</string>
+
+    <!-- en: Add-ons -->
+    <string name="sec_addons">Extensions</string>
+
+    <!-- en: Apps & services -->
+    <string name="sec_apps_services">Applications et services</string>
+
+    <!-- en: Live TV -->
+    <string name="sec_livetv">TV en direct</string>
+
+    <!-- en: Vesper settings -->
+    <string name="rail_brand">Paramètres de Vesper</string>
+
+    <!-- en: Checking Nuvio… -->
+    <string name="rail_checking_nuvio">Vérification de Nuvio…</string>
+
+    <!-- en: Checking Continue watching access… -->
+    <string name="cw_checking">Vérification de l\'accès à Continuer à regarder…</string>
+
+    <!-- en: Active profile -->
+    <string name="rail_active_profile">Profil actif</string>
+
+    <!-- en: Active · %s -->
+    <string name="rail_active_theme">Actif · %s</string>
+
+    <!-- en: Switch -->
+    <string name="rail_switch">Changer</string>
+
+    <!-- en: Press OK to switch who’s watching on this TV -->
+    <string name="rail_switch_help">Appuyez sur OK pour changer de profil sur cette TV</string>
+
+    <!-- en: Single-profile TV -->
+    <string name="rail_single">TV à profil unique</string>
+
+    <!-- en: Add in Profiles -->
+    <string name="rail_add_in_profiles">Ajouter dans Profils</string>
+
+    <!-- en: Get started -->
+    <string name="rail_get_started">Pour commencer</string>
+
+    <!-- en: For %s -->
+    <string name="rail_for">Pour %s</string>
+
+    <!-- en: Look & Home -->
+    <string name="rail_look_home">Apparence et accueil</string>
+
+    <!-- en: This TV -->
+    <string name="rail_this_tv">Cette TV</string>
+
+    <!-- en: %s. Also: hold OK on the gear on Home -->
+    <string name="rail_system_help">%s. Aussi : maintenez OK sur la roue dentée de l\'accueil</string>
+
+    <!-- en: Add -->
+    <string name="rail_badge_add">Ajouter</string>
+
+    <!-- en: Live backdrop preview -->
+    <string name="peek_badge">Aperçu en direct de l\'arrière-plan</string>
+
+    <!-- en: Close settings -->
+    <string name="close_settings">Fermer les paramètres</string>
+
+    <!-- en: → Edit -->
+    <string name="hint_edit">→ Modifier</string>
+
+    <!-- en: Back Close -->
+    <string name="hint_back_close">Retour Fermer</string>
+
+    <!-- en: OK Cycle -->
+    <string name="hint_ok_cycle">OK Changer</string>
+
+    <!-- en: OK Switch -->
+    <string name="hint_ok_switch">OK Changer</string>
+
+    <!-- en: ↓ Categories -->
+    <string name="hint_down_categories">↓ Catégories</string>
+
+    <!-- en: OK Search -->
+    <string name="hint_ok_search">OK Rechercher</string>
+
+    <!-- en: OK Apply -->
+    <string name="hint_ok_apply">OK Appliquer</string>
+
+    <!-- en: ← Categories -->
+    <string name="hint_left_categories">← Catégories</string>
+
+    <!-- en: Back Categories -->
+    <string name="hint_back_categories">Retour Catégories</string>
+
+    <!-- en: OK Select -->
+    <string name="hint_ok_select">OK Sélectionner</string>
+
+    <!-- en: OK Open QR -->
+    <string name="hint_ok_open_qr">OK Ouvrir le QR</string>
+
+    <!-- en: OK Open -->
+    <string name="hint_ok_open">OK Ouvrir</string>
+
+    <!-- en: ‹ › Change -->
+    <string name="hint_change">‹ › Changer</string>
+
+    <!-- en: OK Clear caches -->
+    <string name="hint_ok_clear_caches">OK Vider les caches</string>
+
+    <!-- en: Search settings -->
+    <string name="search_settings">Rechercher un paramètre</string>
+
+    <!-- en: Find a setting by name: type it, or use the mic on the on-screen keyboard -->
+    <string name="search_help">Trouvez un paramètre par son nom : tapez-le, ou utilisez le micro du clavier à l\'écran</string>
+
+    <!-- en: Weather, clock, add-ons… -->
+    <string name="search_hint">Météo, horloge, extensions…</string>
+
+    <!-- en: Type what you\'re looking for. The keyboard\'s mic works too -->
+    <string name="search_explain">Tapez ce que vous cherchez. Le micro du clavier marche aussi</string>
+
+    <!-- en: Settings -->
+    <string name="search_rail_page">Paramètres</string>
+
+    <!-- en: Say a setting, like weather or clock -->
+    <string name="voice_prompt_settings">Dites un paramètre, comme météo ou horloge</string>
+
+    <!-- en: Search movies, series, actors or apps -->
+    <string name="voice_prompt_home">Recherchez des films, séries, acteurs ou applications</string>
+
+    <!-- en: Page -->
+    <string name="search_page">Page</string>
+
+    <!-- en: %s isn\'t shown on this TV right now -->
+    <string name="search_not_here">%s n\'est pas disponible sur cette TV pour l\'instant</string>
+
+    <!-- en: Manage profiles… -->
+    <string name="prof_manage">Gérer les profils…</string>
+
+    <!-- en: Switch profile -->
+    <string name="prof_switch_title">Changer de profil</string>
+
+    <!-- en: Switched to %s -->
+    <string name="prof_switched">Profil actif : %s</string>
+
+    <!-- en: this TV -->
+    <string name="look_who_tv">cette TV</string>
+
+    <!-- en: Theme %1$s: press OK to tint the glass and accents for %2$s -->
+    <string name="look_theme_help">Thème %1$s : appuyez sur OK pour teinter le verre et les accents pour %2$s</string>
+
+    <!-- en: Live Weather -->
+    <string name="atmo_live_weather">Météo en direct</string>
+
+    <!-- en: Special Days -->
+    <string name="atmo_special_days">Jours spéciaux</string>
+
+    <!-- en: Christmas -->
+    <string name="atmo_christmas">Noël</string>
+
+    <!-- en: Storm -->
+    <string name="atmo_storm">Orage</string>
+
+    <!-- en: Cosy -->
+    <string name="atmo_cosy">Cosy</string>
+
+    <!-- en: Cinema Night -->
+    <string name="atmo_cinema">Soirée cinéma</string>
+
+    <!-- en: Autumn -->
+    <string name="atmo_autumn">Automne</string>
+
+    <!-- en: Turn on Weather under Layout & weather to follow your local forecast -->
+    <string name="atmo_needs_weather">Activez Météo dans Disposition et météo pour suivre les prévisions locales</string>
+
+    <!-- en: Optional weather and seasonal effects drifting behind your Home artwork -->
+    <string name="atmo_help">Effets météo et saisonniers facultatifs qui flottent derrière les visuels de l\'accueil</string>
+
+    <!-- en: What fills the screen behind Home for %s: the film or series in focus, or your own wallpapers (a new one every 30 minutes) -->
+    <string name="look_backdrop_help_for">Ce qui remplit l\'écran derrière l\'accueil pour %s : le film ou la série sélectionnés, ou vos fonds d\'écran (un nouveau toutes les 30 minutes)</string>
+
+    <!-- en: Your wallpapers (none yet) -->
+    <string name="backdrop_photos_none">Vos fonds d\'écran (aucun)</string>
+
+    <!-- en: Up to %d of your own pictures, added with Phone setup (QR). Shared by everyone on this TV -->
+    <string name="wall_help">Jusqu\'à %d de vos images, ajoutées via Configuration par téléphone (QR). Communes à tous sur cette TV</string>
+
+    <!-- en: Add your wallpapers with your phone: they show as soon as they\'re on the TV -->
+    <string name="wall_add_with_phone">Ajoutez vos fonds d\'écran avec votre téléphone : ils s\'affichent dès qu\'ils sont sur la TV</string>
+
+    <!-- en: Add or remove with your phone -->
+    <string name="wall_add_remove">Ajouter ou supprimer avec votre téléphone</string>
+
+    <!-- en: Remove all from this TV -->
+    <string name="wall_remove_all">Tout supprimer de cette TV</string>
+
+    <!-- en one: Remove the wallpaper? -->
+    <!-- en other: Remove all %d wallpapers? -->
+    <plurals name="wall_remove_all_q">
+        <item quantity="one">Supprimer le fond d\'écran ?</item>
+        <item quantity="other">Supprimer les %d fonds d\'écran ?</item>
+    </plurals>
+
+    <!-- en: They\'re deleted from this TV. Profiles that show them go back to films and series. -->
+    <string name="wall_remove_text">Ils sont effacés de cette TV. Les profils qui les affichent reviennent aux films et séries.</string>
+
+    <!-- en: Remove all -->
+    <string name="wall_remove_all_yes">Tout supprimer</string>
+
+    <!-- en: Wallpapers removed -->
+    <string name="wall_removed">Fonds d\'écran supprimés</string>
+
+    <!-- en: Any -->
+    <string name="rating_any">Aucune</string>
+
+    <!-- en: Focused -->
+    <string name="labels_focused">À la sélection</string>
+
+    <!-- en: Always -->
+    <string name="labels_always">Toujours</string>
+
+    <!-- en: Small -->
+    <string name="size_small">Petite</string>
+
+    <!-- en: Medium -->
+    <string name="size_medium">Moyenne</string>
+
+    <!-- en: Large -->
+    <string name="size_large">Grande</string>
+
+    <!-- en: Extra large -->
+    <string name="size_extra_large">Très grande</string>
+
+    <!-- en: %1$d / %2$d done -->
+    <string name="check_done">Fait : %1$d / %2$d</string>
+
+    <!-- en: No icon pack apps on this TV: install one (they\'re Android apps), then pick it here -->
+    <string name="icons_none_installed">Aucun pack d\'icônes sur cette TV : installez-en un (c\'est une application Android), puis choisissez-le ici</string>
+
+    <!-- en: None (the apps\' own icons) -->
+    <string name="icons_none_own">Aucun (icônes des applications)</string>
+
+    <!-- en: Back to the apps\' own icons -->
+    <string name="icons_back_own">Revenir aux icônes des applications</string>
+
+    <!-- en: %s: icons update on Home in a moment -->
+    <string name="icons_updating">%s : les icônes de l\'accueil changent dans un instant</string>
+
+    <!-- en: a problem -->
+    <string name="addon_problem">un problème</string>
+
+    <!-- en: + Add one with your phone -->
+    <string name="addon_add_phone">+ En ajouter une avec votre téléphone</string>
+
+    <!-- en: Not loaded yet: reload it -->
+    <string name="addon_not_loaded">Pas encore chargée : rechargez-la</string>
+
+    <!-- en: links stay private -->
+    <string name="addons_links_private">les liens restent privés</string>
+
+    <!-- en: Still reading it from this TV… -->
+    <string name="addon_reading">Lecture en cours sur cette TV…</string>
+
+    <!-- en: Pick its lists for the Watchlist shelf -->
+    <string name="addon_pick_lists">Choisir ses listes pour la rangée Ma liste</string>
+
+    <!-- en: %s was removed -->
+    <string name="addon_removed">%s a été supprimée</string>
+
+    <!-- en: Reloading %s… -->
+    <string name="addon_reloading">Rechargement de %s…</string>
+
+    <!-- en: Reloaded %s -->
+    <string name="addon_reloaded">%s rechargée</string>
+
+    <!-- en: Reloaded %1$s: %2$s -->
+    <string name="addon_reloaded_use">%1$s rechargée : %2$s</string>
+
+    <!-- en: Couldn\'t reload %1$s: %2$s -->
+    <string name="addon_reload_failed">Impossible de recharger %1$s : %2$s</string>
+
+    <!-- en: Your add-ons have no film or series lists -->
+    <string name="shelf_no_lists">Vos extensions n\'ont aucune liste de films ou séries</string>
+
+    <!-- en: Your add-ons changed: pick again -->
+    <string name="shelf_changed">Vos extensions ont changé : choisissez à nouveau</string>
+
+    <!-- en: Up to %d lists: untick one first -->
+    <string name="shelf_full">%d listes au maximum : décochez-en une d\'abord</string>
+
+    <!-- en: Couldn\'t open Android\'s installer — use Downloader code 4975548 -->
+    <string name="upd_installer_failed">Impossible d\'ouvrir le programme d\'installation d\'Android — utilisez le code Downloader 4975548</string>
+
+    <!-- en: On -->
+    <string name="on">Activé</string>
+
+    <!-- en: Never -->
+    <string name="never">Jamais</string>
+
+    <!-- en: Cancel -->
+    <string name="cancel">Annuler</string>
+
+    <!-- en: Save -->
+    <string name="save">Enregistrer</string>
+
+    <!-- en: Search -->
+    <string name="search">Rechercher</string>
+
+    <!-- en: Searching… -->
+    <string name="searching">Recherche…</string>
+
+    <!-- en: Working… -->
+    <string name="working">En cours…</string>
+
+    <!-- en: Yes, apply -->
+    <string name="yes_apply">Oui, appliquer</string>
+
+    <!-- en: Open System settings -->
+    <string name="open_system_settings">Ouvrir les paramètres système</string>
+
+    <!-- en: Open App info -->
+    <string name="open_app_info">Ouvrir Infos sur l\'appli</string>
+
+    <!-- en: Set › -->
+    <string name="value_set">Régler ›</string>
+
+    <!-- en: Open › -->
+    <string name="value_open">Ouvrir ›</string>
+
+    <!-- en: Add › -->
+    <string name="value_add">Ajouter ›</string>
+
+    <!-- en: Allow › -->
+    <string name="value_allow">Autoriser ›</string>
+
+    <!-- en: Allow -->
+    <string name="value_allow_plain">Autoriser</string>
+
+    <!-- en: QR › -->
+    <string name="value_qr">QR ›</string>
+
+    <!-- en: Set up › -->
+    <string name="value_set_up">Configurer ›</string>
+
+    <!-- en: Auto (%s) -->
+    <string name="auto_value">Auto (%s)</string>
+
+    <!-- en: today %s -->
+    <string name="today_at">aujourd\'hui à %s</string>
+
+    <!-- en: Projector changes -->
+    <string name="sec_projector_changes">Réglages du projecteur</string>
+
+    <!-- en: Device changes -->
+    <string name="sec_device_changes">Réglages de l\'appareil</string>
+
+    <!-- en: General -->
+    <string name="sec_general">Général</string>
+
+    <!-- en: Phone setup & backup -->
+    <string name="sec_phone_backup">Téléphone et sauvegarde</string>
+
+    <!-- en: Updates & about -->
+    <string name="sec_updates_about">Mises à jour et à propos</string>
+
+    <!-- en: Four quick steps -->
+    <string name="sec_four_steps">Quatre étapes rapides</string>
+
+    <!-- en: Customize -->
+    <string name="sec_customize">Personnaliser</string>
+
+    <!-- en: When you’re done -->
+    <string name="sec_when_done">Une fois terminé</string>
+
+    <!-- en: Storage -->
+    <string name="sec_storage">Stockage</string>
+
+    <!-- en: People on this TV -->
+    <string name="sec_people">Personnes sur cette TV</string>
+
+    <!-- en: Switching -->
+    <string name="sec_switching">Changement de profil</string>
+
+    <!-- en: Backup & restore -->
+    <string name="sec_backup_restore">Sauvegarde et restauration</string>
+
+    <!-- en: This TV has no Google home screen to go back to. Choose another home app in Android\'s settings. -->
+    <string name="home_no_google">Cette TV n\'a pas d\'écran d\'accueil Google auquel revenir. Choisissez une autre application d\'accueil dans les paramètres d\'Android.</string>
+
+    <!-- en: Go back to the Google TV home screen? -->
+    <string name="home_go_back_title">Revenir à l\'écran d\'accueil Google TV ?</string>
+
+    <!-- en: Turns Google\'s home and its recommendations back on and makes it the home screen. Vesper stays installed: open it from your apps any time to switch back. -->
+    <string name="home_go_back_recs">Réactive l\'accueil de Google et ses recommandations, et en fait l\'écran d\'accueil. Vesper reste installé : ouvrez-le depuis vos applications pour y revenir à tout moment.</string>
+
+    <!-- en: Turns Google\'s home back on and makes it the home screen. Vesper stays installed: open it from your apps any time to switch back. -->
+    <string name="home_go_back_text">Réactive l\'accueil de Google et en fait l\'écran d\'accueil. Vesper reste installé : ouvrez-le depuis vos applications pour y revenir à tout moment.</string>
+
+    <!-- en: Make Vesper your home screen? -->
+    <string name="home_make_title">Faire de Vesper votre écran d\'accueil ?</string>
+
+    <!-- en: Sets Vesper as your default home and enables the Home-button service. Google\'s launcher stays enabled in the background so uninstalling Vesper is always safe. -->
+    <string name="home_make_text">Définit Vesper comme accueil par défaut et active le service du bouton Accueil. Le lanceur de Google reste activé en arrière-plan : désinstaller Vesper reste donc toujours sans risque.</string>
+
+    <!-- en: Vesper (Home button) -->
+    <string name="home_label_button">Vesper (bouton Accueil)</string>
+
+    <!-- en: Android didn\'t make Vesper the home app on this device -->
+    <string name="home_fail_choose">Android n\'a pas fait de Vesper l\'application d\'accueil de cet appareil</string>
+
+    <!-- en: Vesper is the home app now, but Android kept its Home button (Accessibility) off -->
+    <string name="home_fail_a11y">Vesper est maintenant l\'application d\'accueil, mais Android a laissé son bouton Accueil (Accessibilité) désactivé</string>
+
+    <!-- en: Vesper is already the default home app -->
+    <string name="home_already">Vesper est déjà l\'application d\'accueil par défaut</string>
+
+    <!-- en: On · NextDNS -->
+    <string name="dns_on">Activé · NextDNS</string>
+
+    <!-- en: Set a valid NextDNS profile ID first -->
+    <string name="dns_needs_profile">Indiquez d\'abord un ID de profil NextDNS valide</string>
+
+    <!-- en: Turn off ad & tracker blocking? -->
+    <string name="dns_off_title">Désactiver le blocage des pubs et traqueurs ?</string>
+
+    <!-- en: Turn ad & tracker blocking back on? -->
+    <string name="dns_on_title">Réactiver le blocage des pubs et traqueurs ?</string>
+
+    <!-- en: This device goes back to its normal DNS. Ads and trackers will load again. -->
+    <string name="dns_off_text">Cet appareil revient à son DNS habituel. Les pubs et les traqueurs se chargeront à nouveau.</string>
+
+    <!-- en: Lookups are encrypted and filtered by your NextDNS profile again. -->
+    <string name="dns_on_text">Les requêtes DNS sont de nouveau chiffrées et filtrées par votre profil NextDNS.</string>
+
+    <!-- en: Full shutdown · logo on every start -->
+    <string name="power_full">Arrêt complet · logo à chaque démarrage</string>
+
+    <!-- en: Quick standby -->
+    <string name="power_quick">Veille rapide</string>
+
+    <!-- en: Switch Power Off to quick standby? -->
+    <string name="power_quick_title">Passer l\'extinction en veille rapide ?</string>
+
+    <!-- en: Make Power Off a full shutdown? -->
+    <string name="power_full_title">Passer l\'extinction en arrêt complet ?</string>
+
+    <!-- en: Turning on takes about 2 seconds. The XGIMI logo only plays after a full start (XGIMI does one on every 15th power-off). -->
+    <string name="power_quick_text">L\'allumage prend environ 2 secondes. Le logo XGIMI ne s\'affiche qu\'après un démarrage complet (XGIMI en fait un toutes les 15 extinctions).</string>
+
+    <!-- en: Every Power Off uses XGIMI\'s own shutdown (cover closes). The XGIMI logo plays each time, but starting takes about 30–40 seconds. -->
+    <string name="power_full_text">Chaque extinction utilise l\'arrêt propre à XGIMI (le volet se ferme). Le logo XGIMI s\'affiche à chaque fois, mais le démarrage prend environ 30 à 40 secondes.</string>
+
+    <!-- en: Fast (0.5×) -->
+    <string name="anim_fast">Rapide (0,5×)</string>
+
+    <!-- en: Normal -->
+    <string name="anim_normal">Normale</string>
+
+    <!-- en: Back to normal animation speed? -->
+    <string name="anim_normal_title">Revenir à la vitesse d\'animation normale ?</string>
+
+    <!-- en: Use fast animations? -->
+    <string name="anim_fast_title">Utiliser des animations rapides ?</string>
+
+    <!-- en: Changes how quickly menus and screens animate in every app. -->
+    <string name="anim_text">Change la vitesse d\'animation des menus et des écrans dans toutes les applications.</string>
+
+    <!-- en: Turn off Google TV recommendations? -->
+    <string name="recs_off_title">Désactiver les recommandations Google TV ?</string>
+
+    <!-- en: Turn Google TV recommendations back on? -->
+    <string name="recs_on_title">Réactiver les recommandations Google TV ?</string>
+
+    <!-- en: A background service only Google\'s home screen uses. Off saves memory. -->
+    <string name="recs_text">Un service en arrière-plan que seul l\'écran d\'accueil de Google utilise. Le désactiver libère de la mémoire.</string>
+
+    <!-- en: Picture, keystone, 3D, sound -->
+    <string name="system_projector_help">Image, trapèze, 3D, son</string>
+
+    <!-- en: Uninstall Vesper safely? -->
+    <string name="uninst_title">Désinstaller Vesper en toute sécurité ?</string>
+
+    <!-- en: Re-enables Google\'s home screen and removes Vesper\'s Home-button service first (so your TV always keeps a working launcher), then opens Android\'s uninstall dialog. -->
+    <string name="uninst_text">Réactive d\'abord l\'écran d\'accueil de Google et retire le service du bouton Accueil de Vesper (la TV garde ainsi toujours un écran d\'accueil qui marche), puis ouvre la fenêtre de désinstallation d\'Android.</string>
+
+    <!-- en: Restore & uninstall -->
+    <string name="uninst_yes">Restaurer et désinstaller</string>
+
+    <!-- en: Restoring Google TV home… -->
+    <string name="uninst_restoring">Restauration de l\'accueil Google TV…</string>
+
+    <!-- en: This TV has no Google home screen for Vesper to put back. Choose another home app in Android\'s settings first, then uninstall Vesper from its apps. -->
+    <string name="restore_no_google">Cette TV n\'a pas d\'écran d\'accueil Google que Vesper puisse remettre. Choisissez d\'abord une autre application d\'accueil dans les paramètres d\'Android, puis désinstallez Vesper depuis ses applications.</string>
+
+    <!-- en: Turn on Network debugging (or run the uninstall-vesper script) first, so Google\'s home screen can be put back before Vesper is uninstalled. -->
+    <string name="restore_needs_adb">Activez d\'abord « Débogage réseau » (ou lancez le script uninstall-vesper) pour que l\'écran d\'accueil de Google soit remis avant la désinstallation de Vesper.</string>
+
+    <!-- en: Google\'s home screen didn\'t come back, so Vesper stays installed: your TV needs a working home screen. Try again, or run the uninstall-vesper script from a computer. -->
+    <string name="restore_failed">L\'écran d\'accueil de Google n\'est pas revenu, Vesper reste donc installé : votre TV a besoin d\'un écran d\'accueil qui marche. Réessayez, ou lancez le script uninstall-vesper depuis un ordinateur.</string>
+
+    <!-- en: Allow the network debugging prompt on screen (tick Always allow), then try again -->
+    <string name="adb_allow_prompt">Acceptez la demande de débogage réseau à l\'écran (cochez « Toujours autoriser »), puis réessayez</string>
+
+    <!-- en: Network debugging needed -->
+    <string name="adb_needed_title">Débogage réseau requis</string>
+
+    <!-- en: Couldn\'t apply that change on this device -->
+    <string name="apply_failed">Impossible d\'appliquer ce changement sur cet appareil</string>
+
+    <!-- en: Google TV on Android 13 and later has no Network debugging, only Wireless debugging, so this needs a computer once:\n1. Settings → System → About → press Android TV OS build 7 times\n2. Developer options → turn on Wireless debugging, connect the computer with adb\n3. Run adb tcpip 5555 there (until the TV restarts), try again, pick \"Always allow\"\n\nOr run the use-vesper-home or use-original-home script from that computer. -->
+    <string name="adb_help_gtv13">Google TV sous Android 13 ou plus récent n\'a pas de « Débogage réseau », seulement « Débogage sans fil ». Il faut donc un ordinateur une fois :\n1. Paramètres → Système → À propos → appuyez 7 fois sur « Build Android TV »\n2. Options pour les développeurs → activez « Débogage sans fil », connectez l\'ordinateur avec adb\n3. Lancez-y adb tcpip 5555 (valable jusqu\'au redémarrage de la TV), réessayez, choisissez « Toujours autoriser »\n\nOu lancez le script use-vesper-home ou use-original-home depuis cet ordinateur.</string>
+
+    <!-- en: This tweak uses debugging over the network:\n1. Settings → System → About → press Android TV OS build 7 times\n2. Settings → System → Developer options → turn on Network debugging if it\'s listed, otherwise USB debugging\n3. Try again and pick \"Always allow\" on the prompt\n\nIf Vesper still can\'t connect: connect a computer with adb, run adb tcpip 5555 there, and try again, or run the use-vesper-home or use-original-home script from that computer. -->
+    <string name="adb_help_gtv">Ce réglage utilise le débogage via le réseau :\n1. Paramètres → Système → À propos → appuyez 7 fois sur « Build Android TV »\n2. Paramètres → Système → Options pour les développeurs → activez « Débogage réseau » s\'il est proposé, sinon « Débogage USB »\n3. Réessayez et choisissez « Toujours autoriser » dans la demande\n\nSi Vesper ne se connecte toujours pas : connectez un ordinateur avec adb, lancez-y adb tcpip 5555 et réessayez, ou lancez le script use-vesper-home ou use-original-home depuis cet ordinateur.</string>
+
+    <!-- en: This tweak uses on-device Network debugging:\n1. System settings → Device Preferences → About → press Build 7 times\n2. Back → Developer options → turn on Network debugging\n3. Try again and pick \"Always allow\" on the prompt\n\n(Google TV boxes that only offer Wireless debugging don\'t support this tweak.) -->
+    <string name="adb_help_atv">Ce réglage utilise le « Débogage réseau » de l\'appareil :\n1. Paramètres système → Préférences relatives à l\'appareil → À propos → appuyez 7 fois sur « Build »\n2. Retour → Options pour les développeurs → activez « Débogage réseau »\n3. Réessayez et choisissez « Toujours autoriser » dans la demande\n\n(Les box Google TV qui ne proposent que « Débogage sans fil » ne permettent pas ce réglage.)</string>
+
+    <!-- en: Phone setup & backup (QR) -->
+    <string name="backup_card_title">Téléphone et sauvegarde (QR)</string>
+
+    <!-- en: Export or restore a single backup file, upload profile photos & icons, or paste TMDB & Live TV links -->
+    <string name="backup_card_desc">Exportez ou restaurez un fichier de sauvegarde, envoyez photos de profil et icônes, ou collez les liens TMDB et TV en direct</string>
+
+    <!-- en: The highlights of Vesper %s, as Home shows them once after an update -->
+    <string name="whats_new_help">Les points forts de Vesper %s, tels que l\'accueil les montre une fois après une mise à jour</string>
+
+    <!-- en: Update v%s -->
+    <string name="upd_value">Mise à jour v%s</string>
+
+    <!-- en: %s (your settings stay intact) -->
+    <string name="upd_status_intact">%s (vos paramètres sont conservés)</string>
+
+    <!-- en: Update v%s is ready. Press OK to download and install it here. Android asks you to confirm the install; your settings stay (or enter 4975548 in Downloader). -->
+    <string name="upd_ready">La mise à jour v%s est prête. Appuyez sur OK pour la télécharger et l\'installer ici. Android vous demande de confirmer l\'installation ; vos paramètres sont conservés (ou saisissez 4975548 dans Downloader).</string>
+
+    <!-- en: Ad-free home for %s. Open source (MIT). Press OK to check for updates. Film and series data and images come from TMDB: this product uses the TMDB API but is not endorsed or certified by TMDB. -->
+    <string name="about_text">Écran d\'accueil sans publicité pour %s. Open source (MIT). Appuyez sur OK pour rechercher les mises à jour. Les données et images des films et séries viennent de TMDB : ce produit utilise l\'API TMDB mais n\'est ni approuvé ni certifié par TMDB.</string>
+
+    <!-- en: Update is already downloading… -->
+    <string name="upd_already">La mise à jour est déjà en cours de téléchargement…</string>
+
+    <!-- en: Download and install v%s on this TV? Android will ask you to confirm the install. Your settings stay intact. -->
+    <string name="upd_install_q">Télécharger et installer la v%s sur cette TV ? Android vous demandera de confirmer l\'installation. Vos paramètres sont conservés.</string>
+
+    <!-- en: Install v%s now -->
+    <string name="upd_install_now">Installer la v%s maintenant</string>
+
+    <!-- en: Check again -->
+    <string name="upd_check_again">Vérifier à nouveau</string>
+
+    <!-- en: Downloading… -->
+    <string name="upd_downloading">Téléchargement…</string>
+
+    <!-- en: Downloading… %d%% -->
+    <string name="upd_downloading_pct">Téléchargement… %d %%</string>
+
+    <!-- en: Allow installing updates -->
+    <string name="upd_perm_title">Autoriser l\'installation des mises à jour</string>
+
+    <!-- en: Android needs permission for Vesper Home to install updates. Allow \"Install unknown apps\" for Vesper Home, then press Back to install. -->
+    <string name="upd_perm_text">Android doit autoriser Vesper Home à installer des mises à jour. Autorisez « Installer des applis inconnues » pour Vesper Home, puis appuyez sur Retour pour installer.</string>
+
+    <!-- en: Open permission -->
+    <string name="upd_perm_open">Ouvrir l\'autorisation</string>
+
+    <!-- en: Couldn\'t open that setting — use Downloader code 4975548 -->
+    <string name="upd_setting_failed">Impossible d\'ouvrir ce paramètre — utilisez le code Downloader 4975548</string>
+
+    <!-- en: Couldn\'t check GitHub right now -->
+    <string name="upd_check_failed">Impossible de vérifier GitHub pour le moment</string>
+
+    <!-- en: Update v%s available -->
+    <string name="upd_available">Mise à jour v%s disponible</string>
+
+    <!-- en: Download and install Vesper Home v%s right here? Android will ask you to confirm the install. Your settings stay intact. -->
+    <string name="upd_install_here">Télécharger et installer Vesper Home v%s ici même ? Android vous demandera de confirmer l\'installation. Vos paramètres sont conservés.</string>
+
+    <!-- en: Install now -->
+    <string name="upd_install_now_button">Installer maintenant</string>
+
+    <!-- en: Already checking for updates… -->
+    <string name="upd_already_checking">Recherche de mises à jour déjà en cours…</string>
+
+    <!-- en: Checking for updates… -->
+    <string name="upd_checking">Recherche de mises à jour…</string>
+
+    <!-- en: 1. TMDB API key -->
+    <string name="check_1">1. Clé API TMDB</string>
+
+    <!-- en: Scan a QR code on your phone to paste either your TMDB API Key or Read Access Token -->
+    <string name="check_1_help">Scannez un code QR avec votre téléphone pour coller votre clé API TMDB ou votre jeton d\'accès en lecture</string>
+
+    <!-- en: 2. Default home app -->
+    <string name="check_2">2. Accueil par défaut</string>
+
+    <!-- en: Let Android boot straight into Vesper (no computer or debugging needed) -->
+    <string name="check_2_help">Android démarre directement sur Vesper (sans ordinateur ni débogage)</string>
+
+    <!-- en: 3. Home button (Accessibility) -->
+    <string name="check_3">3. Bouton Accueil (Accessibilité)</string>
+
+    <!-- en: Makes the remote\'s Home button always open Vesper while keeping double-press and hold -->
+    <string name="check_3_help">Le bouton Accueil de la télécommande ouvre toujours Vesper, en gardant le double appui et l\'appui long</string>
+
+    <!-- en: 4. Continue watching access -->
+    <string name="check_4">4. Accès à Continuer à regarder</string>
+
+    <!-- en: Lets Vesper show what you\'re watching in Nuvio, Jellyfin apps and other TV apps that share it -->
+    <string name="check_4_help">Permet à Vesper d\'afficher ce que vous regardez dans Nuvio, les applications Jellyfin et les autres applications TV qui le partagent</string>
+
+    <!-- en: ✓ Saved -->
+    <string name="check_saved">✓ Enregistrée</string>
+
+    <!-- en: Scan QR › -->
+    <string name="check_scan_qr">Scanner le QR ›</string>
+
+    <!-- en: Set default › -->
+    <string name="check_set_default">Définir par défaut ›</string>
+
+    <!-- en: ✓ On -->
+    <string name="check_on">✓ Activé</string>
+
+    <!-- en: Turn on › -->
+    <string name="check_turn_on">Activer ›</string>
+
+    <!-- en: ✓ Allowed -->
+    <string name="check_allowed">✓ Autorisé</string>
+
+    <!-- en one: ✓ Allowed · %d title -->
+    <!-- en other: ✓ Allowed · %d titles -->
+    <plurals name="check_allowed_titles">
+        <item quantity="one">✓ Autorisé · %d titre</item>
+        <item quantity="other">✓ Autorisé · %d titres</item>
+    </plurals>
+
+    <!-- en: Upload custom icons for apps, Live TV, All apps & Settings or set your weather city -->
+    <string name="check_phone_help">Envoyez des icônes pour les applications, TV en direct, Toutes les applications et Paramètres, ou indiquez votre ville météo</string>
+
+    <!-- en: Hide setup checklist -->
+    <string name="check_hide">Masquer la liste de démarrage</string>
+
+    <!-- en: Takes it out of the menu, and Settings stops opening on it. It’s always in Apps & sources → Setup checklist -->
+    <string name="check_hide_help">La liste disparaît du menu et ne s\'ouvre plus automatiquement. Elle reste dans Applications et sources → Liste de démarrage</string>
+
+    <!-- en: Enable the Home button -->
+    <string name="a11y_title">Activer le bouton Accueil</string>
+
+    <!-- en: In the next screen, find \"Vesper Home button\" and switch it on. Android shows a standard warning about full control — Vesper only acts on the Home key (and on buttons you give a job under Remote buttons) and never reads your screen. -->
+    <string name="a11y_text">Dans l\'écran suivant, trouvez « Bouton Accueil de Vesper » et activez-le. Android affiche un avertissement standard sur le contrôle total — Vesper n\'agit que sur la touche Accueil (et sur les boutons auxquels vous donnez un rôle dans Boutons de la télécommande) et ne lit jamais votre écran.</string>
+
+    <!-- en: If Android turns it straight back off or calls it a restricted setting: run the use-vesper-home script from a computer, or use Device & storage → Home screen with Network debugging on (Google TV has none). -->
+    <string name="a11y_restricted">Si Android le désactive aussitôt ou parle de paramètre restreint : lancez le script use-vesper-home depuis un ordinateur, ou utilisez Appareil et stockage → Écran d\'accueil avec « Débogage réseau » activé (Google TV n\'en a pas).</string>
+
+    <!-- en: Open Accessibility -->
+    <string name="a11y_open">Ouvrir Accessibilité</string>
+
+    <!-- en: Continue watching access is on -->
+    <string name="cw_on">L\'accès à Continuer à regarder est activé</string>
+
+    <!-- en: Allowed -->
+    <string name="cw_allowed">Autorisé</string>
+
+    <!-- en: Allowed · %d -->
+    <string name="cw_allowed_count">Autorisé · %d</string>
+
+    <!-- en: Continue watching -->
+    <string name="cw_continue_watching">Continuer à regarder</string>
+
+    <!-- en: Permission needed -->
+    <string name="cw_permission_needed">Autorisation requise</string>
+
+    <!-- en: Continue watching allowed -->
+    <string name="cw_allowed_label">Continuer à regarder autorisé</string>
+
+    <!-- en: No active titles -->
+    <string name="cw_no_active">Aucun titre en cours</string>
+
+    <!-- en: %s connected -->
+    <string name="cw_app_connected">%s connecté</string>
+
+    <!-- en one: %d title -->
+    <!-- en other: %d titles -->
+    <plurals name="titles_count">
+        <item quantity="one">%d titre</item>
+        <item quantity="other">%d titres</item>
+    </plurals>
+
+    <!-- en: Select to allow reading Continue watching from TV apps -->
+    <string name="cw_select_allow">Sélectionnez pour autoriser la lecture de Continuer à regarder depuis les applications TV</string>
+
+    <!-- en: Allowed — nothing shared yet. Start something in Nuvio, Jellyfin, or another TV app -->
+    <string name="cw_allowed_nothing">Autorisé — rien de partagé pour l\'instant. Lancez quelque chose dans Nuvio, Jellyfin ou une autre application TV</string>
+
+    <!-- en: %1$d from %2$s · %3$d from other apps -->
+    <string name="cw_detail_both">%1$d de %2$s · %3$d d\'autres applications</string>
+
+    <!-- en one: %2$s (%3$d) + %1$d other title -->
+    <!-- en other: %2$s (%3$d) + %1$d other titles -->
+    <plurals name="cw_label_both">
+        <item quantity="one">%2$s (%3$d) + %1$d autre titre</item>
+        <item quantity="other">%2$s (%3$d) + %1$d autres titres</item>
+    </plurals>
+
+    <!-- en one: %1$d title (%2$d in Continue watching) from %3$s -->
+    <!-- en other: %1$d titles (%2$d in Continue watching) from %3$s -->
+    <plurals name="cw_detail_app">
+        <item quantity="one">%1$d titre (%2$d dans Continuer à regarder) de %3$s</item>
+        <item quantity="other">%1$d titres (%2$d dans Continuer à regarder) de %3$s</item>
+    </plurals>
+
+    <!-- en one: %d in Continue watching from other TV apps -->
+    <!-- en other: %d in Continue watching from other TV apps -->
+    <plurals name="cw_detail_other">
+        <item quantity="one">%d dans Continuer à regarder depuis d\'autres applications TV</item>
+        <item quantity="other">%d dans Continuer à regarder depuis d\'autres applications TV</item>
+    </plurals>
+
+    <!-- en: This TV doesn\'t let apps share what you\'re watching (Android TV\'s Continue watching list), so there\'s nothing to allow here. -->
+    <string name="cw_not_here">Cette TV ne permet pas aux applications de partager ce que vous regardez (la liste Continuer à regarder d\'Android TV) : il n\'y a donc rien à autoriser ici.</string>
+
+    <!-- en: This TV is managed, and its administrator doesn\'t allow apps to read TV listings, so Vesper can\'t show Continue watching here. -->
+    <string name="cw_policy">Cette TV est gérée par un administrateur qui n\'autorise pas les applications à lire les programmes TV : Vesper ne peut donc pas afficher Continuer à regarder ici.</string>
+
+    <!-- en: Android won\'t ask again from here (or this TV never asks). Open Vesper\'s App info, then Permissions, and allow its TV listings permission. -->
+    <string name="cw_app_info">Android ne le redemandera plus d\'ici (ou cette TV ne le demande jamais). Ouvrez Infos sur l\'appli pour Vesper, puis Autorisations, et accordez l\'autorisation des programmes TV.</string>
+
+    <!-- en: Allow Continue watching access -->
+    <string name="cw_allow_title">Autoriser l\'accès à Continuer à regarder</string>
+
+    <!-- en: Reloading… -->
+    <string name="pl_reloading">Rechargement…</string>
+
+    <!-- en: Not loaded yet -->
+    <string name="pl_not_loaded">Pas encore chargée</string>
+
+    <!-- en: Reloading your playlist and its guide… -->
+    <string name="pl_reloading_help">Rechargement de votre playlist et de son guide…</string>
+
+    <!-- en: %s. -->
+    <string name="pl_note">%s.</string>
+
+    <!-- en: Couldn\'t reload: %s. The saved channels keep working. -->
+    <string name="pl_reload_failed_keep">Rechargement impossible : %s. Les chaînes enregistrées continuent de marcher.</string>
+
+    <!-- en: Updated %s. -->
+    <string name="pl_updated">Actualisée %s.</string>
+
+    <!-- en: Loads when you open Live TV. -->
+    <string name="pl_loads_on_open">Se charge à l\'ouverture de TV en direct.</string>
+
+    <!-- en: Guide: %s. -->
+    <string name="pl_guide_error">Guide : %s.</string>
+
+    <!-- en: Change the link with Phone setup (QR). -->
+    <string name="pl_change_link">Changez le lien via Configuration par téléphone (QR).</string>
+
+    <!-- en: Change link on your phone -->
+    <string name="pl_change_link_phone">Changer le lien sur votre téléphone</string>
+
+    <!-- en: Use the playlist\'s own guide -->
+    <string name="pl_own_guide">Utiliser le guide de la playlist</string>
+
+    <!-- en: Couldn\'t reload -->
+    <string name="pl_reload_failed_short">Rechargement impossible</string>
+
+    <!-- en: updated %s -->
+    <string name="pl_updated_when">actualisée %s</string>
+
+    <!-- en: Couldn\'t reload: %s -->
+    <string name="pl_reload_failed">Rechargement impossible : %s</string>
+
+    <!-- en: Now using the guide named in your playlist -->
+    <string name="pl_using_own_guide">Le guide indiqué dans votre playlist est maintenant utilisé</string>
+
+    <!-- en: Remove your playlist? -->
+    <string name="pl_remove_title">Supprimer votre playlist ?</string>
+
+    <!-- en: Removes the playlist link, its guide link, the saved channels and your favourites from it on this TV. The free channels stay. -->
+    <string name="pl_remove_text">Supprime de cette TV le lien de la playlist, le lien de son guide, les chaînes enregistrées et vos favoris de cette playlist. Les chaînes gratuites restent.</string>
+
+    <!-- en: Your playlist was removed -->
+    <string name="pl_removed">Votre playlist a été supprimée</string>
+
+    <!-- en: Reloaded just now: %s -->
+    <string name="pl_reloaded_now">Rechargée à l\'instant : %s</string>
+
+    <!-- en: Set your Live TV add-on link first (see the setup guide) -->
+    <string name="livetv_set_link">Indiquez d\'abord le lien de votre extension TV en direct (voir le guide de configuration)</string>
+
+    <!-- en: Nuvio isn\'t installed -->
+    <string name="nuvio_missing">Nuvio n\'est pas installé</string>
+
+    <!-- en: Choose your Nuvio app and restore hidden apps or services -->
+    <string name="page_sources_rail_help">Choisissez votre application Nuvio et réaffichez les applications ou services masqués</string>
+
+    <!-- en: Add a TMDB key -->
+    <string name="tmdb_add">Ajouter une clé TMDB</string>
+
+    <!-- en: Choose anyway -->
+    <string name="tmdb_choose_anyway">Choisir quand même</string>
+
+    <!-- en: Needs TMDB key -->
+    <string name="tmdb_needed">Clé TMDB requise</string>
+
+    <!-- en: Titles and descriptions in your language come from TMDB, so this needs a free TMDB key. -->
+    <string name="lang_needs_tmdb">Les titres et résumés dans votre langue viennent de TMDB : il faut donc une clé TMDB gratuite.</string>
+
+    <!-- en: Local releases and titles made in your country come from TMDB, so this needs a free TMDB key. -->
+    <string name="region_needs_tmdb">Les sorties locales et les titres produits dans votre pays viennent de TMDB : il faut donc une clé TMDB gratuite.</string>
+
+    <!-- en: Paste TMDB API Key or Read Access Token -->
+    <string name="tmdb_hint">Collez la clé API ou le jeton d\'accès en lecture TMDB</string>
+
+    <!-- en: Accepts either TMDB\'s short API Key or long Read Access Token. Tip: Phone setup (QR) is much faster. -->
+    <string name="tmdb_message">Accepte la clé API courte ou le long jeton d\'accès en lecture de TMDB. Astuce : la Configuration par téléphone (QR) est bien plus rapide.</string>
+
+    <!-- en: TMDB key cleared -->
+    <string name="tmdb_cleared">Clé TMDB effacée</string>
+
+    <!-- en: Checking TMDB key… -->
+    <string name="tmdb_checking">Vérification de la clé TMDB…</string>
+
+    <!-- en: TMDB rejected that key — double-check you copied it cleanly -->
+    <string name="tmdb_rejected">TMDB a refusé cette clé — vérifiez qu\'elle a été copiée sans erreur</string>
+
+    <!-- en: TMDB key verified and saved -->
+    <string name="tmdb_verified">Clé TMDB vérifiée et enregistrée</string>
+
+    <!-- en: TMDB key saved (offline, not verified) -->
+    <string name="tmdb_saved_offline">Clé TMDB enregistrée (hors ligne, non vérifiée)</string>
+
+    <!-- en: Phone connected — fill in the page on your phone -->
+    <string name="phone_connected">Téléphone connecté — remplissez la page sur votre téléphone</string>
+
+    <!-- en: Connect this TV to Wi-Fi or Ethernet first -->
+    <string name="phone_needs_network">Connectez d\'abord cette TV au Wi-Fi ou à l\'Ethernet</string>
+
+    <!-- en: Scan with your phone camera (same Wi-Fi) to paste your TMDB key, set weather city, paste add-on links, or upload wallpapers and app icons -->
+    <string name="phone_sub">Scannez avec l\'appareil photo de votre téléphone (même Wi-Fi) pour coller votre clé TMDB, indiquer votre ville météo, coller des liens d\'extensions, ou envoyer fonds d\'écran et icônes d\'applications</string>
+
+    <!-- en: Waiting for your phone… Press Done when you\'re finished. -->
+    <string name="phone_waiting">En attente de votre téléphone… Appuyez sur Terminé quand vous avez fini.</string>
+
+    <!-- en: Type TMDB key on TV -->
+    <string name="phone_type_key">Saisir la clé TMDB sur la TV</string>
+
+    <!-- en: No phone yet? Use the same Wi-Fi (not guest), turn off mobile data & VPN. On iPhone Chrome, allow Local Network — or press Type TMDB key on TV. -->
+    <string name="phone_no_phone">Le téléphone n\'apparaît pas ? Même Wi-Fi (pas le réseau invité), sans données mobiles ni VPN. Dans Chrome sur iPhone, autorisez « Réseau local » — ou choisissez Saisir la clé TMDB sur la TV.</string>
+
+    <!-- en: Detect automatically -->
+    <string name="wx_detect">Détecter automatiquement</string>
+
+    <!-- en: Type a city… -->
+    <string name="wx_type_city">Saisir une ville…</string>
+
+    <!-- en: Weather set to Automatic -->
+    <string name="wx_set_auto">Météo réglée sur Automatique</string>
+
+    <!-- en: e.g. Ghent, Belgium or Austin, TX -->
+    <string name="wx_hint">ex. Lyon, France ou Montréal, QC</string>
+
+    <!-- en: Weather city -->
+    <string name="wx_city_title">Ville pour la météo</string>
+
+    <!-- en: Enter a city name (optional: add state or country). You can also set this from Phone setup (QR). -->
+    <string name="wx_city_message">Saisissez le nom d\'une ville (facultatif : ajoutez la région ou le pays). Vous pouvez aussi le faire via Configuration par téléphone (QR).</string>
+
+    <!-- en: Couldn\'t reach Open-Meteo right now -->
+    <string name="wx_unreachable">Open-Meteo est injoignable pour le moment</string>
+
+    <!-- en: No matching city found -->
+    <string name="wx_no_match">Aucune ville correspondante</string>
+
+    <!-- en: Weather set to %s -->
+    <string name="wx_set_to">Météo réglée sur %s</string>
+
+    <!-- en: Pick your city -->
+    <string name="wx_pick_city">Choisissez votre ville</string>
+
+    <!-- en: Live -->
+    <string name="atmo_live">En direct</string>
+
+    <!-- en: After %s -->
+    <string name="sleep_after">Après %s</string>
+
+    <!-- en: Internal storage -->
+    <string name="storage_internal">Stockage interne</string>
+
+    <!-- en: %1$s free of %2$s -->
+    <string name="storage_free_of">%1$s libres sur %2$s</string>
+
+    <!-- en: App caches: %s -->
+    <string name="storage_caches">Caches des applications : %s</string>
+
+    <!-- en: Clear temporary files across all apps -->
+    <string name="storage_clear_help">Efface les fichiers temporaires de toutes les applications</string>
+
+    <!-- en: Clear caches -->
+    <string name="storage_clear_pill">Vider les caches</string>
+
+    <!-- en: Deletes the temporary files apps keep. Your sign-ins, downloads and settings stay intact -->
+    <string name="storage_card_help">Supprime les fichiers temporaires des applications. Vos connexions, téléchargements et paramètres sont conservés</string>
+
+    <!-- en: Lets Vesper read how much space each app takes (Usage access) -->
+    <string name="biggest_help">Permet à Vesper de lire l\'espace pris par chaque application (« Accès aux données d\'utilisation »)</string>
+
+    <!-- en: Let Vesper see app sizes? -->
+    <string name="biggest_title">Laisser Vesper voir la taille des applications ?</string>
+
+    <!-- en: Turns on Usage access for Vesper, so it can list the apps that take the most space. -->
+    <string name="biggest_text">Active « Accès aux données d\'utilisation » pour Vesper, qui peut alors lister les applications qui prennent le plus de place.</string>
+
+    <!-- en: Measuring app sizes… -->
+    <string name="biggest_measuring">Mesure de la taille des applications…</string>
+
+    <!-- en: Reading installed app storage in the background -->
+    <string name="biggest_measuring_help">Lecture du stockage des applications installées, en arrière-plan</string>
+
+    <!-- en: App %s -->
+    <string name="biggest_app">Application %s</string>
+
+    <!-- en: data %s -->
+    <string name="biggest_data_part">données %s</string>
+
+    <!-- en: Data %s -->
+    <string name="biggest_data">Données %s</string>
+
+    <!-- en: OK for App info -->
+    <string name="biggest_ok_info">OK pour Infos sur l\'appli</string>
+
+    <!-- en: Clear all app caches? -->
+    <string name="caches_title">Vider le cache de toutes les applications ?</string>
+
+    <!-- en: Deletes the temporary files apps keep to start faster. Your sign-ins, downloads and settings stay. Apps may take a moment longer the first time you open them again. -->
+    <string name="caches_text">Supprime les fichiers temporaires que les applications gardent pour démarrer plus vite. Vos connexions, téléchargements et paramètres sont conservés. Les applications peuvent mettre un peu plus de temps à s\'ouvrir la première fois.</string>
+
+    <!-- en: Freed %s -->
+    <string name="caches_freed">%s libérés</string>
+
+    <!-- en: Done: there was nothing left to clear -->
+    <string name="caches_nothing">Terminé : il n\'y avait rien à vider</string>
+
+    <!-- en: Turn the Netflix button back on? -->
+    <string name="nflx_on_title">Réactiver le bouton Netflix ?</string>
+
+    <!-- en: Netflix is switched back on and the button opens it again. -->
+    <string name="nflx_on_text">Netflix est réactivé et le bouton l\'ouvre de nouveau.</string>
+
+    <!-- en: Disable the Netflix button? -->
+    <string name="nflx_off_title">Désactiver le bouton Netflix ?</string>
+
+    <!-- en: This switches off the Netflix app (your sign-in and data are kept), so the button can\'t start it. Netflix leaves All apps until you turn this off again. To keep Netflix, give the button a job in Remote buttons instead. -->
+    <string name="nflx_off_text">Cela désactive l\'application Netflix (votre connexion et vos données sont conservées) : le bouton ne peut plus la lancer. Netflix quitte Toutes les applications jusqu\'à ce que vous désactiviez ce réglage. Pour garder Netflix, donnez plutôt un rôle au bouton dans Boutons de la télécommande.</string>
+
+    <!-- en: Hidden Continue watching titles restored -->
+    <string name="unhide_cw">Titres masqués de Continuer à regarder rétablis</string>
+
+    <!-- en: Hidden For you titles restored -->
+    <string name="unhide_fy">Titres Pour vous masqués rétablis</string>
+
+    <!-- en: All apps are back on Home -->
+    <string name="unhide_apps">Toutes les applications sont de retour sur l\'accueil</string>
+
+    <!-- en: All streaming services are back on Home -->
+    <string name="unhide_services">Tous les services de streaming sont de retour sur l\'accueil</string>
+
+    <!-- en: Add profiles › -->
+    <string name="prof_add_value">Ajouter des profils ›</string>
+
+    <!-- en one: %d profile › -->
+    <!-- en other: %d profiles › -->
+    <plurals name="prof_count_value">
+        <item quantity="one">%d profil ›</item>
+        <item quantity="other">%d profils ›</item>
+    </plurals>
+
+    <!-- en one: %2$s · %1$d profile › -->
+    <!-- en other: %2$s · %1$d profiles › -->
+    <plurals name="prof_count_value_named">
+        <item quantity="one">%2$s · %1$d profil ›</item>
+        <item quantity="other">%2$s · %1$d profils ›</item>
+    </plurals>
+
+    <!-- en: Profiles are off: everyone shares one Home. Add a profile to give each person their own Watchlist, For you, Continue watching, theme and language. What you have now becomes the first profile. -->
+    <string name="prof_off_intro">Les profils sont désactivés : tout le monde partage le même accueil. Ajoutez un profil pour que chacun ait ses propres rangées Ma liste, Pour vous et Continuer à regarder, son thème et sa langue. Ce que vous avez maintenant devient le premier profil.</string>
+
+    <!-- en: Your profile. Press OK to rename, change avatar or colour, or turn profiles off -->
+    <string name="prof_help_only">Votre profil. Appuyez sur OK pour le renommer, changer d\'avatar ou de couleur, ou désactiver les profils</string>
+
+    <!-- en: Active profile. Press OK to rename, change avatar or colour -->
+    <string name="prof_help_active">Profil actif. Appuyez sur OK pour le renommer, changer d\'avatar ou de couleur</string>
+
+    <!-- en: Press OK to switch to %s, rename, change avatar or delete -->
+    <string name="prof_help_other">Appuyez sur OK pour passer à %s, le renommer, changer d\'avatar ou le supprimer</string>
+
+    <!-- en: Active -->
+    <string name="prof_active">Actif</string>
+
+    <!-- en: Switch to %s -->
+    <string name="prof_switch_to">Passer à %s</string>
+
+    <!-- en: Choose avatar -->
+    <string name="prof_choose_avatar">Choisir un avatar</string>
+
+    <!-- en: Change colour -->
+    <string name="prof_change_colour">Changer de couleur</string>
+
+    <!-- en: Rename -->
+    <string name="prof_rename">Renommer</string>
+
+    <!-- en: Rename profile -->
+    <string name="prof_rename_title">Renommer le profil</string>
+
+    <!-- en: Upload photo from phone (QR) -->
+    <string name="prof_upload_photo">Envoyer une photo par téléphone (QR)</string>
+
+    <!-- en: Turn off profiles -->
+    <string name="prof_turn_off">Désactiver les profils</string>
+
+    <!-- en: Turn off profiles? -->
+    <string name="prof_turn_off_title">Désactiver les profils ?</string>
+
+    <!-- en: Removes %s’s name, avatar and colour. The Watchlist, theme, language, For you picks and Live TV favourites stay on this TV. -->
+    <string name="prof_turn_off_text">Supprime le nom, l\'avatar et la couleur du profil %s. Ma liste, le thème, la langue, les suggestions Pour vous et les favoris TV en direct restent sur cette TV.</string>
+
+    <!-- en: Turn off -->
+    <string name="prof_turn_off_yes">Désactiver</string>
+
+    <!-- en: Profiles are off -->
+    <string name="prof_off">Profils désactivés</string>
+
+    <!-- en: Delete profile -->
+    <string name="prof_delete">Supprimer le profil</string>
+
+    <!-- en: Delete %s? -->
+    <string name="prof_delete_title">Supprimer %s ?</string>
+
+    <!-- en: Removes %s’s Watchlist, For you picks, Live TV favourites and avatar photo. Shared TV settings stay intact. -->
+    <string name="prof_delete_text">Supprime Ma liste, les suggestions Pour vous, les favoris TV en direct et la photo d\'avatar du profil %s. Les paramètres communs de la TV sont conservés.</string>
+
+    <!-- en: Delete -->
+    <string name="prof_delete_yes">Supprimer</string>
+
+    <!-- en: Deleted %s -->
+    <string name="prof_deleted">Profil %s supprimé</string>
+
+    <!-- en: New profile name -->
+    <string name="prof_new_name">Nom du nouveau profil</string>
+
+    <!-- en: Maximum of %d profiles reached -->
+    <string name="prof_max">Maximum de %d profils atteint</string>
+
+    <!-- en: Added %s -->
+    <string name="prof_added">Profil %s ajouté</string>
+
+    <!-- en: e.g. Alex, Sam, Mila -->
+    <string name="prof_name_hint">ex. Léa, Hugo, Inès</string>
+
+    <!-- en: Colour for %s -->
+    <string name="prof_colour_for">Couleur pour %s</string>
+
+    <!-- en: Avatar for %s -->
+    <string name="prof_avatar_for">Avatar pour %s</string>
+
+    <!-- en: Custom photo -->
+    <string name="prof_custom_photo">Photo personnelle</string>
+
+    <!-- en: Initial -->
+    <string name="prof_initial">Initiale</string>
+
+    <!-- en: Colour -->
+    <string name="prof_colour">Couleur</string>
+
+    <!-- en: Phone photo -->
+    <string name="prof_phone_photo">Photo du téléphone</string>
+
+    <!-- en: Details -->
+    <string name="details">Détails</string>
+
+    <!-- en: Open with… -->
+    <string name="open_with">Ouvrir avec…</string>
+
+    <!-- en: Open in %s -->
+    <string name="open_in">Ouvrir dans %s</string>
+
+    <!-- en: + Add to Watchlist -->
+    <string name="wl_add">+ Ajouter à Ma liste</string>
+
+    <!-- en: Remove from Watchlist -->
+    <string name="wl_remove">Retirer de Ma liste</string>
+
+    <!-- en: Not interested -->
+    <string name="not_interested">Pas intéressé</string>
+
+    <!-- en: More info -->
+    <string name="more_info">Plus d\'infos</string>
+
+    <!-- en: Film -->
+    <string name="film">Film</string>
+
+    <!-- en: Series -->
+    <string name="one_series">Série</string>
+
+    <!-- en: Later -->
+    <string name="later">Plus tard</string>
+
+    <!-- en: Hide from Home -->
+    <string name="hide_from_home">Masquer de l\'accueil</string>
+
+    <!-- en: Reset custom icon -->
+    <string name="reset_icon">Rétablir l\'icône d\'origine</string>
+
+    <!-- en: Restored default icon for %s -->
+    <string name="icon_restored">Icône par défaut rétablie pour %s</string>
+
+    <!-- en: Good night -->
+    <string name="hm_good_night">Bonne nuit</string>
+
+    <!-- en: Good morning -->
+    <string name="hm_good_morning">Bonjour</string>
+
+    <!-- en: Good afternoon -->
+    <string name="hm_good_afternoon">Bonjour</string>
+
+    <!-- en: Good evening -->
+    <string name="hm_good_evening">Bonsoir</string>
+
+    <!-- en: Good evening -->
+    <string name="hm_good_late_evening">Bonsoir</string>
+
+    <!-- en: %1$s, %2$s -->
+    <string name="hm_greeting_name">%1$s, %2$s</string>
+
+    <!-- en: Welcome to Vesper -->
+    <string name="hm_welcome">Bienvenue dans Vesper</string>
+
+    <!-- en: Set up Vesper -->
+    <string name="hm_setup_title">Configurer Vesper</string>
+
+    <!-- en: 4 quick steps: TMDB key (QR), default home, Home button & Nuvio -->
+    <string name="hm_setup_line">4 étapes rapides : clé TMDB (QR), accueil par défaut, bouton Accueil et Nuvio</string>
+
+    <!-- en: Open setup checklist -->
+    <string name="hm_setup_button">Ouvrir la liste de démarrage</string>
+
+    <!-- en: More info (long-press for Details or Open) -->
+    <string name="hm_more_info_desc">Plus d\'infos (appui long pour Détails ou Ouvrir)</string>
+
+    <!-- en: Vesper settings -->
+    <string name="hm_settings">Paramètres de Vesper</string>
+
+    <!-- en: Switch profile -->
+    <string name="hm_switch_profile">Changer de profil</string>
+
+    <!-- en: Profile: %s -->
+    <string name="hm_profile_desc">Profil : %s</string>
+
+    <!-- en: Live TV guide -->
+    <string name="hm_live_guide_desc">Guide TV en direct</string>
+
+    <!-- en: Show %s -->
+    <string name="hm_show_side">Afficher %s</string>
+
+    <!-- en: Sleep timer -->
+    <string name="hm_sleep_timer">Minuteur de veille</string>
+
+    <!-- en: Switched to %s -->
+    <string name="hm_switched_to">Profil actif : %s</string>
+
+    <!-- en: Allow microphone permission to use voice search -->
+    <string name="hm_mic_needed">Autorisez le micro pour utiliser la recherche vocale</string>
+
+    <!-- en: Allow microphone permission in App info for voice search -->
+    <string name="hm_mic_app_info">Autorisez le micro dans Infos sur l\'appli pour la recherche vocale</string>
+
+    <!-- en: Voice search isn\'t available — type in the search box -->
+    <string name="hm_voice_missing">Recherche vocale indisponible — tapez dans le champ de recherche</string>
+
+    <!-- en: Vesper Home %s is here -->
+    <string name="hm_update_title">Vesper Home %s est arrivé</string>
+
+    <!-- en: Install it now, or later from Settings › Backup & updates. Your settings stay as they are. -->
+    <string name="hm_update_text">Installez-le maintenant, ou plus tard depuis Paramètres › Sauvegarde et mises à jour. Vos paramètres restent tels quels.</string>
+
+    <!-- en: Continue watching -->
+    <string name="hm_cw">Continuer à regarder</string>
+
+    <!-- en: Watchlist -->
+    <string name="hm_watchlist">Ma liste</string>
+
+    <!-- en: For you -->
+    <string name="hm_for_you">Pour vous</string>
+
+    <!-- en: Streaming services -->
+    <string name="hm_services">Services de streaming</string>
+
+    <!-- en: Services -->
+    <string name="hm_services_short">Services</string>
+
+    <!-- en: All apps -->
+    <string name="hm_all_apps">Toutes les applications</string>
+
+    <!-- en: picked from what you save and watch -->
+    <string name="hm_fy_extra">choisis d\'après ce que vous enregistrez et regardez</string>
+
+    <!-- en: from %s -->
+    <string name="hm_from_addon">de %s</string>
+
+    <!-- en: saved -->
+    <string name="hm_saved">enregistrés</string>
+
+    <!-- en: OK to switch -->
+    <string name="hm_ok_switch">OK pour changer</string>
+
+    <!-- en: Move %s -->
+    <string name="hm_move_app">Déplacer %s</string>
+
+    <!-- en: OK when done -->
+    <string name="hm_ok_done">OK pour terminer</string>
+
+    <!-- en: OK to watch -->
+    <string name="hm_ok_watch">OK pour regarder</string>
+
+    <!-- en: Movie -->
+    <string name="hm_movie">Film</string>
+
+    <!-- en: %1$d of %2$d -->
+    <string name="hm_cw_position">%1$d sur %2$d</string>
+
+    <!-- en: Tonight · about %s to catch up -->
+    <string name="hm_tonight">Ce soir · environ %s à rattraper</string>
+
+    <!-- en: done by %s -->
+    <string name="hm_done_by">fini vers %s</string>
+
+    <!-- en: on %s -->
+    <string name="hm_on_player">sur %s</string>
+
+    <!-- en: Continue watching -->
+    <string name="hm_continue_action">Continuer à regarder</string>
+
+    <!-- en: Not mine -->
+    <string name="hm_cw_not_mine">Pas à moi</string>
+
+    <!-- en: Removed from your Continue watching -->
+    <string name="hm_cw_removed">Retiré de votre rangée Continuer à regarder</string>
+
+    <!-- en: It’s %s’s -->
+    <string name="hm_cw_its">C\'est à %s</string>
+
+    <!-- en: Moved to %s’s Continue watching -->
+    <string name="hm_cw_moved">Déplacé dans Continuer à regarder (profil %s)</string>
+
+    <!-- en: Move to another profile… -->
+    <string name="hm_cw_move_other">Déplacer vers un autre profil…</string>
+
+    <!-- en: Move to profile -->
+    <string name="hm_cw_move_title">Déplacer vers le profil</string>
+
+    <!-- en: Show for everyone -->
+    <string name="hm_cw_share">Afficher pour tous</string>
+
+    <!-- en: Shown for all profiles -->
+    <string name="hm_cw_shared">Affiché pour tous les profils</string>
+
+    <!-- en: Hide from Continue watching -->
+    <string name="hm_cw_hide">Masquer de Continuer à regarder</string>
+
+    <!-- en: Hidden from Continue watching -->
+    <string name="hm_cw_hidden">Masqué de Continuer à regarder</string>
+
+    <!-- en: Got it — fewer like this -->
+    <string name="hm_fy_fewer">C\'est noté — moins de titres comme celui-ci</string>
+
+    <!-- en: Streaming on Nuvio -->
+    <string name="hm_svc_label">En streaming sur Nuvio</string>
+
+    <!-- en: Top 10 movies · Popular series · New releases -->
+    <string name="hm_svc_line">Top 10 films · Séries populaires · Nouvelles sorties</string>
+
+    <!-- en: Pin to front -->
+    <string name="hm_svc_pin">Épingler en tête</string>
+
+    <!-- en: Unpin service -->
+    <string name="hm_svc_unpin">Désépingler le service</string>
+
+    <!-- en: Show all hidden services (%d) -->
+    <string name="hm_svc_show_hidden">Réafficher tous les services masqués (%d)</string>
+
+    <!-- en: Live -->
+    <string name="hm_live">Direct</string>
+
+    <!-- en: TV Guide -->
+    <string name="hm_tv_guide">Guide TV</string>
+
+    <!-- en: Live TV Guide -->
+    <string name="hm_live_guide">Guide TV en direct</string>
+
+    <!-- en: Live TV -->
+    <string name="hm_live_tv">TV en direct</string>
+
+    <!-- en: On now -->
+    <string name="hm_on_now">En ce moment</string>
+
+    <!-- en: Channels with a full TV guide · watch here or in Nuvio -->
+    <string name="hm_live_line">Chaînes avec guide TV complet · à regarder ici ou dans Nuvio</string>
+
+    <!-- en: Opens its own channels and TV guide -->
+    <string name="hm_live_app_line">Ouvre ses propres chaînes et son guide TV</string>
+
+    <!-- en: Live TV is hidden. Settings › Live TV brings it back -->
+    <string name="hm_live_hidden">TV en direct est masquée. Réaffichez-la dans Paramètres › TV en direct</string>
+
+    <!-- en: +15 minutes -->
+    <string name="hm_sleep_15">+15 minutes</string>
+
+    <!-- en: +30 minutes -->
+    <string name="hm_sleep_30">+30 minutes</string>
+
+    <!-- en: Cancel timer -->
+    <string name="hm_sleep_cancel">Annuler le minuteur</string>
+
+    <!-- en: Until %s -->
+    <string name="hm_sleep_until">Jusqu\'à %s</string>
+
+    <!-- en: Move left or right -->
+    <string name="hm_app_move">Déplacer à gauche ou à droite</string>
+
+    <!-- en: Remove from dock -->
+    <string name="hm_app_dock_remove">Retirer du dock</string>
+
+    <!-- en: Unpin from Home -->
+    <string name="hm_app_unpin">Désépingler de l\'accueil</string>
+
+    <!-- en: Add to dock -->
+    <string name="hm_app_dock_add">Ajouter au dock</string>
+
+    <!-- en: Pin to Home -->
+    <string name="hm_app_pin">Épingler à l\'accueil</string>
+
+    <!-- en: Hide app -->
+    <string name="hm_app_hide">Masquer l\'application</string>
+
+    <!-- en: App info -->
+    <string name="hm_app_info">Infos sur l\'appli</string>
+
+    <!-- en: The dock is full: remove an app first -->
+    <string name="hm_dock_full">Le dock est plein : retirez d\'abord une application</string>
+
+    <!-- en: HDMI input -->
+    <string name="hm_hdmi_title">Entrée HDMI</string>
+
+    <!-- en: HDMI %d -->
+    <string name="hm_hdmi_n">HDMI %d</string>
+
+    <!-- en: Couldn\'t open the HDMI input -->
+    <string name="hm_hdmi_failed">Impossible d\'ouvrir l\'entrée HDMI</string>
+
+    <!-- en: %s. -->
+    <string name="sentence">%s.</string>
+
+    <!-- en: Also live on %s -->
+    <string name="gd_also_live_on">Aussi en direct sur %s</string>
+
+    <!-- en: Also live -->
+    <string name="gd_also_live">Aussi en direct</string>
+
+    <!-- en: Press OK to open the TV guide -->
+    <string name="gd_press_ok_guide">Appuyez sur OK pour ouvrir le guide TV</string>
+
+    <!-- en one: %d min left -->
+    <!-- en other: %d min left -->
+    <plurals name="gd_min_left">
+        <item quantity="one">%d min restante</item>
+        <item quantity="other">%d min restantes</item>
+    </plurals>
+
+    <!-- en: Up next: %s -->
+    <string name="gd_up_next">Ensuite : %s</string>
+
+    <!-- en: Live TV -->
+    <string name="gd_live_tv">TV en direct</string>
+
+    <!-- en: Audio only -->
+    <string name="gd_audio_only">Audio seulement</string>
+
+    <!-- en: Loading channels… -->
+    <string name="gd_loading_channels">Chargement des chaînes…</string>
+
+    <!-- en: Buffering… -->
+    <string name="gd_buffering">Mise en mémoire tampon…</string>
+
+    <!-- en: Couldn\'t load channels. Check the internet connection. -->
+    <string name="gd_load_failed">Impossible de charger les chaînes. Vérifiez la connexion Internet.</string>
+
+    <!-- en: Couldn\'t load your playlist -->
+    <string name="gd_playlist_failed_title">Impossible de charger votre playlist</string>
+
+    <!-- en: %s. Check it in Settings → Live TV, or pick another country at the top. -->
+    <string name="gd_playlist_failed">%s. Vérifiez-la dans Paramètres → TV en direct, ou choisissez un autre pays en haut.</string>
+
+    <!-- en: %s. Check the add-on in Settings → Apps & sources, or pick another list at the top. -->
+    <string name="gd_addon_failed">%s. Vérifiez l\'extension dans Paramètres → Applications et sources, ou choisissez une autre liste en haut.</string>
+
+    <!-- en: Couldn\'t load %s -->
+    <string name="gd_addon_failed_title">Impossible de charger %s</string>
+
+    <!-- en: Loading %s… -->
+    <string name="gd_loading_country">Chargement de %s…</string>
+
+    <!-- en: the add-on sent a list Vesper can\'t read -->
+    <string name="gd_addon_unreadable">l\'extension a envoyé une liste que Vesper ne peut pas lire</string>
+
+    <!-- en: This add-on was removed -->
+    <string name="gd_addon_removed">Cette extension a été supprimée</string>
+
+    <!-- en: Pick another list at the top. -->
+    <string name="gd_pick_other_list">Choisissez une autre liste en haut.</string>
+
+    <!-- en: No channels for this choice -->
+    <string name="gd_no_channels">Aucune chaîne pour ce choix</string>
+
+    <!-- en: Pick another category or language at the top -->
+    <string name="gd_pick_other_filter">Choisissez une autre catégorie ou langue en haut</string>
+
+    <!-- en: Tuning %s… -->
+    <string name="gd_tuning">Ouverture de %s…</string>
+
+    <!-- en: No link for this channel -->
+    <string name="gd_no_link">Aucun lien pour cette chaîne</string>
+
+    <!-- en: This add-on doesn\'t give links to play its channels. -->
+    <string name="gd_addon_no_links">Cette extension ne donne pas de liens pour lire ses chaînes.</string>
+
+    <!-- en: Couldn\'t get this channel from the add-on -->
+    <string name="gd_addon_get_failed">Impossible d\'obtenir cette chaîne auprès de l\'extension</string>
+
+    <!-- en: This channel isn\'t working right now -->
+    <string name="gd_not_working">Cette chaîne ne marche pas pour le moment</string>
+
+    <!-- en one: Its only link didn\'t answer. -->
+    <!-- en other: None of its %d links answered. -->
+    <plurals name="gd_links_failed">
+        <item quantity="one">Son seul lien n\'a pas répondu.</item>
+        <item quantity="other">Aucun de ses %d liens n\'a répondu.</item>
+    </plurals>
+
+    <!-- en: It may be off air or not available where you are. -->
+    <string name="gd_off_air">Elle n\'émet peut-être pas en ce moment ou n\'est pas disponible là où vous êtes.</string>
+
+    <!-- en: Press OK to try again. -->
+    <string name="gd_tip_retry">Appuyez sur OK pour réessayer.</string>
+
+    <!-- en: Press ▲ or ▼ for another channel. -->
+    <string name="gd_tip_other">Appuyez sur ▲ ou ▼ pour une autre chaîne.</string>
+
+    <!-- en: Nuvio isn\'t installed -->
+    <string name="gd_nuvio_missing">Nuvio n\'est pas installé</string>
+
+    <!-- en one: %d channel -->
+    <!-- en other: %d channels -->
+    <plurals name="gd_channels">
+        <item quantity="one">%d chaîne</item>
+        <item quantity="other">%d chaînes</item>
+    </plurals>
+
+    <!-- en: %d with guide -->
+    <string name="gd_with_guide">%d avec guide</string>
+
+    <!-- en: from %s -->
+    <string name="gd_from_addon">de %s</string>
+
+    <!-- en: loading guide… -->
+    <string name="gd_loading_guide_more">chargement du guide…</string>
+
+    <!-- en: updated %s -->
+    <string name="gd_updated">actualisé %s</string>
+
+    <!-- en: All sources -->
+    <string name="gd_all_sources">Toutes les sources</string>
+
+    <!-- en: Working -->
+    <string name="gd_working">Fonctionnelles</string>
+
+    <!-- en: My add-ons -->
+    <string name="gd_my_addons">Mes extensions</string>
+
+    <!-- en: Validated list -->
+    <string name="gd_src_validated">Liste validée</string>
+
+    <!-- en: Health-checked list -->
+    <string name="gd_src_online">Liste testée</string>
+
+    <!-- en: All categories -->
+    <string name="gd_all_categories">Toutes les catégories</string>
+
+    <!-- en: Favourites -->
+    <string name="gd_favourites">Favoris</string>
+
+    <!-- en: Other -->
+    <string name="gd_other">Autres</string>
+
+    <!-- en: All languages -->
+    <string name="gd_all_languages">Toutes les langues</string>
+
+    <!-- en: %d guide -->
+    <string name="gd_country_guide">%d avec guide</string>
+
+    <!-- en: add-on -->
+    <string name="gd_addon_unknown_count">extension</string>
+
+    <!-- en: Remove from favourites -->
+    <string name="gd_fav_remove">Retirer des favoris</string>
+
+    <!-- en: Add to favourites -->
+    <string name="gd_fav_add">Ajouter aux favoris</string>
+
+    <!-- en: Watch full screen -->
+    <string name="gd_watch_full">Regarder en plein écran</string>
+
+    <!-- en: Category -->
+    <string name="gd_category">Catégorie</string>
+
+    <!-- en: Language -->
+    <string name="gd_language">Langue</string>
+
+    <!-- en: Try another link (%d) -->
+    <string name="gd_try_link">Essayer un autre lien (%d)</string>
+
+    <!-- en: Next -->
+    <string name="gd_next">À suivre</string>
+
+    <!-- en: Then -->
+    <string name="gd_then">Puis</string>
+
+    <!-- en: On now -->
+    <string name="gd_on_now">En ce moment</string>
+
+    <!-- en: Today -->
+    <string name="gd_today">Aujourd\'hui</string>
+
+    <!-- en: Ended -->
+    <string name="gd_ended">Terminé</string>
+
+    <!-- en one: %d link -->
+    <!-- en other: %d links -->
+    <plurals name="gd_links">
+        <item quantity="one">%d lien</item>
+        <item quantity="other">%d liens</item>
+    </plurals>
+
+    <!-- en: hold OK to try another -->
+    <string name="gd_hold_ok_other">maintenez OK pour en essayer un autre</string>
+
+    <!-- en: The add-on\'s guide didn\'t answer. It\'s asked again in a minute. -->
+    <string name="gd_addon_guide_busy">Le guide de l\'extension n\'a pas répondu. Nouvel essai dans une minute.</string>
+
+    <!-- en: Loading the guide… -->
+    <string name="gd_loading_the_guide">Chargement du guide…</string>
+
+    <!-- en: Loading guide… -->
+    <string name="gd_loading_guide">Chargement du guide…</string>
+
+    <!-- en: No listing for this time -->
+    <string name="gd_no_listing">Aucun programme à cette heure</string>
+
+    <!-- en: No TV guide for this channel -->
+    <string name="gd_no_guide_channel">Pas de guide TV pour cette chaîne</string>
+
+    <!-- en: No TV guide -->
+    <string name="gd_no_guide">Pas de guide TV</string>
+
+    <!-- en: From %s -->
+    <string name="st_from_country">Origine : %s</string>
+
+    <!-- en: Series from %s -->
+    <string name="st_series_from">Séries · %s</string>
+
+    <!-- en: Movies from %s -->
+    <string name="st_movies_from">Films · %s</string>
+
+    <!-- en: %1$s series from %2$s -->
+    <string name="st_lang_series_from">Séries en %1$s · %2$s</string>
+
+    <!-- en: %1$s movies from %2$s -->
+    <string name="st_lang_movies_from">Films en %1$s · %2$s</string>
+
+    <!-- en: Trending this week -->
+    <string name="st_spot_trending">Tendance cette semaine</string>
+
+    <!-- en: Trending today -->
+    <string name="st_spot_today">Tendance aujourd\'hui</string>
+
+    <!-- en: New -->
+    <string name="st_spot_new">Nouveauté</string>
+
+    <!-- en: Popular -->
+    <string name="st_spot_popular">Populaire</string>
+
+    <!-- en: New at home -->
+    <string name="st_spot_home">Nouveau en VOD</string>
+
+    <!-- en: Because you watched %s -->
+    <string name="st_because_watched">Parce que vous avez regardé %s</string>
+
+    <!-- en: Top 10 Movies -->
+    <string name="st_row_top10_movies">Top 10 films</string>
+
+    <!-- en: Popular Series -->
+    <string name="st_row_popular_series">Séries populaires</string>
+
+    <!-- en: Popular Movies -->
+    <string name="st_row_popular_movies">Films populaires</string>
+
+    <!-- en: New Series -->
+    <string name="st_row_new_series">Nouvelles séries</string>
+
+    <!-- en: New Movies -->
+    <string name="st_row_new_movies">Nouveaux films</string>
+
+    <!-- en: Top Rated -->
+    <string name="st_row_top_rated">Les mieux notés</string>
+
+    <!-- en: Top Movies -->
+    <string name="st_row_top_movies">Meilleurs films</string>
+
+    <!-- en: Top Series -->
+    <string name="st_row_top_series">Meilleures séries</string>
+
+    <!-- en: Action -->
+    <string name="st_genre_action">Action</string>
+
+    <!-- en: Adventure -->
+    <string name="st_genre_adventure">Aventure</string>
+
+    <!-- en: Animation -->
+    <string name="st_genre_animation">Animation</string>
+
+    <!-- en: Comedy -->
+    <string name="st_genre_comedy">Comédie</string>
+
+    <!-- en: Crime -->
+    <string name="st_genre_crime">Crime</string>
+
+    <!-- en: Documentary -->
+    <string name="st_genre_documentary">Documentaire</string>
+
+    <!-- en: Drama -->
+    <string name="st_genre_drama">Drame</string>
+
+    <!-- en: Family -->
+    <string name="st_genre_family">Familial</string>
+
+    <!-- en: Fantasy -->
+    <string name="st_genre_fantasy">Fantastique</string>
+
+    <!-- en: History -->
+    <string name="st_genre_history">Histoire</string>
+
+    <!-- en: Horror -->
+    <string name="st_genre_horror">Horreur</string>
+
+    <!-- en: Music -->
+    <string name="st_genre_music">Musique</string>
+
+    <!-- en: Mystery -->
+    <string name="st_genre_mystery">Mystère</string>
+
+    <!-- en: Romance -->
+    <string name="st_genre_romance">Romance</string>
+
+    <!-- en: Sci-Fi -->
+    <string name="st_genre_scifi">Science-fiction</string>
+
+    <!-- en: Thriller -->
+    <string name="st_genre_thriller">Thriller</string>
+
+    <!-- en: War -->
+    <string name="st_genre_war">Guerre</string>
+
+    <!-- en: Western -->
+    <string name="st_genre_western">Western</string>
+
+    <!-- en: Action & Adventure -->
+    <string name="st_genre_action_adventure">Action et aventure</string>
+
+    <!-- en: Kids -->
+    <string name="st_genre_kids">Enfants</string>
+
+    <!-- en: News -->
+    <string name="st_genre_news">Actualités</string>
+
+    <!-- en: Reality -->
+    <string name="st_genre_reality">Téléréalité</string>
+
+    <!-- en: Sci-Fi & Fantasy -->
+    <string name="st_genre_scifi_fantasy">Science-fiction et fantastique</string>
+
+    <!-- en: Soap -->
+    <string name="st_genre_soap">Feuilleton</string>
+
+    <!-- en: Talk -->
+    <string name="st_genre_talk">Talk-show</string>
+
+    <!-- en: War & Politics -->
+    <string name="st_genre_war_politics">Guerre et politique</string>
+
+    <!-- en: More from %s -->
+    <string name="st_more_from">Autres films · %s</string>
+
+    <!-- en: More in this series -->
+    <string name="st_more_in_series">Dans la même saga</string>
+
+    <!-- en: Announced -->
+    <string name="st_announced">Annoncé</string>
+
+    <!-- en one: %d Season -->
+    <!-- en other: %d Seasons -->
+    <plurals name="st_seasons">
+        <item quantity="one">%d saison</item>
+        <item quantity="other">%d saisons</item>
+    </plurals>
+
+    <!-- en one: %d Ep -->
+    <!-- en other: %d Ep -->
+    <plurals name="st_episodes">
+        <item quantity="one">%d ép.</item>
+        <item quantity="other">%d ép.</item>
+    </plurals>
+
+    <!-- en: %1$dh %2$dm -->
+    <string name="st_runtime_hm">%1$d h %2$d min</string>
+
+    <!-- en: %dm -->
+    <string name="st_runtime_m">%d min</string>
+
+    <!-- en: Born %s -->
+    <string name="st_born">Naissance : %s</string>
+
+    <!-- en: Opening in %s… -->
+    <string name="st_opening_in">Ouverture dans %s…</string>
+
+    <!-- en: No app on this TV can play YouTube trailers -->
+    <string name="st_no_trailer_app">Aucune application de cette TV ne peut lire les bandes-annonces YouTube</string>
+
+    <!-- en: Vesper Home Setup -->
+    <string name="ps_page_title">Configuration de Vesper Home</string>
+
+    <!-- en: Phone connected -->
+    <string name="ps_phone_connected">Téléphone connecté</string>
+
+    <!-- en: Updated icon for %s -->
+    <string name="ps_icon_updated">Icône mise à jour pour %s</string>
+
+    <!-- en: Restored default icon for %s -->
+    <string name="ps_icon_restored">Icône par défaut rétablie pour %s</string>
+
+    <!-- en: Added a wallpaper -->
+    <string name="ps_wp_added_tv">Fond d\'écran ajouté</string>
+
+    <!-- en: Removed a wallpaper -->
+    <string name="ps_wp_removed_tv">Fond d\'écran supprimé</string>
+
+    <!-- en: Updated photo for %s -->
+    <string name="ps_photo_updated">Photo mise à jour pour %s</string>
+
+    <!-- en: Removed photo for %s -->
+    <string name="ps_photo_removed_tv">Photo supprimée pour %s</string>
+
+    <!-- en: Renamed profile to %s -->
+    <string name="ps_renamed_tv">Profil renommé en %s</string>
+
+    <!-- en: Exported settings backup to phone -->
+    <string name="ps_backup_exported">Sauvegarde des paramètres exportée vers le téléphone</string>
+
+    <!-- en: Exported settings backup to phone, secrets locked -->
+    <string name="ps_backup_exported_locked">Sauvegarde des paramètres exportée vers le téléphone, secrets verrouillés</string>
+
+    <!-- en: Backup too large (max 16 MB) -->
+    <string name="ps_err_backup_too_large">Sauvegarde trop volumineuse (16 Mo max.)</string>
+
+    <!-- en: File too large (max 5 MB) -->
+    <string name="ps_err_file_too_large">Fichier trop volumineux (5 Mo max.)</string>
+
+    <!-- en: Could not read image (use PNG, JPG, or WebP) -->
+    <string name="ps_err_icon_unreadable">Impossible de lire l\'image (utilisez PNG, JPG ou WebP)</string>
+
+    <!-- en: Invalid package -->
+    <string name="ps_err_package">Paquet non valide</string>
+
+    <!-- en one: There is already %d wallpaper on this TV: remove it first -->
+    <!-- en other: There are already %d wallpapers on this TV: remove one first -->
+    <plurals name="ps_err_wp_full">
+        <item quantity="one">Il y a déjà %d fond d\'écran sur cette TV : supprimez-le d\'abord</item>
+        <item quantity="other">Il y a déjà %d fonds d\'écran sur cette TV : supprimez-en un d\'abord</item>
+    </plurals>
+
+    <!-- en: Could not read that picture (use JPG, PNG or WebP) -->
+    <string name="ps_err_wp_unreadable">Impossible de lire cette image (utilisez JPG, PNG ou WebP)</string>
+
+    <!-- en: That wallpaper is already gone -->
+    <string name="ps_err_wp_gone">Ce fond d\'écran a déjà été supprimé</string>
+
+    <!-- en: Could not read photo (use PNG, JPG, or WebP) -->
+    <string name="ps_err_photo_unreadable">Impossible de lire la photo (utilisez PNG, JPG ou WebP)</string>
+
+    <!-- en: Unknown profile -->
+    <string name="ps_err_profile">Profil inconnu</string>
+
+    <!-- en: Enter a valid name -->
+    <string name="ps_err_name">Saisissez un nom valide</string>
+
+    <!-- en: Could not create backup -->
+    <string name="ps_err_backup">Impossible de créer la sauvegarde</string>
+
+    <!-- en: Use a passphrase of 8 to 256 characters. -->
+    <string name="ps_err_pass_len">Utilisez une phrase secrète de 8 à 256 caractères.</string>
+
+    <!-- en: Invalid backup file -->
+    <string name="ps_err_backup_invalid">Fichier de sauvegarde non valide</string>
+
+    <!-- en: %s. Press Done on your TV. -->
+    <string name="ps_restored_note">%s. Appuyez sur Terminé sur votre TV.</string>
+
+    <!-- en: TMDB rejected that key — double-check you copied your API Key cleanly. -->
+    <string name="ps_tmdb_rejected">TMDB a refusé cette clé — vérifiez que vous avez bien copié votre clé API.</string>
+
+    <!-- en: TMDB key is empty. -->
+    <string name="ps_tmdb_empty">La clé TMDB est vide.</string>
+
+    <!-- en: That TMDB Read Access Token looks incomplete — make sure you copied the whole thing. -->
+    <string name="ps_tmdb_token_short">Ce jeton d\'accès en lecture TMDB semble incomplet — vérifiez que vous l\'avez copié en entier.</string>
+
+    <!-- en: That doesn\'t look like a TMDB API Key or Read Access Token. -->
+    <string name="ps_tmdb_bad">Cela ne ressemble ni à une clé API ni à un jeton d\'accès en lecture TMDB.</string>
+
+    <!-- en: Live TV add-on URL must be a valid https:// address. -->
+    <string name="ps_err_livetv_url">L\'URL de l\'extension TV en direct doit être une adresse https:// valide.</string>
+
+    <!-- en: The playlist link must be an http:// or https:// address. -->
+    <string name="ps_err_pl_url">Le lien de la playlist doit être une adresse http:// ou https://.</string>
+
+    <!-- en: The TV couldn\'t open the playlist right now (%s); it tries again when you open Live TV. -->
+    <string name="ps_pl_later">La TV n\'a pas pu ouvrir la playlist pour le moment (%s) ; elle réessaiera quand vous ouvrirez TV en direct.</string>
+
+    <!-- en: Playlist not saved: %s. -->
+    <string name="ps_pl_failed">Playlist non enregistrée : %s.</string>
+
+    <!-- en: The guide (XMLTV) link must be an http:// or https:// address. -->
+    <string name="ps_err_guide_url">Le lien du guide (XMLTV) doit être une adresse http:// ou https://.</string>
+
+    <!-- en: The guide link wasn\'t saved either, as it goes with the new playlist. -->
+    <string name="ps_err_guide_with">Le lien du guide n\'a pas été enregistré non plus, car il va avec la nouvelle playlist.</string>
+
+    <!-- en: Add a playlist link first; the guide link goes with it. -->
+    <string name="ps_err_guide_first">Ajoutez d\'abord un lien de playlist ; le lien du guide va avec.</string>
+
+    <!-- en: Pick which of its lists show on the Watchlist shelf on your TV: %s. -->
+    <string name="ps_addon_lists_note">Choisissez lesquelles de ses listes apparaissent sur la rangée Ma liste de votre TV : %s.</string>
+
+    <!-- en: Add-on not added: %s. -->
+    <string name="ps_addon_failed">Extension non ajoutée : %s.</string>
+
+    <!-- en: NextDNS profile ID should be 4–16 letters/numbers. -->
+    <string name="ps_err_nextdns">L\'ID de profil NextDNS doit compter 4 à 16 lettres ou chiffres.</string>
+
+    <!-- en: Couldn\'t find weather city \"%s\" — try City, Country (e.g. Ghent, Belgium or Austin, TX). -->
+    <string name="ps_err_city">Ville météo « %s » introuvable — essayez Ville, Pays (ex. Lyon, France ou Montréal, QC).</string>
+
+    <!-- en: Couldn\'t reach Open-Meteo to look up that city right now. -->
+    <string name="ps_err_city_offline">Impossible de joindre Open-Meteo pour chercher cette ville pour le moment.</string>
+
+    <!-- en: TMDB key -->
+    <string name="ps_f_tmdb">clé TMDB</string>
+
+    <!-- en: TMDB key (verified) -->
+    <string name="ps_f_tmdb_verified">clé TMDB (vérifiée)</string>
+
+    <!-- en: TMDB key (couldn\'t reach TMDB right now to verify) -->
+    <string name="ps_f_tmdb_unchecked">clé TMDB (TMDB injoignable pour la vérifier)</string>
+
+    <!-- en: Live TV URL -->
+    <string name="ps_f_livetv">URL TV en direct</string>
+
+    <!-- en: My playlist -->
+    <string name="ps_f_playlist">Ma playlist</string>
+
+    <!-- en one: My playlist (%d channel) -->
+    <!-- en other: My playlist (%d channels) -->
+    <plurals name="ps_f_playlist_n">
+        <item quantity="one">Ma playlist (%d chaîne)</item>
+        <item quantity="other">Ma playlist (%d chaînes)</item>
+    </plurals>
+
+    <!-- en: Guide link -->
+    <string name="ps_f_guide">lien du guide</string>
+
+    <!-- en: NextDNS ID -->
+    <string name="ps_f_nextdns">ID NextDNS</string>
+
+    <!-- en: add-on %s -->
+    <string name="ps_f_addon">extension %s</string>
+
+    <!-- en: add-on %1$s (%2$s) -->
+    <string name="ps_f_addon_use">extension %1$s (%2$s)</string>
+
+    <!-- en: Weather (%s) -->
+    <string name="ps_f_weather">météo (%s)</string>
+
+    <!-- en: Weather (Automatic) -->
+    <string name="ps_f_weather_auto">météo (Automatique)</string>
+
+    <!-- en: Saved %s -->
+    <string name="ps_saved_what">Enregistré : %s</string>
+
+    <!-- en: Cleared %s -->
+    <string name="ps_cleared_what">Effacé : %s</string>
+
+    <!-- en: Saved %1$s; cleared %2$s -->
+    <string name="ps_saved_cleared">Enregistré : %1$s ; effacé : %2$s</string>
+
+    <!-- en: Press Done on your TV, or customize app icons below. -->
+    <string name="ps_done_or_icons">Appuyez sur Terminé sur votre TV, ou personnalisez les icônes des applications ci-dessous.</string>
+
+    <!-- en: No changes to save. Press Done on your TV, or customize app icons below. -->
+    <string name="ps_no_changes">Aucun changement à enregistrer. Appuyez sur Terminé sur votre TV, ou personnalisez les icônes des applications ci-dessous.</string>
+
+    <!-- en: Saved (…%s) -->
+    <string name="ps_saved_secret">Enregistrée (…%s)</string>
+
+    <!-- en: Dock -->
+    <string name="ps_badge_dock">Dock</string>
+
+    <!-- en: Local Wi-Fi setup — stays on your home network. -->
+    <string name="ps_sub">Configuration en Wi-Fi local — tout reste sur votre réseau domestique.</string>
+
+    <!-- en: Setup -->
+    <string name="ps_card_setup">Configuration</string>
+
+    <!-- en: TMDB API Key -->
+    <string name="ps_tmdb_label">Clé API TMDB</string>
+
+    <!-- en: Get free key -->
+    <string name="ps_get_key">Obtenir une clé gratuite</string>
+
+    <!-- en: Paste your TMDB API Key -->
+    <string name="ps_tmdb_paste">Collez votre clé API TMDB</string>
+
+    <!-- en: %s — paste new to replace -->
+    <string name="ps_tmdb_replace">%s — collez-en une nouvelle pour la remplacer</string>
+
+    <!-- en: How do I get a free key? (2 min) -->
+    <string name="ps_key_how">Comment obtenir une clé gratuite ? (2 min)</string>
+
+    <!-- en: Tap %s above, create a free TMDB account, and confirm your email. -->
+    <string name="ps_key_step1">Touchez %s ci-dessus, créez un compte TMDB gratuit et confirmez votre adresse e-mail.</string>
+
+    <!-- en: Open %s and accept the terms. -->
+    <string name="ps_key_step2">Ouvrez %s et acceptez les conditions.</string>
+
+    <!-- en: Fill in the short form (for the app details, something like \"Personal TV home screen\") and submit. -->
+    <string name="ps_key_step3">Remplissez le court formulaire (pour les détails de l\'application, quelque chose comme « Personal TV home screen ») et envoyez-le.</string>
+
+    <!-- en: Copy the %s (Read Access Token works too) and paste it above. -->
+    <string name="ps_key_step4">Copiez la valeur %s (le « Read Access Token » marche aussi) et collez-la ci-dessus.</string>
+
+    <!-- en: Weather city (optional — leave blank for automatic) -->
+    <string name="ps_city_label">Ville météo (facultatif — laissez vide pour la détection automatique)</string>
+
+    <!-- en: e.g. Ghent, Belgium or Austin, TX -->
+    <string name="ps_city_example">ex. Lyon, France ou Montréal, QC</string>
+
+    <!-- en: Advanced (Live TV & NextDNS) -->
+    <string name="ps_advanced">Avancé (TV en direct et NextDNS)</string>
+
+    <!-- en: Live TV add-on URL (optional) -->
+    <string name="ps_livetv_label">URL de l\'extension TV en direct (facultatif)</string>
+
+    <!-- en: Only needed if you self-host the Live TV Cloudflare add-on (%s). The built-in TV guide works without this. -->
+    <string name="ps_livetv_hint">Utile seulement si vous hébergez vous-même l\'extension Cloudflare TV en direct (%s). Le guide TV intégré marche sans.</string>
+
+    <!-- en: setup guide -->
+    <string name="ps_setup_guide">guide de configuration</string>
+
+    <!-- en: My playlist (M3U / M3U8 link) -->
+    <string name="ps_pl_label">Ma playlist (lien M3U / M3U8)</string>
+
+    <!-- en: Saved -->
+    <string name="ps_saved">Enregistré</string>
+
+    <!-- en: Paste a new link to replace -->
+    <string name="ps_replace">Collez un nouveau lien pour le remplacer</string>
+
+    <!-- en: http://… or https://…/playlist.m3u -->
+    <string name="ps_pl_example">http://… ou https://…/playlist.m3u</string>
+
+    <!-- en: Its channels show up in Live TV next to the free ones. The link stays on this TV and isn\'t shown again, as it often holds your login. Vesper comes with no lists. -->
+    <string name="ps_pl_hint">Ses chaînes apparaissent dans TV en direct à côté des chaînes gratuites. Le lien reste sur cette TV et n\'est plus affiché, car il contient souvent vos identifiants. Vesper ne fournit aucune liste.</string>
+
+    <!-- en: Guide (XMLTV) link -->
+    <string name="ps_guide_label">Lien du guide (XMLTV)</string>
+
+    <!-- en: .xml or .xml.gz -->
+    <string name="ps_guide_example">.xml ou .xml.gz</string>
+
+    <!-- en: Add a playlist first -->
+    <string name="ps_guide_first">Ajoutez d\'abord une playlist</string>
+
+    <!-- en: Optional. Without it, the guide named inside your playlist is used. -->
+    <string name="ps_guide_hint">Facultatif. Sans lui, le guide indiqué dans votre playlist est utilisé.</string>
+
+    <!-- en: Use the playlist’s own guide -->
+    <string name="ps_guide_own">Utiliser le guide de la playlist</string>
+
+    <!-- en: NextDNS Profile ID (optional) -->
+    <string name="ps_nextdns_label">ID de profil NextDNS (facultatif)</string>
+
+    <!-- en: 6-character ID -->
+    <string name="ps_nextdns_example">ID de 6 caractères</string>
+
+    <!-- en: Find your ID at %1$s, then switch on %2$s in %3$s on your TV (requires Network debugging; not available on Google TV). -->
+    <string name="ps_nextdns_hint">Trouvez votre ID sur %1$s, puis activez %2$s dans %3$s sur votre TV (nécessite le « Débogage réseau » ; indisponible sur Google TV).</string>
+
+    <!-- en: Save settings -->
+    <string name="ps_save">Enregistrer les paramètres</string>
+
+    <!-- en: Paste a Stremio-compatible add-on’s link (it ends in %1$s; its install page or Stremio’s %2$s gives it). -->
+    <string name="ps_addons_p1">Collez le lien d\'une extension compatible Stremio (il se termine par %1$s ; sa page d\'installation ou le bouton %2$s de Stremio le donne).</string>
+
+    <!-- en: The links Stremio and Nuvio use work here too, without the Stremio app. TV add-ons add their channels to Live TV. -->
+    <string name="ps_addons_p2">Les liens qu\'utilisent Stremio et Nuvio marchent aussi ici, sans l\'application Stremio. Les extensions TV ajoutent leurs chaînes à TV en direct.</string>
+
+    <!-- en: List add-ons can show their lists on the Watchlist shelf: pick them on your TV in %s. -->
+    <string name="ps_addons_p3">Les extensions de listes peuvent afficher leurs listes sur la rangée Ma liste : choisissez-les sur votre TV dans %s.</string>
+
+    <!-- en: Links stay on this TV and aren’t shown again, as they often hold an API key. -->
+    <string name="ps_addons_p4">Les liens restent sur cette TV et ne sont plus affichés, car ils contiennent souvent une clé API.</string>
+
+    <!-- en: Add-on link -->
+    <string name="ps_addon_label">Lien de l\'extension</string>
+
+    <!-- en: Add add-on -->
+    <string name="ps_addon_add">Ajouter l\'extension</string>
+
+    <!-- en: Remove an add-on on your TV: %s. -->
+    <string name="ps_addon_remove_hint">Pour supprimer une extension, allez sur votre TV : %s.</string>
+
+    <!-- en: No add-ons on this TV yet. -->
+    <string name="ps_no_addons">Aucune extension sur cette TV pour l\'instant.</string>
+
+    <!-- en: Wallpapers -->
+    <string name="ps_card_wallpapers">Fonds d\'écran</string>
+
+    <!-- en: Your own pictures as Home’s backdrop instead of film art, up to %1$d. They’re cropped to fill the screen and stay on your TV. Turn them on on your TV: %2$s (each profile picks its own). -->
+    <string name="ps_wp_intro">Vos propres images en arrière-plan de l\'accueil à la place des images de films, jusqu\'à %1$d. Elles sont recadrées pour remplir l\'écran et restent sur votre TV. Activez-les sur votre TV : %2$s (chaque profil choisit son arrière-plan).</string>
+
+    <!-- en: Add pictures -->
+    <string name="ps_wp_add">Ajouter des images</string>
+
+    <!-- en: Profiles & Photos -->
+    <string name="ps_card_profiles">Profils et photos</string>
+
+    <!-- en: Rename profiles or upload a circular avatar photo from your phone. Photos stay locally on your TV. -->
+    <string name="ps_profiles_intro">Renommez les profils ou envoyez une photo d\'avatar ronde depuis votre téléphone. Les photos restent en local sur votre TV.</string>
+
+    <!-- en: Loading profiles… -->
+    <string name="ps_loading_profiles">Chargement des profils…</string>
+
+    <!-- en: Backup & Restore -->
+    <string name="ps_card_backup">Sauvegarde et restauration</string>
+
+    <!-- en: Save all settings, profiles, watchlists, Live TV favourites and profile photos to one file on your phone. Your TMDB key, NextDNS key and private playlist links are left out unless you tick the box below. -->
+    <string name="ps_backup_intro">Enregistrez tous les paramètres, profils, listes, favoris TV en direct et photos de profil dans un seul fichier sur votre téléphone. Votre clé TMDB, votre clé NextDNS et les liens de playlist privés sont exclus, sauf si vous cochez la case ci-dessous.</string>
+
+    <!-- en: Include TMDB key, NextDNS key & private links -->
+    <string name="ps_backup_secrets">Inclure la clé TMDB, la clé NextDNS et les liens privés</string>
+
+    <!-- en: Passphrase to lock them (8+ characters) -->
+    <string name="ps_pass_new">Phrase secrète pour les verrouiller (8 caractères ou plus)</string>
+
+    <!-- en: The same passphrase again -->
+    <string name="ps_pass_again">La même phrase secrète, une seconde fois</string>
+
+    <!-- en: Recommended: then nobody who gets the file can read them. You need it to restore, and it can\'t be recovered. Leave it empty to save them readable, as before. -->
+    <string name="ps_pass_hint">Recommandé : ainsi, personne ne pourra les lire même avec le fichier. Elle est nécessaire pour restaurer et ne peut pas être récupérée. Laissez vide pour les enregistrer en clair, comme avant.</string>
+
+    <!-- en: Download backup -->
+    <string name="ps_backup_download">Télécharger la sauvegarde</string>
+
+    <!-- en: Restore from file -->
+    <string name="ps_restore_file">Restaurer depuis un fichier</string>
+
+    <!-- en: The backup\'s passphrase -->
+    <string name="ps_pass_restore">La phrase secrète de la sauvegarde</string>
+
+    <!-- en: Unlock and restore -->
+    <string name="ps_unlock_restore">Déverrouiller et restaurer</string>
+
+    <!-- en: Custom App Icons -->
+    <string name="ps_card_icons">Icônes d\'applications personnalisées</string>
+
+    <!-- en: Pick any PNG, JPG, or WebP from your phone. Square images look best (max 5 MB). Your Cinema Dock apps are listed first. -->
+    <string name="ps_icons_intro">Choisissez n\'importe quel PNG, JPG ou WebP sur votre téléphone. Les images carrées rendent le mieux (5 Mo max.). Les applications de votre Cinema Dock sont en tête de liste.</string>
+
+    <!-- en: Loading apps… -->
+    <string name="ps_loading_apps">Chargement des applications…</string>
+
+    <!-- en: Paste an add-on link first -->
+    <string name="ps_paste_addon">Collez d\'abord le lien d\'une extension</string>
+
+    <!-- en: Checking the add-on on the TV… -->
+    <string name="ps_checking_addon">Vérification de l\'extension sur la TV…</string>
+
+    <!-- en: Failed -->
+    <string name="ps_failed">Échec</string>
+
+    <!-- en: Added. Press Done on your TV. -->
+    <string name="ps_added_done">Ajoutée. Appuyez sur Terminé sur votre TV.</string>
+
+    <!-- en: Could not reach TV -->
+    <string name="ps_no_tv">Impossible de joindre la TV</string>
+
+    <!-- en: Saving… -->
+    <string name="ps_saving">Enregistrement…</string>
+
+    <!-- en: Now using the guide named inside your playlist. Press Done on your TV. -->
+    <string name="ps_own_guide_done">Le guide indiqué dans votre playlist est maintenant utilisé. Appuyez sur Terminé sur votre TV.</string>
+
+    <!-- en: Checking your playlist on the TV… -->
+    <string name="ps_checking_pl">Vérification de votre playlist sur la TV…</string>
+
+    <!-- en: Saved. Press Done on your TV. -->
+    <string name="ps_saved_done">Enregistré. Appuyez sur Terminé sur votre TV.</string>
+
+    <!-- en: Change -->
+    <string name="ps_change">Changer</string>
+
+    <!-- en: Reset -->
+    <string name="ps_reset">Réinitialiser</string>
+
+    <!-- en: Could not load apps. -->
+    <string name="ps_apps_failed">Impossible de charger les applications.</string>
+
+    <!-- en: Uploading… -->
+    <string name="ps_uploading">Envoi…</string>
+
+    <!-- en: Upload failed -->
+    <string name="ps_upload_failed">Échec de l\'envoi</string>
+
+    <!-- en: Updated -->
+    <string name="ps_updated">Mis à jour</string>
+
+    <!-- en: Resetting… -->
+    <string name="ps_resetting">Réinitialisation…</string>
+
+    <!-- en: Restored default -->
+    <string name="ps_restored_default">Icône d\'origine rétablie</string>
+
+    <!-- en: Reset failed -->
+    <string name="ps_reset_failed">Échec de la réinitialisation</string>
+
+    <!-- en: Profiles are off on this TV. Add one on the TV under %s, then rename it or give it a photo here. -->
+    <string name="ps_profiles_off">Les profils sont désactivés sur cette TV. Ajoutez-en un sur la TV dans %s, puis renommez-le ou donnez-lui une photo ici.</string>
+
+    <!-- en: Profile name -->
+    <string name="ps_profile_name">Nom du profil</string>
+
+    <!-- en: Renamed -->
+    <string name="ps_renamed">Renommé</string>
+
+    <!-- en: Photo -->
+    <string name="ps_photo">Photo</string>
+
+    <!-- en: Removing… -->
+    <string name="ps_removing">Suppression…</string>
+
+    <!-- en: Removed photo -->
+    <string name="ps_photo_removed">Photo supprimée</string>
+
+    <!-- en: Could not load profiles. -->
+    <string name="ps_profiles_failed">Impossible de charger les profils.</string>
+
+    <!-- en: Preparing photo… -->
+    <string name="ps_preparing_photo">Préparation de la photo…</string>
+
+    <!-- en: Downloading backup… -->
+    <string name="ps_downloading">Téléchargement de la sauvegarde…</string>
+
+    <!-- en: Backup downloaded -->
+    <string name="ps_downloaded">Sauvegarde téléchargée</string>
+
+    <!-- en: Use a passphrase of at least 8 characters. -->
+    <string name="ps_pass_short">Utilisez une phrase secrète d\'au moins 8 caractères.</string>
+
+    <!-- en: The two passphrases are not the same. -->
+    <string name="ps_pass_differ">Les deux phrases secrètes ne sont pas identiques.</string>
+
+    <!-- en: Locking your TMDB key and private links… -->
+    <string name="ps_locking">Verrouillage de votre clé TMDB et de vos liens privés…</string>
+
+    <!-- en: Backup downloaded, with your secrets locked. -->
+    <string name="ps_downloaded_locked">Sauvegarde téléchargée, avec vos secrets verrouillés.</string>
+
+    <!-- en: Restore settings and profiles from this backup file? -->
+    <string name="ps_restore_ask">Restaurer les paramètres et les profils à partir de ce fichier de sauvegarde ?</string>
+
+    <!-- en: Could not read that file -->
+    <string name="ps_file_unreadable">Impossible de lire ce fichier</string>
+
+    <!-- en: This backup’s TMDB key and private links are locked. Enter its passphrase. -->
+    <string name="ps_locked">La clé TMDB et les liens privés de cette sauvegarde sont verrouillés. Saisissez sa phrase secrète.</string>
+
+    <!-- en: Enter the backup’s passphrase. -->
+    <string name="ps_pass_enter">Saisissez la phrase secrète de la sauvegarde.</string>
+
+    <!-- en: Restoring… -->
+    <string name="ps_restoring">Restauration…</string>
+
+    <!-- en: Restore failed -->
+    <string name="ps_restore_failed">Échec de la restauration</string>
+
+    <!-- en: Restored. Press Done on your TV. -->
+    <string name="ps_restored_done">Restauré. Appuyez sur Terminé sur votre TV.</string>
+
+    <!-- en: Could not restore backup -->
+    <string name="ps_restore_unreachable">Impossible de restaurer la sauvegarde</string>
+
+    <!-- en: No wallpapers on this TV yet. -->
+    <string name="ps_no_wps">Aucun fond d\'écran sur cette TV pour l\'instant.</string>
+
+    <!-- en: Could not load wallpapers. -->
+    <string name="ps_wps_failed">Impossible de charger les fonds d\'écran.</string>
+
+    <!-- en: Adding %1$s of %2$s… -->
+    <string name="ps_adding">Ajout de %1$s sur %2$s…</string>
+
+    <!-- en: That picture is too small for a TV (at least 640x360) -->
+    <string name="ps_too_small">Cette image est trop petite pour une TV (640x360 au minimum)</string>
+
+    <!-- en one: %d wallpaper added. -->
+    <!-- en other: %d wallpapers added. -->
+    <plurals name="ps_wp_added">
+        <item quantity="one">%d fond d\'écran ajouté.</item>
+        <item quantity="other">%d fonds d\'écran ajoutés.</item>
+    </plurals>
+
+    <!-- en: Turn them on with %s on your TV. -->
+    <string name="ps_wp_turn_on">Activez-les avec %s sur votre TV.</string>
+
+    <!-- en: Setup link expired -->
+    <string name="ps_expired_title">Lien de configuration expiré</string>
+
+    <!-- en: This setup link is from an earlier session. Open %s on your TV and scan the new QR code. -->
+    <string name="ps_expired_text">Ce lien de configuration date d\'une session précédente. Ouvrez %s sur votre TV et scannez le nouveau code QR.</string>
+
+    <!-- en one: %d channel -->
+    <!-- en other: %d channels -->
+    <plurals name="pl_channels">
+        <item quantity="one">%d chaîne</item>
+        <item quantity="other">%d chaînes</item>
+    </plurals>
+
+    <!-- en one: %d with guide -->
+    <!-- en other: %d with guide -->
+    <plurals name="pl_with_guide">
+        <item quantity="one">%d avec guide</item>
+        <item quantity="other">%d avec guide</item>
+    </plurals>
+
+    <!-- en: no guide -->
+    <string name="pl_no_guide">pas de guide</string>
+
+    <!-- en: guide: %s -->
+    <string name="pl_guide_problem">guide : %s</string>
+
+    <!-- en: No playlist is set -->
+    <string name="pl_none">Aucune playlist définie</string>
+
+    <!-- en: The playlist was changed or removed meanwhile -->
+    <string name="pl_changed">La playlist a été modifiée ou supprimée entre-temps</string>
+
+    <!-- en: The playlist hasn\'t loaded yet -->
+    <string name="pl_not_loaded_yet">La playlist n\'est pas encore chargée</string>
+
+    <!-- en: Couldn\'t read the saved playlist -->
+    <string name="pl_saved_unreadable">Impossible de lire la playlist enregistrée</string>
+
+    <!-- en: Couldn\'t store the channels on this TV: its storage may be full -->
+    <string name="pl_store_failed">Impossible d\'enregistrer les chaînes sur cette TV : son stockage est peut-être plein</string>
+
+    <!-- en: The playlist is too big for this TV\'s memory -->
+    <string name="pl_too_big">La playlist est trop volumineuse pour la mémoire de cette TV</string>
+
+    <!-- en: That link isn\'t an M3U playlist -->
+    <string name="pl_not_m3u">Ce lien n\'est pas une playlist M3U</string>
+
+    <!-- en: That link is a single video stream, not a list of channels -->
+    <string name="pl_single_stream">Ce lien est un flux vidéo unique, pas une liste de chaînes</string>
+
+    <!-- en: It only has films and series, no live channels -->
+    <string name="pl_only_vod">Elle ne contient que des films et séries, aucune chaîne en direct</string>
+
+    <!-- en: No live channels found in it -->
+    <string name="pl_no_channels">Aucune chaîne en direct trouvée</string>
+
+    <!-- en: Couldn\'t read it -->
+    <string name="pl_unreadable">Impossible de la lire</string>
+
+    <!-- en: That link is too large to be a playlist -->
+    <string name="pl_too_large">Ce lien est trop volumineux pour être une playlist</string>
+
+    <!-- en: That isn\'t a valid web address -->
+    <string name="pl_bad_address">Ce n\'est pas une adresse web valide</string>
+
+    <!-- en: That link isn\'t a web address -->
+    <string name="pl_not_web">Ce lien n\'est pas une adresse web</string>
+
+    <!-- en: Couldn\'t find that server (check the address) -->
+    <string name="pl_no_server">Serveur introuvable (vérifiez l\'adresse)</string>
+
+    <!-- en: The TV is offline right now -->
+    <string name="pl_offline">La TV est hors ligne pour le moment</string>
+
+    <!-- en: The secure connection failed (if your provider only works over plain HTTP, use http://) -->
+    <string name="pl_secure_failed">La connexion sécurisée a échoué (si votre fournisseur ne marche qu\'en HTTP simple, utilisez http://)</string>
+
+    <!-- en: Couldn\'t reach it right now -->
+    <string name="pl_unreachable">Impossible de le joindre pour le moment</string>
+
+    <!-- en: The server sent a broken redirect -->
+    <string name="pl_bad_redirect">Le serveur a envoyé une redirection invalide</string>
+
+    <!-- en: The server sent an empty redirect -->
+    <string name="pl_empty_redirect">Le serveur a envoyé une redirection vide</string>
+
+    <!-- en: Too many redirects -->
+    <string name="pl_too_many_redirects">Trop de redirections</string>
+
+    <!-- en: The server answered HTTP %d -->
+    <string name="pl_http">Le serveur a répondu HTTP %d</string>
+
+    <!-- en: The server answered HTTP %d (check your login or subscription) -->
+    <string name="pl_http_login">Le serveur a répondu HTTP %d (vérifiez vos identifiants ou votre abonnement)</string>
+
+    <!-- en: The server answered HTTP %d (not found: check the link) -->
+    <string name="pl_http_not_found">Le serveur a répondu HTTP %d (introuvable : vérifiez le lien)</string>
+
+    <!-- en: The guide is too big for this TV\'s memory -->
+    <string name="pl_guide_too_big">Le guide est trop volumineux pour la mémoire de cette TV</string>
+
+    <!-- en: Couldn\'t read the guide -->
+    <string name="pl_guide_unreadable">Impossible de lire le guide</string>
+
+    <!-- en: It broke off before the end, so some channels may be missing; it tries again in a few hours -->
+    <string name="pl_guide_cut">Il s\'est arrêté avant la fin, des chaînes peuvent donc manquer ; nouvel essai dans quelques heures</string>
+
+    <!-- en: It broke off before the end again, so some channels may be missing; it tries again tomorrow -->
+    <string name="pl_guide_cut_again">Il s\'est de nouveau arrêté avant la fin, des chaînes peuvent donc manquer ; nouvel essai demain</string>
+
+    <!-- en: It\'s too big to read in full, so some channels may be missing -->
+    <string name="pl_guide_big">Il est trop volumineux pour être lu en entier, des chaînes peuvent donc manquer</string>
+
+    <!-- en: Add-on -->
+    <string name="ad_default_name">Extension</string>
+
+    <!-- en: Not used since the TV started -->
+    <string name="ad_unused">Pas utilisée depuis le démarrage de la TV</string>
+
+    <!-- en: Working -->
+    <string name="ad_working">Fonctionne</string>
+
+    <!-- en: Problem %1$s: %2$s -->
+    <string name="ad_problem">Problème %1$s : %2$s</string>
+
+    <!-- en: showing saved lists -->
+    <string name="ad_showing_saved">listes enregistrées affichées</string>
+
+    <!-- en: last worked %s -->
+    <string name="ad_last_worked">dernier succès %s</string>
+
+    <!-- en: a problem -->
+    <string name="ad_a_problem">un problème</string>
+
+    <!-- en one: %d with a problem -->
+    <!-- en other: %d with a problem -->
+    <plurals name="ad_with_problem">
+        <item quantity="one">%d avec un problème</item>
+        <item quantity="other">%d avec un problème</item>
+    </plurals>
+
+    <!-- en: just now -->
+    <string name="ad_just_now">à l\'instant</string>
+
+    <!-- en one: %d min ago -->
+    <!-- en other: %d min ago -->
+    <plurals name="ad_min_ago">
+        <item quantity="one">il y a %d min</item>
+        <item quantity="other">il y a %d min</item>
+    </plurals>
+
+    <!-- en one: %d h ago -->
+    <!-- en other: %d h ago -->
+    <plurals name="ad_h_ago">
+        <item quantity="one">il y a %d h</item>
+        <item quantity="other">il y a %d h</item>
+    </plurals>
+
+    <!-- en: yesterday -->
+    <string name="ad_yesterday">hier</string>
+
+    <!-- en one: %d day ago -->
+    <!-- en other: %d days ago -->
+    <plurals name="ad_days_ago">
+        <item quantity="one">il y a %d jour</item>
+        <item quantity="other">il y a %d jours</item>
+    </plurals>
+
+    <!-- en: it didn\'t answer -->
+    <string name="ad_no_answer">elle n\'a pas répondu</string>
+
+    <!-- en: (link hidden) -->
+    <string name="ad_link_hidden">(lien masqué)</string>
+
+    <!-- en: that link isn\'t a Stremio-compatible add-on (no manifest there) -->
+    <string name="ad_not_addon">ce lien n\'est pas une extension compatible Stremio (pas de manifest à cette adresse)</string>
+
+    <!-- en: this add-on needs setting up first: open its configure page, then copy the link it gives you -->
+    <string name="ad_needs_setup">cette extension doit d\'abord être configurée : ouvrez sa page de configuration, puis copiez le lien qu\'elle vous donne</string>
+
+    <!-- en: couldn\'t save the add-on on the TV -->
+    <string name="ad_save_failed">impossible d\'enregistrer l\'extension sur la TV</string>
+
+    <!-- en: that\'s the add-on\'s settings page: press its %1$s or %2$s button and paste the link it gives -->
+    <string name="ad_settings_page">c\'est la page de paramètres de l\'extension : appuyez sur son bouton %1$s ou %2$s et collez le lien qu\'il donne</string>
+
+    <!-- en: that isn\'t a web link (it should end in %s) -->
+    <string name="ad_not_web">ce n\'est pas un lien web (il doit se terminer par %s)</string>
+
+    <!-- en one: there is already %d add-on on this TV; remove it first -->
+    <!-- en other: there are already %d add-ons on this TV; remove one first -->
+    <plurals name="ad_full">
+        <item quantity="one">il y a déjà %d extension sur cette TV ; supprimez-la d\'abord</item>
+        <item quantity="other">il y a déjà %d extensions sur cette TV ; supprimez-en une d\'abord</item>
+    </plurals>
+
+    <!-- en: this add-on has no channel lists or film and series lists Vesper can show (add-ons that only give links, like torrent add-ons, are for Nuvio or Stremio) -->
+    <string name="ad_nothing_to_show">cette extension n\'a aucune liste de chaînes ni liste de films et séries que Vesper puisse afficher (les extensions qui ne donnent que des liens, comme les extensions torrent, sont pour Nuvio ou Stremio)</string>
+
+    <!-- en: the add-on was removed from this TV -->
+    <string name="ad_gone">l\'extension a été supprimée de cette TV</string>
+
+    <!-- en: Removes its link from this TV: its channels leave Live TV and its lists leave the Watchlist shelf. -->
+    <string name="ad_remove_all">Supprime son lien de cette TV : ses chaînes quittent TV en direct et ses listes quittent la rangée Ma liste.</string>
+
+    <!-- en: Removes its link from this TV: its channels leave Live TV. -->
+    <string name="ad_remove_tv">Supprime son lien de cette TV : ses chaînes quittent TV en direct.</string>
+
+    <!-- en: Removes its link from this TV: its lists leave the Watchlist shelf. -->
+    <string name="ad_remove_lists">Supprime son lien de cette TV : ses listes quittent la rangée Ma liste.</string>
+
+    <!-- en: Removes its link from this TV. -->
+    <string name="ad_remove_link">Supprime son lien de cette TV.</string>
+
+    <!-- en one: %d channel list in Live TV -->
+    <!-- en other: %d channel lists in Live TV -->
+    <plurals name="ad_uses_tv">
+        <item quantity="one">%d liste de chaînes dans TV en direct</item>
+        <item quantity="other">%d listes de chaînes dans TV en direct</item>
+    </plurals>
+
+    <!-- en one: %d list for the Watchlist shelf -->
+    <!-- en other: %d lists for the Watchlist shelf -->
+    <plurals name="ad_uses_lists">
+        <item quantity="one">%d liste pour la rangée Ma liste</item>
+        <item quantity="other">%d listes pour la rangée Ma liste</item>
+    </plurals>
+
+    <!-- en: + Watchlist -->
+    <string name="wl_save">+ Ma liste</string>
+
+    <!-- en: Saving… -->
+    <string name="wl_saving">Enregistrement…</string>
+
+    <!-- en: Removing… -->
+    <string name="wl_removing">Retrait…</string>
+
+    <!-- en: ✓ Saved -->
+    <string name="wl_saved">✓ Enregistré</string>
+
+    <!-- en: Open -->
+    <string name="ds_open">Ouvrir</string>
+
+    <!-- en: Open (hold to choose app) -->
+    <string name="ds_open_hold">Ouvrir (maintenez pour choisir l\'application)</string>
+
+    <!-- en: Watch Trailer -->
+    <string name="ds_trailer">Voir la bande-annonce</string>
+
+    <!-- en: Close -->
+    <string name="close">Fermer</string>
+
+    <!-- en: ‹ Back to %s -->
+    <string name="ds_back_to">‹ Retour à %s</string>
+
+    <!-- en: ‹ Back -->
+    <string name="ds_back">‹ Retour</string>
+
+    <!-- en: Top Cast -->
+    <string name="ds_top_cast">Têtes d\'affiche</string>
+
+    <!-- en: More Like This -->
+    <string name="ds_more_like_this">Titres similaires</string>
+
+    <!-- en: Known For -->
+    <string name="ds_known_for">Célèbre pour</string>
+
+    <!-- en: Synopsis -->
+    <string name="ds_synopsis">Synopsis</string>
+
+    <!-- en: Loading details… -->
+    <string name="ds_loading">Chargement des détails…</string>
+
+    <!-- en: No synopsis available. -->
+    <string name="ds_no_synopsis">Aucun synopsis disponible.</string>
+
+    <!-- en one: %2$s vote -->
+    <!-- en other: %2$s votes -->
+    <plurals name="ds_votes">
+        <item quantity="one">%2$s vote</item>
+        <item quantity="other">%2$s votes</item>
+    </plurals>
+
+    <!-- en: %1$s as %2$s -->
+    <string name="ds_cast_as">%1$s dans le rôle de %2$s</string>
+
+    <!-- en: Person -->
+    <string name="ds_person">Personnalité</string>
+
+    <!-- en: Cast & Crew -->
+    <string name="ds_cast_crew">Distribution et équipe</string>
+
+    <!-- en: Creator / Director -->
+    <string name="ds_creator_director">Création / Réalisation</string>
+
+    <!-- en: Loading biography and filmography… -->
+    <string name="ds_loading_bio">Chargement de la biographie et de la filmographie…</string>
+
+    <!-- en: No biography available right now. -->
+    <string name="ds_no_bio_now">Aucune biographie disponible pour le moment.</string>
+
+    <!-- en: No biography listed on TMDB. -->
+    <string name="ds_no_bio_tmdb">Aucune biographie sur TMDB.</string>
+
+    <!-- en: All (%d) -->
+    <string name="ds_filter_all">Tout (%d)</string>
+
+    <!-- en: Movies (%d) -->
+    <string name="ds_filter_movies">Films (%d)</string>
+
+    <!-- en: Series (%d) -->
+    <string name="ds_filter_series">Séries (%d)</string>
+
+    <!-- en: Directing (%d) -->
+    <string name="ds_filter_directing">Réalisation (%d)</string>
+
+    <!-- en: At home since %s -->
+    <string name="dt_home_since">En VOD depuis le %s</string>
+
+    <!-- en: At home from %s -->
+    <string name="dt_home_from">En VOD dès le %s</string>
+
+    <!-- en: In cinemas -->
+    <string name="dt_in_cinemas">Au cinéma</string>
+
+    <!-- en: In cinemas from %s -->
+    <string name="dt_cinemas_from">Au cinéma dès le %s</string>
+
+    <!-- en: New episode today -->
+    <string name="dt_new_today">Nouvel épisode aujourd\'hui</string>
+
+    <!-- en: New episode tomorrow -->
+    <string name="dt_new_tomorrow">Nouvel épisode demain</string>
+
+    <!-- en: New episode %s -->
+    <string name="dt_new_on">Nouvel épisode le %s</string>
+
+    <!-- en: Starts tomorrow -->
+    <string name="dt_starts_tomorrow">Commence demain</string>
+
+    <!-- en: Starts %s -->
+    <string name="dt_starts_on">Commence le %s</string>
+
+    <!-- en: Ended -->
+    <string name="dt_ended">Terminée</string>
+
+    <!-- en: S%1$s E%2$s -->
+    <string name="episode_code">S%1$s É%2$s</string>
+
+    <!-- en: Voice -->
+    <string name="sr_voice">Micro</string>
+
+    <!-- en: Listening… -->
+    <string name="sr_listening">À l\'écoute…</string>
+
+    <!-- en: Hearing… -->
+    <string name="sr_hearing">Voix détectée…</string>
+
+    <!-- en: Searching… -->
+    <string name="sr_searching">Recherche…</string>
+
+    <!-- en: Search movies, series, actors or apps… -->
+    <string name="sr_hint">Rechercher des films, séries, acteurs ou applications…</string>
+
+    <!-- en: Clear search -->
+    <string name="sr_clear_search">Effacer la recherche</string>
+
+    <!-- en: Press %s or type to search movies, series, actors, directors, and apps. -->
+    <string name="sr_press_voice">Appuyez sur %s ou tapez pour chercher des films, séries, acteurs, réalisateurs et applications.</string>
+
+    <!-- en: Listening… speak a movie, series, actor or app. -->
+    <string name="sr_listening_hint">À l\'écoute… dites un film, une série, un acteur ou une application.</string>
+
+    <!-- en: Didn\'t catch that — press %s to try again. -->
+    <string name="sr_didnt_catch">Pas compris — appuyez sur %s pour réessayer.</string>
+
+    <!-- en: Network unavailable for voice search. -->
+    <string name="sr_no_network">Réseau indisponible pour la recherche vocale.</string>
+
+    <!-- en: Microphone unavailable — check remote mic or permission. -->
+    <string name="sr_no_mic">Micro indisponible — vérifiez le micro de la télécommande ou l\'autorisation.</string>
+
+    <!-- en: Voice search couldn\'t start — try again or type. -->
+    <string name="sr_voice_failed">La recherche vocale n\'a pas pu démarrer — réessayez ou tapez.</string>
+
+    <!-- en: Searching TMDB for \"%s\"… -->
+    <string name="sr_searching_for">Recherche de « %s » sur TMDB…</string>
+
+    <!-- en: No matches found for \"%s\". -->
+    <string name="sr_no_matches">Aucun résultat pour « %s ».</string>
+
+    <!-- en: Recent searches -->
+    <string name="sr_recent">Recherches récentes</string>
+
+    <!-- en: Clear -->
+    <string name="sr_clear">Effacer</string>
+
+    <!-- en: Apps -->
+    <string name="sr_apps">Applications</string>
+
+    <!-- en: Movies & Series -->
+    <string name="sr_titles">Films et séries</string>
+
+    <!-- en: Actors & Directors -->
+    <string name="sr_people">Acteurs et réalisateurs</string>
+
+    <!-- en: Fox -->
+    <string name="av_fox">Renard</string>
+
+    <!-- en: Cat -->
+    <string name="av_cat">Chat</string>
+
+    <!-- en: Owl -->
+    <string name="av_owl">Hibou</string>
+
+    <!-- en: Bear -->
+    <string name="av_bear">Ours</string>
+
+    <!-- en: Wolf -->
+    <string name="av_wolf">Loup</string>
+
+    <!-- en: Panda -->
+    <string name="av_panda">Panda</string>
+
+    <!-- en: Penguin -->
+    <string name="av_penguin">Pingouin</string>
+
+    <!-- en: Bunny -->
+    <string name="av_bunny">Lapin</string>
+
+    <!-- en: Robot -->
+    <string name="av_robot">Robot</string>
+
+    <!-- en: Alien -->
+    <string name="av_alien">Alien</string>
+
+    <!-- en: Ghost -->
+    <string name="av_ghost">Fantôme</string>
+
+    <!-- en: Rocket -->
+    <string name="av_rocket">Fusée</string>
+
+    <!-- en: Planet -->
+    <string name="av_planet">Planète</string>
+
+    <!-- en: Moon -->
+    <string name="av_moon">Lune</string>
+
+    <!-- en: Sun -->
+    <string name="av_sun">Soleil</string>
+
+    <!-- en: Star -->
+    <string name="av_star">Étoile</string>
+
+    <!-- en: Cactus -->
+    <string name="av_cactus">Cactus</string>
+
+    <!-- en: Mushroom -->
+    <string name="av_mushroom">Champignon</string>
+
+    <!-- en: Leaf -->
+    <string name="av_leaf">Feuille</string>
+
+    <!-- en: Coffee -->
+    <string name="av_coffee">Café</string>
+
+    <!-- en: Popcorn -->
+    <string name="av_popcorn">Pop-corn</string>
+
+    <!-- en: Clapper -->
+    <string name="av_clapper">Clap</string>
+
+    <!-- en: Headphones -->
+    <string name="av_headphones">Casque</string>
+
+    <!-- en: Crown -->
+    <string name="av_crown">Couronne</string>
+
+    <!-- en: the add-on sent a list Vesper can\'t read -->
+    <string name="sm_bad_list">l\'extension a envoyé une liste que Vesper ne peut pas lire</string>
+
+    <!-- en: the add-on sent a schedule Vesper can\'t read -->
+    <string name="sm_bad_schedule">l\'extension a envoyé un programme que Vesper ne peut pas lire</string>
+
+    <!-- en: the add-on sent links Vesper can\'t read -->
+    <string name="sm_bad_links">l\'extension a envoyé des liens que Vesper ne peut pas lire</string>
+
+    <!-- en: the add-on sent Vesper somewhere it can\'t follow -->
+    <string name="sm_bad_redirect">l\'extension a renvoyé Vesper vers une adresse qu\'il ne peut pas suivre</string>
+
+    <!-- en: the add-on redirected too many times -->
+    <string name="sm_redirects">l\'extension a fait trop de redirections</string>
+
+    <!-- en: the add-on has no answer there (HTTP 404) -->
+    <string name="sm_http_404">l\'extension n\'a pas de réponse à cette adresse (HTTP 404)</string>
+
+    <!-- en: the add-on refused (HTTP %d); check its settings -->
+    <string name="sm_http_refused">l\'extension a refusé la requête (HTTP %d) ; vérifiez ses paramètres</string>
+
+    <!-- en: the add-on is busy (too many requests); try again in a minute -->
+    <string name="sm_http_busy">l\'extension est occupée (trop de requêtes) ; réessayez dans une minute</string>
+
+    <!-- en: the add-on\'s server had a problem (HTTP %d) -->
+    <string name="sm_http_server">le serveur de l\'extension a eu un problème (HTTP %d)</string>
+
+    <!-- en: the add-on answered HTTP %d -->
+    <string name="sm_http">l\'extension a répondu HTTP %d</string>
+
+    <!-- en: the add-on\'s answer is too large -->
+    <string name="sm_too_large">la réponse de l\'extension est trop volumineuse</string>
+
+    <!-- en: couldn\'t find the add-on\'s server (no internet, or a typo in the link) -->
+    <string name="sm_no_server">serveur de l\'extension introuvable (pas d\'Internet, ou faute de frappe dans le lien)</string>
+
+    <!-- en: the add-on took too long to answer -->
+    <string name="sm_timeout">l\'extension a mis trop de temps à répondre</string>
+
+    <!-- en: that isn\'t a valid link -->
+    <string name="sm_bad_link">ce n\'est pas un lien valide</string>
+
+    <!-- en: couldn\'t open a secure connection to the add-on -->
+    <string name="sm_no_tls">impossible d\'ouvrir une connexion sécurisée avec l\'extension</string>
+
+    <!-- en: couldn\'t reach the add-on -->
+    <string name="sm_unreachable">impossible de joindre l\'extension</string>
+
+    <!-- en: GitHub has no version to install right now. Try again later -->
+    <string name="upd_none_on_github">GitHub n\'a aucune version à installer pour le moment. Réessayez plus tard</string>
+
+    <!-- en: Couldn\'t read this Vesper\'s version. Try again in a moment -->
+    <string name="upd_own_version_unread">Impossible de lire la version de Vesper. Réessayez dans un instant</string>
+
+    <!-- en: You\'re on the latest version (v%s) -->
+    <string name="upd_latest">Vous avez la dernière version (v%s)</string>
+
+    <!-- en: Download wasn\'t a valid APK -->
+    <string name="upd_not_apk">Le téléchargement n\'est pas un APK valide</string>
+
+    <!-- en: That download isn\'t Vesper Home, so it wasn\'t installed -->
+    <string name="upd_not_vesper">Ce téléchargement n\'est pas Vesper Home : il n\'a pas été installé</string>
+
+    <!-- en: Couldn\'t check who signed the update. Use Downloader code 4975548 -->
+    <string name="upd_signer_unread">Impossible de vérifier qui a signé la mise à jour. Utilisez le code Downloader 4975548</string>
+
+    <!-- en: The update isn\'t signed like your Vesper Home, so it wasn\'t installed -->
+    <string name="upd_other_signer">La mise à jour n\'est pas signée comme votre Vesper Home : elle n\'a pas été installée</string>
+
+    <!-- en: This TV already has this version or newer -->
+    <string name="upd_not_newer">Cette TV a déjà cette version ou une plus récente</string>
+
+    <!-- en: Couldn\'t check the update. Use Downloader code 4975548 -->
+    <string name="upd_check_apk_failed">Impossible de vérifier la mise à jour. Utilisez le code Downloader 4975548</string>
+
+    <!-- en: Unexpected download link — use Downloader code 4975548 -->
+    <string name="upd_odd_link">Lien de téléchargement inattendu — utilisez le code Downloader 4975548</string>
+
+    <!-- en: APK too large -->
+    <string name="upd_too_large">APK trop volumineux</string>
+
+    <!-- en: Download failed integrity check -->
+    <string name="upd_integrity">Le contrôle d\'intégrité a échoué</string>
+
+    <!-- en: Couldn\'t save update on TV -->
+    <string name="upd_save_failed">Impossible d\'enregistrer la mise à jour sur la TV</string>
+
+    <!-- en: Couldn\'t download update right now -->
+    <string name="upd_download_failed">Impossible de télécharger la mise à jour pour le moment</string>
+
+    <!-- en: Blocked redirect host -->
+    <string name="upd_blocked_redirect">Hôte de redirection bloqué</string>
+
+    <!-- en: Empty redirect -->
+    <string name="upd_empty_redirect">Redirection vide</string>
+
+    <!-- en: Too many redirects -->
+    <string name="upd_redirects">Trop de redirections</string>
+
+    <!-- en: GitHub answered HTTP %d -->
+    <string name="upd_http">GitHub a répondu HTTP %d</string>
+
+    <!-- en: Continue -->
+    <string name="wn_continue">Continuer</string>
+
+    <!-- en: Find this again under %s -->
+    <string name="wn_find_again">Retrouvez ceci dans %s</string>
+
+    <!-- en: Ambient as the screensaver -->
+    <string name="wn_screensaver_title">Ambient en économiseur d\'écran</string>
+
+    <!-- en: Ambient can be the TV\'s own screensaver, over any app. Settings › Device & storage › TV screensaver. -->
+    <string name="wn_screensaver">Ambient peut s\'afficher par-dessus toute application. Paramètres › Appareil et stockage › Économiseur d\'écran de la TV.</string>
+
+    <!-- en: Remote buttons -->
+    <string name="wn_remote_title">Boutons de la télécommande</string>
+
+    <!-- en: Give a spare remote button a job: an app, All apps, Live TV or Vesper settings. Settings › Device & storage. -->
+    <string name="wn_remote">Une application, Toutes les applications, TV en direct ou Paramètres de Vesper. Paramètres › Appareil et stockage.</string>
+
+    <!-- en: Your language -->
+    <string name="wn_language_title">Votre langue</string>
+
+    <!-- en: Vesper follows the TV\'s language: Dutch, French, German, Italian, Spanish, Portuguese (Brazil) and Polish. -->
+    <string name="wn_language">Vesper suit la langue de la TV : néerlandais, français, allemand, italien, espagnol, portugais (Brésil) et polonais.</string>
+
+    <!-- en: Continue watching in order -->
+    <string name="wn_continue_title">Continuer à regarder dans l\'ordre</string>
+
+    <!-- en: The title you watched last comes first again, anime and animation too. -->
+    <string name="wn_continue_order">Le dernier titre regardé revient en premier, anime et animation compris.</string>
+
+    <!-- en: OK to open -->
+    <string name="aa_ok_open">OK pour ouvrir</string>
+
+    <!-- en: Long-press for options -->
+    <string name="aa_long_press">Appui long pour les options</string>
+
+    <!-- en: Watch -->
+    <string name="aa_watch">Regarder</string>
+
+    <!-- en: Play -->
+    <string name="aa_play">Jouer</string>
+
+    <!-- en: Listen -->
+    <string name="aa_listen">Écouter</string>
+
+    <!-- en: Tools -->
+    <string name="aa_tools">Outils</string>
+
+    <!-- en: Everything else -->
+    <string name="aa_other">Tout le reste</string>
+
+    <!-- en: Move to %s -->
+    <string name="aa_move_to">Déplacer vers %s</string>
+
+    <!-- en: Cinema Dock Order -->
+    <string name="aa_dock_order">Ordre du Cinema Dock</string>
+
+    <!-- en: Press OK on an icon to move it left or right -->
+    <string name="aa_move_hint">Appuyez sur OK sur une icône pour la déplacer à gauche ou à droite</string>
+
+    <!-- en: Use Left / Right to reorder -->
+    <string name="aa_reorder">Utilisez Gauche / Droite pour réordonner</string>
+
+    <!-- en: OK to drop -->
+    <string name="aa_ok_drop">OK pour déposer</string>
+
+    <!-- en: Pin to Cinema Dock -->
+    <string name="aa_pin">Épingler au Cinema Dock</string>
+
+    <!-- en: Unpin from Cinema Dock -->
+    <string name="aa_unpin">Désépingler du Cinema Dock</string>
+
+    <!-- en: Hide -->
+    <string name="aa_hide">Masquer</string>
+
+    <!-- en: The dock is full: unpin an app first -->
+    <string name="aa_dock_full">Le dock est plein : désépinglez d\'abord une application</string>
+
+    <!-- en: Streaming on %s -->
+    <string name="sv_streaming_on">En streaming sur %s</string>
+
+    <!-- en: On %s -->
+    <string name="sv_on">Sur %s</string>
+
+    <!-- en: Loading %s… -->
+    <string name="sv_loading">Chargement de %s…</string>
+
+    <!-- en: Couldn\'t load %s right now. Check the internet connection. -->
+    <string name="sv_load_failed">Impossible de charger %s pour le moment. Vérifiez la connexion Internet.</string>
+
+    <!-- en: %s catalog -->
+    <string name="sv_catalog">Catalogue %s</string>
+
+    <!-- en: TMDB key needed for %s -->
+    <string name="sv_key_needed">Clé TMDB requise (%s)</string>
+
+    <!-- en: %s left -->
+    <string name="nv_left">Reste %s</string>
+
+    <!-- en: Under 1m left -->
+    <string name="nv_under_min">Reste moins d\'1 min</string>
+
+    <!-- en: %d%% watched -->
+    <string name="nv_pct_watched">%d %% vu</string>
+
+    <!-- en: Next episode -->
+    <string name="nv_hero_next">Épisode suivant</string>
+
+    <!-- en: New episode -->
+    <string name="nv_hero_new">Nouvel épisode</string>
+
+    <!-- en: Play next episode -->
+    <string name="nv_play_next">Lire l\'épisode suivant</string>
+
+    <!-- en: Watch new episode -->
+    <string name="nv_watch_new">Regarder le nouvel épisode</string>
+
+    <!-- en: Open in app -->
+    <string name="nv_open_in_app">Ouvrir dans l\'application</string>
+
+    <!-- en: Clear -->
+    <string name="wx_clear">Dégagé</string>
+
+    <!-- en: Mostly clear -->
+    <string name="wx_mostly_clear">Plutôt dégagé</string>
+
+    <!-- en: Partly cloudy -->
+    <string name="wx_partly_cloudy">Partiellement nuageux</string>
+
+    <!-- en: Cloudy -->
+    <string name="wx_cloudy">Nuageux</string>
+
+    <!-- en: Fog -->
+    <string name="wx_fog">Brouillard</string>
+
+    <!-- en: Drizzle -->
+    <string name="wx_drizzle">Bruine</string>
+
+    <!-- en: Freezing drizzle -->
+    <string name="wx_freezing_drizzle">Bruine verglaçante</string>
+
+    <!-- en: Rain -->
+    <string name="wx_rain">Pluie</string>
+
+    <!-- en: Freezing rain -->
+    <string name="wx_freezing_rain">Pluie verglaçante</string>
+
+    <!-- en: Snow -->
+    <string name="wx_snow">Neige</string>
+
+    <!-- en: Showers -->
+    <string name="wx_showers">Averses</string>
+
+    <!-- en: Snow showers -->
+    <string name="wx_snow_showers">Averses de neige</string>
+
+    <!-- en: Thunderstorm -->
+    <string name="wx_thunderstorm">Orage</string>
+
+    <!-- en: Me -->
+    <string name="pr_me">Moi</string>
+
+    <!-- en: Profile -->
+    <string name="pr_profile">Profil</string>
+
+    <!-- en: Coral -->
+    <string name="pr_coral">Corail</string>
+
+    <!-- en: Blue -->
+    <string name="pr_blue">Bleu</string>
+
+    <!-- en: Emerald -->
+    <string name="pr_emerald">Émeraude</string>
+
+    <!-- en: Violet -->
+    <string name="pr_violet">Violet</string>
+
+    <!-- en: Gold -->
+    <string name="pr_gold">Or</string>
+
+    <!-- en: Rose -->
+    <string name="pr_rose">Rose</string>
+
+    <!-- en: Teal -->
+    <string name="pr_teal">Bleu canard</string>
+
+    <!-- en: Slate -->
+    <string name="pr_slate">Ardoise</string>
+
+    <!-- en: That file is empty -->
+    <string name="wp_empty">Ce fichier est vide</string>
+
+    <!-- en: Could not read that picture (use JPG, PNG or WebP) -->
+    <string name="wp_unreadable">Impossible de lire cette image (utilisez JPG, PNG ou WebP)</string>
+
+    <!-- en: That picture is too small for a TV (at least %1$dx%2$d) -->
+    <string name="wp_too_small">Cette image est trop petite pour une TV (%1$dx%2$d au minimum)</string>
+
+    <!-- en one: There is already %d wallpaper on this TV: remove it first -->
+    <!-- en other: There are already %d wallpapers on this TV: remove one first -->
+    <plurals name="wp_full">
+        <item quantity="one">Il y a déjà %d fond d\'écran sur cette TV : supprimez-le d\'abord</item>
+        <item quantity="other">Il y a déjà %d fonds d\'écran sur cette TV : supprimez-en un d\'abord</item>
+    </plurals>
+
+    <!-- en: Could not save the wallpaper on the TV -->
+    <string name="wp_save_failed">Impossible d\'enregistrer le fond d\'écran sur la TV</string>
+
+    <!-- en: Empty backup file -->
+    <string name="bk_empty">Fichier de sauvegarde vide</string>
+
+    <!-- en: Not a Vesper Home backup file -->
+    <string name="bk_not_vesper">Ce n\'est pas un fichier de sauvegarde Vesper Home</string>
+
+    <!-- en: Backup is missing settings -->
+    <string name="bk_no_settings">La sauvegarde ne contient pas de paramètres</string>
+
+    <!-- en: This backup file is damaged or incomplete. Nothing on the TV was changed. -->
+    <string name="bk_damaged">Ce fichier de sauvegarde est endommagé ou incomplet. Rien n\'a été modifié sur la TV.</string>
+
+    <!-- en: This backup was locked in a way this Vesper can\'t open. Nothing on the TV was changed. -->
+    <string name="bk_unknown_lock">Cette sauvegarde a été verrouillée d\'une façon que cette version de Vesper ne peut pas ouvrir. Rien n\'a été modifié sur la TV.</string>
+
+    <!-- en: Restored settings from backup -->
+    <string name="bk_restored">Paramètres restaurés depuis la sauvegarde</string>
+
+    <!-- en one: Restored settings and %d profile -->
+    <!-- en other: Restored settings and %d profiles -->
+    <plurals name="bk_restored_profiles">
+        <item quantity="one">Paramètres et %d profil restaurés</item>
+        <item quantity="other">Paramètres et %d profils restaurés</item>
+    </plurals>
+
+    <!-- en: This backup\'s TMDB key and private links are locked with a passphrase. Enter it to restore. -->
+    <string name="bk_needs_passphrase">La clé TMDB et les liens privés de cette sauvegarde sont verrouillés par une phrase secrète. Saisissez-la pour restaurer.</string>
+
+    <!-- en: Wrong passphrase, or the backup file was changed. Nothing on the TV was changed. -->
+    <string name="bk_wrong_passphrase">Phrase secrète incorrecte, ou fichier de sauvegarde altéré. Rien n\'a été modifié sur la TV.</string>
+
+    <!-- en: This backup\'s locked part is damaged. Nothing on the TV was changed. -->
+    <string name="bk_lock_damaged">La partie verrouillée de cette sauvegarde est endommagée. Rien n\'a été modifié sur la TV.</string>
+
+    <!-- en: Pick a passphrase of %1$d to %2$d characters. -->
+    <string name="bk_passphrase_length">Choisissez une phrase secrète de %1$d à %2$d caractères.</string>
+
+    <!-- en: Vesper Home kept stopping -->
+    <string name="safe_title">Vesper Home s\'arrêtait sans cesse</string>
+
+    <!-- en: Home stopped several times in a row, so this plain screen is here instead. Your settings and profiles are untouched. Try again, or look for an update in Vesper settings: a new version brings Home back by itself. -->
+    <string name="safe_why">L\'accueil s\'est arrêté plusieurs fois de suite : cet écran simple le remplace donc. Vos paramètres et profils sont intacts. Réessayez, ou cherchez une mise à jour dans Paramètres de Vesper : une nouvelle version rétablit l\'accueil d\'elle-même.</string>
+
+    <!-- en: Try Vesper again -->
+    <string name="safe_try_again">Réessayer Vesper</string>
+
+    <!-- en: Android settings -->
+    <string name="safe_android_settings">Paramètres Android</string>
+
+    <!-- en: Your apps -->
+    <string name="safe_your_apps">Vos applications</string>
+
+    <!-- en: For a bug report: -->
+    <string name="safe_bug_report">Pour un rapport de bug :</string>
+
+    <!-- en: Couldn\'t open Vesper\'s Home -->
+    <string name="safe_home_failed">Impossible d\'ouvrir l\'accueil de Vesper</string>
+
+    <!-- en: Couldn\'t open it -->
+    <string name="safe_open_failed">Impossible de l\'ouvrir</string>
+
+    <!-- en: No apps found. Android settings lists them under Apps. -->
+    <string name="safe_no_apps">Aucune application trouvée. Les paramètres Android les listent dans Applications.</string>
+
+    <!-- en: Who’s watching? -->
+    <string name="po_title">Qui regarde ?</string>
+
+    <!-- en: Watchlist, For you, Continue watching, theme & language switch with your profile -->
+    <string name="po_sub">Ma liste, Pour vous, Continuer à regarder, thème et langue changent avec votre profil</string>
+
+    <!-- en: Manage profiles -->
+    <string name="po_manage">Gérer les profils</string>
+
+    <!-- en: Back to continue as %s -->
+    <string name="po_back_continue">Retour pour continuer avec %s</string>
+
+    <!-- en: %s, active profile -->
+    <string name="po_active_desc">%s, profil actif</string>
+
+    <!-- en: Settings -->
+    <string name="ap_tv_settings">Paramètres</string>
+
+    <!-- en: Couldn\'t open %s -->
+    <string name="ap_open_failed">Impossible d\'ouvrir %s</string>
+
+    <!-- en: Merry Christmas -->
+    <string name="at_christmas">Joyeux Noël</string>
+
+    <!-- en: Happy New Year -->
+    <string name="at_new_year">Bonne année</string>
+
+    <!-- en: Happy Holidays -->
+    <string name="at_holidays">Bonnes fêtes</string>
+
+    <!-- en: Happy Valentine\'s -->
+    <string name="at_valentine">Joyeuse Saint-Valentin</string>
+
+    <!-- en: Happy Halloween -->
+    <string name="at_halloween">Joyeux Halloween</string>
+
+    <!-- en: Because you liked %s -->
+    <string name="fy_because_liked">Parce que vous avez aimé %s</string>
+
+    <!-- en: Nothing found for “%s” -->
+    <string name="gm_nothing_found">Aucun résultat pour « %s »</string>
+
+    <!-- en: Android system -->
+    <string name="ms_android_system">Système Android</string>
+
+    <!-- en: %s GB -->
+    <string name="ms_gb">%s Go</string>
+
+    <!-- en: %d MB -->
+    <string name="ms_mb">%d Mo</string>
+
+    <!-- en: Invalid profile ID -->
+    <string name="nd_invalid_id">ID de profil non valide</string>
+
+    <!-- en: Sleep timer: going to sleep in 1 minute -->
+    <string name="sl_one_minute">Minuteur de veille : mise en veille dans 1 minute</string>
+
+    <!-- en: Sleep timer needs Network debugging enabled in Developer options -->
+    <string name="sl_needs_debugging">Le minuteur de veille nécessite « Débogage réseau », activé dans Options pour les développeurs</string>
+
+    <!-- en: Automatic -->
+    <string name="wx_automatic">Automatique</string>
+
+    <!-- en: Couldn\'t find location — set city -->
+    <string name="wx_no_location">Position introuvable — indiquez une ville</string>
+
+    <!-- en: Weather service unreachable -->
+    <string name="wx_service_down">Service météo injoignable</string>
+</resources>

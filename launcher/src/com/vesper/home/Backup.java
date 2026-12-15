@@ -41,7 +41,9 @@ final class Backup {
             U.P_PROFILE_REV, U.P_ICON_REV, U.P_WX_REV, U.P_CW_SEEN, Addons.P_REV,
             Wallpapers.P_REV, // the pictures themselves aren't in a backup
             SettingsActivity.P_LAST_PAGE, // where Settings was left: this TV's, not a setting
-            SettingsActivity.P_HIDE_SETUP // this TV's own setup checklist, hidden or not (1.6.1, GitHub #5)
+            SettingsActivity.P_HIDE_SETUP, // this TV's own setup checklist, hidden or not (1.6.1, GitHub #5)
+            SettingsActivity.P_DREAM_BEFORE, // the screensaver this TV had before Vesper's: no other TV's business
+            SettingsActivity.P_DREAM_WAS_OFF // and whether it was switched off
     ));
 
     private static final Set<String> MANUAL_CITY_KEYS = new HashSet<>(Arrays.asList("wx_lat", "wx_lon", Weather.P_CC));
@@ -76,15 +78,22 @@ final class Backup {
         /**
          * The Settings navigation position belongs to this session, even in an older or hand-edited backup. So does
          * what this TV last heard from GitHub (the update keys, "upd_"): a backup never has them, and one that does
-         * (edited, or older) can't make Home offer a version GitHub didn't (Codex, RC5).
+         * (edited, or older) can't make Home offer a version GitHub didn't (Codex, RC5). So does the screensaver this TV
+         * had before Vesper's (1.7.0): it's a command for this TV's shell later.
          */
         static boolean shouldRestoreKey(String key) {
             return key != null && !SettingsActivity.P_LAST_PAGE.equals(key) && !key.startsWith("upd_")
-                    && !SettingsActivity.P_HIDE_SETUP.equals(key);
+                    && !SettingsActivity.P_HIDE_SETUP.equals(key) && !SettingsActivity.P_DREAM_BEFORE.equals(key)
+                    && !SettingsActivity.P_DREAM_WAS_OFF.equals(key);
         }
 
-        /** This TV's own switches a restore leaves as they are: never in a backup, and not cleared by one (1.6.1). */
-        static final String[] KEPT_ON_RESTORE = {SettingsActivity.P_HIDE_SETUP};
+        /**
+         * This TV's own switches and records a restore leaves as they are: never in a backup, and not cleared by one.
+         * 1.6.1: the setup checklist, hidden or not. 1.7.0: the screensaver it had before Vesper's, and whether it was
+         * off, so "give it back" still can after a restore.
+         */
+        static final String[] KEPT_ON_RESTORE = {SettingsActivity.P_HIDE_SETUP,
+                SettingsActivity.P_DREAM_BEFORE, SettingsActivity.P_DREAM_WAS_OFF};
 
         /**
          * Where a city picked by hand is (wx_lat, wx_lon, wx_cc) is part of that setting, so a backup keeps it.
@@ -104,7 +113,7 @@ final class Backup {
                 case "ambient_art": case "ambient_clock": case "apps_first": case "art_colours":
                 case "auto_upd_check": case "bright_svc": case "cinema_dock": case "clock_24h":
                 case "evening": case "fy_on": case "guide_home_v1": case "hero_fill":
-                case "home_in_front": case "intro_on": case "live_home": case "profile_wake": case "quiet_netflix":
+                case "hdmi_button": case "home_in_front": case "intro_on": case "live_home": case "profile_wake": case "quiet_netflix":
                 case "spot_mix_fy": case "temp_f": case "v41_artframe": case "v4_ambient_off":
                 case "weather": case "wl_fy": case "wx_day": case "wx_manual": return "b";
                 case "addons_rev": case "ambient_min": case "atmosphere": case "edge":
@@ -119,11 +128,11 @@ final class Backup {
                 case "addon_shelf_side": case "addon_shelf_v1": case "addons_v1": case "cw_hidden_v1":
                 case "cw_owners_v1": case "dock_order": case "fy_cache_v1": case "fy_hidden_v1":
                 case "guide_cc": case "guide_last": case "guide_src": case "guide_srcf":
-                case "icon_pack": case "last_seen_ver": case "name": case "nextdns_id":
+                case "fill_off": case "icon_pack": case "last_seen_ver": case "live_opens": case "name": case "nextdns_id":
                 case "nextdns_key": case "nuvio_pkg": case "pl_err": case "pl_fp":
                 case "pl_guide_err": case "pl_guide_fp": case "pl_guide_url": case "pl_prev_cc":
                 case "pl_url": case "player_pkg": case "profile_active": case "profiles_v1":
-                case "recent_searches_v1": case "settings_page": case "sleep_label": case "spot_batch_key": case "spot_cur_keys":
+                case "recent_searches_v1": case "remap_v1": case "settings_page": case "sleep_label": case "spot_batch_key": case "spot_cur_keys":
                 case "spot_prev_keys": case "theme": case "tmdb_key": case "tmdb_lang":
                 case "tmdb_region": case "upd_apk_sha": case "upd_apk_url": case "upd_latest": case "upd_offered":
                 case "wall_mode": case "watchlist_v1": case "wx_cc": case "wx_city": case "wx_fail": return "s";
@@ -294,13 +303,13 @@ final class Backup {
      * one {@link Seal.WrongPassphrase}; either way the TV keeps everything it has.
      */
     static String restoreJson(Context c, String rawJson, char[] passphrase) throws Exception {
-        if (rawJson == null || rawJson.trim().isEmpty()) throw new IllegalArgumentException("Empty backup file");
+        if (rawJson == null || rawJson.trim().isEmpty()) throw new IllegalArgumentException(Tr.s(R.string.bk_empty));
         JSONObject root = new JSONObject(rawJson);
         if (!Policy.isValidHeader(root.optString("format", ""), root.optInt("version", 0))) {
-            throw new IllegalArgumentException("Not a Vesper Home backup file");
+            throw new IllegalArgumentException(Tr.s(R.string.bk_not_vesper));
         }
         JSONObject shared = root.optJSONObject("shared");
-        if (shared == null) throw new IllegalArgumentException("Backup is missing settings");
+        if (shared == null) throw new IllegalArgumentException(Tr.s(R.string.bk_no_settings));
         if (root.has("sealed")) unseal(root.opt("sealed"), shared, passphrase); // before the lock: see exportJson
         int count;
         synchronized (Profiles.class) { // see exportJson
@@ -308,17 +317,20 @@ final class Backup {
             count = restoreLocked(c, root, shared);
         }
         Streaming.clearMemCache(); // outside the lock, as in Profiles.switchTo
-        return count > 1 ? "Restored settings and " + count + " profiles" : "Restored settings from backup";
+        return count > 1 ? Tr.n(R.plurals.bk_restored_profiles, count) : Tr.s(R.string.bk_restored);
     }
 
-    private static final String DAMAGED = "This backup file is damaged or incomplete. Nothing on the TV was changed.";
+    /** The backup is damaged: in the TV's language at the moment it's said. */
+    private static String damaged() {
+        return Tr.s(R.string.bk_damaged);
+    }
 
     /** Opens the sealed secrets into {@code shared}, where validate checks them like every other value. */
     private static void unseal(Object raw, JSONObject shared, char[] passphrase) throws Exception {
-        if (!(raw instanceof JSONObject)) throw new IllegalArgumentException(DAMAGED);
+        if (!(raw instanceof JSONObject)) throw new IllegalArgumentException(damaged());
         JSONObject box = (JSONObject) raw;
         if (!Seal.KDF.equals(box.optString("kdf", "")) || !Seal.CIPHER.equals(box.optString("cipher", ""))) {
-            throw new IllegalArgumentException("This backup was locked in a way this Vesper can't open. Nothing on the TV was changed.");
+            throw new IllegalArgumentException(Tr.s(R.string.bk_unknown_lock));
         }
         if (passphrase == null || passphrase.length == 0) throw new Seal.NeedsPassphrase();
         String plain = Seal.open(new Seal.Box(box.optInt("iterations", 0), box.optString("salt", ""),
@@ -327,12 +339,12 @@ final class Backup {
         try {
             secrets = new JSONObject(plain);
         } catch (Throwable t) {
-            throw new IllegalArgumentException(DAMAGED);
+            throw new IllegalArgumentException(damaged());
         }
         for (Iterator<String> it = secrets.keys(); it.hasNext(); ) {
             String k = it.next();
             // only secrets belong there, and none may also be in the readable settings
-            if (!Policy.isSecretKey(k) || shared.has(k)) throw new IllegalArgumentException(DAMAGED);
+            if (!Policy.isSecretKey(k) || shared.has(k)) throw new IllegalArgumentException(damaged());
             shared.put(k, secrets.get(k));
         }
     }
@@ -365,14 +377,14 @@ final class Backup {
         /** A sealed backup restored without its passphrase. */
         static final class NeedsPassphrase extends Exception {
             NeedsPassphrase() {
-                super("This backup's TMDB key and private links are locked with a passphrase. Enter it to restore.");
+                super(Tr.s(R.string.bk_needs_passphrase));
             }
         }
 
         /** A wrong passphrase, or a sealed part that was changed or cut short: either way nothing can be opened. */
         static final class WrongPassphrase extends Exception {
             WrongPassphrase() {
-                super("Wrong passphrase, or the backup file was changed. Nothing on the TV was changed.");
+                super(Tr.s(R.string.bk_wrong_passphrase));
             }
         }
 
@@ -400,7 +412,7 @@ final class Backup {
 
         static Box seal(String plain, char[] pass, java.security.SecureRandom rnd, int iterations)
                 throws java.security.GeneralSecurityException {
-            if (!acceptable(pass)) throw new IllegalArgumentException("Pick a passphrase of 8 to 256 characters.");
+            if (!acceptable(pass)) throw new IllegalArgumentException(Tr.s(R.string.bk_passphrase_length, 8, 256));
             byte[] salt = new byte[SALT_BYTES], iv = new byte[IV_BYTES];
             rnd.nextBytes(salt);
             rnd.nextBytes(iv);
@@ -423,7 +435,7 @@ final class Backup {
 
         /** The sealed text, or WrongPassphrase; IllegalArgumentException when the part isn't one of ours at all. */
         static String open(Box box, char[] pass) throws WrongPassphrase {
-            String damaged = "This backup's locked part is damaged. Nothing on the TV was changed.";
+            String damaged = Tr.s(R.string.bk_lock_damaged);
             if (box == null || box.iterations < MIN_ITERATIONS || box.iterations > MAX_ITERATIONS) {
                 throw new IllegalArgumentException(damaged);
             }
@@ -492,13 +504,13 @@ final class Backup {
         Map<String, ?> current = U.prefs(c).getAll();
         checkStore(shared, current);
         Object psRaw = root.opt("profileStores");
-        if (psRaw != null && !(psRaw instanceof JSONObject)) throw new IllegalArgumentException(DAMAGED);
+        if (psRaw != null && !(psRaw instanceof JSONObject)) throw new IllegalArgumentException(damaged());
         JSONObject stores = (JSONObject) psRaw;
         if (stores != null) {
             for (Iterator<String> it = stores.keys(); it.hasNext(); ) {
                 String pid = it.next();
                 Object store = stores.opt(pid);
-                if (!Profiles.Model.isValidId(pid) || !(store instanceof JSONObject)) throw new IllegalArgumentException(DAMAGED);
+                if (!Profiles.Model.isValidId(pid) || !(store instanceof JSONObject)) throw new IllegalArgumentException(damaged());
                 checkStore((JSONObject) store, current);
             }
         }
@@ -506,23 +518,23 @@ final class Backup {
         JSONObject listBox = shared.optJSONObject(U.P_PROFILES);
         String listRaw = listBox != null ? listBox.optString("v", "") : "";
         for (Profiles.Profile p : Profiles.Model.parse(listRaw, null)) {
-            if (stores == null || !(stores.opt(p.id) instanceof JSONObject)) throw new IllegalArgumentException(DAMAGED);
+            if (stores == null || !(stores.opt(p.id) instanceof JSONObject)) throw new IllegalArgumentException(damaged());
         }
         Object avRaw = root.opt("avatars");
-        if (avRaw != null && !(avRaw instanceof JSONObject)) throw new IllegalArgumentException(DAMAGED);
+        if (avRaw != null && !(avRaw instanceof JSONObject)) throw new IllegalArgumentException(damaged());
         JSONObject avatars = (JSONObject) avRaw;
         if (avatars != null) {
             for (Iterator<String> it = avatars.keys(); it.hasNext(); ) {
                 String pid = it.next();
                 Object b64 = avatars.opt(pid);
-                if (!Profiles.Model.isValidId(pid) || !(b64 instanceof String)) throw new IllegalArgumentException(DAMAGED);
+                if (!Profiles.Model.isValidId(pid) || !(b64 instanceof String)) throw new IllegalArgumentException(damaged());
                 byte[] png;
                 try {
                     png = Base64.decode((String) b64, Base64.DEFAULT);
                 } catch (Throwable t) {
-                    throw new IllegalArgumentException(DAMAGED);
+                    throw new IllegalArgumentException(damaged());
                 }
-                if (png == null || png.length == 0 || png.length > MAX_PHOTO_BYTES) throw new IllegalArgumentException(DAMAGED);
+                if (png == null || png.length == 0 || png.length > MAX_PHOTO_BYTES) throw new IllegalArgumentException(damaged());
             }
         }
     }
@@ -531,14 +543,14 @@ final class Backup {
         for (Iterator<String> it = store.keys(); it.hasNext(); ) {
             String k = it.next();
             JSONObject box = store.optJSONObject(k);
-            if (box == null) throw new IllegalArgumentException(DAMAGED);
+            if (box == null) throw new IllegalArgumentException(damaged());
             String t = box.optString("t", "");
             Object v = box.opt("v");
-            if (!Policy.valueFits(t, v) || !Policy.typeFits(k, t, current.get(k))) throw new IllegalArgumentException(DAMAGED);
+            if (!Policy.valueFits(t, v) || !Policy.typeFits(k, t, current.get(k))) throw new IllegalArgumentException(damaged());
             if ("ss".equals(t)) {
                 JSONArray a = (JSONArray) v;
                 for (int i = 0; i < a.length(); i++) {
-                    if (!(a.opt(i) instanceof String)) throw new IllegalArgumentException(DAMAGED);
+                    if (!(a.opt(i) instanceof String)) throw new IllegalArgumentException(damaged());
                 }
             }
         }
@@ -574,6 +586,7 @@ final class Backup {
         for (String k : Policy.KEPT_ON_RESTORE) {
             Object v = prevAll.get(k);
             if (v instanceof Boolean) hed.putBoolean(k, (Boolean) v);
+            else if (v instanceof String) hed.putString(k, (String) v);
         }
         applyTypedObject(shared, hed);
 

@@ -212,10 +212,10 @@ final class Weather {
         String city = prefs.getString("wx_city", "");
         String fail = prefs.getString("wx_fail", "");
         if (manual && !city.isEmpty()) return city;
-        if (!city.isEmpty()) return "Automatic \u00b7 " + city;
-        if ("location".equals(fail)) return "Couldn't find location \u2014 set city";
-        if ("forecast".equals(fail)) return "Weather service unreachable";
-        return "Automatic";
+        if (!city.isEmpty()) return Tr.s(R.string.wx_automatic) + " \u00b7 " + city;
+        if ("location".equals(fail)) return Tr.s(R.string.wx_no_location);
+        if ("forecast".equals(fail)) return Tr.s(R.string.wx_service_down);
+        return Tr.s(R.string.wx_automatic);
     }
 
     static Location parseIpLocation(String providerUrl, String json) {

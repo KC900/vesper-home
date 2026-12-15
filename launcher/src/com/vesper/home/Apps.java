@@ -78,7 +78,8 @@ final class Apps {
                 "com.android.vending", "com.android.tv.settings", "com.termux", "com.xgimi.atmosphere",
                 "com.xgimi.upgrade", "com.google.android.tvlauncher", "com.cxinventor.file.explorer",
                 "com.estrongs.android.pop", "com.xgimi.uiconfiguration", "com.analiti.fastest.android",
-                "com.android.documentsui", "com.nvidia.ota", "com.nuvio.app"};
+                "com.android.documentsui", "com.nvidia.ota", "com.nuvio.app",
+                "com.nvidia.inputviewer"}; // 1.7.0: "inpu-tv-iewer" read as a TV app
         for (String s : watch) KNOWN.put(s, WATCH);
         for (String s : play) KNOWN.put(s, PLAY);
         for (String s : listen) KNOWN.put(s, LISTEN);
@@ -181,7 +182,7 @@ final class Apps {
         CharSequence l = ri.loadLabel(pm);
         a.label = l == null ? pkg : l.toString();
         if ("com.xgimi.atmosphere".equals(pkg)) a.label = "XGIMI Wall";
-        if ("com.android.tv.settings".equals(pkg)) a.label = "Settings";
+        if ("com.android.tv.settings".equals(pkg)) a.label = Tr.s(R.string.ap_tv_settings);
         Bitmap custom = loadCustomIconBitmap(c, pkg);
         Drawable packed = custom == null ? IconPacks.icon(c, a.component) : null;
         if (custom != null) {
@@ -244,10 +245,11 @@ final class Apps {
     }
 
     /**
-     * Most apps the Cinema Dock holds (Live TV and All apps come on top of these). Eight still leave the centred
-     * glass pill at about 510 of the screen's 960 dp, clear of the edges.
+     * Most apps the Cinema Dock holds (Live TV and All apps come on top of these). Ten (1.7.0, asked for on Reddit;
+     * 8 before) leave the centred glass pill at about 610 of the screen's 960 dp, still clear of the edges; in the
+     * Classic layout the apps row scrolls.
      */
-    static final int DOCK_MAX = 8;
+    static final int DOCK_MAX = 10;
     /** How many most-used apps a dock you never changed starts with (as before 1.5.0). */
     static final int DOCK_SEED = 6;
 
@@ -400,9 +402,73 @@ final class Apps {
                     return true;
                 } catch (Throwable ignored) {}
             }
-            Toast.makeText(c, "Couldn't open " + a.label, Toast.LENGTH_SHORT).show();
+            Toast.makeText(c, Tr.s(R.string.ap_open_failed, a.label), Toast.LENGTH_SHORT).show();
             return false;
         }
+    }
+
+    /**
+     * The app Live TV opens (1.7.0), or null for Vesper's own TV guide: the one chosen, when it's a real package name,
+     * not Vesper itself, and still on the TV. One that was uninstalled (or a backup's, from another TV) falls back to
+     * the guide, so Live TV never goes nowhere. Pure: {@code installed} says what's on the TV.
+     */
+    static String liveTvApp(String chosen, String self, java.util.function.Predicate<String> installed) {
+        String pkg = chosen == null ? "" : chosen.trim();
+        if (!packageName(pkg) || pkg.equals(self)) return null;
+        return installed != null && installed.test(pkg) ? pkg : null;
+    }
+
+    /** {@link U#isValidPackageName}'s rule, without loading U (whose main-thread handler a host check can't make). */
+    static boolean packageName(String pkg) {
+        return pkg != null && PACKAGE.matcher(pkg).matches();
+    }
+
+    private static final java.util.regex.Pattern PACKAGE = java.util.regex.Pattern.compile("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+");
+
+    /** {@link #liveTvApp(String, String, java.util.function.Predicate)} for this TV, as Settings left it. */
+    static String liveTvApp(Context c) {
+        return liveTvApp(U.prefs(c).getString(U.P_LIVE_OPENS, ""), c.getPackageName(), p -> opens(c, p));
+    }
+
+    /** An app's name as Android shows it; the package name when it can't be read. */
+    static String labelOf(Context c, String pkg) {
+        try {
+            PackageManager pm = c.getPackageManager();
+            CharSequence l = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0));
+            if (l != null && l.toString().trim().length() > 0) return l.toString().trim();
+        } catch (Throwable ignored) {}
+        return pkg;
+    }
+
+    /** Whether the package has a screen to open (TV or phone launcher). */
+    static boolean opens(Context c, String pkg) {
+        try {
+            PackageManager pm = c.getPackageManager();
+            return pm.getLeanbackLaunchIntentForPackage(pkg) != null || pm.getLaunchIntentForPackage(pkg) != null;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** The apps turned off under "Fill in from other apps" (1.7.0), from the saved text (one package per line). */
+    static java.util.Set<String> fillOff(String saved) {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        if (saved == null) return out;
+        for (String line : saved.split("\n")) {
+            String pkg = line.trim();
+            if (packageName(pkg)) out.add(pkg);
+        }
+        return out;
+    }
+
+    /** The saved text for {@link #fillOff(String)}: one package per line, in the order given, no repeats. */
+    static String fillOffText(java.util.Collection<String> pkgs) {
+        StringBuilder sb = new StringBuilder();
+        for (String p : fillOff(pkgs == null ? "" : String.join("\n", pkgs))) {
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(p);
+        }
+        return sb.toString();
     }
 
     static boolean launchPackage(Context c, String pkg) {

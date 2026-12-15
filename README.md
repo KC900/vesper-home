@@ -22,6 +22,8 @@ No Vesper account, no ads, no tracking.
 
 Vesper is an independent launcher for Android TV 8+, Google TV and NVIDIA Shield. Pin the apps you already use. Browse films here and open them in [Nuvio](https://nuvio.tv) or Stremio with your own sources.
 
+Vesper follows your TV’s language: English, Dutch, French, German, Italian, Spanish, Portuguese or Polish.
+
 You’ll need a free [TMDB API key](https://www.themoviedb.org/settings/api) for the film artwork and details.
 
 [Live TV & lists](#make-it-yours) &nbsp;·&nbsp; [Movie night](#movie-night) &nbsp;·&nbsp; [TV controls](#apps-and-tv-controls) &nbsp;·&nbsp; [Privacy](docs/help-and-privacy.md#privacy)
@@ -61,6 +63,42 @@ For Android TV 8 or later, including Google TV and NVIDIA Shield. You can try Ve
 
 **Going back?** On Google TV or Android TV with Google’s launcher, start with **Settings → Device & storage → Uninstall Vesper**. On stock Fire TV, remove Vesper from the TV’s app settings.
 
+<a id="what-works-on-each-tv"></a>
+<details>
+<summary><b>What works on each TV</b></summary>
+
+<br>
+
+| | Android TV and Shield | Google TV | Fire TV |
+|---|---|---|---|
+| Home, Search, Live TV, profiles, Settings | Yes | Yes | Yes, opened as an app |
+| Vesper’s menus in your language | Yes | Yes | Yes |
+| The Home button opens Vesper | Yes | Yes (Android 13+ may need a computer once) | No: Amazon keeps the Home button |
+| Remote buttons with a job | Yes | Yes | Not from the TV’s settings (see below) |
+| Ambient as the TV’s own screensaver | Yes: pick **Vesper Ambient** in the TV’s screensaver settings | Yes: **Use Vesper’s Ambient** (needs network debugging or a computer) | No: Amazon’s Ambient Experience shows its own. Ambient still comes on over Vesper’s Home |
+
+**Fire TV, for advanced users:** Fire TV’s Accessibility settings don’t list Vesper’s **Home button** service, but a computer with ADB can switch it on. **Remote buttons** then work; the Home button still opens Amazon’s home screen. Seen working on a Fire TV Stick 4K with Fire OS 8. Amazon doesn’t offer this, so a Fire OS update may switch it off again.
+
+Look first, and write both answers down. These lines change nothing:
+
+```bash
+adb shell settings get secure enabled_accessibility_services
+adb shell settings get secure accessibility_enabled
+```
+
+**Does the first answer name a service,** such as a screen reader? Skip the next block: it would switch that service off. Keep it in front of Vesper’s, with a colon between them: `adb shell settings put secure enabled_accessibility_services FIRST_ANSWER:com.vesper.home/com.vesper.home.HomeButtonService`, then `adb shell settings put secure accessibility_enabled 1`.
+
+**Only if the first answer is `null` or empty:**
+
+```bash
+adb shell settings put secure enabled_accessibility_services com.vesper.home/com.vesper.home.HomeButtonService
+adb shell settings put secure accessibility_enabled 1
+```
+
+**To undo,** put both answers back with the same two `put` lines, `enabled_accessibility_services` first. For an answer that was `null` or empty, use `adb shell settings delete secure` and the setting’s name instead.
+
+</details>
+
 <a id="what-you-get"></a>
 ## Make it yours
 
@@ -78,6 +116,7 @@ On the Cinema Dock, pause on **Live TV** for a muted preview when available. Pre
 
 - **Missing the tile?** Turn on **Settings → Live TV → Live TV on Home**.
 - **Using a TV add-on?** On the phone page, paste its Stremio-compatible link ending in `manifest.json` under **Add-ons** and choose **Add add-on**. Its channel lists appear in the guide’s country selector.
+- **Watch TV in another app?** **Settings → Live TV → Live TV opens** sends the Live TV tile there instead, such as Nuvio or an IPTV app with its own guide.
 - **Hosting your own [Live TV add-on](livetv-addon/README.md)?** On the phone page, open **Advanced (Live TV & NextDNS)**, enter the **Live TV add-on URL** and choose **Save settings**. To use it in Nuvio too, choose **Settings → Live TV → Install Live TV in Nuvio**.
 
 [Full Live TV guide](docs/features.md#live-tv-optional)
@@ -156,7 +195,8 @@ Vesper helps you find the film. You bring your own player, sources and subscript
 
 In **Settings → Spotlight & For you**, pick films, series or both, set a minimum rating and choose how often titles change. **Change title every** rotates the current selection while **More info** has focus. **New titles every** brings in a fresh selection.
 
-- **Content language** follows your profile and changes TMDB titles and descriptions where available. Vesper’s menus stay in English in 1.6.1.
+- **Content language** follows your profile and changes TMDB titles and descriptions where available.
+- **Vesper’s own menus** follow the TV’s language: English, Dutch, French, German, Italian, Spanish, Portuguese (Brazil) or Polish. Translated with AI and checked by two independent AI reviews; if something reads wrong, [say so](https://github.com/KC900/vesper-home/issues).
 - **Layout & weather → Content region** is shared by the TV. It shapes local releases and service catalogues. **New at home** highlights films recently released to stream, rent or buy in your region.
 
 </details>
@@ -168,7 +208,7 @@ In **Settings → Spotlight & For you**, pick films, series or both, set a minim
 
 **For you** uses what you save and watch to put together recommendations on your TV. Hold **OK** on a suggestion and choose **Not interested**. Under **Settings → Spotlight & For you**, you can mix these picks into Spotlight or turn them off.
 
-**Settings → Apps & sources** lets you bring back hidden titles and turn **Fill in from other apps** on or off.
+**Settings → Apps & sources** lets you bring back hidden titles, turn **Fill in from other apps** on or off, and choose under **Apps that fill in** which apps may add their titles.
 
 </details>
 
@@ -187,6 +227,7 @@ Nuvio and its forks, including Arc, KE, One and Enhanced, and Stremio can open t
 - **At startup**, a star crosses the sky before Home appears. Skip it with **OK** or turn off **Welcome animation** in **Layout & weather**.
 - **After sunset**, Evening mode warms and dims the artwork. In **Look & theme → Atmosphere**, try Cinema Night or let Live Weather bring rain or snow to Home. Set your city under **Layout & weather → Weather location**.
 - **When Home goes quiet**, the controls can fade away. Set **Device & storage → Ambient mode after**. Under **Layout & weather**, choose whether to show the clock and let **Art-Frame backdrop rotation** change film stills or your own wallpapers every minute.
+- **Over any app,** Ambient can be the TV’s own screensaver: **Settings → Device & storage → TV screensaver**. A Fire TV with Amazon’s Ambient Experience keeps Amazon’s.
 - **Sleep timer** at the bottom of Settings offers 30, 60 or 90 minutes. If Continue watching knows how much is left, you can also set a timer for that estimate plus three minutes. The timer on Home lets you add time or cancel. Putting the device to sleep requires Network debugging.
 
 </details>
@@ -198,20 +239,22 @@ Keep your sports app beside Live TV and leave the rest in All apps. Depending on
 <details>
 <summary><b>Pin, group or hide your apps</b></summary>
 
-In **All apps**, hold **OK** on your sports, music or VPN app to **Pin to Cinema Dock**. The dock holds up to eight apps. Hold **OK** on a dock icon to move it left or right.
+In **All apps**, hold **OK** on your sports, music or VPN app to **Pin to Cinema Dock**. The dock holds up to ten apps. Hold **OK** on a dock icon to move it left or right.
 
 Group apps under Watch, Play, Listen or Tools in All apps. To bring back an app you hid, choose **Settings → Apps & sources → Show hidden apps again**.
 
 </details>
 
 <details>
-<summary><b>Shield remote and HDMI inputs</b></summary>
+<summary><b>Remote buttons, the Shield remote and HDMI inputs</b></summary>
+
+Give a spare button on your remote a job under **Settings → Device & storage → Remote buttons**: an app, **All apps**, **Live TV**, Vesper’s settings, or nothing at all. Home, Back, the arrows, OK, volume, mute and power keep theirs. It uses the **Vesper Home button** service, so switch that on first. On a Fire TV, see [What works on each TV](#what-works-on-each-tv).
 
 On the Shield, enable **Vesper Home button** in Accessibility. Press Home once for Vesper, twice for recent apps or hold it for All apps. The service never reads the screen.
 
-Turning on **Disable Netflix button** in Settings → Device & storage **also disables the Netflix app**. Switch it off to bring the app back.
+The Shield’s Netflix button can get a job too, and Netflix stays on. Or turn on **Disable Netflix button** in Settings → Device & storage, which **also disables the Netflix app**. Switch it off to bring the app back.
 
-On TVs that expose HDMI inputs to Android, look for **HDMI** at the top of Home. If the TV reports several ports, you can pick one. Availability and switching depend on the TV.
+On TVs that expose HDMI inputs to Android, look for **HDMI** at the top of Home. If the TV reports several ports, you can pick one. Availability and switching depend on the TV. Don’t need it? Hide it with **Layout & weather → HDMI button**.
 
 </details>
 
@@ -230,7 +273,7 @@ Wireless debugging alone won’t work for this setting. [Device requirements](do
 <details>
 <summary><b>Free up storage and find settings</b></summary>
 
-Use **Search settings** at the top of Settings. Say or type a setting’s name and press **OK** to jump to it.
+Use **Search settings** at the top of Settings. Say or type a setting’s name and press **OK** to jump to it. The TV’s own settings are one press away at the foot of Settings’ left column.
 
 - Under **Device & storage**, check free space or choose **Show biggest apps**. With **Network debugging**, you can clear app caches, change animation speed and, on supported devices, turn off **Google TV recommendations**.
 - Finished setting up? Turn on **Hide setup checklist** at the bottom of the checklist. Next time you open Settings it stays out of the menu. Find it again under **Apps & sources → Setup checklist**.

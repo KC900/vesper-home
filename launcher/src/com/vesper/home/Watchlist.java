@@ -385,11 +385,18 @@ final class Watchlist {
     /** The Save button's label: "Saved" only once it's written, "+ Watchlist" only once it's gone. */
     static String saveLabel(State s) {
         switch (s) {
-            case SAVING: return "Saving…";
-            case REMOVING: return "Removing…";
-            case SAVED: return "✓ Saved";
-            default: return "+ Watchlist";
+            case SAVING: return Tr.s(R.string.wl_saving);
+            case REMOVING: return Tr.s(R.string.wl_removing);
+            case SAVED: return Tr.s(R.string.wl_saved);
+            default: return Tr.s(R.string.wl_save);
         }
+    }
+
+    /** Every label the Details pill can show, so it can keep the width of the longest (1.7.0). */
+    static List<String> saveLabels() {
+        List<String> out = new ArrayList<>();
+        for (State st : State.values()) out.add(saveLabel(st));
+        return out;
     }
 
     private static Store prefsStore(final Context app) {
@@ -485,6 +492,7 @@ final class Watchlist {
         x.imdbId = it.imdbId;
         x.title = it.title;
         x.episode = it.episode;
+        x.numbered = it.numbered;
         x.year = it.year;
         x.rating = it.rating;
         x.genre = it.genre;

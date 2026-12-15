@@ -179,8 +179,7 @@ final class PhoneSetup {
             Head head = readHead(in);
             if (head == null) return;
             if (head.tooLarge) {
-                sendJson(out, 413, isRestore(head.target) ? "{\"error\":\"Backup too large (max 16 MB)\"}"
-                        : "{\"error\":\"File too large (max 5 MB)\"}");
+                sendJson(out, 413, error(isRestore(head.target) ? Tr.s(R.string.ps_err_backup_too_large) : Tr.s(R.string.ps_err_file_too_large)));
                 return;
             }
             if (head.contentLen > 0) sock.setSoTimeout(BODY_TIMEOUT_MS);
@@ -206,7 +205,7 @@ final class PhoneSetup {
             if ("GET".equals(method) && "/".equals(sub)) {
                 if (!phoneConnected) {
                     phoneConnected = true;
-                    emitStatus("Phone connected");
+                    emitStatus(Tr.s(R.string.ps_phone_connected));
                 }
                 sendText(out, 200, "text/html; charset=utf-8", buildPage());
             } else if ("GET".equals(method) && "/apps".equals(sub)) {
@@ -223,19 +222,19 @@ final class PhoneSetup {
                 String pkg = queryParam(query, "pkg");
                 byte[] body = readBody(in, contentLen);
                 if (Apps.saveCustomIcon(app, pkg, body)) {
-                    emit("Updated icon for " + appLabel(pkg));
+                    emit(Tr.s(R.string.ps_icon_updated, appLabel(pkg)));
                     sendJson(out, 200, "{\"ok\":true}");
                 } else {
-                    sendJson(out, 400, "{\"error\":\"Could not read image (use PNG, JPG, or WebP)\"}");
+                    sendJson(out, 400, error(Tr.s(R.string.ps_err_icon_unreadable)));
                 }
             } else if ("POST".equals(method) && "/reset-icon".equals(sub)) {
                 String pkg = queryParam(query, "pkg");
                 if (U.isValidPackageName(pkg)) {
                     Apps.clearCustomIcon(app, pkg);
-                    emit("Restored default icon for " + appLabel(pkg));
+                    emit(Tr.s(R.string.ps_icon_restored, appLabel(pkg)));
                     sendJson(out, 200, "{\"ok\":true}");
                 } else {
-                    sendJson(out, 400, "{\"error\":\"Invalid package\"}");
+                    sendJson(out, 400, error(Tr.s(R.string.ps_err_package)));
                 }
             } else if ("GET".equals(method) && "/wallpapers".equals(sub)) {
                 JSONArray ids = new JSONArray();
@@ -248,25 +247,24 @@ final class PhoneSetup {
             } else if ("POST".equals(method) && "/wallpaper".equals(sub)) {
                 byte[] body = readBody(in, contentLen);
                 if (Wallpapers.count(app) >= Wallpapers.MAX) {
-                    sendJson(out, 409, "{\"error\":" + JSONObject.quote("There are already " + Wallpapers.MAX
-                            + " wallpapers on this TV: remove one first") + "}");
+                    sendJson(out, 409, error(Tr.n(R.plurals.ps_err_wp_full, Wallpapers.MAX)));
                 } else {
                     try {
                         String id = Wallpapers.save(app, body);
-                        emit("Added a wallpaper");
+                        emit(Tr.s(R.string.ps_wp_added_tv));
                         sendJson(out, 200, "{\"ok\":true,\"id\":" + JSONObject.quote(id) + "}");
                     } catch (Throwable t) {
                         String msg = t.getMessage();
-                        if (msg == null || msg.trim().isEmpty()) msg = "Could not read that picture (use JPG, PNG or WebP)";
+                        if (msg == null || msg.trim().isEmpty()) msg = Tr.s(R.string.ps_err_wp_unreadable);
                         sendJson(out, 400, "{\"error\":" + JSONObject.quote(msg) + "}");
                     }
                 }
             } else if ("POST".equals(method) && "/wallpaper-remove".equals(sub)) {
                 if (Wallpapers.remove(app, queryParam(query, "id"))) {
-                    emit("Removed a wallpaper");
+                    emit(Tr.s(R.string.ps_wp_removed_tv));
                     sendJson(out, 200, "{\"ok\":true}");
                 } else {
-                    sendJson(out, 404, "{\"error\":\"That wallpaper is already gone\"}");
+                    sendJson(out, 404, error(Tr.s(R.string.ps_err_wp_gone)));
                 }
             } else if ("GET".equals(method) && "/profiles".equals(sub)) {
                 sendJson(out, 200, buildProfilesJson());
@@ -281,10 +279,10 @@ final class PhoneSetup {
                 Profiles.Profile prof = Profiles.Model.find(Profiles.list(app), pid);
                 if (prof != null && prof.id.equals(pid) && AvatarArt.savePhoto(app, pid, body)) {
                     Profiles.update(app, pid, null, null, "photo");
-                    emit("Updated photo for " + prof.name);
+                    emit(Tr.s(R.string.ps_photo_updated, prof.name));
                     sendJson(out, 200, "{\"ok\":true}");
                 } else {
-                    sendJson(out, 400, "{\"error\":\"Could not read photo (use PNG, JPG, or WebP)\"}");
+                    sendJson(out, 400, error(Tr.s(R.string.ps_err_photo_unreadable)));
                 }
             } else if ("POST".equals(method) && "/profile-photo-clear".equals(sub)) {
                 String pid = queryParam(query, "id");
@@ -292,10 +290,10 @@ final class PhoneSetup {
                 if (prof != null && prof.id.equals(pid)) {
                     AvatarArt.clearPhoto(app, pid);
                     Profiles.update(app, pid, null, null, "");
-                    emit("Removed photo for " + prof.name);
+                    emit(Tr.s(R.string.ps_photo_removed_tv, prof.name));
                     sendJson(out, 200, "{\"ok\":true}");
                 } else {
-                    sendJson(out, 400, "{\"error\":\"Unknown profile\"}");
+                    sendJson(out, 400, error(Tr.s(R.string.ps_err_profile)));
                 }
             } else if ("POST".equals(method) && "/profile-rename".equals(sub)) {
                 String pid = queryParam(query, "id");
@@ -308,18 +306,18 @@ final class PhoneSetup {
                 if (prof != null && prof.id.equals(pid) && !newName.isEmpty()) {
                     String clean = Profiles.Model.sanitizeName(newName);
                     Profiles.update(app, pid, clean, null, null);
-                    emit("Renamed profile to " + clean);
+                    emit(Tr.s(R.string.ps_renamed_tv, clean));
                     sendJson(out, 200, "{\"ok\":true,\"name\":" + JSONObject.quote(clean) + "}");
                 } else {
-                    sendJson(out, 400, "{\"error\":\"Enter a valid name\"}");
+                    sendJson(out, 400, error(Tr.s(R.string.ps_err_name)));
                 }
             } else if ("GET".equals(method) && "/backup".equals(sub)) {
                 boolean incSecrets = "1".equals(queryParam(query, "secrets"));
                 try {
                     sendBackup(out, Backup.exportJson(app, incSecrets));
-                    emit("Exported settings backup to phone");
+                    emit(Tr.s(R.string.ps_backup_exported));
                 } catch (Throwable t) {
-                    sendJson(out, 500, "{\"error\":\"Could not create backup\"}");
+                    sendJson(out, 500, error(Tr.s(R.string.ps_err_backup)));
                 }
             } else if ("POST".equals(method) && "/backup".equals(sub)) {
                 // With secrets sealed by a passphrase (1.6.0): it comes in the body, never in the link, and isn't kept.
@@ -329,13 +327,13 @@ final class PhoneSetup {
                     JSONObject o = new JSONObject(new String(body, StandardCharsets.UTF_8));
                     pass = o.optString("passphrase", "").toCharArray();
                     if (!Backup.Seal.acceptable(pass)) {
-                        sendJson(out, 400, "{\"error\":\"Use a passphrase of 8 to 256 characters.\"}");
+                        sendJson(out, 400, error(Tr.s(R.string.ps_err_pass_len)));
                     } else {
                         sendBackup(out, Backup.exportJson(app, true, pass));
-                        emit("Exported settings backup to phone, secrets locked");
+                        emit(Tr.s(R.string.ps_backup_exported_locked));
                     }
                 } catch (Throwable t) {
-                    sendJson(out, 500, "{\"error\":\"Could not create backup\"}");
+                    sendJson(out, 500, error(Tr.s(R.string.ps_err_backup)));
                 } finally {
                     if (pass != null) Arrays.fill(pass, '\0');
                 }
@@ -352,12 +350,12 @@ final class PhoneSetup {
                     }
                     String summary = Backup.restoreJson(app, raw, pass);
                     emit(summary);
-                    sendJson(out, 200, "{\"ok\":true,\"note\":" + JSONObject.quote(summary + ". Press Done on your TV.") + "}");
+                    sendJson(out, 200, "{\"ok\":true,\"note\":" + JSONObject.quote(Tr.s(R.string.ps_restored_note, summary)) + "}");
                 } catch (Backup.Seal.NeedsPassphrase | Backup.Seal.WrongPassphrase t) {
                     sendJson(out, 400, "{\"error\":" + JSONObject.quote(t.getMessage()) + ",\"passphrase\":true}");
                 } catch (Throwable t) {
                     String msg = t.getMessage();
-                    if (msg == null || msg.trim().isEmpty()) msg = "Invalid backup file";
+                    if (msg == null || msg.trim().isEmpty()) msg = Tr.s(R.string.ps_err_backup_invalid);
                     sendJson(out, 400, "{\"error\":" + JSONObject.quote(msg) + "}");
                 } finally {
                     if (pass != null) Arrays.fill(pass, '\0');
@@ -434,15 +432,15 @@ final class PhoneSetup {
         if (s != null) try { s.close(); } catch (Throwable ignored) {}
     }
 
-    private static String expiredPage() {
+    static String expiredPage() {
         return "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
-                + "<title>Vesper Home Setup</title><style>"
+                + "<title>" + escHtml(Tr.s(R.string.ps_page_title)) + "</title><style>"
                 + "body{margin:0;background:#0b0f18;color:#f3f5fa;font-family:-apple-system,BlinkMacSystemFont,sans-serif;padding:40px 20px;text-align:center}"
                 + ".card{max-width:420px;margin:0 auto;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:24px}"
                 + "h1{font-size:20px;margin:0 0 10px;color:#ffb36b}p{font-size:14px;color:#c9d1e0;line-height:1.5;margin:0}"
-                + "</style></head><body><div class=card><h1>Setup link expired</h1>"
-                + "<p>This setup link is from an earlier session. Open <b>Settings &rarr; Phone setup (QR)</b> on your TV and scan the new QR code.</p>"
-                + "</div></body></html>";
+                + "</style></head><body><div class=card><h1>" + html(Tr.s(R.string.ps_expired_title)) + "</h1>"
+                + "<p>" + html(Tr.s(R.string.ps_expired_text, MARK1), bold(path(R.string.search_rail_page, R.string.set_sources_phone_setup)))
+                + "</p></div></body></html>";
     }
 
     /** Strips whitespace/newlines accidentally copied or typed inside a TMDB key/token. */
@@ -476,7 +474,6 @@ final class PhoneSetup {
         List<String> updated = new ArrayList<>();
         List<String> cleared = new ArrayList<>();
         List<String> errors = new ArrayList<>();
-        String extraNote = "";
         List<String> notes = new ArrayList<>();
         boolean tmdbSaved = false, playlistSaved = false, playlistFailed = false, guideSaved = false;
 
@@ -489,12 +486,12 @@ final class PhoneSetup {
                 } else {
                     int code = verifyTmdbKeyOnline(v);
                     if (code == 401 || code == 403) {
-                        errors.add("TMDB rejected that key — double-check you copied your API Key cleanly.");
+                        errors.add(Tr.s(R.string.ps_tmdb_rejected));
                     } else {
                         ed.putString("tmdb_key", v);
                         tmdbSaved = true;
-                        updated.add(code == 200 ? "TMDB key (verified)" : "TMDB key");
-                        if (code == 0) extraNote = " (couldn't reach TMDB right now to verify)";
+                        updated.add(code == 200 ? Tr.s(R.string.ps_f_tmdb_verified) : code == 0 ? Tr.s(R.string.ps_f_tmdb_unchecked)
+                                : Tr.s(R.string.ps_f_tmdb));
                     }
                 }
             }
@@ -503,13 +500,13 @@ final class PhoneSetup {
             String raw = o.optString("livetv", "");
             String norm = normalizeLiveTvUrl(raw);
             if (norm == null) {
-                errors.add("Live TV add-on URL must be a valid https:// address.");
+                errors.add(Tr.s(R.string.ps_err_livetv_url));
             } else {
                 String prev = prefs.getString(GuideActivity.P_SRC, "");
                 if (!norm.equals(prev)) {
                     ed.putString(GuideActivity.P_SRC, norm);
-                    if (norm.isEmpty()) cleared.add("Live TV URL");
-                    else updated.add("Live TV URL");
+                    if (norm.isEmpty()) cleared.add(Tr.s(R.string.ps_f_livetv));
+                    else updated.add(Tr.s(R.string.ps_f_livetv));
                 }
             }
         }
@@ -519,23 +516,22 @@ final class PhoneSetup {
             if (!raw.isEmpty()) {
                 String norm = PlaylistParser.normalizeUrl(raw);
                 if (norm == null || norm.isEmpty()) {
-                    errors.add("The playlist link must be an http:// or https:// address.");
+                    errors.add(Tr.s(R.string.ps_err_pl_url));
                     playlistFailed = true;
                 } else {
                     try {
                         int n = Playlist.save(app, norm);
-                        updated.add(String.format(Locale.getDefault(), "My playlist (%,d channels)", n));
+                        updated.add(Tr.n(R.plurals.ps_f_playlist_n, n));
                         playlistSaved = true;
                     } catch (Playlist.Failure f) {
                         // never contains the link
                         if (f.temporary) {
                             Playlist.saveUnchecked(app, norm);
-                            updated.add("My playlist");
+                            updated.add(Tr.s(R.string.ps_f_playlist));
                             playlistSaved = true;
-                            notes.add("The TV couldn't open the playlist right now (" + lowerFirst(f.getMessage())
-                                    + "); it tries again when you open Live TV.");
+                            notes.add(Tr.s(R.string.ps_pl_later, Tr.lowerFirst(f.getMessage())));
                         } else {
-                            errors.add("Playlist not saved: " + lowerFirst(f.getMessage()) + ".");
+                            errors.add(Tr.s(R.string.ps_pl_failed, Tr.lowerFirst(f.getMessage())));
                             playlistFailed = true;
                         }
                     }
@@ -545,22 +541,22 @@ final class PhoneSetup {
         // "Use the playlist's own guide": drops just the separate guide link
         if (o.optBoolean("xmltv_clear", false) && !Playlist.guideUrl(app).isEmpty()) {
             Playlist.setGuideUrl(app, "");
-            cleared.add("Guide link");
+            cleared.add(Tr.s(R.string.ps_f_guide));
         }
         if (o.has("xmltv")) {
             String raw = o.optString("xmltv", "").trim();
             if (!raw.isEmpty()) {
                 String norm = PlaylistParser.normalizeUrl(raw);
                 if (norm == null || norm.isEmpty()) {
-                    errors.add("The guide (XMLTV) link must be an http:// or https:// address.");
+                    errors.add(Tr.s(R.string.ps_err_guide_url));
                 } else if (playlistFailed) {
                     // it goes with the new playlist, not with the one that's still saved
-                    errors.add("The guide link wasn't saved either, as it goes with the new playlist.");
+                    errors.add(Tr.s(R.string.ps_err_guide_with));
                 } else if (!Playlist.configured(app) && !playlistSaved) {
-                    errors.add("Add a playlist link first; the guide link goes with it.");
+                    errors.add(Tr.s(R.string.ps_err_guide_first));
                 } else {
                     if (!norm.equals(Playlist.guideUrl(app))) Playlist.setGuideUrl(app, norm);
-                    updated.add("Guide link");
+                    updated.add(Tr.s(R.string.ps_f_guide));
                     guideSaved = true;
                 }
             }
@@ -574,13 +570,13 @@ final class PhoneSetup {
                     Addons.Addon a = Addons.add(app, raw);
                     Stremio.Manifest m = Addons.manifest(app, a);
                     String use = m == null ? "" : Addons.uses(m);
-                    updated.add("add-on " + a.name + (use.isEmpty() ? "" : " (" + use + ")"));
+                    updated.add(use.isEmpty() ? Tr.s(R.string.ps_f_addon, a.name) : Tr.s(R.string.ps_f_addon_use, a.name, use));
                     // the lists are picked on the TV, in another place than where add-ons are: say where
                     if (Addons.homeCount(m) > 0) {
-                        notes.add("Pick which of its lists show on the Watchlist shelf on your TV: Settings \u2192 Apps & sources \u2192 Lists on the Watchlist shelf.");
+                        notes.add(Tr.s(R.string.ps_addon_lists_note, path(R.string.search_rail_page, R.string.page_sources, R.string.set_sources_shelf)));
                     }
                 } catch (Stremio.Failure f) {
-                    errors.add("Add-on not added: " + f.getMessage() + "."); // never contains the link
+                    errors.add(Tr.s(R.string.ps_addon_failed, f.getMessage())); // never contains the link
                 }
             }
         }
@@ -590,11 +586,11 @@ final class PhoneSetup {
                 String prev = prefs.getString("nextdns_id", "");
                 if (!v.equals(prev)) {
                     ed.putString("nextdns_id", v);
-                    if (v.isEmpty()) cleared.add("NextDNS ID");
-                    else updated.add("NextDNS ID");
+                    if (v.isEmpty()) cleared.add(Tr.s(R.string.ps_f_nextdns));
+                    else updated.add(Tr.s(R.string.ps_f_nextdns));
                 }
             } else {
-                errors.add("NextDNS profile ID should be 4–16 letters/numbers.");
+                errors.add(Tr.s(R.string.ps_err_nextdns));
             }
         }
         Weather.GeoMatch weatherPick = null;
@@ -609,12 +605,12 @@ final class PhoneSetup {
                 try {
                     List<Weather.GeoMatch> matches = Weather.searchCity(v);
                     if (matches.isEmpty()) {
-                        errors.add("Couldn't find weather city \"" + v + "\" — try City, Country (e.g. Ghent, Belgium or Austin, TX).");
+                        errors.add(Tr.s(R.string.ps_err_city, v));
                     } else {
                         weatherPick = matches.get(0);
                     }
                 } catch (Throwable offline) {
-                    errors.add("Couldn't reach Open-Meteo to look up that city right now.");
+                    errors.add(Tr.s(R.string.ps_err_city_offline));
                 }
             }
         }
@@ -623,10 +619,10 @@ final class PhoneSetup {
         ed.apply();
         if (weatherPick != null) {
             Weather.saveManualCity(prefs, weatherPick);
-            updated.add("Weather (" + weatherPick.label() + ")");
+            updated.add(Tr.s(R.string.ps_f_weather, weatherPick.label()));
         } else if (clearWeatherCity) {
             Weather.clearManualCity(prefs);
-            updated.add("Weather (Automatic)");
+            updated.add(Tr.s(R.string.ps_f_weather_auto));
         }
 
         String summary = formatChangeSummary(updated, cleared);
@@ -655,13 +651,13 @@ final class PhoneSetup {
         if (!errors.isEmpty()) {
             // some fields saved, some not: one calm note instead of a red error that hides what did save
             resp.put("partial", true);
-            resp.put("warn", summary + extraNote + ". " + TextUtils.join(" ", errors)
+            resp.put("warn", Tr.s(R.string.sentence, summary) + " " + TextUtils.join(" ", errors)
                     + (plNotes.isEmpty() ? "" : " " + plNotes));
         } else if (!summary.isEmpty()) {
-            resp.put("note", summary + extraNote + "!" + (plNotes.isEmpty() ? "" : " " + plNotes)
-                    + " Press Done on your TV, or customize app icons below.");
+            resp.put("note", Tr.s(R.string.sentence, summary) + (plNotes.isEmpty() ? "" : " " + plNotes)
+                    + " " + Tr.s(R.string.ps_done_or_icons));
         } else {
-            resp.put("note", "No changes to save. Press Done on your TV, or customize app icons below.");
+            resp.put("note", Tr.s(R.string.ps_no_changes));
         }
         sendJson(out, 200, resp.toString());
     }
@@ -692,45 +688,29 @@ final class PhoneSetup {
             if (!use.isEmpty()) sb.append(" \u00b7 ").append(escHtml(use));
             sb.append("</div>");
         }
-        return sb.length() == 0 ? "No add-ons on this TV yet." : sb.toString();
+        return sb.length() == 0 ? escHtml(Tr.s(R.string.ps_no_addons)) : sb.toString();
     }
 
     /** "That link isn't…" -> "that link isn't…", for a reason that follows a colon. */
-    private static String lowerFirst(String s) {
-        if (s == null || s.length() < 2 || !Character.isUpperCase(s.charAt(0)) || Character.isUpperCase(s.charAt(1))) return s;
-        return Character.toLowerCase(s.charAt(0)) + s.substring(1);
-    }
-
+    /** "Saved TMDB key, Guide link; cleared NextDNS ID": what a save changed, or "" for nothing. */
     static String formatChangeSummary(List<String> saved, List<String> cleared) {
-        StringBuilder sb = new StringBuilder();
-        if (saved != null && !saved.isEmpty()) {
-            sb.append("Saved ");
-            for (int i = 0; i < saved.size(); i++) {
-                if (i > 0) sb.append(", ");
-                sb.append(saved.get(i));
-            }
-        }
-        if (cleared != null && !cleared.isEmpty()) {
-            if (sb.length() > 0) sb.append("; cleared ");
-            else sb.append("Cleared ");
-            for (int i = 0; i < cleared.size(); i++) {
-                if (i > 0) sb.append(", ");
-                sb.append(cleared.get(i));
-            }
-        }
-        return sb.toString();
+        boolean any = saved != null && !saved.isEmpty(), gone = cleared != null && !cleared.isEmpty();
+        if (any && gone) return Tr.s(R.string.ps_saved_cleared, String.join(", ", saved), String.join(", ", cleared));
+        if (any) return Tr.s(R.string.ps_saved_what, String.join(", ", saved));
+        if (gone) return Tr.s(R.string.ps_cleared_what, String.join(", ", cleared));
+        return "";
     }
 
     /** Accepts both TMDB's short 32-char v3 API Key and its long JWT v4 Read Access Token. */
     static String validateTmdbKeyFormat(String key) {
-        if (key == null) return "TMDB key is empty.";
+        if (key == null) return Tr.s(R.string.ps_tmdb_empty);
         String k = key.trim();
         if (k.startsWith("eyJ")) {
             if (k.length() >= 60 && k.matches("[a-zA-Z0-9_.-]+") && k.indexOf('.') > 0) return null;
-            return "That TMDB Read Access Token looks incomplete — make sure you copied the whole thing.";
+            return Tr.s(R.string.ps_tmdb_token_short);
         }
         if (k.length() >= 16 && k.length() <= 64 && k.matches("[a-zA-Z0-9]+")) return null;
-        return "That doesn't look like a TMDB API Key or Read Access Token.";
+        return Tr.s(R.string.ps_tmdb_bad);
     }
 
     /** Returns HTTP status (200 = valid, 401/403 = rejected), or 0 if offline/timeout. */
@@ -770,9 +750,9 @@ final class PhoneSetup {
         JSONArray arr = new JSONArray();
         // Built-in Vesper dock/header buttons first so monochrome icon setups can theme them too
         String[][] tiles = {
-                {Apps.ICON_LIVETV, "Live TV"},
-                {Apps.ICON_ALLAPPS, "All apps"},
-                {Apps.ICON_SETTINGS, "Settings"}
+                {Apps.ICON_LIVETV, Tr.s(R.string.hm_live_tv)},
+                {Apps.ICON_ALLAPPS, Tr.s(R.string.hm_all_apps)},
+                {Apps.ICON_SETTINGS, Tr.s(R.string.search_rail_page)}
         };
         for (String[] t : tiles) {
             try {
@@ -789,7 +769,7 @@ final class PhoneSetup {
                 JSONObject obj = new JSONObject();
                 obj.put("pkg", a.pkg);
                 obj.put("label", a.label);
-                if (dockSet.contains(a.pkg)) obj.put("badge", "Dock");
+                if (dockSet.contains(a.pkg)) obj.put("badge", Tr.s(R.string.ps_badge_dock));
                 obj.put("custom", Apps.hasCustomIcon(app, a.pkg));
                 arr.put(obj);
             } catch (Throwable ignored) {}
@@ -798,14 +778,19 @@ final class PhoneSetup {
     }
 
     private String appLabel(String pkg) {
-        if (Apps.ICON_LIVETV.equals(pkg)) return "Live TV";
-        if (Apps.ICON_ALLAPPS.equals(pkg)) return "All apps";
-        if (Apps.ICON_SETTINGS.equals(pkg)) return "Settings";
+        if (Apps.ICON_LIVETV.equals(pkg)) return Tr.s(R.string.hm_live_tv);
+        if (Apps.ICON_ALLAPPS.equals(pkg)) return Tr.s(R.string.hm_all_apps);
+        if (Apps.ICON_SETTINGS.equals(pkg)) return Tr.s(R.string.search_rail_page);
         try {
             CharSequence l = app.getPackageManager().getApplicationLabel(app.getPackageManager().getApplicationInfo(pkg, 0));
             if (l != null && l.length() > 0) return l.toString();
         } catch (Throwable ignored) {}
         return pkg;
+    }
+
+    /** An error answer for the page: {"error": its text}. */
+    private static String error(String msg) {
+        return "{\"error\":" + JSONObject.quote(msg) + "}";
     }
 
     private void emit(final String msg) {
@@ -820,7 +805,7 @@ final class PhoneSetup {
         if (s == null || s.trim().isEmpty()) return "";
         String t = s.trim();
         if (t.length() <= 4) return "••••";
-        return "Saved (…" + t.substring(t.length() - 4) + ")";
+        return Tr.s(R.string.ps_saved_secret, t.substring(t.length() - 4));
     }
 
     static String queryParam(String query, String key) {
@@ -848,13 +833,28 @@ final class PhoneSetup {
         String weatherCity = p.getBoolean("wx_manual", false) ? escHtml(p.getString("wx_city", "")) : "";
         // Playlist and guide links often hold a login: never put them back into the page, only say they're saved.
         boolean plSet = Playlist.configured(app), guideSet = !Playlist.guideUrl(app).isEmpty();
-        String plLabel = Playlist.label(app);
-        String plHint = plSet ? "Paste a new link to replace" : "http://\u2026 or https://\u2026/playlist.m3u";
-        String guideHint = guideSet ? "Paste a new link to replace" : plSet ? ".xml or .xml.gz" : "Add a playlist first";
+        return page(token, tmdbHint, liveTv, nextId, weatherCity, plSet, guideSet, Playlist.label(app), addonListHtml());
+    }
+
+    static final String TMDB_KEYS = "https://www.themoviedb.org/settings/api";
+    static final String LIVE_TV_GUIDE = "https://github.com/KC900/vesper-home#live-tv-optional";
+
+    /**
+     * The setup page (1.7.0: in the language of Vesper's texts). Every text is made safe for HTML, or for the script in
+     * T; links and bold names go in where a text has a placeholder for them, so no translation carries markup.
+     * {@code liveTv}, {@code nextId} and {@code weatherCity} come escaped; {@code addonsHtml} is markup. Plain Java, so
+     * the checks build it.
+     */
+    static String page(String token, String tmdbHint, String liveTv, String nextId, String weatherCity, boolean plSet,
+            boolean guideSet, String plLabel, String addonsHtml) {
+        String plHint = plSet ? Tr.s(R.string.ps_replace) : Tr.s(R.string.ps_pl_example);
+        String guideHint = guideSet ? Tr.s(R.string.ps_replace) : plSet ? Tr.s(R.string.ps_guide_example) : Tr.s(R.string.ps_guide_first);
         boolean advOpen = !liveTv.isEmpty() || !nextId.isEmpty() || plSet;
         String base = "/" + token;
+        String getKey = link(TMDB_KEYS, Tr.s(R.string.ps_get_key));
+        String saved = "\u2713 " + Tr.s(R.string.ps_saved);
         return "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
-                + "<title>Vesper Home Setup</title><style>"
+                + "<title>" + escHtml(Tr.s(R.string.ps_page_title)) + "</title><style>"
                 + "body{margin:0;background:#0b0f18;color:#f3f5fa;font-family:-apple-system,BlinkMacSystemFont,sans-serif;padding:20px 16px 48px}"
                 + ".wrap{max-width:520px;margin:0 auto}"
                 + "h1{font-size:22px;margin:0 0 4px}p.sub{color:#9ca5b8;font-size:14px;margin:0 0 20px}"
@@ -867,7 +867,7 @@ final class PhoneSetup {
                 + "details{margin-top:10px;border-radius:10px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);padding:8px 12px}"
                 + "summary{font-size:12.5px;color:#c9d1e0;cursor:pointer;font-weight:600;list-style:none}"
                 + "summary::-webkit-details-marker{display:none}"
-                + "summary::before{content:'▸ ';color:#ffb36b}details[open]>summary::before{content:'▾ '}"
+                + "summary::before{content:'\u25b8 ';color:#ffb36b}details[open]>summary::before{content:'\u25be '}"
                 + "ol.steps{margin:8px 0 2px;padding-left:18px;font-size:12.5px;color:#b4bdd0;line-height:1.55}"
                 + "ol.steps li{margin-bottom:3px}"
                 + "button{background:#ffb36b;color:#111520;border:0;border-radius:10px;padding:11px 16px;font-weight:700;font-size:14px;cursor:pointer}"
@@ -888,120 +888,133 @@ final class PhoneSetup {
                 + ".wp{position:relative}.wp img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:8px;display:block;background:#1a2030}"
                 + ".wp button{position:absolute;right:6px;top:6px}"
                 + "</style></head><body><div class=wrap>"
-                + "<h1>Vesper Home</h1><p class=sub>Local Wi-Fi setup — stays on your home network.</p>"
-                + "<div class=card><h2>Setup</h2>"
-                + "<label style='margin-top:0'>TMDB API Key · <a href='https://www.themoviedb.org/settings/api' target=_blank>Get free key</a></label>"
-                + "<input id=tmdb type=text autocomplete=off autocapitalize=none autocorrect=off spellcheck=false placeholder='" + escHtml(tmdbHint.isEmpty() ? "Paste your TMDB API Key" : tmdbHint + " — paste new to replace") + "'>"
-                + "<details><summary>How do I get a free key? (2 min)</summary>"
+                + "<h1>Vesper Home</h1><p class=sub>" + html(Tr.s(R.string.ps_sub)) + "</p>"
+                + "<div class=card><h2>" + html(Tr.s(R.string.ps_card_setup)) + "</h2>"
+                + "<label style='margin-top:0'>" + html(Tr.s(R.string.ps_tmdb_label)) + " \u00b7 " + getKey + "</label>"
+                + "<input id=tmdb type=text autocomplete=off autocapitalize=none autocorrect=off spellcheck=false placeholder='"
+                + html(tmdbHint.isEmpty() ? Tr.s(R.string.ps_tmdb_paste) : Tr.s(R.string.ps_tmdb_replace, tmdbHint)) + "'>"
+                + "<details><summary>" + html(Tr.s(R.string.ps_key_how)) + "</summary>"
                 + "<ol class=steps>"
-                + "<li>Tap <a href='https://www.themoviedb.org/settings/api' target=_blank>Get free key</a> above, create a free TMDB account, and confirm your email.</li>"
-                + "<li>Open <b>Settings &rarr; API &rarr; Create &rarr; Developer</b> and accept the terms.</li>"
-                + "<li>Fill in the short form (for the app details, something like \"Personal TV home screen\") and submit.</li>"
-                + "<li>Copy the <b>API Key</b> (Read Access Token works too) and paste it above.</li>"
+                + "<li>" + html(Tr.s(R.string.ps_key_step1, MARK1), getKey) + "</li>"
+                + "<li>" + html(Tr.s(R.string.ps_key_step2, MARK1), bold("Settings \u2192 API \u2192 Create \u2192 Developer")) + "</li>"
+                + "<li>" + html(Tr.s(R.string.ps_key_step3)) + "</li>"
+                + "<li>" + html(Tr.s(R.string.ps_key_step4, MARK1), bold("API Key")) + "</li>"
                 + "</ol></details>"
-                + "<label>Weather city (optional — leave blank for automatic)</label>"
-                + "<input id=wcity type=text autocomplete=off autocorrect=off spellcheck=false value='" + weatherCity + "' placeholder='e.g. Ghent, Belgium or Austin, TX'>"
-                + "<details" + (advOpen ? " open" : "") + " style='margin-top:14px'><summary>Advanced (Live TV &amp; NextDNS)</summary>"
-                + "<label>Live TV add-on URL (optional)</label>"
-                + "<input id=livetv type=text autocomplete=off autocapitalize=none autocorrect=off spellcheck=false value='" + liveTv + "' placeholder='your-worker.workers.dev'>"
-                + "<div class=hint>Only needed if you self-host the Live TV Cloudflare add-on (<a href='https://github.com/KC900/vesper-home#live-tv-optional' target=_blank>setup guide</a>). The built-in TV guide works without this.</div>"
-                + "<label>My playlist (M3U / M3U8 link)<span id=plb class=ok" + (plSet ? "" : " style='display:none'") + ">"
-                + escHtml(plSet ? "\u2713 Saved" + (plLabel.isEmpty() ? "" : " \u00b7 " + plLabel) : "") + "</span></label>"
+                + "<label>" + html(Tr.s(R.string.ps_city_label)) + "</label>"
+                + "<input id=wcity type=text autocomplete=off autocorrect=off spellcheck=false value='" + weatherCity + "' placeholder='"
+                + html(Tr.s(R.string.ps_city_example)) + "'>"
+                + "<details" + (advOpen ? " open" : "") + " style='margin-top:14px'><summary>" + html(Tr.s(R.string.ps_advanced)) + "</summary>"
+                + "<label>" + html(Tr.s(R.string.ps_livetv_label)) + "</label>"
+                + "<input id=livetv type=text autocomplete=off autocapitalize=none autocorrect=off spellcheck=false value='" + liveTv
+                + "' placeholder='your-worker.workers.dev'>"
+                + "<div class=hint>" + html(Tr.s(R.string.ps_livetv_hint, MARK1), link(LIVE_TV_GUIDE, Tr.s(R.string.ps_setup_guide))) + "</div>"
+                + "<label>" + html(Tr.s(R.string.ps_pl_label)) + "<span id=plb class=ok" + (plSet ? "" : " style='display:none'") + ">"
+                + escHtml(plSet ? saved + (plLabel.isEmpty() ? "" : " \u00b7 " + plLabel) : "") + "</span></label>"
                 + "<input id=pl type=text autocomplete=off autocapitalize=none autocorrect=off spellcheck=false placeholder='" + escHtml(plHint) + "'>"
-                + "<div class=hint>Its channels show up in Live TV next to the free ones. The link stays on this TV and isn't shown again, "
-                + "as it often holds your login. Vesper comes with no lists.</div>"
-                + "<label>Guide (XMLTV) link<span id=xb class=ok" + (guideSet ? "" : " style='display:none'") + ">\u2713 Saved</span></label>"
+                + "<div class=hint>" + html(Tr.s(R.string.ps_pl_hint)) + "</div>"
+                + "<label>" + html(Tr.s(R.string.ps_guide_label)) + "<span id=xb class=ok" + (guideSet ? "" : " style='display:none'") + ">"
+                + escHtml(saved) + "</span></label>"
                 + "<input id=xmltv type=text autocomplete=off autocapitalize=none autocorrect=off spellcheck=false placeholder='" + escHtml(guideHint) + "'"
                 + (plSet ? "" : " disabled") + ">"
-                + "<div class=hint>Optional. Without it, the guide named inside your playlist is used.</div>"
+                + "<div class=hint>" + html(Tr.s(R.string.ps_guide_hint)) + "</div>"
                 + "<div id=xcw style='margin-top:8px" + (guideSet ? "" : ";display:none") + "'>"
-                + "<button class=ghost type=button onclick='clearGuide()'>Use the playlist\u2019s own guide</button></div>"
-                + "<label>NextDNS Profile ID (optional)</label>"
-                + "<input id=ndid type=text autocomplete=off autocapitalize=none autocorrect=off spellcheck=false value='" + nextId + "' placeholder='6-character ID'>"
-                + "<div class=hint>Find your ID at <a href='https://my.nextdns.io' target=_blank>my.nextdns.io</a>, then switch on <b>Ad &amp; tracker blocking</b> in TV Settings &rarr; Device &amp; storage (requires Network debugging; not available on Google TV).</div>"
+                + "<button class=ghost type=button onclick='clearGuide()'>" + html(Tr.s(R.string.ps_guide_own)) + "</button></div>"
+                + "<label>" + html(Tr.s(R.string.ps_nextdns_label)) + "</label>"
+                + "<input id=ndid type=text autocomplete=off autocapitalize=none autocorrect=off spellcheck=false value='" + nextId + "' placeholder='"
+                + html(Tr.s(R.string.ps_nextdns_example)) + "'>"
+                + "<div class=hint>" + html(Tr.s(R.string.ps_nextdns_hint, MARK1, MARK2, MARK3), link("https://my.nextdns.io", "my.nextdns.io"),
+                        bold(Tr.s(R.string.set_device_dns)), bold(path(R.string.search_rail_page, R.string.page_device))) + "</div>"
                 + "</details>"
-                + "<div style='margin-top:14px'><button id=savebtn onclick='saveCfg()'>Save settings</button></div>"
+                + "<div style='margin-top:14px'><button id=savebtn onclick='saveCfg()'>" + html(Tr.s(R.string.ps_save)) + "</button></div>"
                 + "<div id=cmsg class=msg></div></div>"
-                + "<div class=card><h2>Add-ons</h2>"
-                + "<p class=sub style='margin-bottom:10px'>Paste a Stremio-compatible add-on\u2019s link (it ends in <b>manifest.json</b>; its install page or Stremio\u2019s "
-                + "<b>Copy link</b> gives it). The links Stremio and Nuvio use work here too, without the Stremio app. "
-                + "TV add-ons add their channels to Live TV. List add-ons "
-                + "can show their lists on the Watchlist shelf: pick them on your TV in <b>Settings &rarr; Apps &amp; sources &rarr; Lists on the Watchlist shelf</b>. "
-                + "Links stay on this TV and aren\u2019t shown again, as they often hold an API key.</p>"
-                + "<div id=aol class=hint style='margin:0 0 4px'>" + addonListHtml() + "</div>"
-                + "<label>Add-on link</label>"
+                + "<div class=card><h2>" + html(Tr.s(R.string.set_sources_addons)) + "</h2>"
+                + "<p class=sub style='margin-bottom:10px'>" + html(Tr.s(R.string.ps_addons_p1, MARK1, MARK2), bold("manifest.json"), bold("Copy link"))
+                + " " + html(Tr.s(R.string.ps_addons_p2))
+                + " " + html(Tr.s(R.string.ps_addons_p3, MARK1), bold(path(R.string.search_rail_page, R.string.page_sources, R.string.set_sources_shelf)))
+                + " " + html(Tr.s(R.string.ps_addons_p4)) + "</p>"
+                + "<div id=aol class=hint style='margin:0 0 4px'>" + addonsHtml + "</div>"
+                + "<label>" + html(Tr.s(R.string.ps_addon_label)) + "</label>"
                 + "<input id=ao type=text autocomplete=off autocapitalize=none autocorrect=off spellcheck=false placeholder='https://\u2026/manifest.json'>"
-                + "<div style='margin-top:12px'><button id=aobtn type=button onclick='addAddon()'>Add add-on</button></div>"
-                + "<div class=hint>Remove an add-on on your TV: Settings &rarr; Apps &amp; sources &rarr; Add-ons.</div>"
+                + "<div style='margin-top:12px'><button id=aobtn type=button onclick='addAddon()'>" + html(Tr.s(R.string.ps_addon_add)) + "</button></div>"
+                + "<div class=hint>" + html(Tr.s(R.string.ps_addon_remove_hint,
+                        path(R.string.search_rail_page, R.string.page_sources, R.string.set_sources_addons))) + "</div>"
                 + "<div id=aomsg class=msg></div></div>"
-                + "<div class=card><h2>Wallpapers</h2>"
-                + "<p class=sub style='margin-bottom:10px'>Your own pictures as Home\u2019s backdrop instead of film art, up to " + Wallpapers.MAX
-                + ". They\u2019re cropped to fill the screen and stay on your TV. Turn them on on your TV: "
-                + "<b>Settings &rarr; Look &amp; theme &rarr; Backdrop</b> (each profile picks its own).</p>"
+                + "<div class=card><h2>" + html(Tr.s(R.string.ps_card_wallpapers)) + "</h2>"
+                + "<p class=sub style='margin-bottom:10px'>" + html(Tr.s(R.string.ps_wp_intro, Wallpapers.MAX, MARK1),
+                        bold(path(R.string.search_rail_page, R.string.page_look, R.string.set_look_backdrop))) + "</p>"
                 + "<div id=wps class=wpgrid></div>"
-                + "<button type=button class='filebtn'>Add pictures<input type=file accept='image/png,image/jpeg,image/webp' multiple "
+                + "<button type=button class='filebtn'>" + html(Tr.s(R.string.ps_wp_add))
+                + "<input type=file accept='image/png,image/jpeg,image/webp' multiple "
                 + "onchange='addWps(this.files);this.value=\"\"'></button>"
                 + "<div id=wpmsg class=msg></div></div>"
-                + "<div class=card><h2>Profiles &amp; Photos</h2>"
-                + "<p class=sub style='margin-bottom:10px'>Rename profiles or upload a circular avatar photo from your phone. Photos stay locally on your TV.</p>"
-                + "<div id=profs>Loading profiles\u2026</div></div>"
-                + "<div class=card><h2>Backup &amp; Restore</h2>"
-                + "<p class=sub style='margin-bottom:10px'>Save all settings, profiles, watchlists, Live TV favourites and profile photos to one file on your phone. Your TMDB key, NextDNS key and private playlist links are left out unless you tick the box below.</p>"
+                + "<div class=card><h2>" + html(Tr.s(R.string.ps_card_profiles)) + "</h2>"
+                + "<p class=sub style='margin-bottom:10px'>" + html(Tr.s(R.string.ps_profiles_intro)) + "</p>"
+                + "<div id=profs>" + html(Tr.s(R.string.ps_loading_profiles)) + "</div></div>"
+                + "<div class=card><h2>" + html(Tr.s(R.string.ps_card_backup)) + "</h2>"
+                + "<p class=sub style='margin-bottom:10px'>" + html(Tr.s(R.string.ps_backup_intro)) + "</p>"
                 + "<label style='display:flex;align-items:center;gap:8px;margin:0 0 12px;color:#e5e7eb;font-size:13px'>"
-                + "<input id=bksec type=checkbox style='width:auto;margin:0' onchange='secToggle()'>Include TMDB key, NextDNS key &amp; private links</label>"
+                + "<input id=bksec type=checkbox style='width:auto;margin:0' onchange='secToggle()'>" + html(Tr.s(R.string.ps_backup_secrets)) + "</label>"
                 // 1.6.0: a passphrase seals them in the file (Backup.Seal); it only ever travels in a request body.
                 + "<div id=bkpw style='display:none;margin:0 0 12px'>"
-                + "<input id=bkpw1 type=password autocomplete=new-password maxlength=256 placeholder='Passphrase to lock them (8+ characters)' style='margin:0 0 8px'>"
-                + "<input id=bkpw2 type=password autocomplete=new-password maxlength=256 placeholder='The same passphrase again'>"
-                + "<p class=hint>Recommended: then nobody who gets the file can read them. You need it to restore, and it can't be recovered. Leave it empty to save them readable, as before.</p></div>"
+                + "<input id=bkpw1 type=password autocomplete=new-password maxlength=256 placeholder='" + html(Tr.s(R.string.ps_pass_new))
+                + "' style='margin:0 0 8px'>"
+                + "<input id=bkpw2 type=password autocomplete=new-password maxlength=256 placeholder='" + html(Tr.s(R.string.ps_pass_again)) + "'>"
+                + "<p class=hint>" + html(Tr.s(R.string.ps_pass_hint)) + "</p></div>"
                 + "<div style='display:flex;gap:10px;flex-wrap:wrap'>"
-                + "<button type=button onclick='downloadBackup()'>Download backup</button>"
+                + "<button type=button onclick='downloadBackup()'>" + html(Tr.s(R.string.ps_backup_download)) + "</button>"
                 // this.value="": after Cancel (or an error) the same file can be picked again; otherwise no onchange.
-                + "<button type=button class='ghost filebtn'>Restore from file<input id=rstfile type=file accept='.json,application/json' onchange='restoreBackup(this.files[0]);this.value=\"\"'></button>"
+                + "<button type=button class='ghost filebtn'>" + html(Tr.s(R.string.ps_restore_file))
+                + "<input id=rstfile type=file accept='.json,application/json' onchange='restoreBackup(this.files[0]);this.value=\"\"'></button>"
                 + "</div><div id=rspw style='display:none;margin-top:12px'>"
-                + "<input id=rspw1 type=password autocomplete=off maxlength=256 placeholder='The backup&#39;s passphrase' style='margin:0 0 8px'>"
-                + "<button type=button onclick='restoreSealed()'>Unlock and restore</button></div>"
+                + "<input id=rspw1 type=password autocomplete=off maxlength=256 placeholder='" + html(Tr.s(R.string.ps_pass_restore))
+                + "' style='margin:0 0 8px'>"
+                + "<button type=button onclick='restoreSealed()'>" + html(Tr.s(R.string.ps_unlock_restore)) + "</button></div>"
                 + "<div id=bkmsg class=msg></div></div>"
-                + "<div class=card><h2>Custom App Icons</h2>"
-                + "<p class=sub style='margin-bottom:10px'>Pick any PNG, JPG, or WebP from your phone. Square images look best (max 5 MB). Your Cinema Dock apps are listed first.</p>"
-                + "<div id=apps>Loading apps…</div></div>"
+                + "<div class=card><h2>" + html(Tr.s(R.string.ps_card_icons)) + "</h2>"
+                + "<p class=sub style='margin-bottom:10px'>" + html(Tr.s(R.string.ps_icons_intro)) + "</p>"
+                + "<div id=apps>" + html(Tr.s(R.string.ps_loading_apps)) + "</div></div>"
                 + "</div><script>"
                 + "const B='" + base + "';"
+                + "const T=" + scriptTexts() + ";"
                 + "let plSet=" + plSet + ";"
-                + "function aoState(d){if(!d.addons)return;aol.innerHTML='';if(!d.addons.length){aol.textContent='No add-ons on this TV yet.';return;}"
+                // The rest never changes: one piece of markup (so the texts check passes over it), sharing B, T and plSet.
+                + "</script><script>"
+                // fills a text's %s, %d, %1$s\u2026 the way Android does
+                + "function f(t){const a=arguments;let i=0;return t.replace(/%(?:(\\d)\\$)?([sd])/g,(m,n)=>String(a[n?+n:++i]));}"
+                + "function aoState(d){if(!d.addons)return;aol.innerHTML='';if(!d.addons.length){aol.textContent=T.noAddons;return;}"
                 + "d.addons.forEach(a=>{const r=document.createElement('div');r.className='aoi';r.textContent='\u2713 '+a.n+(a.u?' \u00b7 '+a.u:'');aol.appendChild(r);});}"
                 + "async function addAddon(){const m=document.getElementById('aomsg'),btn=document.getElementById('aobtn');"
-                + "if(btn.disabled)return;if(!ao.value.trim()){m.className='msg err';m.textContent='Paste an add-on link first';return;}"
-                + "btn.disabled=true;btn.style.opacity='.6';m.className='msg';m.textContent='Checking the add-on on the TV\u2026';"
+                + "if(btn.disabled)return;if(!ao.value.trim()){m.className='msg err';m.textContent=T.pasteAddon;return;}"
+                + "btn.disabled=true;btn.style.opacity='.6';m.className='msg';m.textContent=T.checkingAddon;"
                 + "try{const r=await fetch(B+'/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({addon:ao.value})});"
-                + "const d=await r.json();aoState(d);if(!r.ok){m.className='msg err';m.textContent=d.error||'Failed';return;}"
-                + "ao.value='';m.textContent=d.note||'Added! Press Done on your TV.';}catch(e){m.className='msg err';m.textContent='Could not reach TV';}"
+                + "const d=await r.json();aoState(d);if(!r.ok){m.className='msg err';m.textContent=d.error||T.failed;return;}"
+                + "ao.value='';m.textContent=d.note||T.addedDone;}catch(e){m.className='msg err';m.textContent=T.noTv;}"
                 + "finally{btn.disabled=false;btn.style.opacity='';}}"
                 + "function plState(d){aoState(d);if(d.pl_set===undefined)return;plSet=d.pl_set;"
-                + "plb.textContent=d.pl_set?'\u2713 Saved'+(d.pl_label?' \u00b7 '+d.pl_label:''):'';plb.style.display=d.pl_set?'':'none';"
-                + "pl.placeholder=d.pl_set?'Paste a new link to replace':'http://\u2026 or https://\u2026/playlist.m3u';"
+                + "plb.textContent=d.pl_set?'\u2713 '+T.saved+(d.pl_label?' \u00b7 '+d.pl_label:''):'';plb.style.display=d.pl_set?'':'none';"
+                + "pl.placeholder=d.pl_set?T.replace:T.plExample;"
                 + "xb.style.display=d.xmltv_set?'':'none';xcw.style.display=d.xmltv_set?'':'none';guideField();"
-                + "if(d.xmltv_set)xmltv.placeholder='Paste a new link to replace';}"
+                + "if(d.xmltv_set)xmltv.placeholder=T.replace;}"
                 // the guide link goes with a playlist: usable once one is saved or being pasted
                 + "function guideField(){xmltv.disabled=!plSet&&!pl.value.trim();"
-                + "if(xb.style.display==='none')xmltv.placeholder=xmltv.disabled?'Add a playlist first':'.xml or .xml.gz';}"
-                + "async function clearGuide(){const m=document.getElementById('cmsg');m.className='msg';m.textContent='Saving\u2026';"
+                + "if(xb.style.display==='none')xmltv.placeholder=xmltv.disabled?T.guideFirst:T.guideExample;}"
+                + "async function clearGuide(){const m=document.getElementById('cmsg');m.className='msg';m.textContent=T.saving;"
                 + "try{const r=await fetch(B+'/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({xmltv_clear:true})});"
-                + "const d=await r.json();plState(d);if(!r.ok){m.className='msg err';m.textContent=d.error||'Failed';return;}"
-                + "m.textContent='Now using the guide named inside your playlist. Press Done on your TV.';}"
-                + "catch(e){m.className='msg err';m.textContent='Could not reach TV';}}"
+                + "const d=await r.json();plState(d);if(!r.ok){m.className='msg err';m.textContent=d.error||T.failed;return;}"
+                + "m.textContent=T.ownGuide;}"
+                + "catch(e){m.className='msg err';m.textContent=T.noTv;}}"
                 + "async function saveCfg(){"
                 + "const m=document.getElementById('cmsg'),btn=document.getElementById('savebtn');"
                 + "if(btn.disabled)return;btn.disabled=true;btn.style.opacity='.6';"
-                + "m.className='msg';m.textContent='Saving…';"
+                + "m.className='msg';m.textContent=T.saving;"
                 + "const body={tmdb:tmdb.value,weather_city:wcity.value,livetv:livetv.value,playlist:pl.value,xmltv:xmltv.value,nextdns_id:ndid.value};"
-                + "if(pl.value.trim())m.textContent='Checking your playlist on the TV\u2026';"
+                + "if(pl.value.trim())m.textContent=T.checkingPl;"
                 + "try{const r=await fetch(B+'/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});"
                 + "const d=await r.json();if(d.tmdb_saved)tmdb.value='';"
                 + "if(d.pl_saved)pl.value='';if(d.xmltv_saved)xmltv.value='';plState(d);"
-                + "if(!r.ok){m.className='msg err';m.textContent=d.error||'Failed';return;}"
+                + "if(!r.ok){m.className='msg err';m.textContent=d.error||T.failed;return;}"
                 + "if(d.partial){m.className='msg warn';m.textContent=d.warn;return;}"
-                + "m.textContent=d.note||'Saved! Press Done on your TV.';}catch(e){m.className='msg err';m.textContent='Could not reach TV';}"
+                + "m.textContent=d.note||T.savedDone;}catch(e){m.className='msg err';m.textContent=T.noTv;}"
                 + "finally{btn.disabled=false;btn.style.opacity='';}}"
                 + "async function loadApps(){"
                 + "const box=document.getElementById('apps');try{const list=await (await fetch(B+'/apps')).json();box.innerHTML='';"
@@ -1013,26 +1026,26 @@ final class PhoneSetup {
                 + "const rmsg=document.createElement('div');rmsg.className='rmsg';"
                 + "meta.appendChild(nm);meta.appendChild(rmsg);"
                 + "const acts=document.createElement('div');acts.className='acts';"
-                + "const up=document.createElement('button');up.className='ghost filebtn';up.textContent='Change';"
+                + "const up=document.createElement('button');up.className='ghost filebtn';up.textContent=T.change;"
                 + "const inp=document.createElement('input');inp.type='file';inp.accept='image/png,image/jpeg,image/webp';"
                 + "inp.onchange=()=>uploadIcon(a.pkg,a.label,inp.files[0],img,rst,rmsg);up.appendChild(inp);acts.appendChild(up);"
-                + "const rst=document.createElement('button');rst.className='ghost';rst.textContent='Reset';rst.style.display=a.custom?'':'none';"
+                + "const rst=document.createElement('button');rst.className='ghost';rst.textContent=T.reset;rst.style.display=a.custom?'':'none';"
                 + "rst.onclick=()=>resetIcon(a.pkg,a.label,img,rst,rmsg);acts.appendChild(rst);"
-                + "row.appendChild(img);row.appendChild(meta);row.appendChild(acts);box.appendChild(row);});}catch(e){box.textContent='Could not load apps.';}}"
+                + "row.appendChild(img);row.appendChild(meta);row.appendChild(acts);box.appendChild(row);});}catch(e){box.textContent=T.appsFailed;}}"
                 + "async function uploadIcon(pkg,label,file,img,rst,rmsg){if(!file)return;"
-                + "rmsg.className='rmsg';rmsg.textContent='Uploading…';"
+                + "rmsg.className='rmsg';rmsg.textContent=T.uploading;"
                 + "try{const r=await fetch(B+'/icon?pkg='+encodeURIComponent(pkg),{method:'POST',body:file});"
-                + "const d=await r.json();if(!r.ok){rmsg.className='rmsg err';rmsg.textContent=d.error||'Upload failed';return;}"
-                + "img.src=B+'/icon?pkg='+encodeURIComponent(pkg)+'&t='+Date.now();rst.style.display='';rmsg.textContent='Updated!';}"
-                + "catch(e){rmsg.className='rmsg err';rmsg.textContent='Upload failed';}}"
+                + "const d=await r.json();if(!r.ok){rmsg.className='rmsg err';rmsg.textContent=d.error||T.uploadFailed;return;}"
+                + "img.src=B+'/icon?pkg='+encodeURIComponent(pkg)+'&t='+Date.now();rst.style.display='';rmsg.textContent=T.updated;}"
+                + "catch(e){rmsg.className='rmsg err';rmsg.textContent=T.uploadFailed;}}"
                 + "async function resetIcon(pkg,label,img,rst,rmsg){"
-                + "rmsg.className='rmsg';rmsg.textContent='Resetting…';"
+                + "rmsg.className='rmsg';rmsg.textContent=T.resetting;"
                 + "try{const r=await fetch(B+'/reset-icon?pkg='+encodeURIComponent(pkg),{method:'POST'});"
-                + "if(r.ok){img.src=B+'/icon?pkg='+encodeURIComponent(pkg)+'&t='+Date.now();rst.style.display='none';rmsg.textContent='Restored default';}}"
-                + "catch(e){rmsg.className='rmsg err';rmsg.textContent='Reset failed';}}"
+                + "if(r.ok){img.src=B+'/icon?pkg='+encodeURIComponent(pkg)+'&t='+Date.now();rst.style.display='none';rmsg.textContent=T.restoredDefault;}}"
+                + "catch(e){rmsg.className='rmsg err';rmsg.textContent=T.resetFailed;}}"
                 + "async function loadProfiles(){"
                 + "const box=document.getElementById('profs');try{const list=await (await fetch(B+'/profiles')).json();box.innerHTML='';"
-                + "if(!list.length){box.textContent='Profiles are off on this TV. Add one on the TV under Settings \u2192 Profiles, then rename it or give it a photo here.';return;}"
+                + "if(!list.length){box.textContent=T.profilesOff;return;}"
                 + "list.forEach(p=>{const row=document.createElement('div');row.className='app';"
                 + "const av=document.createElement('div');av.style.cssText='width:42px;height:42px;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;font-weight:700;color:#fff;flex-shrink:0;background:'+p.color;"
                 + "const renderAv=(hasPh)=>{av.innerHTML='';if(hasPh){const im=document.createElement('img');im.src=B+'/profile-photo?id='+encodeURIComponent(p.id)+'&t='+Date.now();im.style.cssText='width:42px;height:42px;border-radius:50%;object-fit:cover';av.appendChild(im);}else{av.textContent=p.initial;}};"
@@ -1042,80 +1055,80 @@ final class PhoneSetup {
                 + "const rmsg=document.createElement('div');rmsg.className='rmsg';"
                 + "meta.appendChild(nm);meta.appendChild(rmsg);"
                 + "const acts=document.createElement('div');acts.className='acts';"
-                + "const ren=document.createElement('button');ren.className='ghost';ren.textContent='Rename';"
-                + "ren.onclick=async()=>{const n=prompt('Profile name',p.name);if(!n||!n.trim())return;"
-                + "rmsg.className='rmsg';rmsg.textContent='Saving\u2026';"
+                + "const ren=document.createElement('button');ren.className='ghost';ren.textContent=T.rename;"
+                + "ren.onclick=async()=>{const n=prompt(T.profileName,p.name);if(!n||!n.trim())return;"
+                + "rmsg.className='rmsg';rmsg.textContent=T.saving;"
                 + "try{const r=await fetch(B+'/profile-rename?id='+encodeURIComponent(p.id),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:n.trim()})});"
-                + "const d=await r.json();if(!r.ok){rmsg.className='rmsg err';rmsg.textContent=d.error||'Failed';return;}"
-                + "p.name=d.name;nm.textContent=d.name;p.initial=d.name[0].toUpperCase();if(!p.hasPhoto)renderAv(false);rmsg.textContent='Renamed!';}"
-                + "catch(e){rmsg.className='rmsg err';rmsg.textContent='Failed';}};acts.appendChild(ren);"
-                + "const up=document.createElement('button');up.className='ghost filebtn';up.textContent='Photo';"
+                + "const d=await r.json();if(!r.ok){rmsg.className='rmsg err';rmsg.textContent=d.error||T.failed;return;}"
+                + "p.name=d.name;nm.textContent=d.name;p.initial=d.name[0].toUpperCase();if(!p.hasPhoto)renderAv(false);rmsg.textContent=T.renamed;}"
+                + "catch(e){rmsg.className='rmsg err';rmsg.textContent=T.failed;}};acts.appendChild(ren);"
+                + "const up=document.createElement('button');up.className='ghost filebtn';up.textContent=T.photo;"
                 + "const inp=document.createElement('input');inp.type='file';inp.accept='image/png,image/jpeg,image/webp';"
                 + "inp.onchange=()=>uploadProfilePhoto(p,inp.files[0],renderAv,clr,rmsg);up.appendChild(inp);acts.appendChild(up);"
-                + "const clr=document.createElement('button');clr.className='ghost';clr.textContent='Remove';clr.style.display=p.hasPhoto?'':'none';"
-                + "clr.onclick=async()=>{rmsg.className='rmsg';rmsg.textContent='Removing\u2026';"
+                + "const clr=document.createElement('button');clr.className='ghost';clr.textContent=T.remove;clr.style.display=p.hasPhoto?'':'none';"
+                + "clr.onclick=async()=>{rmsg.className='rmsg';rmsg.textContent=T.removing;"
                 + "try{const r=await fetch(B+'/profile-photo-clear?id='+encodeURIComponent(p.id),{method:'POST'});"
-                + "if(r.ok){p.hasPhoto=false;renderAv(false);clr.style.display='none';rmsg.textContent='Removed photo';}}"
-                + "catch(e){rmsg.className='rmsg err';rmsg.textContent='Failed';}};acts.appendChild(clr);"
-                + "row.appendChild(av);row.appendChild(meta);row.appendChild(acts);box.appendChild(row);});}catch(e){box.textContent='Could not load profiles.';}}"
+                + "if(r.ok){p.hasPhoto=false;renderAv(false);clr.style.display='none';rmsg.textContent=T.photoRemoved;}}"
+                + "catch(e){rmsg.className='rmsg err';rmsg.textContent=T.failed;}};acts.appendChild(clr);"
+                + "row.appendChild(av);row.appendChild(meta);row.appendChild(acts);box.appendChild(row);});}catch(e){box.textContent=T.profilesFailed;}}"
                 + "async function uploadProfilePhoto(p,file,renderAv,clr,rmsg){if(!file)return;"
-                + "rmsg.className='rmsg';rmsg.textContent='Preparing photo\u2026';"
+                + "rmsg.className='rmsg';rmsg.textContent=T.preparing;"
                 + "try{const bmp=await createImageBitmap(file);const s=Math.min(bmp.width,bmp.height);"
                 + "const cv=document.createElement('canvas');cv.width=512;cv.height=512;const g=cv.getContext('2d');"
                 + "g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';"
                 + "g.drawImage(bmp,(bmp.width-s)/2,(bmp.height-s)/2,s,s,0,0,512,512);"
                 + "const blob=await new Promise(res=>cv.toBlob(res,'image/jpeg',0.92));"
-                + "rmsg.textContent='Uploading\u2026';"
+                + "rmsg.textContent=T.uploading;"
                 + "const r=await fetch(B+'/profile-photo?id='+encodeURIComponent(p.id),{method:'POST',body:blob||file});"
-                + "const d=await r.json();if(!r.ok){rmsg.className='rmsg err';rmsg.textContent=d.error||'Upload failed';return;}"
-                + "p.hasPhoto=true;renderAv(true);clr.style.display='';rmsg.textContent='Updated!';}"
+                + "const d=await r.json();if(!r.ok){rmsg.className='rmsg err';rmsg.textContent=d.error||T.uploadFailed;return;}"
+                + "p.hasPhoto=true;renderAv(true);clr.style.display='';rmsg.textContent=T.updated;}"
                 + "catch(e){try{const r=await fetch(B+'/profile-photo?id='+encodeURIComponent(p.id),{method:'POST',body:file});"
-                + "const d=await r.json();if(!r.ok){rmsg.className='rmsg err';rmsg.textContent=d.error||'Upload failed';return;}"
-                + "p.hasPhoto=true;renderAv(true);clr.style.display='';rmsg.textContent='Updated!';}catch(e2){rmsg.className='rmsg err';rmsg.textContent='Upload failed';}}}"
+                + "const d=await r.json();if(!r.ok){rmsg.className='rmsg err';rmsg.textContent=d.error||T.uploadFailed;return;}"
+                + "p.hasPhoto=true;renderAv(true);clr.style.display='';rmsg.textContent=T.updated;}catch(e2){rmsg.className='rmsg err';rmsg.textContent=T.uploadFailed;}}}"
                 + "function secToggle(){document.getElementById('bkpw').style.display=document.getElementById('bksec').checked?'':'none';}"
                 + "async function downloadBackup(){const sec=document.getElementById('bksec').checked;"
                 + "const m=document.getElementById('bkmsg');m.className='msg';"
                 + "const p1=document.getElementById('bkpw1').value,p2=document.getElementById('bkpw2').value;"
-                + "if(!sec||(!p1&&!p2)){m.textContent='Downloading backup\u2026';"
-                + "window.location.href=B+'/backup?secrets='+(sec?'1':'0');setTimeout(()=>{m.textContent='Backup downloaded!';},700);return;}"
-                + "if(p1.length<8){m.className='msg err';m.textContent='Use a passphrase of at least 8 characters.';return;}"
-                + "if(p1!==p2){m.className='msg err';m.textContent='The two passphrases are not the same.';return;}"
-                + "m.textContent='Locking your TMDB key and private links\u2026';"
+                + "if(!sec||(!p1&&!p2)){m.textContent=T.downloading;"
+                + "window.location.href=B+'/backup?secrets='+(sec?'1':'0');setTimeout(()=>{m.textContent=T.downloaded;},700);return;}"
+                + "if(p1.length<8){m.className='msg err';m.textContent=T.passShort;return;}"
+                + "if(p1!==p2){m.className='msg err';m.textContent=T.passDiffer;return;}"
+                + "m.textContent=T.locking;"
                 + "try{const r=await fetch(B+'/backup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({secrets:true,passphrase:p1})});"
-                + "if(!r.ok){let e='Could not create backup';try{e=(await r.json()).error||e;}catch(x){}m.className='msg err';m.textContent=e;return;}"
+                + "if(!r.ok){let e=T.backupFailed;try{e=(await r.json()).error||e;}catch(x){}m.className='msg err';m.textContent=e;return;}"
                 + "const b=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='vesper-backup.json';"
                 + "document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);"
                 + "document.getElementById('bkpw1').value='';document.getElementById('bkpw2').value='';"
-                + "m.textContent='Backup downloaded, with your secrets locked.';}"
-                + "catch(e){m.className='msg err';m.textContent='Could not create backup';}}"
+                + "m.textContent=T.downloadedLocked;}"
+                + "catch(e){m.className='msg err';m.textContent=T.backupFailed;}}"
                 + "let sealedTxt=null;"
                 + "async function restoreBackup(file){if(!file)return;const m=document.getElementById('bkmsg');"
-                + "if(!confirm('Restore settings and profiles from this backup file?'))return;"
-                + "let txt;try{txt=await file.text();}catch(e){m.className='msg err';m.textContent='Could not read that file';return;}"
+                + "if(!confirm(T.restoreAsk))return;"
+                + "let txt;try{txt=await file.text();}catch(e){m.className='msg err';m.textContent=T.fileUnreadable;return;}"
                 + "let sealed=false;try{sealed=!!JSON.parse(txt).sealed;}catch(e){}"
-                + "if(sealed){askPass(txt,'This backup\u2019s TMDB key and private links are locked. Enter its passphrase.');return;}"
+                + "if(sealed){askPass(txt,T.locked);return;}"
                 + "sendRestore(txt,txt);}"
                 + "function askPass(txt,msg){sealedTxt=txt;const m=document.getElementById('bkmsg');m.className='msg';m.textContent=msg;"
                 + "document.getElementById('rspw').style.display='';document.getElementById('rspw1').focus();}"
                 + "function restoreSealed(){const p=document.getElementById('rspw1').value;if(!sealedTxt)return;"
-                + "if(!p){const m=document.getElementById('bkmsg');m.className='msg err';m.textContent='Enter the backup\u2019s passphrase.';return;}"
+                + "if(!p){const m=document.getElementById('bkmsg');m.className='msg err';m.textContent=T.passEnter;return;}"
                 + "sendRestore(JSON.stringify({vesperRestore:1,passphrase:p,backup:sealedTxt}),sealedTxt);}"
-                + "async function sendRestore(body,txt){const m=document.getElementById('bkmsg');m.className='msg';m.textContent='Restoring\u2026';"
+                + "async function sendRestore(body,txt){const m=document.getElementById('bkmsg');m.className='msg';m.textContent=T.restoring;"
                 + "try{const r=await fetch(B+'/restore',{method:'POST',headers:{'Content-Type':'application/json'},body:body});"
-                + "const d=await r.json();if(!r.ok){if(d.passphrase){askPass(txt,'');}m.className='msg err';m.textContent=d.error||'Restore failed';return;}"
+                + "const d=await r.json();if(!r.ok){if(d.passphrase){askPass(txt,'');}m.className='msg err';m.textContent=d.error||T.restoreFailed;return;}"
                 + "sealedTxt=null;document.getElementById('rspw').style.display='none';document.getElementById('rspw1').value='';"
-                + "m.textContent=d.note||'Restored! Press Done on your TV.';loadProfiles();}"
-                + "catch(e){m.className='msg err';m.textContent='Could not restore backup';}}"
+                + "m.textContent=d.note||T.restoredDone;loadProfiles();}"
+                + "catch(e){m.className='msg err';m.textContent=T.restoreUnreachable;}}"
                 + "async function loadWps(){const g=document.getElementById('wps');"
                 + "try{const d=await (await fetch(B+'/wallpapers')).json();g.innerHTML='';"
-                + "if(!d.ids.length){g.style.display='block';g.className='hint';g.textContent='No wallpapers on this TV yet.';return;}"
+                + "if(!d.ids.length){g.style.display='block';g.className='hint';g.textContent=T.noWps;return;}"
                 + "g.style.display='';g.className='wpgrid';"
                 + "d.ids.forEach(id=>{const w=document.createElement('div');w.className='wp';"
                 + "const im=document.createElement('img');im.loading='lazy';im.alt='';im.src=B+'/wallpaper?id='+encodeURIComponent(id);"
-                + "const x=document.createElement('button');x.type='button';x.className='ghost';x.textContent='Remove';"
+                + "const x=document.createElement('button');x.type='button';x.className='ghost';x.textContent=T.remove;"
                 + "x.onclick=async()=>{x.disabled=true;try{const r=await fetch(B+'/wallpaper-remove?id='+encodeURIComponent(id),{method:'POST'});"
                 + "if(r.ok||r.status===404){w.remove();if(!g.children.length)loadWps();}else x.disabled=false;}catch(e){x.disabled=false;}};"
-                + "w.appendChild(im);w.appendChild(x);g.appendChild(w);});}catch(e){g.textContent='Could not load wallpapers.';}}"
+                + "w.appendChild(im);w.appendChild(x);g.appendChild(w);});}catch(e){g.textContent=T.wpsFailed;}}"
                 // cropped to 16:9 and sized for the TV on the phone: a small upload, and the picture as the phone shows it
                 // The decoded photo and the canvas are let go of after each picture (also for one that's too small):
                 // Safari on a phone runs out of picture memory after a few 12 MP photos otherwise.
@@ -1129,15 +1142,91 @@ final class PhoneSetup {
                 + "finally{try{if(bmp.close)bmp.close();}catch(e){}if(cv){cv.width=0;cv.height=0;}}}"
                 + "async function addWps(files){const m=document.getElementById('wpmsg');if(!files||!files.length)return;"
                 + "const list=Array.from(files);let ok=0,err='';"
-                + "for(let i=0;i<list.length;i++){m.className='msg';m.textContent='Adding '+(i+1)+' of '+list.length+'\u2026';"
+                + "for(let i=0;i<list.length;i++){m.className='msg';m.textContent=f(T.adding,i+1,list.length);"
                 + "try{const body=await wpBlob(list[i]);const r=await fetch(B+'/wallpaper',{method:'POST',body:body});"
                 + "let d={};try{d=await r.json();}catch(e){}"
-                + "if(r.ok)ok++;else{err=d.error||'Upload failed';if(r.status===409)break;}}"
-                + "catch(e){err=e&&e.message==='small'?'That picture is too small for a TV (at least 640x360)':'Could not reach TV';}}"
+                + "if(r.ok)ok++;else{err=d.error||T.uploadFailed;if(r.status===409)break;}}"
+                + "catch(e){err=e&&e.message==='small'?T.tooSmall:T.noTv;}}"
                 + "loadWps();m.className=err?'msg err':'msg';"
-                + "m.textContent=(ok?ok+(ok===1?' wallpaper':' wallpapers')+' added.':'')+(err?(ok?' ':'')+err:'')"
-                + "+(ok&&!err?' Turn them on with Settings \u2192 Look & theme \u2192 Backdrop on your TV.':'');}"
+                + "m.textContent=(ok?T.wpAdded[Math.min(ok,T.wpAdded.length)-1]:'')+(err?(ok?' ':'')+err:'')"
+                + "+(ok&&!err?' '+T.wpTurnOn:'');}"
                 + "pl.addEventListener('input',guideField);loadProfiles();loadApps();loadWps();</script></body></html>";
+    }
+
+    /** Stand-ins Tr fills in for markup, so a text can be made safe for HTML first: see html. */
+    static final String MARK1 = "\u0001", MARK2 = "\u0002", MARK3 = "\u0003";
+
+    /** A text for the page: safe as HTML, with MARK1, MARK2, MARK3 replaced by the markup given for them. */
+    static String html(String text, String... markup) {
+        String out = escHtml(text);
+        String[] marks = {MARK1, MARK2, MARK3};
+        for (int i = 0; i < markup.length && i < marks.length; i++) out = out.replace(marks[i], markup[i]);
+        return out;
+    }
+
+    static String bold(String text) {
+        return "<b>" + escHtml(text) + "</b>";
+    }
+
+    static String link(String href, String text) {
+        return "<a href='" + escHtml(href) + "' target=_blank>" + escHtml(text) + "</a>";
+    }
+
+    /** Where something is on the TV, as its Settings show it: "Settings \u2192 Look & theme \u2192 Backdrop". */
+    static String path(int... names) {
+        StringBuilder b = new StringBuilder();
+        for (int id : names) b.append(b.length() == 0 ? "" : " \u2192 ").append(Tr.t(id));
+        return b.toString();
+    }
+
+    /** A text as a JavaScript string, safe anywhere in the page's script (no closing tag can come out of it). */
+    static String js(String s) {
+        StringBuilder b = new StringBuilder("\"");
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (ch == '"' || ch == '\\') b.append('\\').append(ch);
+            else if (ch < 0x20 || ch == '<' || ch == '>' || ch == '&' || ch == '\u2028' || ch == '\u2029') {
+                b.append(String.format(Locale.ROOT, "\\u%04x", (int) ch));
+            } else b.append(ch);
+        }
+        return b.append('"').toString();
+    }
+
+    /** The words the page's script shows, as a JavaScript object; wpAdded[n - 1] says that n wallpapers were added. */
+    static String scriptTexts() {
+        String[] t = {
+                "noAddons", Tr.s(R.string.ps_no_addons), "pasteAddon", Tr.s(R.string.ps_paste_addon),
+                "checkingAddon", Tr.s(R.string.ps_checking_addon), "failed", Tr.s(R.string.ps_failed),
+                "addedDone", Tr.s(R.string.ps_added_done), "noTv", Tr.s(R.string.ps_no_tv), "saved", Tr.s(R.string.ps_saved),
+                "replace", Tr.s(R.string.ps_replace), "plExample", Tr.s(R.string.ps_pl_example),
+                "guideFirst", Tr.s(R.string.ps_guide_first), "guideExample", Tr.s(R.string.ps_guide_example),
+                "saving", Tr.s(R.string.ps_saving), "ownGuide", Tr.s(R.string.ps_own_guide_done),
+                "checkingPl", Tr.s(R.string.ps_checking_pl), "savedDone", Tr.s(R.string.ps_saved_done),
+                "change", Tr.s(R.string.ps_change), "reset", Tr.s(R.string.ps_reset), "appsFailed", Tr.s(R.string.ps_apps_failed),
+                "uploading", Tr.s(R.string.ps_uploading), "uploadFailed", Tr.s(R.string.ps_upload_failed),
+                "updated", Tr.s(R.string.ps_updated), "resetting", Tr.s(R.string.ps_resetting),
+                "restoredDefault", Tr.s(R.string.ps_restored_default), "resetFailed", Tr.s(R.string.ps_reset_failed),
+                "profilesOff", Tr.s(R.string.ps_profiles_off, path(R.string.search_rail_page, R.string.page_profiles)),
+                "rename", Tr.s(R.string.prof_rename), "profileName", Tr.s(R.string.ps_profile_name),
+                "renamed", Tr.s(R.string.ps_renamed), "photo", Tr.s(R.string.ps_photo), "remove", Tr.s(R.string.remove),
+                "removing", Tr.s(R.string.ps_removing), "photoRemoved", Tr.s(R.string.ps_photo_removed),
+                "profilesFailed", Tr.s(R.string.ps_profiles_failed), "preparing", Tr.s(R.string.ps_preparing_photo),
+                "downloading", Tr.s(R.string.ps_downloading), "downloaded", Tr.s(R.string.ps_downloaded),
+                "passShort", Tr.s(R.string.ps_pass_short), "passDiffer", Tr.s(R.string.ps_pass_differ),
+                "locking", Tr.s(R.string.ps_locking), "backupFailed", Tr.s(R.string.ps_err_backup),
+                "downloadedLocked", Tr.s(R.string.ps_downloaded_locked), "restoreAsk", Tr.s(R.string.ps_restore_ask),
+                "fileUnreadable", Tr.s(R.string.ps_file_unreadable), "locked", Tr.s(R.string.ps_locked),
+                "passEnter", Tr.s(R.string.ps_pass_enter), "restoring", Tr.s(R.string.ps_restoring),
+                "restoreFailed", Tr.s(R.string.ps_restore_failed), "restoredDone", Tr.s(R.string.ps_restored_done),
+                "restoreUnreachable", Tr.s(R.string.ps_restore_unreachable), "noWps", Tr.s(R.string.ps_no_wps),
+                "wpsFailed", Tr.s(R.string.ps_wps_failed), "adding", Tr.s(R.string.ps_adding, "%1$s", "%2$s"),
+                "tooSmall", Tr.s(R.string.ps_too_small),
+                "wpTurnOn", Tr.s(R.string.ps_wp_turn_on, path(R.string.search_rail_page, R.string.page_look, R.string.set_look_backdrop))};
+        StringBuilder b = new StringBuilder("{");
+        for (int i = 0; i < t.length; i += 2) b.append(t[i]).append(':').append(js(t[i + 1])).append(',');
+        b.append("wpAdded:[");
+        for (int k = 1; k <= Wallpapers.MAX; k++) b.append(k > 1 ? "," : "").append(js(Tr.n(R.plurals.ps_wp_added, k)));
+        return b.append("]}").toString();
     }
 
     private String buildProfilesJson() {

@@ -35,14 +35,13 @@ There is no Gradle. `launcher/build.sh` compiles with JDK 17 and the Android SDK
 launcher/build.sh   # → launcher/build/VesperHome.apk
 ```
 
-GitHub Actions runs the checks for pushes and pull requests that touch `launcher/**` or the build workflow itself. You can also start the workflow manually:
+GitHub Actions runs the checks for pushes and pull requests that touch `launcher/**` or the build workflow itself. You can also start the workflow manually. To build and run every check yourself, as the workflow does (Python 3.8 or newer for the text checks):
 
 ```bash
-SDK_JAR="$ANDROID_HOME/platforms/android-30/android.jar"
-mkdir -p launcher/build/test-classes
-javac -cp "launcher/build/classes:$SDK_JAR" -d launcher/build/test-classes launcher/tests/RefreshRegression.java
-java -cp "launcher/build/test-classes:launcher/build/classes:$SDK_JAR" com.vesper.home.RefreshRegression
+launcher/check.sh   # build.sh, then the regression checks in launcher/tests
 ```
+
+**Translations** live in `launcher/translations/values-*/strings.xml`, next to the English in `launcher/res/values/strings.xml`. `build.sh` runs `launcher/strings_check.py`: when an English text changes, the build stops until all seven languages have it again. The terms each language keeps are in `launcher/translations/GLOSSARY.md`.
 
 ## Signing
 

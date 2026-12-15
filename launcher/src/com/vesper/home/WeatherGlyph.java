@@ -37,19 +37,19 @@ final class WeatherGlyph extends View {
     }
 
     static String describe(int c) {
-        if (c == 0) return "Clear";
-        if (c == 1) return "Mostly clear";
-        if (c == 2) return "Partly cloudy";
-        if (c == 3) return "Cloudy";
-        if (c == 45 || c == 48) return "Fog";
-        if (c >= 51 && c <= 55) return "Drizzle";
-        if (c == 56 || c == 57) return "Freezing drizzle";
-        if (c >= 61 && c <= 65) return "Rain";
-        if (c == 66 || c == 67) return "Freezing rain";
-        if (c >= 71 && c <= 77) return "Snow";
-        if (c >= 80 && c <= 82) return "Showers";
-        if (c == 85 || c == 86) return "Snow showers";
-        if (c >= 95) return "Thunderstorm";
+        if (c == 0) return Tr.s(R.string.wx_clear);
+        if (c == 1) return Tr.s(R.string.wx_mostly_clear);
+        if (c == 2) return Tr.s(R.string.wx_partly_cloudy);
+        if (c == 3) return Tr.s(R.string.wx_cloudy);
+        if (c == 45 || c == 48) return Tr.s(R.string.wx_fog);
+        if (c >= 51 && c <= 55) return Tr.s(R.string.wx_drizzle);
+        if (c == 56 || c == 57) return Tr.s(R.string.wx_freezing_drizzle);
+        if (c >= 61 && c <= 65) return Tr.s(R.string.wx_rain);
+        if (c == 66 || c == 67) return Tr.s(R.string.wx_freezing_rain);
+        if (c >= 71 && c <= 77) return Tr.s(R.string.wx_snow);
+        if (c >= 80 && c <= 82) return Tr.s(R.string.wx_showers);
+        if (c == 85 || c == 86) return Tr.s(R.string.wx_snow_showers);
+        if (c >= 95) return Tr.s(R.string.wx_thunderstorm);
         return "";
     }
 

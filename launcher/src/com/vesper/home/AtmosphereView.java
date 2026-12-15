@@ -246,16 +246,16 @@ final class AtmosphereView extends View {
 
     /** Optional understated holiday greeting for the top-left glass capsule. */
     static String specialGreeting(int mode) {
-        if (mode == MODE_CHRISTMAS) return "Merry Christmas";
+        if (mode == MODE_CHRISTMAS) return Tr.s(R.string.at_christmas);
         if (mode != MODE_SPECIAL_DAYS) return null;
         Calendar cal = Calendar.getInstance();
         int m = cal.get(Calendar.MONTH) + 1;
         int d = cal.get(Calendar.DAY_OF_MONTH);
-        if ((m == 12 && d == 31) || (m == 1 && d <= 2)) return "Happy New Year";
-        if (m == 12 && d >= 24 && d <= 26) return "Merry Christmas";
-        if (m == 12 && d >= 18) return "Happy Holidays";
-        if (m == 2 && d == 14) return "Happy Valentine's";
-        if (m == 10 && d == 31) return "Happy Halloween";
+        if ((m == 12 && d == 31) || (m == 1 && d <= 2)) return Tr.s(R.string.at_new_year);
+        if (m == 12 && d >= 24 && d <= 26) return Tr.s(R.string.at_christmas);
+        if (m == 12 && d >= 18) return Tr.s(R.string.at_holidays);
+        if (m == 2 && d == 14) return Tr.s(R.string.at_valentine);
+        if (m == 10 && d == 31) return Tr.s(R.string.at_halloween);
         return null;
     }
 

@@ -129,21 +129,21 @@ final class Wallpapers {
      * Returns its id, or throws with a reason to show on the phone.
      */
     static String save(Context c, byte[] raw) throws Exception {
-        if (raw == null || raw.length < 32) throw new Exception("That file is empty");
+        if (raw == null || raw.length < 32) throw new Exception(Tr.s(R.string.wp_empty));
         BitmapFactory.Options bounds = new BitmapFactory.Options();
         bounds.inJustDecodeBounds = true;
         BitmapFactory.decodeByteArray(raw, 0, raw.length, bounds);
         int w = bounds.outWidth, h = bounds.outHeight;
-        if (w <= 0 || h <= 0) throw new Exception("Could not read that picture (use JPG, PNG or WebP)");
-        if (w < 640 || h < 360) throw new Exception("That picture is too small for a TV (at least 640x360)");
+        if (w <= 0 || h <= 0) throw new Exception(Tr.s(R.string.wp_unreadable));
+        if (w < 640 || h < 360) throw new Exception(Tr.s(R.string.wp_too_small, 640, 360));
         synchronized (LOCK) {
-            if (count(c) >= MAX) throw new Exception("There are already " + MAX + " wallpapers on this TV: remove one first");
+            if (count(c) >= MAX) throw new Exception(Tr.n(R.plurals.wp_full, MAX));
         }
         BitmapFactory.Options o = new BitmapFactory.Options();
         o.inSampleSize = sampleFor(w, h, W, H);
         o.inPreferredConfig = Bitmap.Config.ARGB_8888;
         Bitmap src = BitmapFactory.decodeByteArray(raw, 0, raw.length, o);
-        if (src == null) throw new Exception("Could not read that picture (use JPG, PNG or WebP)");
+        if (src == null) throw new Exception(Tr.s(R.string.wp_unreadable));
         Bitmap out;
         try {
             int[] r = coverCrop(src.getWidth(), src.getHeight(), W, H);
@@ -158,7 +158,7 @@ final class Wallpapers {
         synchronized (LOCK) {
             if (count(c) >= MAX) {
                 out.recycle();
-                throw new Exception("There are already " + MAX + " wallpapers on this TV: remove one first");
+                throw new Exception(Tr.n(R.plurals.wp_full, MAX));
             }
             byte[] b = new byte[6];
             RNG.nextBytes(b);
@@ -168,18 +168,18 @@ final class Wallpapers {
             File f = file(c, id);
             File tmp = new File(f.getPath() + ".tmp");
             try (FileOutputStream fos = new FileOutputStream(tmp)) {
-                if (!out.compress(Bitmap.CompressFormat.JPEG, 90, fos)) throw new Exception("Could not save the wallpaper");
+                if (!out.compress(Bitmap.CompressFormat.JPEG, 90, fos)) throw new Exception(Tr.s(R.string.wp_save_failed));
             } catch (Exception e) {
                 //noinspection ResultOfMethodCallIgnored
                 tmp.delete();
-                throw new Exception("Could not save the wallpaper on the TV");
+                throw new Exception(Tr.s(R.string.wp_save_failed));
             } finally {
                 out.recycle();
             }
             if (!tmp.renameTo(f)) {
                 //noinspection ResultOfMethodCallIgnored
                 tmp.delete();
-                throw new Exception("Could not save the wallpaper on the TV");
+                throw new Exception(Tr.s(R.string.wp_save_failed));
             }
         }
         bump(c);

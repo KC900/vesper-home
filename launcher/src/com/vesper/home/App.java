@@ -11,5 +11,10 @@ public class App extends Application {
         } catch (Throwable ignored) {
             // the guard must never be the reason Vesper can't start
         }
+        try {
+            Tr.init(this); // text for the plain-Java helpers; the screens read their own
+        } catch (Throwable ignored) {
+            // never the reason Vesper can't start
+        }
     }
 }

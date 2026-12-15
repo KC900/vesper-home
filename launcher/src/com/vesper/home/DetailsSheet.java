@@ -209,7 +209,7 @@ final class DetailsSheet {
         });
         creditPill.setTag(RET + "credit");
         creditPill.setOnClickListener(v -> {
-            if (currentCreditId > 0) navigateTo(new NavNode(currentCreditId, currentCreditName, null, "Creator / Director"));
+            if (currentCreditId > 0) navigateTo(new NavNode(currentCreditId, currentCreditName, null, Tr.s(R.string.ds_creator_director)));
         });
         creditPill.setVisibility(View.GONE);
         eyeRow.addView(creditPill, lp(U.WRAP, U.WRAP, 8, 0, 0, 0));
@@ -245,7 +245,7 @@ final class DetailsSheet {
         synopsis.setOnFocusChangeListener((v, has) -> styleTextFocus(synopsis, has));
         synopsis.setOnClickListener(v -> {
             if (!TextUtils.isEmpty(fullSynopsis)) {
-                openFullText(current != null ? current.label() : "Synopsis", fullSynopsis, synopsis);
+                openFullText(current != null ? current.label() : Tr.s(R.string.ds_synopsis), fullSynopsis, synopsis);
             }
         });
         info.addView(synopsis, lp(U.MATCH, U.WRAP, -6, 4, 0, 0));
@@ -274,14 +274,14 @@ final class DetailsSheet {
         actionsRow.setGravity(Gravity.CENTER_VERTICAL);
         actionsRow.setClipChildren(false);
         final TextView[] playRef = new TextView[1];
-        playBtn = pill(true, Icon.PLAY, "Open", playRef, v -> {
+        playBtn = pill(true, Icon.PLAY, Tr.s(R.string.ds_open), playRef, v -> {
             if (current != null && current.item != null) {
                 Nuvio.Item ci = current.item;
                 if (Nuvio.Resume.useOwnLink(ci.watchNext, ci.positionMs, ci.intentUri)) Nuvio.open(act, ci);
                 else Streaming.open(act, ci);
             }
         });
-        playBtn.setContentDescription("Open (hold to choose app)");
+        playBtn.setContentDescription(Tr.s(R.string.ds_open_hold));
         playBtn.setOnLongClickListener(v -> {
             if (current != null && current.item != null) {
                 showPlayerChooser(current.item);
@@ -292,14 +292,14 @@ final class DetailsSheet {
         playBtnText = playRef[0];
         actionsRow.addView(playBtn, new LinearLayout.LayoutParams(U.WRAP, V.dp(34)));
 
-        trailerBtn = pill(false, Icon.PLAY, "Watch Trailer", null, v -> {
+        trailerBtn = pill(false, Icon.PLAY, Tr.s(R.string.ds_trailer), null, v -> {
             if (!TextUtils.isEmpty(currentTrailer)) Streaming.openTrailer(act, currentTrailer);
         });
         trailerBtn.setVisibility(View.GONE);
         actionsRow.addView(trailerBtn, lp(U.WRAP, V.dp(34), 10, 0, 0, 0));
 
         final TextView[] saveRef = new TextView[1];
-        saveBtn = pill(false, -1, "+ Watchlist", saveRef, v -> {
+        saveBtn = pill(false, -1, Watchlist.saveLabel(Watchlist.State.NOT_SAVED), saveRef, v -> {
             if (current == null || current.item == null) return;
             final Nuvio.Item it = current.item;
             Watchlist.State s = Watchlist.state(act, it, null);
@@ -313,10 +313,16 @@ final class DetailsSheet {
             showSaveState(it);
         });
         saveBtnText = saveRef[0];
+        // keeps the width of its longest label, so Close beside it doesn't move when "+ Watchlist" turns into the
+        // shorter "✓ Saved" (1.7.0)
+        float widest = 0;
+        for (String l : Watchlist.saveLabels()) widest = Math.max(widest, saveBtnText.getPaint().measureText(l));
+        saveBtnText.setMinWidth((int) Math.ceil(widest));
+        saveBtnText.setGravity(Gravity.CENTER);
         actionsRow.addView(saveBtn, lp(U.WRAP, V.dp(34), 10, 0, 0, 0));
 
         final TextView[] closeRef = new TextView[1];
-        closeBtn = pill(false, -1, "Back", closeRef, v -> handleBack());
+        closeBtn = pill(false, -1, Tr.s(R.string.close), closeRef, v -> handleBack());
         closeBtnText = closeRef[0];
         actionsRow.addView(closeBtn, lp(U.WRAP, V.dp(34), 10, 0, 0, 0));
         titlePage.addView(actionsRow, lp(U.MATCH, U.WRAP, 0, 13, 0, 0));
@@ -335,7 +341,7 @@ final class DetailsSheet {
 
         castCol = U.col(a);
         castCol.setClipChildren(false);
-        castCol.addView(V.caps(a, "Top Cast", 8.5f, U.alpha(V.TEXT, 0.6f)));
+        castCol.addView(V.caps(a, Tr.s(R.string.ds_top_cast), 8.5f, U.alpha(V.TEXT, 0.6f)));
         castRow = U.row(a);
         castRow.setGravity(Gravity.TOP);
         castRow.setClipChildren(false);
@@ -344,7 +350,7 @@ final class DetailsSheet {
 
         simCol = U.col(a);
         simCol.setClipChildren(false);
-        simCaps = V.caps(a, "More Like This", 8.5f, U.alpha(V.TEXT, 0.6f));
+        simCaps = V.caps(a, Tr.s(R.string.ds_more_like_this), 8.5f, U.alpha(V.TEXT, 0.6f));
         simCol.addView(simCaps);
         simScroll = new HorizontalScrollView(a);
         simScroll.setHorizontalScrollBarEnabled(false);
@@ -375,7 +381,7 @@ final class DetailsSheet {
         strip.addView(franchiseCol);
         simGroup = U.col(a);
         simGroup.setClipChildren(false);
-        simCapsInner = V.caps(a, "More Like This", 8.5f, U.alpha(V.TEXT, 0.6f));
+        simCapsInner = V.caps(a, Tr.s(R.string.ds_more_like_this), 8.5f, U.alpha(V.TEXT, 0.6f));
         simCapsInner.setVisibility(View.GONE);
         simGroup.addView(simCapsInner, lp(U.WRAP, U.WRAP, 3, 0, 0, 5));
         simRow = U.row(a);
@@ -424,7 +430,7 @@ final class DetailsSheet {
         personEyebrow = V.caps(a, "", 9, V.accent());
         pHeader.addView(personEyebrow, new LinearLayout.LayoutParams(0, U.WRAP, 1f));
         final TextView[] pBackRef = new TextView[1];
-        personBackBtn = pill(false, -1, "\u2039 Back", pBackRef, v -> handleBack());
+        personBackBtn = pill(false, -1, Tr.s(R.string.ds_back), pBackRef, v -> handleBack());
         personBackText = pBackRef[0];
         pHeader.addView(personBackBtn, lp(U.WRAP, V.dp(28), 10, 0, 0, 0));
         pInfo.addView(pHeader, new LinearLayout.LayoutParams(U.MATCH, U.WRAP));
@@ -461,7 +467,7 @@ final class DetailsSheet {
         LinearLayout filterHeader = U.row(a);
         filterHeader.setGravity(Gravity.CENTER_VERTICAL);
         filterHeader.setClipChildren(false);
-        filterHeader.addView(V.caps(a, "Known For", 8.5f, U.alpha(V.TEXT, 0.62f)));
+        filterHeader.addView(V.caps(a, Tr.s(R.string.ds_known_for), 8.5f, U.alpha(V.TEXT, 0.62f)));
         personFilterRow = U.row(a);
         personFilterRow.setGravity(Gravity.CENTER_VERTICAL);
         personFilterRow.setClipChildren(false);
@@ -499,7 +505,7 @@ final class DetailsSheet {
         th.setGravity(Gravity.CENTER_VERTICAL);
         textOverlayTitle = V.text(a, "", 18, 800, V.TEXT);
         th.addView(textOverlayTitle, new LinearLayout.LayoutParams(0, U.WRAP, 1f));
-        textOverlayClose = pill(false, -1, "\u2039 Back", null, v -> closeFullText());
+        textOverlayClose = pill(false, -1, Tr.s(R.string.ds_back), null, v -> closeFullText());
         th.addView(textOverlayClose, lp(U.WRAP, V.dp(30), 12, 0, 0, 0));
         textOverlay.addView(th, new LinearLayout.LayoutParams(U.MATCH, U.WRAP));
         final ScrollView tsv = new ScrollView(a);
@@ -722,7 +728,7 @@ final class DetailsSheet {
     }
 
     private String backLabel() {
-        if (history.isEmpty()) return "Close";
+        if (history.isEmpty()) return Tr.s(R.string.close);
         NavNode prev = history.peek();
         return backTo(prev.label(), prev.item != null ? prev.item.year : null, current != null ? current.label() : null);
     }
@@ -736,7 +742,7 @@ final class DetailsSheet {
         boolean same = now != null && prev.trim().equalsIgnoreCase(now.trim());
         if (prev.length() > 18) prev = prev.substring(0, 17) + "\u2026";
         if (same && prevYear != null && !prevYear.isEmpty()) prev += " (" + prevYear + ")";
-        return "\u2039 Back to " + prev;
+        return Tr.s(R.string.ds_back_to, prev);
     }
 
     private void bindNode(NavNode node) {
@@ -762,7 +768,7 @@ final class DetailsSheet {
         Img.cancel(this); // the previous title's pictures that hadn't come yet
 
         eyebrow.setTextColor(V.accent());
-        eyebrow.setText("series".equals(it.type) ? "Series" : "Film");
+        eyebrow.setText("series".equals(it.type) ? Tr.s(R.string.one_series) : Tr.s(R.string.film));
         creditPill.setVisibility(View.GONE);
         if (closeBtnText != null) closeBtnText.setText(backLabel());
 
@@ -779,7 +785,7 @@ final class DetailsSheet {
         if (!TextUtils.isEmpty(it.genre)) m.add(it.genre);
         metaText.setText(TextUtils.join("  \u00b7  ", m));
         fullSynopsis = it.desc == null ? "" : it.desc;
-        synopsis.setText(TextUtils.isEmpty(it.desc) ? "Loading details\u2026" : it.desc);
+        synopsis.setText(TextUtils.isEmpty(it.desc) ? Tr.s(R.string.ds_loading) : it.desc);
         updateExpandableFocus(synopsis, fullSynopsis);
 
         trailerBtn.setVisibility(View.GONE);
@@ -819,7 +825,7 @@ final class DetailsSheet {
 
         playBtnText.setText(Nuvio.Resume.useOwnLink(it.watchNext, it.positionMs, it.intentUri)
                 ? Nuvio.Resume.label(it.watchNextType, it.positionMs, U.nuvioLabel(act, it.pkg))
-                : "Open");
+                : Tr.s(R.string.ds_open));
         showSaveState(it);
         playBtn.post(playBtn::requestFocus);
 
@@ -829,7 +835,7 @@ final class DetailsSheet {
             if (it.tmdbId <= 0) {
                 U.MAIN.post(() -> {
                     if (token == loadToken && open && TextUtils.isEmpty(fullSynopsis)) {
-                        synopsis.setText("No synopsis available.");
+                        synopsis.setText(Tr.s(R.string.ds_no_synopsis));
                     }
                 });
                 return;
@@ -859,7 +865,7 @@ final class DetailsSheet {
             U.MAIN.post(() -> {
                 if (token != loadToken || !open) return;
                 if (d == null) {
-                    if (TextUtils.isEmpty(fullSynopsis)) synopsis.setText("No synopsis available.");
+                    if (TextUtils.isEmpty(fullSynopsis)) synopsis.setText(Tr.s(R.string.ds_no_synopsis));
                     return;
                 }
                 showSaveState(it);
@@ -949,11 +955,11 @@ final class DetailsSheet {
             }
         }
         if (pkgs.isEmpty()) { Streaming.open(act, it); return; }
-        playerMenu.show("Open with\u2026", labels.toArray(new String[0]), which -> Streaming.openIn(act, it, pkgs.get(which)));
+        playerMenu.show(Tr.s(R.string.open_with), labels.toArray(new String[0]), which -> Streaming.openIn(act, it, pkgs.get(which)));
     }
 
     private void applyDetails(Nuvio.Item it, Streaming.Details d, Streaming.Collection col, final int token) {
-        String baseType = "series".equals(it.type) ? "Series" : "Film";
+        String baseType = "series".equals(it.type) ? Tr.s(R.string.one_series) : Tr.s(R.string.film);
         eyebrow.setText(baseType);
         if (!TextUtils.isEmpty(d.credit)) {
             currentCreditId = d.creditId;
@@ -980,14 +986,14 @@ final class DetailsSheet {
             synopsis.setText(d.overview);
             updateExpandableFocus(synopsis, fullSynopsis);
         } else if (TextUtils.isEmpty(fullSynopsis)) {
-            synopsis.setText("No synopsis available.");
+            synopsis.setText(Tr.s(R.string.ds_no_synopsis));
             updateExpandableFocus(synopsis, "");
         }
 
         if (!TextUtils.isEmpty(d.voteText)) {
             scoreVal.setText(d.voteText);
             scoreVal.setTextColor(V.accent());
-            scoreSub.setText(d.voteCount > 0 ? NumberFormat.getIntegerInstance().format(d.voteCount) + " votes" : "");
+            scoreSub.setText(d.voteCount > 0 ? Tr.n(R.plurals.ds_votes, (int) Math.min(d.voteCount, Integer.MAX_VALUE), NumberFormat.getIntegerInstance().format(d.voteCount)) : "");
             scoreBox.setVisibility(View.VISIBLE);
         }
 
@@ -1008,7 +1014,7 @@ final class DetailsSheet {
                 c.setFocusableInTouchMode(cm.id > 0);
                 c.setPadding(V.dp(2), V.dp(3), V.dp(2), V.dp(3));
                 c.setClipChildren(false);
-                c.setContentDescription(cm.name + (TextUtils.isEmpty(cm.role) ? "" : " as " + cm.role));
+                c.setContentDescription(TextUtils.isEmpty(cm.role) ? cm.name : Tr.s(R.string.ds_cast_as, cm.name, cm.role));
 
                 FrameLayout avWrap = new FrameLayout(act);
                 avWrap.setClipChildren(false);
@@ -1138,9 +1144,9 @@ final class DetailsSheet {
         final int token = ++loadToken;
         if (personBackText != null) personBackText.setText(backLabel());
         personEyebrow.setTextColor(V.accent());
-        personEyebrow.setText(TextUtils.isEmpty(node.personRole) ? "Person" : node.personRole);
+        personEyebrow.setText(TextUtils.isEmpty(node.personRole) ? Tr.s(R.string.ds_person) : node.personRole);
         personName.setText(node.personName);
-        personBio.setText("Loading biography and filmography\u2026");
+        personBio.setText(Tr.s(R.string.ds_loading_bio));
         personInit.setText(initials(node.personName));
         personInit.setVisibility(View.VISIBLE);
         personPhoto.setImageDrawable(null);
@@ -1166,7 +1172,7 @@ final class DetailsSheet {
             U.MAIN.post(() -> {
                 if (token != loadToken || !open) return;
                 if (pd == null) {
-                    personBio.setText("No biography available right now.");
+                    personBio.setText(Tr.s(R.string.ds_no_bio_now));
                     return;
                 }
                 applyPerson(pd, token);
@@ -1179,9 +1185,9 @@ final class DetailsSheet {
         List<String> eye = new ArrayList<>();
         if (!TextUtils.isEmpty(pd.department)) eye.add(pd.department);
         if (!TextUtils.isEmpty(pd.bornLine)) eye.add(pd.bornLine);
-        personEyebrow.setText(eye.isEmpty() ? "Cast & Crew" : TextUtils.join("  \u00b7  ", eye));
+        personEyebrow.setText(eye.isEmpty() ? Tr.s(R.string.ds_cast_crew) : TextUtils.join("  \u00b7  ", eye));
 
-        String bio = TextUtils.isEmpty(pd.biography) ? "No biography listed on TMDB." : pd.biography.replace('\n', ' ').trim();
+        String bio = TextUtils.isEmpty(pd.biography) ? Tr.s(R.string.ds_no_bio_tmdb) : pd.biography.replace('\n', ' ').trim();
         fullBio = TextUtils.isEmpty(pd.biography) ? "" : pd.biography.trim();
         personBio.setText(bio);
         updateExpandableFocus(personBio, fullBio);
@@ -1213,10 +1219,10 @@ final class DetailsSheet {
             if (it.directed) directed++;
         }
         List<String[]> tabs = new ArrayList<>();
-        tabs.add(new String[] {"all", "All (" + total + ")"});
-        if (movies > 0 && movies < total) tabs.add(new String[] {"movie", "Movies (" + movies + ")"});
-        if (series > 0 && series < total) tabs.add(new String[] {"series", "Series (" + series + ")"});
-        if (directed > 0 && directed < total) tabs.add(new String[] {"directing", "Directing (" + directed + ")"});
+        tabs.add(new String[] {"all", Tr.s(R.string.ds_filter_all, total)});
+        if (movies > 0 && movies < total) tabs.add(new String[] {"movie", Tr.s(R.string.ds_filter_movies, movies)});
+        if (series > 0 && series < total) tabs.add(new String[] {"series", Tr.s(R.string.ds_filter_series, series)});
+        if (directed > 0 && directed < total) tabs.add(new String[] {"directing", Tr.s(R.string.ds_filter_directing, directed)});
         if (tabs.size() <= 1) return; // only one type — keep header minimal
 
         for (int i = 0; i < tabs.size(); i++) {

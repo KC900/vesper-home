@@ -6,6 +6,7 @@ import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.net.Uri;
+import android.os.SystemClock;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 
@@ -22,8 +23,10 @@ import java.util.concurrent.Executors;
  *
  * <p>A player stuck on the network can take a long time to let go of the picture's surface, and no other player
  * can draw on it until then: every channel after it failed with "already connected". So when a new player fails
- * while an older one of this view is still being released, the view takes a fresh surface (hidden for a moment
- * and shown again) and tries the same link once more.
+ * while an older one of this view is still being released, the view waits for that release (up to
+ * {@link Surfaces#WAIT_MS}) and then tries the same link once more. A fresh surface (hidden for a moment and shown
+ * again) is only the last try: on the Shield, Android hands the hidden view the same buffer queue back, still
+ * held, so a guide that only swapped burned through all of a channel's links in milliseconds (1.7.0).
  */
 final class LiveVideo extends SurfaceView {
     private static final int ERROR = -1, IDLE = 0, PREPARING = 1, PREPARED = 2, PLAYING = 3, COMPLETED = 5;
@@ -50,8 +53,18 @@ final class LiveVideo extends SurfaceView {
     private MediaPlayer.OnCompletionListener onCompletion;
     /** Players of this view still being reset and released on another thread. Main thread only. */
     private int releasing;
-    /** The current link has already had a fresh surface; {@code swapping}: the surface is being swapped now. */
+    /** The current link has already had its second try; {@code swapping}: the surface is being swapped now. */
     private boolean freshTried, swapping;
+    /** The current link failed while an older player held the surface, and waits for it to be released. */
+    private boolean waitingForRelease;
+    /** When the current link's player was really opened (elapsed realtime), for the guide's tuning limit. */
+    private long openedAt;
+    /** Still held after {@link Surfaces#WAIT_MS}: a fresh surface as the last try, else straight on. */
+    private final Runnable stopWaiting = () -> {
+        if (!waitingForRelease) return;
+        waitingForRelease = false;
+        if (!swapSurface()) open();
+    };
 
     LiveVideo(Context c) {
         super(c);
@@ -122,7 +135,19 @@ final class LiveVideo extends SurfaceView {
         uri = null;
         headers = null;
         swapping = false;
+        waitingForRelease = false;
+        U.MAIN.removeCallbacks(stopWaiting);
         release(true);
+    }
+
+    /** The link is waiting for an older player to let go of the surface (not tuning yet). */
+    boolean waiting() {
+        return waitingForRelease;
+    }
+
+    /** When the current link's player was really opened (elapsed realtime); 0 before any. */
+    long openedAt() {
+        return openedAt;
     }
 
     private boolean inPlayback() {
@@ -131,6 +156,9 @@ final class LiveVideo extends SurfaceView {
 
     private void open() {
         if (uri == null || holder == null) return;
+        waitingForRelease = false;
+        U.MAIN.removeCallbacks(stopWaiting);
+        openedAt = SystemClock.elapsedRealtime();
         release(false);
         requestAudioFocus();
         final MediaPlayer mp = new MediaPlayer();
@@ -146,9 +174,12 @@ final class LiveVideo extends SurfaceView {
             });
             mp.setOnErrorListener((p, what, extra) -> {
                 if (mp != player) return true;
-                // an older player still holding the surface makes this one fail, whatever the link: try it again
-                // on a fresh surface before calling the link broken
-                if (Surfaces.retry(releasing, freshTried) && swapSurface()) return true;
+                // an older player still holding the surface makes this one fail, whatever the link: wait until it
+                // has let go and try the same link again before calling it broken
+                if (Surfaces.retry(releasing, freshTried)) {
+                    waitForRelease();
+                    return true;
+                }
                 state = ERROR;
                 target = ERROR;
                 if (onError != null) onError.onError(mp, what, extra);
@@ -162,6 +193,12 @@ final class LiveVideo extends SurfaceView {
             mp.prepareAsync();
             state = PREPARING;
         } catch (Exception e) {
+            // Some players refuse the surface at once instead of in an error later: an older one still holding it, so
+            // wait for it to let go and try the same link again, as the error listener does (Gemini's 1.7.0 review).
+            if (Surfaces.retry(releasing, freshTried)) {
+                waitForRelease();
+                return;
+            }
             // A link the player can't even open is reported like VideoView does: as an error on the same listener.
             state = ERROR;
             target = ERROR;
@@ -210,9 +247,21 @@ final class LiveVideo extends SurfaceView {
         releaseOffMain(() -> {
             try { old.reset(); } catch (Throwable ignored) {}
             try { old.release(); } catch (Throwable ignored) {}
-            U.MAIN.post(() -> releasing--);
+            U.MAIN.post(() -> {
+                releasing--;
+                if (Surfaces.reopen(releasing, waitingForRelease)) open(); // the surface is free: the same link again
+            });
         });
         abandonAudioFocus();
+    }
+
+    /** Lets go of the failed player and opens the same link again once every older player is released. */
+    private void waitForRelease() {
+        freshTried = true;
+        release(false); // keeps the link and whether it should play
+        waitingForRelease = true;
+        U.MAIN.removeCallbacks(stopWaiting);
+        U.MAIN.postDelayed(stopWaiting, Surfaces.WAIT_MS);
     }
 
     /**
@@ -230,13 +279,31 @@ final class LiveVideo extends SurfaceView {
         return true;
     }
 
-    /** When a failed player gets a fresh surface, apart so the host tests can run it. */
+    /** When a failed player gets a second try, apart so the host tests can run it. */
     static final class Surfaces {
         private Surfaces() {}
+
+        /** How long a link waits for an older player to let go of the surface before trying anyway. */
+        static final long WAIT_MS = 12_000;
 
         /** {@code releasing}: older players of the view not yet released; {@code tried}: this link had one already. */
         static boolean retry(int releasing, boolean tried) {
             return releasing > 0 && !tried;
+        }
+
+        /** After a release: the waiting link opens once no older player is left. */
+        static boolean reopen(int releasing, boolean waiting) {
+            return waiting && releasing <= 0;
+        }
+
+        /**
+         * How much longer the guide lets a link tune before trying the next one: the limit counts from when its
+         * player really opened, and a link still waiting for the surface isn't timed yet (asked again in a second;
+         * the wait itself ends after {@link #WAIT_MS}).
+         */
+        static long tuneLeft(boolean waiting, long now, long openedAt, long limit) {
+            if (waiting) return 1_000;
+            return Math.max(0, openedAt + limit - now);
         }
     }
 

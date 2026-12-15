@@ -128,7 +128,32 @@ final class Glass {
         }
     }
 
-    static void clearHosts() { hosts.clear(); }
+    /**
+     * Home rebuilt its views: forget those (and any already gone), but not another screen's. Settings stays open over
+     * Home through a theme, layout or profile change, and its blurred backdrop and glass panel must keep redrawing
+     * with each new copy (Gemini's final 1.7.0 review, P2-1).
+     */
+    static void clearHosts(android.content.Context owner) {
+        Iterator<WeakReference<View>> it = hosts.iterator();
+        while (it.hasNext()) {
+            View v = it.next().get();
+            if (!keepOnRebuild(v == null, v != null && ownedBy(v.getContext(), owner))) it.remove();
+        }
+    }
+
+    /** A host stays through Home's rebuild unless it's gone or one of the rebuilding screen's own views. */
+    static boolean keepOnRebuild(boolean gone, boolean owned) {
+        return !gone && !owned;
+    }
+
+    private static boolean ownedBy(android.content.Context c, android.content.Context owner) {
+        for (int i = 0; c != null && i < 8; i++) { // a view's context may be a wrapper (a theme) around the screen
+            if (c == owner) return true;
+            if (!(c instanceof android.content.ContextWrapper)) return false;
+            c = ((android.content.ContextWrapper) c).getBaseContext();
+        }
+        return false;
+    }
 
     /** Separable box blur on ARGB pixels, in place. */
     private static void boxBlur(int[] p, int[] t, int w, int h, int r) {

@@ -219,7 +219,7 @@ final class ForYou {
                 c.score = base + quality + recency + dailyJitter(c.key, dayIndex);
                 c.bestSeedIdx = bestSeed;
                 Seed win = seeds.get(bestSeed);
-                c.reason = (win.liked ? "Because you liked " : "Because you watched ") + win.title;
+                c.reason = win.liked ? Tr.s(R.string.fy_because_liked, win.title) : Tr.s(R.string.st_because_watched, win.title);
                 eligible.add(c);
             }
 

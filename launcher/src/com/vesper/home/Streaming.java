@@ -85,6 +85,8 @@ final class Streaming {
     private static final Object MEM_LOCK = new Object();
     private static final Map<String, List<Row>> mem = new HashMap<>();
     private static final Map<String, Long> memAt = new HashMap<>();
+    /** The language a service's row titles were made in: a hit in another is made again (Codex's last 1.7.0 review, F2). */
+    private static final Map<String, String> memLang = new HashMap<>();
     private static final Map<String, String> memFallbackRegion = new HashMap<>();
     private static int memGen;
     private static volatile boolean stremioLaunching;
@@ -146,9 +148,24 @@ final class Streaming {
 
         static String languageDisplayName(String tmdbLang) {
             for (int i = 1; i < LANG_VALUES.length; i++) {
-                if (LANG_VALUES[i].equals(tmdbLang)) return LANG_LABELS[i];
+                if (LANG_VALUES[i].equals(tmdbLang)) return languageLabel(i);
             }
             return tmdbLang == null ? "English" : tmdbLang;
+        }
+
+        /**
+         * A Content language as the list shows it: in its own name ("Fran\u00e7ais"); India's start with their name in
+         * the texts' language and then their own ("Tamil (\u0ba4\u0bae\u0bbf\u0bb4\u0bcd)").
+         */
+        static String languageLabel(int i) {
+            String label = LANG_LABELS[i];
+            String code = LANG_VALUES[i].length() >= 2 ? LANG_VALUES[i].substring(0, 2) : "";
+            for (int j = 0; j < INDIA_LANGS.length; j++) {
+                if (INDIA_LANGS[j].equals(code) && label.startsWith(INDIA_LANG_NAMES[j] + " (")) {
+                    return indiaLanguageName(code) + label.substring(INDIA_LANG_NAMES[j].length());
+                }
+            }
+            return label;
         }
 
         static String resolveRegion(String pref, String deviceCountry) {
@@ -199,6 +216,12 @@ final class Streaming {
             return region != null && region.matches("[A-Z]{2}") && !"US".equals(region);
         }
 
+        /** A region's name in the texts' language ("Belgium"; "Belgi\u00eb" with Dutch texts), or the code when unknown. */
+        static String regionLabel(String region) {
+            String r = region == null ? "" : region.trim().toUpperCase(java.util.Locale.ROOT);
+            return Tr.countryName(r, countryName(r), Tr.locale());
+        }
+
         /** English country name for a region code ("IN" -> "India"), or the code itself when unknown. */
         static String countryName(String region) {
             String r = region == null ? "" : region.trim().toUpperCase(java.util.Locale.ROOT);
@@ -212,8 +235,12 @@ final class Streaming {
             return r;
         }
 
-        /** The country as it reads after "from": "India", "the Netherlands", "the United Kingdom". */
+        /**
+         * The country as it reads after "from": "India", "the Netherlands", "the United Kingdom". In another language
+         * its name there, without an article (translations write their sentences around that).
+         */
         static String countryPhrase(String region) {
+            if (!"en".equals(Tr.locale().getLanguage())) return regionLabel(region);
             String n = countryName(region);
             if (n.startsWith("United ") || n.endsWith(" Republic") || n.endsWith(" Islands") || n.endsWith(" Emirates")
                     || n.equals("Netherlands") || n.equals("Philippines") || n.equals("Bahamas") || n.equals("Maldives")
@@ -237,15 +264,17 @@ final class Streaming {
             return null;
         }
 
-        /** English name of one of India's languages ("ta" -> "Tamil"), or the code. */
+        /** The name of one of India's languages in the texts' language ("ta" -> "Tamil"), or the code. */
         static String indiaLanguageName(String code) {
-            for (int i = 0; i < INDIA_LANGS.length; i++) if (INDIA_LANGS[i].equals(code)) return INDIA_LANG_NAMES[i];
+            for (int i = 0; i < INDIA_LANGS.length; i++) {
+                if (INDIA_LANGS[i].equals(code)) return Tr.languageName(code, INDIA_LANG_NAMES[i], Tr.locale());
+            }
             return code;
         }
 
         /** Spotlight label for titles made in the region, e.g. "From India". */
         static String fromLabel(String region) {
-            return "From " + countryPhrase(region);
+            return Tr.s(R.string.st_from_country, countryPhrase(region));
         }
 
         /** A service page shows a made-in-the-region row only with at least this many titles. */
@@ -253,13 +282,15 @@ final class Streaming {
 
         /** Service page row title: "Series from India", "Movies from the Netherlands". */
         static String madeHereTitle(String type, String region) {
-            return ("series".equals(type) ? "Series" : "Movies") + " from " + countryPhrase(region);
+            return "series".equals(type) ? Tr.s(R.string.st_series_from, countryPhrase(region))
+                    : Tr.s(R.string.st_movies_from, countryPhrase(region));
         }
 
         /** The same row in one language: "Tamil series from India", "Hindi movies from India". */
         static String madeHereTitle(String type, String region, String langCode) {
             if (langCode == null) return madeHereTitle(type, region);
-            return indiaLanguageName(langCode) + ("series".equals(type) ? " series" : " movies") + " from " + countryPhrase(region);
+            return "series".equals(type) ? Tr.s(R.string.st_lang_series_from, indiaLanguageName(langCode), countryPhrase(region))
+                    : Tr.s(R.string.st_lang_movies_from, indiaLanguageName(langCode), countryPhrase(region));
         }
     }
 
@@ -301,6 +332,7 @@ final class Streaming {
             memGen++;
             mem.clear();
             memAt.clear();
+            memLang.clear();
             memFallbackRegion.clear();
         }
         searchMem.evictAll();
@@ -328,14 +360,35 @@ final class Streaming {
         return out;
     }
 
+    /** Pure helpers, loadable without Android (Streaming itself builds an LruCache when it loads). */
+    static final class Mem {
+        private Mem() {}
+
+        /**
+         * A cached service page can be shown again: under six hours old and made in the language the texts are in
+         * now. Its row titles ("Popular movies") are already translated, so after a TV language change they're made
+         * again (Codex's last 1.7.0 review, F2).
+         */
+        static boolean fresh(Long at, String madeIn, String now, long nowMs) {
+            return at != null && nowMs - at < 6 * 3600_000L && now != null && now.equals(madeIn);
+        }
+    }
+
+    /** The language the row titles are made in now. */
+    private static String textLanguage() {
+        return Tr.locale().toLanguageTag();
+    }
+
     static void load(Context c, final String key, final Cb cb) {
         List<Row> hit;
         Long at;
+        String madeIn;
         synchronized (MEM_LOCK) {
             hit = mem.get(key);
             at = memAt.get(key);
+            madeIn = memLang.get(key);
         }
-        if (hit != null && at != null && System.currentTimeMillis() - at < 6 * 3600_000L) { cb.done(hit); return; }
+        if (hit != null && Mem.fresh(at, madeIn, textLanguage(), System.currentTimeMillis())) { cb.done(hit); return; }
         final Context app = c.getApplicationContext();
         U.IO.execute(() -> {
             List<Row> rows = loadSync(app, key);
@@ -347,19 +400,22 @@ final class Streaming {
     static List<Row> loadSync(Context c, String key) {
         final int gen;
         synchronized (MEM_LOCK) { gen = memGen; }
+        final String langAtStart = textLanguage();
         Service s = find(key);
         String tk = tmdbKey(c);
         List<Row> rows = new ArrayList<>();
         String[] fbRegion = {null};
         if (!TextUtils.isEmpty(tk)) rows = tmdbRows(c, s, tk, fbRegion);
         if (rows.isEmpty() && s.hasCatalog()) rows = catalogRows(c, s);
+        final String langNow = textLanguage(); // the language changed while it loaded: shown once, never kept
         synchronized (MEM_LOCK) {
             if (gen == memGen) {
                 if (fbRegion[0] != null) memFallbackRegion.put(s.key, fbRegion[0]);
                 else memFallbackRegion.remove(s.key);
-                if (!rows.isEmpty()) {
+                if (!rows.isEmpty() && langNow.equals(langAtStart)) {
                     mem.put(key, rows);
                     memAt.put(key, System.currentTimeMillis());
+                    memLang.put(key, langNow);
                 }
             }
         }
@@ -388,7 +444,7 @@ final class Streaming {
         // Outside the US, titles made in the region come first: popularity is worldwide, so they'd sit far down.
         if (!fellBack && madeHere != null) rows.addAll(madeHere);
         if (s.tmdbList > 0 && (userRegion.equals(s.region) || fellBack)) {
-            add(rows, "Top 10 Movies", parseTmdb(cachedGet(c,
+            add(rows, Tr.s(R.string.st_row_top10_movies), parseTmdb(cachedGet(c,
                     "https://api.themoviedb.org/3/list/" + s.tmdbList + "?api_key=" + k + "&language=" + lang, "items"), "movie", s));
         }
         rows.addAll(local);
@@ -440,11 +496,11 @@ final class Streaming {
             if (films.size() >= LocaleCfg.MADE_HERE_MIN) madeHere.add(new Row(filmTitle, films));
         }
         List<Row> rows = new ArrayList<>();
-        add(rows, "Popular Series", parseTmdb(res[0], "series", s));
-        add(rows, "Popular Movies", parseTmdb(res[1], "movie", s));
-        add(rows, "New Series", parseTmdb(res[2], "series", s));
-        add(rows, "New Movies", parseTmdb(res[3], "movie", s));
-        add(rows, "Top Rated", parseTmdb(res[4], "movie", s));
+        add(rows, Tr.s(R.string.st_row_popular_series), parseTmdb(res[0], "series", s));
+        add(rows, Tr.s(R.string.st_row_popular_movies), parseTmdb(res[1], "movie", s));
+        add(rows, Tr.s(R.string.st_row_new_series), parseTmdb(res[2], "series", s));
+        add(rows, Tr.s(R.string.st_row_new_movies), parseTmdb(res[3], "movie", s));
+        add(rows, Tr.s(R.string.st_row_top_rated), parseTmdb(res[4], "movie", s));
         return rows;
     }
 
@@ -552,7 +608,7 @@ final class Streaming {
                         if (x != null) genres.add(x.optInt("id"));
                     }
                 } else {
-                    boolean series = (!TextUtils.isEmpty(it.episode) && it.episode.matches("^S\\d+ E\\d+.*")) || "series".equals(it.type);
+                    boolean series = it.numbered || (!TextUtils.isEmpty(it.episode) && it.episode.matches("^S\\d+ E\\d+.*")) || "series".equals(it.type);
                     JSONObject o = null;
                     if (!TextUtils.isEmpty(it.imdbId) && it.imdbId.matches("tt\\d+")) {
                         JSONObject f = cachedObj(c, "https://api.themoviedb.org/3/find/" + it.imdbId + "?api_key=" + k + "&external_source=imdb_id");
@@ -613,7 +669,8 @@ final class Streaming {
             }
             if (recs.isEmpty()) return null;
             Nuvio.Item pick = recs.get((int) ((System.currentTimeMillis() / 86400000L) % Math.min(5, recs.size())));
-            pick.channel = "Because you watched " + src.title;
+            pick.channel = Tr.s(R.string.st_because_watched, src.title);
+            pick.watchedPick = true;
             return pick;
         }
         return null;
@@ -621,9 +678,11 @@ final class Streaming {
 
     // ---------------------------------------------------------------- trending (home spotlight)
 
-    static final String SPOT_TRENDING = "Trending this week", SPOT_TODAY = "Trending today", SPOT_NEW = "New", SPOT_POPULAR = "Popular";
+    /** Spotlight labels: the list a title came from (texts in strings.xml, read when the list is made). */
+    static final int SPOT_TRENDING = R.string.st_spot_trending, SPOT_TODAY = R.string.st_spot_today, SPOT_NEW = R.string.st_spot_new,
+            SPOT_POPULAR = R.string.st_spot_popular;
     /** Films that came out to stream, rent or buy in the content region lately (TMDB's digital release, type 4). */
-    static final String SPOT_HOME = "New at home";
+    static final int SPOT_HOME = R.string.st_spot_home;
     private static final Object SPOT_LOCK = new Object();
 
     /** Pure spotlight batching helpers kept in a nested class so host-JVM tests don't trigger Streaming's Android static fields. */
@@ -873,28 +932,28 @@ final class Streaming {
         weekTrend.addAll(parseTmdb(res[0], fallback, null));
         weekTrend.addAll(parseTmdb(res[1], fallback, null));
         List<Nuvio.Item> labelledTrend = new ArrayList<>();
-        labelledTrend.addAll(spotList(weekTrend, SPOT_TRENDING, minTenths));
-        labelledTrend.addAll(spotList(parseTmdb(res[2], fallback, null), SPOT_TODAY, minTenths));
+        labelledTrend.addAll(spotList(weekTrend, Tr.t(SPOT_TRENDING), minTenths));
+        labelledTrend.addAll(spotList(parseTmdb(res[2], fallback, null), Tr.t(SPOT_TODAY), minTenths));
         List<Nuvio.Item> trendBase = Spot.dedupe(labelledTrend);
         // Films new at home in the region; with too few, the region's newest films as before fill in (labelled New).
         List<Nuvio.Item> newFilms = none;
         if (films) {
             List<Nuvio.Item> atHome = parseTmdb(res[3], "movie", null);
-            newFilms = spotList(atHome, SPOT_HOME, minTenths);
+            newFilms = spotList(atHome, Tr.t(SPOT_HOME), minTenths);
             if (atHome.size() < LocaleCfg.MADE_HERE_MIN) {
                 JSONArray more = cachedGet(c, Spot.newFallback(api, k, lang, region, from, to), "results", maxAgeMs);
                 List<Nuvio.Item> both = new ArrayList<>(newFilms);
-                both.addAll(spotList(parseTmdb(more, "movie", null), SPOT_NEW, minTenths));
+                both.addAll(spotList(parseTmdb(more, "movie", null), Tr.t(SPOT_NEW), minTenths));
                 newFilms = Spot.dedupe(both);
             }
         }
         // Films and series take turns: TMDB's TV popularity runs higher and would crowd films out.
         List<Nuvio.Item> freshBase = alternate(newFilms,
-                series ? spotList(parseTmdb(res[4], "series", null), SPOT_NEW, minTenths) : none);
+                series ? spotList(parseTmdb(res[4], "series", null), Tr.t(SPOT_NEW), minTenths) : none);
         // Popular series must have aired in the last year, so long-finished shows don't fill the slot.
         List<Nuvio.Item> popularBase = alternate(
-                films ? spotList(parseTmdb(res[5], "movie", null), SPOT_POPULAR, minTenths) : none,
-                series ? spotList(parseTmdb(res[6], "series", null), SPOT_POPULAR, minTenths) : none);
+                films ? spotList(parseTmdb(res[5], "movie", null), Tr.t(SPOT_POPULAR), minTenths) : none,
+                series ? spotList(parseTmdb(res[6], "series", null), Tr.t(SPOT_POPULAR), minTenths) : none);
         // Titles made in the content region (none for the US), films and series taking turns.
         String fromLabel = LocaleCfg.fromLabel(region);
         List<Nuvio.Item> localBase = alternate(
@@ -980,12 +1039,19 @@ final class Streaming {
 
     private static final int[] GENRE_IDS = {28, 12, 16, 35, 80, 99, 18, 10751, 14, 36, 27, 10402, 9648, 10749, 878, 53, 10752, 37,
             10759, 10762, 10763, 10764, 10765, 10766, 10767, 10768};
-    private static final String[] GENRE_NAMES = {"Action", "Adventure", "Animation", "Comedy", "Crime", "Documentary", "Drama",
-            "Family", "Fantasy", "History", "Horror", "Music", "Mystery", "Romance", "Sci-Fi", "Thriller", "War", "Western",
-            "Action & Adventure", "Kids", "News", "Reality", "Sci-Fi & Fantasy", "Soap", "Talk", "War & Politics"};
+    /** TMDB's genres in the order of GENRE_IDS. */
+    private static final int[] GENRE_TEXTS = {
+            R.string.st_genre_action, R.string.st_genre_adventure, R.string.st_genre_animation, R.string.st_genre_comedy,
+            R.string.st_genre_crime, R.string.st_genre_documentary, R.string.st_genre_drama, R.string.st_genre_family,
+            R.string.st_genre_fantasy, R.string.st_genre_history, R.string.st_genre_horror, R.string.st_genre_music,
+            R.string.st_genre_mystery, R.string.st_genre_romance, R.string.st_genre_scifi, R.string.st_genre_thriller,
+            R.string.st_genre_war, R.string.st_genre_western,
+            R.string.st_genre_action_adventure, R.string.st_genre_kids, R.string.st_genre_news, R.string.st_genre_reality,
+            R.string.st_genre_scifi_fantasy, R.string.st_genre_soap, R.string.st_genre_talk, R.string.st_genre_war_politics};
 
+    /** A genre's name in the TV's language (a title keeps the one it was saved with), or null for one Vesper doesn't know. */
     static String genreName(int id) {
-        for (int i = 0; i < GENRE_IDS.length; i++) if (GENRE_IDS[i] == id) return GENRE_NAMES[i];
+        for (int i = 0; i < GENRE_IDS.length; i++) if (GENRE_IDS[i] == id) return Tr.t(GENRE_TEXTS[i]);
         return null;
     }
 
@@ -993,8 +1059,8 @@ final class Streaming {
 
     private static List<Row> catalogRows(Context c, Service s) {
         List<Row> rows = new ArrayList<>();
-        add(rows, "Top Movies", parseCatalog(cachedGet(c, CATALOG + "/catalog/movie/" + s.catalog + ".json", "metas"), "movie", s));
-        add(rows, "Top Series", parseCatalog(cachedGet(c, CATALOG + "/catalog/series/" + s.catalog + ".json", "metas"), "series", s));
+        add(rows, Tr.s(R.string.st_row_top_movies), parseCatalog(cachedGet(c, CATALOG + "/catalog/movie/" + s.catalog + ".json", "metas"), "movie", s));
+        add(rows, Tr.s(R.string.st_row_top_series), parseCatalog(cachedGet(c, CATALOG + "/catalog/series/" + s.catalog + ".json", "metas"), "series", s));
         return rows;
     }
 
@@ -1154,7 +1220,7 @@ final class Streaming {
         /** Under a film that isn't out yet: its year, or "Announced" without a date; null for a released film. */
         static String upcoming(String date, java.time.LocalDate today) {
             java.time.LocalDate d = Dates.parse(date);
-            if (d == null) return "Announced";
+            if (d == null) return Tr.s(R.string.st_announced);
             return d.isAfter(today) ? String.valueOf(d.getYear()) : null;
         }
 
@@ -1174,16 +1240,19 @@ final class Streaming {
         /** "More from Dune": the collection's name without TMDB's "Collection" ending, cut to fit. */
         static String heading(String collectionName) {
             String n = collectionName == null ? "" : collectionName.trim();
-            String[] ends = {" - Collection", " Collection", " collection", " - Collectie", " Collectie", " - Filmreihe", " Filmreihe"};
+            // TMDB names a collection in the content language: French, Italian, Spanish, Portuguese and Polish put the
+            // word after a dash ("Dune - Saga"); only with the dash, so a name like "The Saga" keeps its word.
+            String[] ends = {" - Collection", " Collection", " collection", " - Collectie", " Collectie", " - Filmreihe", " Filmreihe",
+                    " - Saga", " - Collezione", " - Colecci\u00f3n", " - Cole\u00e7\u00e3o", " - Kolekcja"};
             for (String e : ends) {
                 if (n.length() > e.length() && n.endsWith(e)) {
                     n = n.substring(0, n.length() - e.length()).trim();
                     break;
                 }
             }
-            if (n.isEmpty() || n.matches("(?i)collection|collectie|filmreihe")) return "More in this series";
+            if (n.isEmpty() || n.matches("(?i)collection|collectie|filmreihe|saga|collezione|colecci\u00f3n|cole\u00e7\u00e3o|kolekcja")) return Tr.s(R.string.st_more_in_series);
             if (n.length() > 28) n = n.substring(0, 27).trim() + "\u2026";
-            return "More from " + n;
+            return Tr.s(R.string.st_more_from, n);
         }
     }
 
@@ -1294,8 +1363,8 @@ final class Streaming {
             int seasons = o.optInt("number_of_seasons", 0);
             int eps = o.optInt("number_of_episodes", 0);
             if (seasons > 0) {
-                d.runtimeText = seasons + (seasons == 1 ? " Season" : " Seasons")
-                        + (eps > 0 ? " \u00b7 " + eps + " Ep" : "");
+                d.runtimeText = Tr.n(R.plurals.st_seasons, seasons)
+                        + (eps > 0 ? " \u00b7 " + Tr.n(R.plurals.st_episodes, eps) : "");
             }
             JSONArray cb = o.optJSONArray("created_by");
             if (cb != null && cb.length() > 0) {
@@ -1307,7 +1376,7 @@ final class Streaming {
             }
         } else {
             int mins = o.optInt("runtime", 0);
-            if (mins > 0) d.runtimeText = mins >= 60 ? (mins / 60) + "h " + (mins % 60) + "m" : mins + "m";
+            if (mins > 0) d.runtimeText = mins >= 60 ? Tr.s(R.string.st_runtime_hm, mins / 60, mins % 60) : Tr.s(R.string.st_runtime_m, mins);
         }
         JSONArray ga = o.optJSONArray("genres");
         if (ga != null && ga.length() > 0) {
@@ -1395,7 +1464,7 @@ final class Streaming {
 
         List<String> born = new ArrayList<>();
         String bd = o.optString("birthday", "");
-        if (bd.length() >= 4) born.add("Born " + bd.substring(0, 4));
+        if (bd.length() >= 4) born.add(Tr.s(R.string.st_born, bd.substring(0, 4)));
         String pob = o.optString("place_of_birth", "");
         if (!TextUtils.isEmpty(pob) && !"null".equals(pob)) born.add(pob);
         p.bornLine = TextUtils.join(" \u00b7 ", born);
@@ -1613,7 +1682,7 @@ final class Streaming {
         }
         String k = tmdbKey(c);
         if (TextUtils.isEmpty(k) || TextUtils.isEmpty(it.title)) return;
-        boolean episode = !TextUtils.isEmpty(it.episode) && it.episode.matches("^S\\d+ E\\d+.*");
+        boolean episode = it.numbered || (!TextUtils.isEmpty(it.episode) && it.episode.matches("^S\\d+ E\\d+.*"));
         // an episode is a series; otherwise the item's own type (an add-on list says film or series) goes first
         boolean series = episode || "series".equals(it.type);
         JSONObject o = null;
@@ -1707,7 +1776,7 @@ final class Streaming {
             if (t.pkg != null) i.setPackage(t.pkg);
             if (Apps.start(c, i)) return true;
         }
-        android.widget.Toast.makeText(c.getApplicationContext(), Trailer.NO_APP, android.widget.Toast.LENGTH_SHORT).show();
+        android.widget.Toast.makeText(c.getApplicationContext(), Tr.s(R.string.st_no_trailer_app), android.widget.Toast.LENGTH_SHORT).show();
         return false;
     }
 
@@ -1725,8 +1794,6 @@ final class Streaming {
                 "com.liskovsoft.smarttubetv",
                 "io.gh.reisxd.tizentube.cobalt",
                 "com.google.android.youtube.tv", "com.amazon.firetv.youtube"};
-
-        static final String NO_APP = "No app on this TV can play YouTube trailers";
 
         /** One attempt: a link, for one app ({@code pkg}) or for whichever app the TV picks (null). */
         static final class Try {
@@ -1788,7 +1855,7 @@ final class Streaming {
             if (stremioLaunching) return true;
             stremioLaunching = true;
             final Context app = c.getApplicationContext();
-            U.MAIN.post(() -> android.widget.Toast.makeText(app, "Opening in " + U.playerLabel(app, target) + "\u2026",
+            U.MAIN.post(() -> android.widget.Toast.makeText(app, Tr.s(R.string.st_opening_in, U.playerLabel(app, target)),
                     android.widget.Toast.LENGTH_SHORT).show());
             // Resolve IMDb ID from TMDB external_ids off the main thread when launching directly (e.g. long-press).
             U.IO.execute(() -> {
@@ -1815,7 +1882,7 @@ final class Streaming {
             if (nuvioLaunching) return true;
             nuvioLaunching = true;
             final Context app = c.getApplicationContext();
-            U.MAIN.post(() -> android.widget.Toast.makeText(app, "Opening in " + U.playerLabel(app, target) + "\u2026",
+            U.MAIN.post(() -> android.widget.Toast.makeText(app, Tr.s(R.string.st_opening_in, U.playerLabel(app, target)),
                     android.widget.Toast.LENGTH_SHORT).show());
             U.IO.execute(() -> {
                 try {

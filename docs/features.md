@@ -1,13 +1,13 @@
 # Vesper Home · Features and Live TV
 
-A full guide to what Vesper Home 1.6.1 includes on your TV. Return to the [README](../README.md), or see [Help and privacy](help-and-privacy.md) and [Build and tools](build-and-tools.md).
+A full guide to what Vesper Home 1.7.0 includes on your TV. Return to the [README](../README.md), or see [Help and privacy](help-and-privacy.md) and [Build and tools](build-and-tools.md).
 
 ## Home
 
 - **Spotlight:** trending, new and popular films and series full screen, with official title logos and “Because you watched…” picks. Set a content region (*Auto* uses the country your TV is in) and it also shows local releases and titles made in your country. **New at home** marks films that came out to stream or buy in your region in the last 45 days. A speed you choose in **Settings → Spotlight & For you → Change title every** holds day and night; if you’ve never picked one, Evening mode slows the default from 12 s to 20 s after sunset.
-- **Cinema Dock:** up to 8 of your apps, an optional **Live TV** tile (switch it off under **Settings → Live TV → Live TV on Home**) and **All apps**. Long-press an app on Home or in All apps to pin, unpin, move, hide or open its App info.
+- **Cinema Dock:** up to 10 of your apps, an optional **Live TV** tile (switch it off under **Settings → Live TV → Live TV on Home**) and **All apps**. Long-press an app on Home or in All apps to pin, unpin, move, hide or open its App info.
 - **Shelves** (press Down from the dock):
-  - **Continue watching** from Nuvio, Jellyfin apps (Wholphin, Moonfin, Zerk Play) and other Watch Next apps. It resumes in the app each card came from and shows the time left, or how much you’ve watched when that’s all the app shares. Long-press a card to hide it.
+  - **Continue watching** from Nuvio, Jellyfin apps (Wholphin, Moonfin, Zerk Play) and other Watch Next apps. It resumes in the app each card came from and shows the time left, or how much you’ve watched when that’s all the app shares. Long-press a card to hide it, or choose which apps may fill in under **Settings → Apps & sources → Apps that fill in**.
   - **Watchlist / For you:** your saved titles, alongside on-device **For you** recommendations built on your TV from what you save and watch. Add up to 3 film or series lists from your **Stremio-compatible add-ons** as extra sides of this shelf, with up to 30 titles each. Pick them under **Settings → Apps & sources → Lists on the Watchlist shelf** or **Settings → Spotlight & For you → Lists from add-ons**.
   - **22 streaming services**, with rows such as Top 10, popular, new and top rated (these vary by service and region). A streaming catalogue here helps you browse and discover titles; it does not include a subscription or supply streams.
 - **Details and people:** logo, rating, synopsis, trailers, More like this, **Open with…** (Nuvio forks or Stremio), and cast and director pages with their full filmography. A film in a collection starts More like this with **More from \<collection\>**, in order, and one short date note says when a title is (or was) out at home or in cinemas in your region, or when the next episode airs.
@@ -22,14 +22,15 @@ A full guide to what Vesper Home 1.6.1 includes on your TV. Return to the [READM
 ## Look and feel
 
 - **8 glass themes:** Ember, Veil, Aurora, Haze, Glacier, Bloom, Mono and Gilded — optionally tinted by the artwork (**Settings → Layout & weather → Colours from artwork**).
-- **Atmosphere and lighting:** subtle effects (Live Weather, Special Days, Christmas, Storm, Cosy, Cinema Night or Autumn), **Evening mode** after sunset, **Ambient mode** while Vesper Home is open (**Settings → Device & storage → Ambient mode after**), and a **Sleep timer** at the bottom of Settings.
+- **Atmosphere and lighting:** subtle effects (Live Weather, Special Days, Christmas, Storm, Cosy, Cinema Night or Autumn), **Evening mode** after sunset, **Ambient mode** while Vesper Home is open (**Settings → Device & storage → Ambient mode after**) or over any app as the TV’s own screensaver (**Settings → Device & storage → TV screensaver**; a Fire TV with Amazon’s Ambient Experience keeps Amazon’s), and a **Sleep timer** at the bottom of Settings.
 - **Your own wallpapers:** upload up to 20 pictures from your phone via **Phone setup (QR)**, then each profile picks **Settings → Look & theme → Backdrop**.
 - **Icon packs:** a compatible Android icon pack app (ADW / Nova format) re-skins your apps on Home and in All apps (**Settings → Apps & sources → Icon pack**). Custom icons uploaded from your phone still come first.
 - **Welcome animation:** a short starry sky with Vesper’s evening star when the TV turns on, fading into Home by itself after about five seconds. Any button except volume and mute skips it. Turn it off in **Settings → Layout & weather → Welcome animation**.
 - **Calm focus and Reduced motion:** on the shelves, one ring glides from card to card and stays on your card when Home refreshes. **Settings → Look & theme → Reduced motion** (per profile) makes focus and pictures change in place: no gliding ring, card zoom, sliding shelves, smooth row scrolling or drifting backdrop.
 - **Readable over bright art:** a soft extra shade fades in only where the backdrop is bright behind the title or the clock.
 - **Light on low-memory TVs:** on Fire TV Sticks and other low-memory TVs, Home lets go of its pictures while you watch something. Visible cards load first, and backdrops have their own share of the picture cache.
-- **Two-panel Settings and Search settings:** personal settings come first (**Look & theme**, **Spotlight & For you**), followed by shared TV settings (**Profiles**, **Layout & weather**, **Apps & sources**, **Live TV**, **Device & storage**, **Backup & updates**). **Search settings** at the top (or your remote’s Search key) finds any setting as you type or speak its name and jumps straight to it.
+- **Two-panel Settings and Search settings:** personal settings come first (**Look & theme**, **Spotlight & For you**), followed by shared TV settings (**Profiles**, **Layout & weather**, **Apps & sources**, **Live TV**, **Device & storage**, **Backup & updates**). **Search settings** at the top (or your remote’s Search key) finds any setting as you type or speak its name and jumps straight to it. Over Home, Settings rests on a softly blurred and dimmed picture of Home, and the TV’s own settings are one press away at the foot of the left column.
+- **Your language:** Vesper follows the TV’s language: Dutch, French, German, Italian, Spanish, Portuguese (Brazil) or Polish, otherwise English. Translated with AI and checked by two independent AI reviews. Titles and descriptions still come in your **Content language**.
 
 <p align="center">
   <img src="../screenshots/v6-welcome.jpg" alt="The starry Vesper welcome when the TV turns on" width="100%">
@@ -60,6 +61,7 @@ A full guide to what Vesper Home 1.6.1 includes on your TV. Return to the [READM
 ## NVIDIA Shield controls
 
 - **A Home button that behaves:** with **Vesper Home button** on in Accessibility (it never reads the screen), single-press opens Vesper, double-press opens recent apps and hold opens All apps.
+- **Remote buttons:** **Settings → Device & storage → Remote buttons** gives a spare button an app, **All apps**, **Live TV**, Vesper’s settings, **Vesper Home** or nothing at all, whatever app is open. Home, Back, the arrows, OK, volume, mute and power always keep their job. It needs **Vesper Home button**; a Fire TV doesn’t list that service in its settings (see [What works on each TV](../README.md#what-works-on-each-tv)).
 - **Netflix button kill switch:** **Settings → Device & storage → Disable Netflix button** **disables the Netflix app too** while it is on (your sign-in and app data stay, and switching it off brings Netflix back). Leave it off if you still watch Netflix.
 - **Storage page:** free space, **Clear app caches** (keeps you signed in), and **Show biggest apps**.
 - **TV tweaks:** **Ad & tracker blocking** (NextDNS), **Animation speed**, **Google TV recommendations** off, and **Uninstall Vesper** to return cleanly to Google’s home screen.
@@ -108,7 +110,7 @@ A full guide to what Vesper Home 1.6.1 includes on your TV. Return to the [READM
 
 ## Live TV (optional)
 
-Live TV is completely optional and can be hidden from Home under **Settings → Live TV → Live TV on Home**.
+Live TV is completely optional and can be hidden from Home under **Settings → Live TV → Live TV on Home**. Watch TV in another app? **Settings → Live TV → Live TV opens** sends the Live TV tile, and a remote button set to Live TV, to that app instead.
 
 - **Free public channels:** [`livetv-addon/`](../livetv-addon/README.md) is a small Cloudflare Worker you host yourself. It brings public channels from community-maintained sources, with a full TV guide, an overlay guide while watching, and a live preview behind the Home tile.
 - **Your own playlist:** have an IPTV subscription or your own M3U list? Add its link under **Settings → Backup & updates → Phone setup & backup → Advanced → My playlist**, with an optional XMLTV guide link. Its channels appear in the guide as **My playlist**, with your groups as categories, favourites, zapping and the Home tile’s “On now” preview.

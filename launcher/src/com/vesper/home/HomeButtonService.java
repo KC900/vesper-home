@@ -48,7 +48,10 @@ public class HomeButtonService extends AccessibilityService {
 
     private long netflixKeyAt;          // when the Netflix button was last pressed (uptime ms)
     private int bounces;                // how often we've sent you back since that press
+    private String netflixJob;          // the Netflix button's job at that press (null: none), 1.7.0
+    private boolean netflixJobDone;     // and whether it has run over Netflix since
     private String lastApp, appAtPress; // the app in front now / when the Netflix button was pressed
+    private String lastCls, clsAtPress; // and its screen (Vesper's Settings comes back as Settings)
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private String appAtSleep;          // the app in front when the screen (or the TV) went off
@@ -149,6 +152,10 @@ public class HomeButtonService extends AccessibilityService {
 
     @Override protected void onServiceConnected() {
         android.util.Log.i(TAG, "connected");
+        loadRemap();
+        try {
+            U.prefs(this).registerOnSharedPreferenceChangeListener(remapChanged);
+        } catch (Throwable ignored) {}
         if (!screenRxOn) {
             try {
                 IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_ON);
@@ -190,6 +197,10 @@ public class HomeButtonService extends AccessibilityService {
     }
 
     @Override public void onDestroy() {
+        try {
+            U.prefs(this).unregisterOnSharedPreferenceChangeListener(remapChanged);
+        } catch (Throwable ignored) {}
+        Remap.current = java.util.Collections.emptyMap();
         main.removeCallbacks(onHomeHeld);
         main.removeCallbacks(pendingHome);
         main.removeCallbacks(wakeAsk);
@@ -207,15 +218,95 @@ public class HomeButtonService extends AccessibilityService {
             case KeyEvent.KEYCODE_HOME:
                 onHomeKey(e);
                 return true; // the system never sees Home, so its own home screen can't start
-            case KeyEvent.KEYCODE_BUTTON_12: // the Netflix button on the SHIELD remote
-                if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && quietNetflix()) {
+            case KeyEvent.KEYCODE_BUTTON_12: // the Netflix button on the SHIELD remote; elsewhere a button like any other
+                if (!U.isShield()) return otherKey(e);
+                if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
+                    // NVIDIA's system may act on it whatever we do: what it opens in the next 4 s answers this press
+                    // (onAccessibilityEvent). Settings asking which button: Netflix coming up is undone, back to it.
                     netflixKeyAt = SystemClock.uptimeMillis();
                     bounces = 0;
                     appAtPress = lastApp;
+                    clsAtPress = lastCls;
+                    netflixJob = Remap.netflixJobAtPress(ask != null, screenOn(), Remap.current.get(KeyEvent.KEYCODE_BUTTON_12));
+                    netflixJobDone = false;
                 }
-                return false; // NVIDIA's system acts on it regardless; we only watch what it opens
+                // Like any button (1.7.0): a job fires, Settings' question gets its answer, no job passes untouched
+                return otherKey(e);
             default:
-                return false;
+                return otherKey(e);
+        }
+    }
+
+    // ------------------------------------------------------------------ remote buttons with a job (1.7.0)
+
+    /** Settings asking which button to give a job: the next press is the answer, and no app sees that press. */
+    interface KeyAsk { void pressed(int keyCode); }
+
+    static volatile KeyAsk ask;
+    /** What each key event gets: a press taken for {@link #ask}, a job, or nothing (see {@link Remap.Gate}). */
+    private final Remap.Gate gate = new Remap.Gate();
+    /**
+     * Settings changes the list; a restore replaces every setting, also when the backup has no list at all. Then
+     * Android names no key (a cleared file, from Android 11) or none of ours (before), but a restore always moves
+     * the profile counter on, as does a profile switch.
+     */
+    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener remapChanged = (p, key) -> {
+        if (key == null || Remap.P_MAP.equals(key) || U.P_PROFILE_REV.equals(key)) loadRemap();
+    };
+
+    private void loadRemap() {
+        try {
+            Remap.current = Remap.parse(U.prefs(this).getString(Remap.P_MAP, ""), U.isShield());
+        } catch (Throwable t) {
+            Remap.current = java.util.Collections.emptyMap();
+        }
+    }
+
+    /**
+     * Any button but Home and the Netflix button. One without a job passes untouched (that's every button, until
+     * you give one a job in Settings); see {@link Remap#decide}.
+     */
+    private boolean otherKey(KeyEvent e) {
+        final int code = e.getKeyCode();
+        final boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+        final KeyAsk a = ask;
+        final java.util.Map<Integer, String> map = Remap.current;
+        int verdict = gate.key(map, code, down, e.getRepeatCount(), a != null, this::screenOn);
+        if (verdict == Remap.ANSWER) {
+            ask = null;
+            try {
+                a.pressed(code);
+            } catch (Throwable ignored) {}
+        } else if (verdict == Remap.FIRE) {
+            doJob(code, map.get(code));
+        }
+        return verdict != Remap.PASS;
+    }
+
+    private void doJob(int code, String job) {
+        try {
+            String pkg = Remap.appOf(job);
+            if (pkg != null) {
+                if (!Apps.launchPackage(this, pkg)) {
+                    // uninstalled, or turned off: say so, or the button just seems broken
+                    android.widget.Toast.makeText(this, Tr.s(R.string.remote_app_cant_open,
+                            Remap.buttonName(code, KeyEvent.keyCodeToString(code), U.isShield())), android.widget.Toast.LENGTH_LONG).show();
+                }
+            } else if (Remap.ALL_APPS.equals(job)) {
+                openVesper(true);
+            } else if (Remap.HOME.equals(job)) {
+                openVesper();
+            } else if (Remap.GUIDE.equals(job)) {
+                // "Live TV" opens what Live TV on Home opens (1.7.0): the app chosen for it, else Vesper's guide
+                String app = Apps.liveTvApp(this);
+                if (app == null || !Apps.launchPackage(this, app)) Apps.start(this, new Intent(this, GuideActivity.class));
+            } else if (Remap.SETTINGS.equals(job)) {
+                // the open one if there is one: pressed again, it never piles up a second Settings
+                Apps.start(this, new Intent(this, SettingsActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+            } // Remap.NOTHING: the press is swallowed, that's all
+        } catch (Throwable ignored) {
+            // never take the service down over a button
         }
     }
 
@@ -224,12 +315,25 @@ public class HomeButtonService extends AccessibilityService {
         if (e.getPackageName() == null || e.getClassName() == null) return;
         String pkg = e.getPackageName().toString(), cls = e.getClassName().toString();
 
-        if (pkg.equals(PLAY_STORE) && openedByNetflixButton()) {
-            bounces++;
-            bounceBack(appAtPress);
-            return;
+        if (netflixKeyAt != 0) {
+            int after = Remap.afterNetflixButton(pkg, SystemClock.uptimeMillis() - netflixKeyAt, netflixJob, netflixJobDone,
+                    bounces, quietNetflix());
+            if (after == Remap.AFTER_JOB) { // Netflix came up anyway: the button's job, over it, once
+                netflixJobDone = true;
+                if (Remap.NOTHING.equals(netflixJob)) bounceBack(appAtPress, clsAtPress);
+                else doJob(KeyEvent.KEYCODE_BUTTON_12, netflixJob);
+                return;
+            }
+            if (after == Remap.AFTER_BACK) {
+                bounces++;
+                bounceBack(appAtPress, clsAtPress);
+                return;
+            }
         }
-        if (isActivity(pkg, cls)) lastApp = pkg;
+        if (isActivity(pkg, cls)) {
+            lastApp = pkg;
+            lastCls = cls;
+        }
         if (isStockHomeScreen(pkg, cls)) openVesper();
     }
 
@@ -289,11 +393,6 @@ public class HomeButtonService extends AccessibilityService {
         return U.prefs(this).getBoolean(U.P_QUIET_NETFLIX, true);
     }
 
-    /** The Play Store came up within 4 s of a Netflix-button press (at most 3 times per press). */
-    private boolean openedByNetflixButton() {
-        return netflixKeyAt != 0 && bounces < 3 && SystemClock.uptimeMillis() - netflixKeyAt < 4000 && quietNetflix();
-    }
-
     /** Only the stock home screen itself, not its other screens such as its app list. */
     private static boolean isStockHomeScreen(String pkg, String cls) {
         for (String[] home : STOCK_HOME_SCREENS) {
@@ -312,9 +411,18 @@ public class HomeButtonService extends AccessibilityService {
     }
 
     /** Brings back the app that was in front, as it was (like picking it on a launcher). */
-    private void bounceBack(String pkg) {
+    private void bounceBack(String pkg, String cls) {
         android.util.Log.i(TAG, "netflix button: back to " + pkg);
-        if (pkg == null || pkg.equals(PLAY_STORE) || pkg.equals(getPackageName())) { openVesper(); return; }
+        if (pkg != null && pkg.equals(getPackageName()) && SettingsActivity.class.getName().equals(cls)) {
+            try { // Vesper's own Settings, as it was (Press the button waits there for an answer)
+                startActivity(new Intent(this, SettingsActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+                return;
+            } catch (Throwable t) {
+                // Home, below
+            }
+        }
+        if (pkg == null || pkg.equals(PLAY_STORE) || pkg.equals(Remap.NETFLIX_APP) || pkg.equals(getPackageName())) { openVesper(); return; }
         try {
             PackageManager pm = getPackageManager();
             Intent i = pm.getLeanbackLaunchIntentForPackage(pkg);

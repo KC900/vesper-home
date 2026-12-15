@@ -27,12 +27,11 @@ import java.util.List;
 final class WhatsNew {
     private WhatsNew() {}
 
-    /** One highlight: a line icon ({@link Icon}), its colour, a short title and a line or two. */
+    /** One highlight: a line icon ({@link Icon}), its colour, a short title and a line or two (strings.xml ids). */
     static final class Item {
-        final int icon, color;
-        final String title, text;
+        final int icon, color, title, text;
 
-        Item(int icon, int color, String title, String text) {
+        Item(int icon, int color, int title, int text) {
             this.icon = icon;
             this.color = color;
             this.title = title;
@@ -41,28 +40,32 @@ final class WhatsNew {
     }
 
     /** The release these notes are for: Home shows them once per TV for this name. */
-    static final String RELEASE = "1.6.0";
+    static final String RELEASE = "1.7.0";
 
     /**
      * At most {@link #MAX_ITEMS}, so the card fits a TV screen as it is (it scrolls on a smaller one). The badges
      * take the profile colours ({@link Profiles#PALETTE}).
      */
     static final Item[] ITEMS = {
-            new Item(Icon.SEARCH, Profiles.PALETTE[0], "Search settings",
-                    "Type or say a setting at the top of Settings, or press Search on your remote. OK takes you right to it."),
-            new Item(Icon.ORBIT, Profiles.PALETTE[4], "A calmer focus",
-                    "One ring glides along the shelves, and Up or Down lands right below. Less movement: Look & theme › Reduced motion."),
-            new Item(Icon.TV, Profiles.PALETTE[6], "New at home",
-                    "The spotlight marks films just out to stream in your region, and Details says when a title is at home or in cinemas."),
-            new Item(Icon.LIST, Profiles.PALETTE[3], "More from the collection",
-                    "A film in a series starts More like this with its other parts, in order."),
-            new Item(Icon.BACKUP, Profiles.PALETTE[1], "Lock your backup",
-                    "On the phone page, a passphrase can lock your keys and private links inside a backup. Restoring asks for it."),
-            new Item(Icon.CHECK, Profiles.PALETTE[2], "Add-on health",
-                    "Settings shows when each add-on last worked, or what went wrong, from what Vesper loads anyway."),
+            new Item(Icon.MOON, Profiles.PALETTE[4], R.string.wn_screensaver_title, R.string.wn_screensaver),
+            new Item(Icon.BOLT, Profiles.PALETTE[0], R.string.wn_remote_title, R.string.wn_remote),
+            new Item(Icon.VESPER_STAR, Profiles.PALETTE[6], R.string.wn_language_title, R.string.wn_language),
+            new Item(Icon.PLAY, Profiles.PALETTE[3], R.string.wn_continue_title, R.string.wn_continue_order),
     };
 
     static final int MAX_ITEMS = 6, MAX_TITLE = 30, MAX_TEXT = 120;
+
+    /**
+     * The highlights this TV gets. A Fire TV can't use the TV-screensaver hand-over (Amazon's Ambient Experience
+     * always shows) or Remote buttons (its Accessibility page doesn't list Vesper's service), so it isn't promised
+     * them (Fire TV test 14 Dec; Codex's last 1.7.0 review, F4). Pure.
+     */
+    static Item[] items(boolean fireTv) {
+        if (!fireTv) return ITEMS;
+        java.util.List<Item> out = new java.util.ArrayList<>();
+        for (Item it : ITEMS) if (it.title != R.string.wn_screensaver_title && it.title != R.string.wn_remote_title) out.add(it);
+        return out.toArray(new Item[0]);
+    }
 
     // ------------------------------------------------------------------ when Home shows it
 
@@ -186,7 +189,7 @@ final class WhatsNew {
             brand.addView(word);
             card.addView(brand, lp(U.WRAP, U.WRAP, 0, 0, 0, 9));
 
-            TextView title = V.text(act, "What’s new", 28, 800, V.TEXT);
+            TextView title = V.text(act, Tr.s(R.string.set_backup_whats_new), 28, 800, V.TEXT);
             title.setLetterSpacing(-0.02f);
             card.addView(title, lp(U.WRAP, U.WRAP, 0, 0, 0, 9));
 
@@ -211,13 +214,15 @@ final class WhatsNew {
             scroll.setFocusable(false);
             scroll.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
             LinearLayout grid = U.col(act);
-            for (int i = 0; i < ITEMS.length; i += 2) {
+            final Item[] shown = items(SettingsActivity.isFireTv(android.os.Build.MANUFACTURER,
+                    act.getPackageManager().hasSystemFeature("amazon.hardware.fire_tv")));
+            for (int i = 0; i < shown.length; i += 2) {
                 LinearLayout row = U.row(act);
                 row.setBaselineAligned(false);
-                row.addView(item(ITEMS[i]), new LinearLayout.LayoutParams(0, U.WRAP, 1f));
+                row.addView(item(shown[i]), new LinearLayout.LayoutParams(0, U.WRAP, 1f));
                 LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(0, U.WRAP, 1f);
                 rp.leftMargin = V.dp(30);
-                row.addView(i + 1 < ITEMS.length ? item(ITEMS[i + 1]) : new View(act), rp);
+                row.addView(i + 1 < shown.length ? item(shown[i + 1]) : new View(act), rp);
                 grid.addView(row, lp(U.MATCH, U.WRAP, 0, i == 0 ? 0 : 14, 0, 0));
             }
             scroll.addView(grid, new FrameLayout.LayoutParams(U.MATCH, U.WRAP));
@@ -225,7 +230,7 @@ final class WhatsNew {
             card.addView(scroll, new LinearLayout.LayoutParams(U.MATCH, U.WRAP, 1f));
 
             // One wide glass pill, as the buttons in Details: frosted, with the focus ring while it has the focus
-            final TextView cont = V.text(act, "Continue", 14, 700, V.TEXT);
+            final TextView cont = V.text(act, Tr.s(R.string.wn_continue), 14, 700, V.TEXT);
             cont.setGravity(Gravity.CENTER);
             cont.setFocusable(true);
             cont.setFocusableInTouchMode(true);
@@ -245,7 +250,7 @@ final class WhatsNew {
             card.addView(cont, lp(U.MATCH, 42, 0, 18, 0, 0));
 
             if (!inSettings) {
-                TextView again = V.text(act, "Find this again under Settings › Backup & updates", 10, 500, U.alpha(V.TEXT, 0.42f));
+                TextView again = V.text(act, Tr.s(R.string.wn_find_again, Tr.s(R.string.search_rail_page) + " \u203a " + Tr.s(R.string.page_backup)), 10, 500, U.alpha(V.TEXT, 0.42f));
                 again.setGravity(Gravity.CENTER);
                 card.addView(again, lp(U.MATCH, U.WRAP, 0, 9, 0, 0));
             }
@@ -286,9 +291,9 @@ final class WhatsNew {
             row.addView(badge, lp(42, 42, 0, 0, 15, 0));
 
             LinearLayout words = U.col(act);
-            TextView t = V.text(act, it.title, 13.5f, 700, V.TEXT);
+            TextView t = V.text(act, Tr.t(it.title), 13.5f, 700, V.TEXT);
             words.addView(t, lp(U.WRAP, U.WRAP, 0, 2, 0, 5));
-            TextView d = V.text(act, it.text, 11, 400, U.alpha(V.TEXT, 0.64f));
+            TextView d = V.text(act, Tr.t(it.text), 11, 400, U.alpha(V.TEXT, 0.64f));
             d.setLineSpacing(V.dpf(2.5f), 1f);
             words.addView(d, lp(U.MATCH, U.WRAP, 0, 0, 0, 0));
             row.addView(words, new LinearLayout.LayoutParams(0, U.WRAP, 1f));

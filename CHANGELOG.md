@@ -7,6 +7,7 @@ What changed in each release of **Vesper Home** (`com.vesper.home`).
 
 | Version | Date | In short |
 |---|---|---|
+| [v1.7.0](#v170) | 15 Dec 2026 | Seven more languages, Ambient as the TV's own screensaver, remote buttons with a job, Live TV opening the app you choose, a 10-app dock |
 | [v1.6.1](#v161) | 13 Dec 2026 | Your place on the shelf kept while Home refreshes, the spotlight speed you picked kept after dark, a setup checklist you can hide, apps installed from another app ready to pin |
 | [v1.6.0](#v160) | 12 Dec 2026 | A starry welcome when the TV turns on, an update notice on Home, Search settings, a gliding focus ring and Reduced motion, New at home, More from a collection, passphrase-locked backups, add-on health, faster pictures, a safety net if Home keeps stopping |
 | [v1.5.1](#v151) | 11 Dec 2026 | Google TV home screen fixes, an HDMI input picker, Continue watching access, Polish |
@@ -23,6 +24,57 @@ What changed in each release of **Vesper Home** (`com.vesper.home`).
 | [v1.1.1](#v111) | 5 Dec 2026 | Custom icons for Vesper's tiles, safe uninstall, setup checklist, update check |
 | [v1.1.0](#v110) | 5 Dec 2026 | Phone setup (QR), °C / °F, Nuvio forks |
 | [v1.0.0](#v100) | 3 Dec 2026 | First release |
+
+---
+
+## v1.7.0
+
+*15 December 2026*
+
+**In short:** Vesper speaks seven more languages: Dutch, French, German, Italian, Spanish, Portuguese (Brazil) and Polish. Its Ambient can be the TV's own screensaver, so it also shows over other apps and on a TV where Vesper isn't the home screen. Spare buttons on the remote can get a job. Live TV can open the app you watch TV in, the dock holds 10 apps, and you choose which apps fill in Continue watching.
+
+### Screensaver
+- **Ambient as the TV's screensaver:** **Settings → Device & storage → TV screensaver**. Android then starts Vesper's Ambient when the TV has been idle, whatever app is open: your own wallpapers when Home shows those, otherwise the spotlight's titles, a new picture every minute, with the clock and the title's name. Any button ends it. It follows the two Ambient switches in **Layout & weather**: with *Art-Frame backdrop rotation* off it's a clock that travels over black, which is the kindest to an OLED panel.
+- **Handing it over and back:** on a TV whose own screensaver settings list other screensavers (Android TV does), pick **Vesper Ambient** there. Where they don't (Google TV), **Use Vesper's Ambient** changes Android's setting through network debugging, like the Home screen tweaks, and **Give it back to the TV's own** restores the screensaver the TV had (switched off again, if it was off). From a computer it's one line: `adb shell settings put secure screensaver_components com.vesper.home/.AmbientDream`.
+- **Fire TV:** with Amazon's Ambient Experience, a Fire TV shows Amazon's screensaver whatever is set, so the row reads **Fire TV's own** and says why. Over Vesper's Home, Vesper's Ambient still comes on by itself (**Ambient mode after**).
+- **Home's own sources:** the titles and pictures come from the spotlight, through the TMDB key you already have, reusing what Home saved when it can (no new service or address). Without a key it shows your wallpapers, or the clock alone.
+
+### Your language
+- **Vesper in seven more languages:** Dutch, French, German, Italian, Spanish, Portuguese (Brazil) and Polish. Vesper follows the TV's language: set the TV to one of them and Home, Settings, the TV guide and every message follow, with the TV's own menu names where Vesper points you to them. A TV in Portugal's Portuguese gets Brazil's; any other language stays English. Titles and descriptions still come in your **Content language**.
+- **How they were made:** translated with AI, checked by two independent AI reviews, and looked at on a TV in every language. If something reads wrong in yours, say so in a [GitHub issue](https://github.com/KC900/vesper-home/issues).
+
+### Remote
+- **Remote buttons:** **Settings → Device & storage → Remote buttons**. *Add a button*, press it on the remote, and choose its job: open an app, **All apps**, **Live TV**, **Vesper settings**, **Vesper Home**, or nothing (to switch off a button you keep hitting). The job works whatever app is open; while the TV sleeps, the button does what it always did. Up to 12 buttons; the list is for the whole TV and travels in a backup.
+- **What can't be changed:** Home, Back, the arrows, OK, volume, mute and power always keep their job, so a mistake can't lock you out of the TV. A button the TV wires straight to an app may show that app for a moment first. On a Shield the Netflix button can get a job too, and the Netflix app itself stays on.
+- **It needs the Home button service:** that service is what sees the remote. It acts only on Home and on the buttons you gave a job; every other press passes untouched, and it still can't read the screen.
+- **On a Fire TV, not yet:** Fire TV's Accessibility settings don't list Vesper's Home button service (seen on Fire OS 8), so it can't be switched on through the TV's settings, and Remote buttons stay off; Settings and its setup checklist say so, and What's new doesn't offer it there. The Home button always opens Amazon's home screen there: Amazon takes it before any app sees it, so Vesper can't change that.
+- **The TV's own settings, one press away:** a row at the foot of Settings' left column, named as the TV names them (*Shield settings* on a Shield). Holding OK on Home's gear opens them too.
+- **HDMI button:** on a TV with HDMI inputs, **Layout & weather → HDMI button** hides it from Home's top bar.
+
+### Home and Live TV
+*Asked for on Reddit.*
+- **Live TV opens the app you choose:** **Settings → Live TV → Live TV opens**. Vesper's TV guide, as before, or another app with its own guide, such as Nuvio or an IPTV app. OK on Live TV then opens that app, and so does a remote button set to **Live TV**; Home leaves out the muted preview and *On now* of Vesper's own channels. Uninstall the app and Live TV opens Vesper's guide again.
+- **Settings over a calm Home:** while Settings is open over Home, Home's picture behind the panel is softly blurred and dimmed, so the panel is the one thing in front instead of a second Home showing at its edges. On **Look & theme**, which previews your changes live, Home shows through clearly again after a moment.
+- **Room for 10 apps in the Cinema Dock** (8 before), next to Live TV and All apps. In the Classic layout the apps row scrolls.
+- **Choose which apps fill in Continue watching:** **Settings → Apps & sources → Apps that fill in**. With *Fill in from other apps* on, untick an app to keep its titles out: some apps share suggestions you never started. The list shows the apps whose titles Continue watching would show now; an app you untick stays in it, so you can tick it again later.
+
+### Fixed in 1.7.0
+
+What 1.7.0 fixes. If you reported one of these, this is the update to get.
+
+- **A Settings change that can't work on a Fire TV now says so plainly,** instead of asking to turn on network debugging that's already on (Fire TV).
+- **The Home screen row reads Fire TV,** not Google TV (Fire TV).
+- **Uninstall Vesper opens Android's uninstall screen,** instead of stopping at a Google home screen the TV doesn't have (Fire TV).
+- **Live TV tries every link of a channel.** When a channel's first link connected but sent no picture, the guide said the channel wasn't working about 20 s later, without really trying its other links: each failed at once while the first one was still letting go of the picture (Shield).
+- **Search settings** names the TV's own settings as the screen does (*Shield settings*, not *System settings*, on a Shield) and finds them by *Shield*, *TV settings* or *Android settings*. *Netflix* also finds **Remote buttons**.
+- **NVIDIA's Input Viewer is under Tools** in All apps, not first under Watch (Shield).
+- **On a title's page, Close no longer shifts** when *+ Watchlist* turns into *✓ Saved*.
+- **Continue watching keeps the order you watched in.** Anime and animated titles no longer drop to the end of the row (past the 12 cards Home shows) or carry a *Kids* badge: TMDB files much of them under Kids. Reported on Google TV ([#7](https://github.com/KC900/vesper-home/issues/7)).
+
+### Asked for in 1.7.0
+
+- **Vesper in your language:** Polish ([#2](https://github.com/KC900/vesper-home/issues/2)), Spanish ([#3](https://github.com/KC900/vesper-home/issues/3)) and Portuguese (Brazil) ([#6](https://github.com/KC900/vesper-home/issues/6)), with Dutch, French, German and Italian, as described under **Your language** above.
+- **Live TV opens the app you choose,** asked for on Reddit, described under **Home and Live TV** above.
 
 ---
 

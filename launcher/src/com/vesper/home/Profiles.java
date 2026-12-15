@@ -69,8 +69,8 @@ final class Profiles {
             0xFF1BB7C9, // Teal
             0xFF6B7A90  // Slate
     };
-    static final String[] PALETTE_NAMES = {
-            "Coral", "Blue", "Emerald", "Violet", "Gold", "Rose", "Teal", "Slate"
+    static final int[] PALETTE_NAMES = {
+            R.string.pr_coral, R.string.pr_blue, R.string.pr_emerald, R.string.pr_violet, R.string.pr_gold, R.string.pr_rose, R.string.pr_teal, R.string.pr_slate
     };
 
     private static volatile boolean swapping;
@@ -108,11 +108,11 @@ final class Profiles {
         }
 
         static String sanitizeName(String raw) {
-            if (raw == null) return "Profile";
+            if (raw == null) return Tr.s(R.string.pr_profile);
             String s = raw.replace('\n', ' ').replace('\r', ' ').replace('\t', ' ').trim();
             while (s.contains("  ")) s = s.replace("  ", " ");
             if (s.length() > 24) s = s.substring(0, 24).trim();
-            return s.isEmpty() ? "Profile" : s;
+            return s.isEmpty() ? Tr.s(R.string.pr_profile) : s;
         }
 
         static String initial(String name) {
@@ -140,7 +140,7 @@ final class Profiles {
 
         static List<Profile> defaultList(String legacyName) {
             String n = legacyName == null ? "" : legacyName.trim();
-            if (n.isEmpty()) n = "Me";
+            if (n.isEmpty()) n = Tr.s(R.string.pr_me);
             List<Profile> out = new ArrayList<>();
             out.add(new Profile(DEFAULT_ID, n, PALETTE[0], ""));
             return out;

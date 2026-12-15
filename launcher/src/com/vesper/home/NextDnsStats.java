@@ -42,7 +42,7 @@ final class NextDnsStats {
         if (cached != null && System.currentTimeMillis() - cachedAt < 5 * 60_000L) return cached;
         Stats s = new Stats();
         String prof = profile(c);
-        if (!U.isValidNextDnsId(prof)) { s.error = "Invalid profile ID"; return s; }
+        if (!U.isValidNextDnsId(prof)) { s.error = Tr.s(R.string.nd_invalid_id); return s; }
         final Context app = c.getApplicationContext();
         final String base = "https://api.nextdns.io/profiles/" + prof + "/analytics/";
         try {

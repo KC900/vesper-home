@@ -55,7 +55,7 @@ final class Addons {
 
         Addon(String url, String name) {
             this.url = url;
-            this.name = TextUtils.isEmpty(name) ? "Add-on" : name;
+            this.name = TextUtils.isEmpty(name) ? Tr.s(R.string.ad_default_name) : name;
             this.fp = PlaylistParser.fingerprint(url);
         }
     }
@@ -297,14 +297,14 @@ final class Addons {
 
         /** Settings' line for one add-on: "Working · 5 min ago", or what went wrong and whether saved lists stand in. */
         static String describe(Health h, long now) {
-            if (h == null || (h.okAt == 0 && h.failAt == 0)) return "Not used since the TV started";
+            if (h == null || (h.okAt == 0 && h.failAt == 0)) return Tr.s(R.string.ad_unused);
             if (h.failing()) {
-                String s = "Problem " + ago(h.failAt, now) + ": " + h.error;
-                if (h.cached) s += " \u00b7 showing saved lists";
-                else if (h.okAt > 0) s += " \u00b7 last worked " + ago(h.okAt, now);
+                String s = Tr.s(R.string.ad_problem, ago(h.failAt, now), h.error);
+                if (h.cached) s += " \u00b7 " + Tr.s(R.string.ad_showing_saved);
+                else if (h.okAt > 0) s += " \u00b7 " + Tr.s(R.string.ad_last_worked, ago(h.okAt, now));
                 return s;
             }
-            return "Working \u00b7 " + ago(h.okAt, now);
+            return Tr.s(R.string.ad_working) + " \u00b7 " + ago(h.okAt, now);
         }
 
         /** After a row's add-on names: how many had a problem the last time they were asked ("" when none). */
@@ -312,24 +312,24 @@ final class Addons {
             int bad = 0;
             if (all != null) for (Health h : all) if (h != null && h.failing()) bad++;
             if (bad == 0) return "";
-            return bad == 1 && all.size() == 1 ? "a problem" : bad + " with a problem";
+            return bad == 1 && all.size() == 1 ? Tr.s(R.string.ad_a_problem) : Tr.n(R.plurals.ad_with_problem, bad);
         }
 
         /** "just now", "5 min ago", "3 h ago", "yesterday", "4 days ago". */
         static String ago(long at, long now) {
             long s = Math.max(0, (now - at) / 1000);
-            if (s < 60) return "just now";
-            if (s < 3600) return (s / 60) + " min ago";
-            if (s < 86_400) return (s / 3600) + " h ago";
+            if (s < 60) return Tr.s(R.string.ad_just_now);
+            if (s < 3600) return Tr.n(R.plurals.ad_min_ago, (int) (s / 60));
+            if (s < 86_400) return Tr.n(R.plurals.ad_h_ago, (int) (s / 3600));
             long d = s / 86_400;
-            return d == 1 ? "yesterday" : d + " days ago";
+            return d == 1 ? Tr.s(R.string.ad_yesterday) : Tr.n(R.plurals.ad_days_ago, (int) Math.min(d, Integer.MAX_VALUE));
         }
 
         /** A failure message as shown: one line, short, and never anything that looks like a link. */
         static String safe(String m) {
-            if (m == null || m.trim().isEmpty()) return "it didn't answer";
+            if (m == null || m.trim().isEmpty()) return Tr.s(R.string.ad_no_answer);
             String s = m.replaceAll("\\s+", " ").trim();
-            s = s.replaceAll("(?i)\\b(?:https?|stremio)://\\S+", "(link hidden)");
+            s = s.replaceAll("(?i)\\b(?:https?|stremio)://\\S+", java.util.regex.Matcher.quoteReplacement(Tr.s(R.string.ad_link_hidden)));
             return s.length() > 90 ? s.substring(0, 89).trim() + "\u2026" : s;
         }
     }
@@ -415,11 +415,11 @@ final class Addons {
         try {
             m = Stremio.parseManifest(new JSONObject(body));
         } catch (Throwable e) {
-            throw new Stremio.Failure("that link isn't a Stremio-compatible add-on (no manifest there)", false);
+            throw new Stremio.Failure(Tr.s(R.string.ad_not_addon), false);
         }
-        if (m.id.isEmpty() || m.name.isEmpty()) throw new Stremio.Failure("that link isn't a Stremio-compatible add-on (no manifest there)", false);
+        if (m.id.isEmpty() || m.name.isEmpty()) throw new Stremio.Failure(Tr.s(R.string.ad_not_addon), false);
         if (m.configurationRequired) {
-            throw new Stremio.Failure("this add-on needs setting up first: open its configure page, then copy the link it gives you", false);
+            throw new Stremio.Failure(Tr.s(R.string.ad_needs_setup), false);
         }
         File f = manifestFile(c, PlaylistParser.fingerprint(base));
         // its own temporary file: Home, the guide and the phone page can each read an add-on again at the same time
@@ -431,7 +431,7 @@ final class Addons {
         } catch (Throwable e) {
             //noinspection ResultOfMethodCallIgnored
             got.tmp.delete();
-            throw new Stremio.Failure("couldn't save the add-on on the TV", true);
+            throw new Stremio.Failure(Tr.s(R.string.ad_save_failed), true);
         }
         return got;
     }
@@ -464,12 +464,10 @@ final class Addons {
         int tv = 0;
         if (m != null) for (Stremio.Catalog cat : m.catalogs) if ("tv".equals(cat.type) && !cat.otherRequired) tv++;
         int home = homeCount(m);
-        String gone;
-        if (m == null || (tv > 0 && home > 0)) gone = ": its channels leave Live TV and its lists leave the Watchlist shelf.";
-        else if (tv > 0) gone = ": its channels leave Live TV.";
-        else if (home > 0) gone = ": its lists leave the Watchlist shelf.";
-        else gone = ".";
-        return "Removes its link from this TV" + gone;
+        if (m == null || (tv > 0 && home > 0)) return Tr.s(R.string.ad_remove_all);
+        if (tv > 0) return Tr.s(R.string.ad_remove_tv);
+        if (home > 0) return Tr.s(R.string.ad_remove_lists);
+        return Tr.s(R.string.ad_remove_link);
     }
 
     /** The key of an add-on's first list the Watchlist shelf picker offers, to open the picker there; null if none. */
@@ -488,9 +486,9 @@ final class Addons {
             else if (homeType(cat.type) && !cat.genreRequired) home++;
         }
         List<String> parts = new ArrayList<>();
-        if (tv > 0) parts.add(tv + (tv == 1 ? " channel list" : " channel lists") + " in Live TV");
-        if (home > 0) parts.add(home + (home == 1 ? " list" : " lists") + " for the Watchlist shelf");
-        return TextUtils.join("  ·  ", parts);
+        if (tv > 0) parts.add(Tr.n(R.plurals.ad_uses_tv, tv));
+        if (home > 0) parts.add(Tr.n(R.plurals.ad_uses_lists, home));
+        return String.join("  \u00b7  ", parts); // plain Java, so the checks can run it
     }
 
     /**
@@ -499,19 +497,18 @@ final class Addons {
      */
     static Addon add(Context c, String raw) throws Stremio.Failure {
         if (Stremio.isConfigurePage(raw)) {
-            throw new Stremio.Failure("that's the add-on's settings page: press its Install or Copy link button and paste the link it gives", false);
+            throw new Stremio.Failure(Tr.s(R.string.ad_settings_page, "Install", "Copy link"), false);
         }
         String base = Stremio.baseUrl(raw);
-        if (base == null) throw new Stremio.Failure("that isn't a web link (it should end in manifest.json)", false);
+        if (base == null) throw new Stremio.Failure(Tr.s(R.string.ad_not_web, "manifest.json"), false);
         List<Addon> now = list(c);
         boolean known = false;
         for (Addon a : now) if (a.url.equals(base)) known = true;
-        if (!known && now.size() >= MAX) throw new Stremio.Failure("there are already " + MAX + " add-ons on this TV; remove one first", false);
+        if (!known && now.size() >= MAX) throw new Stremio.Failure(Tr.n(R.plurals.ad_full, MAX), false);
         Fetched got = download(c, base);
         if (uses(got.m).isEmpty()) {
             drop(got);
-            throw new Stremio.Failure("this add-on has no channel lists or film and series lists Vesper can show"
-                    + " (add-ons that only give links, like torrent add-ons, are for Nuvio or Stremio)", false);
+            throw new Stremio.Failure(Tr.s(R.string.ad_nothing_to_show), false);
         }
         synchronized (LOCK) {
             List<Addon> list = list(c); // again: another one may have been saved while this one downloaded
@@ -522,7 +519,7 @@ final class Addons {
             }
             if (!replaced && list.size() >= MAX) {
                 drop(got);
-                throw new Stremio.Failure("there are already " + MAX + " add-ons on this TV; remove one first", false);
+                throw new Stremio.Failure(Tr.n(R.plurals.ad_full, MAX), false);
             }
             if (!replaced) list.add(added);
             keep(c, added.fp, got);
@@ -540,7 +537,7 @@ final class Addons {
             for (Addon x : list) if (x.fp.equals(a.fp)) still = x;
             if (still == null) { // removed while it downloaded: don't bring its manifest back
                 drop(got);
-                throw new Stremio.Failure("the add-on was removed from this TV", false);
+                throw new Stremio.Failure(Tr.s(R.string.ad_gone), false);
             }
             still.name = got.m.name;
             keep(c, a.fp, got);
@@ -806,7 +803,7 @@ final class Addons {
                 h.catalog = cat;
                 h.addonName = a.name;
                 h.base = a.url;
-                String kind = "series".equals(cat.type) ? "Series" : "Films";
+                String kind = "series".equals(cat.type) ? Tr.s(R.string.series) : Tr.s(R.string.films);
                 // "Popular" alone says little next to another add-on's "Popular": add films/series when it's missing
                 String low = cat.name.toLowerCase(Locale.ROOT);
                 boolean says = low.contains("movie") || low.contains("film") || low.contains("series") || low.contains("show");

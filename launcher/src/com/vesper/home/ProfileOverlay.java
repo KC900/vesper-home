@@ -72,12 +72,12 @@ final class ProfileOverlay {
         center.setClipChildren(false);
         center.setClipToPadding(false);
 
-        TextView title = V.text(act, "Who\u2019s watching?", 28, 700, V.TEXT);
+        TextView title = V.text(act, Tr.s(R.string.po_title), 28, 700, V.TEXT);
         title.setLetterSpacing(-0.02f);
         title.setShadowLayer(V.dpf(10), 0, V.dpf(2), 0xAA000000);
         center.addView(title, lp(U.WRAP, U.WRAP, 0, 0, 0, 8));
 
-        TextView sub = V.text(act, "Watchlist, For you, Continue watching, theme & language switch with your profile",
+        TextView sub = V.text(act, Tr.s(R.string.po_sub),
                 11.5f, 400, U.alpha(V.TEXT, 0.62f));
         center.addView(sub, lp(U.WRAP, U.WRAP, 0, 0, 0, 28));
 
@@ -127,7 +127,7 @@ final class ProfileOverlay {
         center.addView(row, lp(U.WRAP, U.WRAP, 0, 0, 0, 28));
 
         // Manage profiles pill
-        final TextView manageBtn = V.text(act, "Manage profiles", 11.5f, 600, U.alpha(V.TEXT, 0.85f));
+        final TextView manageBtn = V.text(act, Tr.s(R.string.po_manage), 11.5f, 600, U.alpha(V.TEXT, 0.85f));
         manageBtn.setPadding(V.dp(18), V.dp(9), V.dp(18), V.dp(9));
         manageBtn.setFocusable(true);
         manageBtn.setFocusableInTouchMode(true);
@@ -150,7 +150,7 @@ final class ProfileOverlay {
         center.addView(manageBtn, lp(U.WRAP, U.WRAP, 0, 0, 0, 0));
 
         if (isWakeMode) {
-            TextView hint = V.text(act, "Back to continue as " + activeName, 10.5f, 500, U.alpha(V.TEXT, 0.55f));
+            TextView hint = V.text(act, Tr.s(R.string.po_back_continue, activeName), 10.5f, 500, U.alpha(V.TEXT, 0.55f));
             center.addView(hint, lp(U.WRAP, U.WRAP, 0, 16, 0, 0));
         }
 
@@ -176,7 +176,7 @@ final class ProfileOverlay {
 
     private View buildProfileCard(Profiles.Profile p, boolean active, Runnable onClick) {
         final LinearLayout col = cardColumn();
-        col.setContentDescription(p.name + (active ? ", active profile" : ""));
+        col.setContentDescription(active ? Tr.s(R.string.po_active_desc, p.name) : p.name);
 
         final GradientDrawable idleRing = V.shape(0x00000000, 99, 0x26FFFFFF);
         final GradientDrawable focusRing = focusRing(0x18FFFFFF);
@@ -190,7 +190,7 @@ final class ProfileOverlay {
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         name.setGravity(Gravity.CENTER_HORIZONTAL);
         col.addView(name, lp(U.WRAP, U.WRAP, 0, 0, 0, 0)); // wrap, so the column centres it under the avatar
-        statusSlot(col, active ? "Active" : "");
+        statusSlot(col, active ? Tr.s(R.string.prof_active) : "");
 
         col.setOnFocusChangeListener((v, has) -> {
             ring.setBackground(has ? focusRing : idleRing);
@@ -203,7 +203,7 @@ final class ProfileOverlay {
 
     private View buildAddCard(Runnable onClick) {
         final LinearLayout col = cardColumn();
-        col.setContentDescription("Add profile");
+        col.setContentDescription(Tr.s(R.string.set_profiles_add));
 
         final GradientDrawable idleRing = V.shape(0x12FFFFFF, 99, 0x33FFFFFF);
         final GradientDrawable focusRing = focusRing(0x28FFFFFF);
@@ -211,7 +211,7 @@ final class ProfileOverlay {
         plus.setGravity(Gravity.CENTER);
         final FrameLayout ring = cardOrb(col, plus, idleRing, false);
 
-        final TextView label = V.text(act, "Add profile", 13.5f, 600, U.alpha(V.TEXT, 0.72f));
+        final TextView label = V.text(act, Tr.s(R.string.set_profiles_add), 13.5f, 600, U.alpha(V.TEXT, 0.72f));
         label.setSingleLine(true);
         label.setGravity(Gravity.CENTER_HORIZONTAL);
         col.addView(label, lp(U.WRAP, U.WRAP, 0, 0, 0, 0));

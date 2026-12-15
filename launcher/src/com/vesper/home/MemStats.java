@@ -76,7 +76,7 @@ final class MemStats {
                         && pm.getLeanbackLaunchIntentForPackage(a.pkg) == null;
             } catch (Throwable notAnApp) {
                 a.system = true; // system_server, surfaceflinger and other native processes
-                if ("system".equals(a.pkg)) a.label = "Android system";
+                if ("system".equals(a.pkg)) a.label = Tr.s(R.string.ms_android_system);
             }
             s.apps.add(a);
         }
@@ -134,7 +134,7 @@ final class MemStats {
     }
 
     static String mb(long kb) {
-        if (kb >= 1024 * 1024) return String.format(java.util.Locale.US, "%.1f GB", kb / 1048576f);
-        return (kb / 1024) + " MB";
+        if (kb >= 1024 * 1024) return Tr.s(R.string.ms_gb, String.format(Tr.locale(), "%.1f", kb / 1048576f));
+        return Tr.s(R.string.ms_mb, kb / 1024);
     }
 }

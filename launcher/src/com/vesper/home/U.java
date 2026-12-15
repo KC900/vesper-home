@@ -67,6 +67,14 @@ final class U {
     static final String P_AMBIENT_ART = "ambient_art";
     static final String P_AMBIENT_CLOCK = "ambient_clock";
     static final String P_QUIET_NETFLIX = "quiet_netflix";
+    /** Home shows its HDMI button (on a TV with HDMI inputs); TV-wide, 1.7.0. */
+    static final String P_HDMI_BUTTON = "hdmi_button";
+    /** 1.7.0 (asked for on Reddit): what Live TV opens. Empty: Vesper's TV guide; else the package of the app chosen
+     *  (one with its own guide). TV-wide, like Live TV on Home: the TV's apps, not a profile's. */
+    static final String P_LIVE_OPENS = "live_opens";
+    /** 1.7.0: apps that may not fill in Continue watching (and Home's picks) under "Fill in from other apps", one
+     *  package per line. Empty: every app may, as before. TV-wide, like the switch itself. */
+    static final String P_FILL_OFF = "fill_off";
     static final String P_NUVIO_PKG = "nuvio_pkg";
     static final String P_PLAYER_PKG = "player_pkg";
     static final String P_TMDB_LANG = "tmdb_lang";
@@ -335,8 +343,17 @@ final class U {
 
     static void init(Activity a) {
         Screens.watch(a.getApplication()); // every screen calls this first: counts what's on the TV (see Screens)
+        measure(a.getWindowManager().getDefaultDisplay());
+    }
+
+    /** The screen's size for something that isn't one of Vesper's screens (the screensaver): no counting. */
+    static void initScreen(Context c) {
+        measure(((android.view.WindowManager) c.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay());
+    }
+
+    private static void measure(android.view.Display display) {
         DisplayMetrics dm = new DisplayMetrics();
-        a.getWindowManager().getDefaultDisplay().getRealMetrics(dm);
+        display.getRealMetrics(dm);
         W = Math.max(dm.widthPixels, dm.heightPixels);
         H = Math.min(dm.widthPixels, dm.heightPixels);
         k = W / 1280f;
@@ -425,10 +442,4 @@ final class U {
 
     static void gone(View v, boolean gone) { if (v != null) v.setVisibility(gone ? View.GONE : View.VISIBLE); }
 
-    static String greeting(int hour) {
-        if (hour < 5) return "Good night";
-        if (hour < 12) return "Good morning";
-        if (hour < 17) return "Good afternoon";
-        return "Good evening";
-    }
 }

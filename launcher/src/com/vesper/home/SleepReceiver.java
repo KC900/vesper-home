@@ -14,7 +14,7 @@ public final class SleepReceiver extends BroadcastReceiver {
         long at = Sleep.at(c);
         if (at == 0) return; // timer was cancelled
         if (Sleep.WARN.equals(action)) {
-            Toast.makeText(c, "Sleep timer: going to sleep in 1 minute", Toast.LENGTH_LONG).show();
+            Toast.makeText(c, Tr.s(R.string.sl_one_minute), Toast.LENGTH_LONG).show();
             return;
         }
         if (!Sleep.NOW.equals(action)) return;
@@ -25,7 +25,7 @@ public final class SleepReceiver extends BroadcastReceiver {
                 String out = AdbLocal.exec(c, "input keyevent KEYCODE_SLEEP");
                 if (out == null) {
                     Log.w("VesperSleep", "sleep: local debugging not reachable (" + AdbLocal.state + ")");
-                    U.MAIN.post(() -> Toast.makeText(c, "Sleep timer needs Network debugging enabled in Developer options", Toast.LENGTH_LONG).show());
+                    U.MAIN.post(() -> Toast.makeText(c, Tr.s(R.string.sl_needs_debugging), Toast.LENGTH_LONG).show());
                 }
             } finally {
                 pr.finish();

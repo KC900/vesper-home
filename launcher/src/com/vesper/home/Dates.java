@@ -6,7 +6,7 @@ import java.util.List;
 /**
  * The one short date note on Details' metadata line ("At home since 14 Oct", "In cinemas", "New episode Sat 12 Dec ·
  * S2 E5", "Ended"), worked out from what TMDB's details call already returns: no extra requests. Plain Java, for the
- * host checks; English day and month names, as the rest of Vesper.
+ * host checks. Day and month names are in the language of the texts around them (Tr.locale), in its own order.
  */
 final class Dates {
     private Dates() {}
@@ -19,9 +19,6 @@ final class Dates {
     static final int CINEMA_DAYS = 120;
     /** How far ahead an announced date is shown ("At home from 3 Jan", "In cinemas from …", "Starts …"). */
     static final int AHEAD_DAYS = 180;
-
-    private static final String[] DAYS = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
-    private static final String[] MONTHS = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
 
     /** "2025-10-14" or "2025-10-14T00:00:00.000Z" to a date; null for anything else. */
     static LocalDate parse(String s) {
@@ -36,15 +33,33 @@ final class Dates {
 
     /** "14 Oct", with the year when it isn't this year's ("14 Oct 2025"). */
     static String day(LocalDate d, LocalDate today) {
-        String s = d.getDayOfMonth() + " " + MONTHS[d.getMonthValue() - 1];
-        return d.getYear() == today.getYear() ? s : s + " " + d.getYear();
+        boolean year = d.getYear() != today.getYear();
+        return format(d, year ? "d MMM yyyy" : "d MMM", year ? "yMMMd" : "MMMd");
     }
 
-    /** "today", "tomorrow", or "Sat 12 Dec" (with the year when it isn't this year's). */
+    /** "Sat 12 Dec", with the year when it isn't this year's. */
     static String weekday(LocalDate d, LocalDate today) {
-        if (d.equals(today)) return "today";
-        if (d.equals(today.plusDays(1))) return "tomorrow";
-        return DAYS[d.getDayOfWeek().getValue() - 1] + " " + day(d, today);
+        boolean year = d.getYear() != today.getYear();
+        return format(d, year ? "EEE d MMM yyyy" : "EEE d MMM", year ? "yMMMEd" : "MMMEd");
+    }
+
+    /** The English pattern, or the best one for the language of the texts (Android knows each language's order). */
+    private static String format(LocalDate d, String english, String fields) {
+        java.util.Locale l = Tr.locale();
+        return java.time.format.DateTimeFormatter.ofPattern(Tr.datePattern(l, english, fields), l).format(d);
+    }
+
+    /** "New episode today", "\u2026 tomorrow", or "\u2026 Sat 12 Dec": whole sentences, as a language words them. */
+    private static String newEpisode(LocalDate d, LocalDate today) {
+        if (d.equals(today)) return Tr.s(R.string.dt_new_today);
+        if (d.equals(today.plusDays(1))) return Tr.s(R.string.dt_new_tomorrow);
+        return Tr.s(R.string.dt_new_on, weekday(d, today));
+    }
+
+    /** "Starts tomorrow" or "Starts Thu 7 Jan 2027" (a start is always after today here). */
+    private static String starts(LocalDate d, LocalDate today) {
+        if (d.equals(today.plusDays(1))) return Tr.s(R.string.dt_starts_tomorrow);
+        return Tr.s(R.string.dt_starts_on, weekday(d, today));
     }
 
     /**
@@ -70,12 +85,12 @@ final class Dates {
             }
         }
         if (home != null && !home.isAfter(today)) {
-            return home.isBefore(today.minusDays(AT_HOME_DAYS)) ? null : "At home since " + day(home, today);
+            return home.isBefore(today.minusDays(AT_HOME_DAYS)) ? null : Tr.s(R.string.dt_home_since, day(home, today));
         }
-        if (cinema != null && !cinema.isBefore(today.minusDays(CINEMA_DAYS))) return "In cinemas";
-        if (home != null && !home.isAfter(today.plusDays(AHEAD_DAYS))) return "At home from " + day(home, today);
+        if (cinema != null && !cinema.isBefore(today.minusDays(CINEMA_DAYS))) return Tr.s(R.string.dt_in_cinemas);
+        if (home != null && !home.isAfter(today.plusDays(AHEAD_DAYS))) return Tr.s(R.string.dt_home_from, day(home, today));
         if (cinema == null && cinemaNext != null && !cinemaNext.isAfter(today.plusDays(AHEAD_DAYS))) {
-            return "In cinemas from " + day(cinemaNext, today);
+            return Tr.s(R.string.dt_cinemas_from, day(cinemaNext, today));
         }
         return null;
     }
@@ -91,20 +106,20 @@ final class Dates {
         LocalDate next = parse(nextAir), last = parse(lastAir), first = parse(firstAir);
         // TMDB moves an episode to "last" once it has aired, sometimes on its own air date.
         if (last != null && last.equals(today) && (next == null || next.isAfter(today))) {
-            return "New episode today" + episode(lastSeason, lastEpisode);
+            return Tr.s(R.string.dt_new_today) + episode(lastSeason, lastEpisode);
         }
         if (next != null && !next.isBefore(today) && !next.isAfter(today.plusDays(AHEAD_DAYS))) {
-            if (first != null && first.equals(next) && first.isAfter(today)) return "Starts " + weekday(first, today);
-            return "New episode " + weekday(next, today) + episode(nextSeason, nextEpisode);
+            if (first != null && first.equals(next) && first.isAfter(today)) return starts(first, today);
+            return newEpisode(next, today) + episode(nextSeason, nextEpisode);
         }
-        if ("Ended".equalsIgnoreCase(status) || "Canceled".equalsIgnoreCase(status)) return "Ended";
+        if ("Ended".equalsIgnoreCase(status) || "Canceled".equalsIgnoreCase(status)) return Tr.s(R.string.dt_ended);
         if (first != null && first.isAfter(today) && !first.isAfter(today.plusDays(AHEAD_DAYS))) {
-            return "Starts " + weekday(first, today);
+            return starts(first, today);
         }
         return null;
     }
 
     private static String episode(int season, int episode) {
-        return season > 0 && episode > 0 ? " · S" + season + " E" + episode : "";
+        return season > 0 && episode > 0 ? " \u00b7 " + Tr.s(R.string.episode_code, season, episode) : "";
     }
 }

@@ -102,7 +102,7 @@ public class ServiceActivity extends Activity {
         sep.setBackgroundColor(0x3DFFFFFF);
         badge.addView(sep, lpm(Math.max(1, V.dp(1)), V.dp(11), 9, 0, 9, 0));
 
-        final TextView badgeSub = V.caps(this, "On " + U.playerLabel(this, U.playerPkg(this)), 8, U.alpha(V.TEXT, 0.72f));
+        final TextView badgeSub = V.caps(this, Tr.s(R.string.sv_on, U.playerLabel(this, U.playerPkg(this))), 8, U.alpha(V.TEXT, 0.72f));
         badge.addView(badgeSub);
 
         FrameLayout.LayoutParams bp = U.flp(U.WRAP, V.dp(28), Gravity.TOP | Gravity.START);
@@ -153,7 +153,7 @@ public class ServiceActivity extends Activity {
         sp.topMargin = V.dp(TOP_H);
         root.addView(scroll, sp);
 
-        status = V.dim(V.text(this, "Loading " + svc.name + "\u2026", 11, 500, V.TEXT), 0.7f);
+        status = V.dim(V.text(this, Tr.s(R.string.sv_loading, svc.name), 11, 500, V.TEXT), 0.7f);
         FrameLayout.LayoutParams stp = U.flp(U.WRAP, U.WRAP, Gravity.TOP | Gravity.START);
         stp.leftMargin = V.dp(EDGE);
         stp.topMargin = V.dp(TOP_H + 20);
@@ -168,7 +168,7 @@ public class ServiceActivity extends Activity {
         V.unclipAll(grid);
 
         // Start on the service's own backdrop and logo
-        kicker.setText("Streaming on Nuvio");
+        kicker.setText(Tr.s(R.string.sv_streaming_on, U.playerLabel(this, U.playerPkg(this))));
         titleText.setText(svc.name);
         Img.load(this, svc.hero, HomeActivity.WALL_W, bm -> { if (bm != null && shown < 0) showBack(bm); });
         if (svc.logo != null) Img.load(this, svc.logo, V.dp(340), bm -> {
@@ -180,14 +180,14 @@ public class ServiceActivity extends Activity {
             items = list;
             rows = rs;
             if (list.isEmpty()) {
-                status.setText("Couldn't load " + svc.name + " right now. Check the internet connection.");
+                status.setText(Tr.s(R.string.sv_load_failed, svc.name));
                 return;
             }
             status.setVisibility(View.GONE);
             String fb = Streaming.fallbackRegion(svc.key);
             String noKey = Streaming.regionNeedsKey(this);
-            if (!TextUtils.isEmpty(fb)) badgeSub.setText(fb + " catalog");
-            else if (noKey != null) badgeSub.setText("TMDB key needed for " + noKey);
+            if (!TextUtils.isEmpty(fb)) badgeSub.setText(Tr.s(R.string.sv_catalog, fb));
+            else if (noKey != null) badgeSub.setText(Tr.s(R.string.sv_key_needed, noKey));
             buildGrid();
         });
     }
@@ -280,18 +280,18 @@ public class ServiceActivity extends Activity {
                 lastFocusedCard = card;
                 final boolean saved = Watchlist.contains(this, it);
                 final List<String> players = U.installedPlayerPkgs(this);
-                final String openLbl = "Open in " + U.playerLabel(this, U.playerPkg(this));
+                final String openLbl = Tr.s(R.string.open_in, U.playerLabel(this, U.playerPkg(this)));
                 final boolean multi = players.size() > 1;
                 String[] opts = multi
-                        ? new String[] {"Details", openLbl, "Open with\u2026", saved ? "Remove from Watchlist" : "+ Add to Watchlist"}
-                        : new String[] {"Details", openLbl, saved ? "Remove from Watchlist" : "+ Add to Watchlist"};
+                        ? new String[] {Tr.s(R.string.details), openLbl, Tr.s(R.string.open_with), saved ? Tr.s(R.string.wl_remove) : Tr.s(R.string.wl_add)}
+                        : new String[] {Tr.s(R.string.details), openLbl, saved ? Tr.s(R.string.wl_remove) : Tr.s(R.string.wl_add)};
                 glassMenu.show(it.title, opts, which -> {
                     if (which == 0) details.show(it);
                     else if (which == 1) Streaming.open(this, it);
                     else if (multi && which == 2) {
                         String[] pLabels = new String[players.size()];
                         for (int pi = 0; pi < players.size(); pi++) pLabels[pi] = U.playerLabel(this, players.get(pi));
-                        glassMenu.show("Open with\u2026", pLabels, pi -> Streaming.openIn(this, it, players.get(pi)));
+                        glassMenu.show(Tr.s(R.string.open_with), pLabels, pi -> Streaming.openIn(this, it, players.get(pi)));
                     } else if (saved) {
                         Watchlist.remove(this, it, null); // as the menu said
                     } else {
@@ -395,7 +395,7 @@ public class ServiceActivity extends Activity {
         if (i < 0 || i >= items.size() || i == shown) return;
         shown = i;
         final Nuvio.Item it = items.get(i);
-        kicker.setText("series".equals(it.type) ? "Series" : "Film");
+        kicker.setText("series".equals(it.type) ? Tr.s(R.string.one_series) : Tr.s(R.string.film));
         int tLen = it.title == null ? 0 : it.title.length();
         titleText.setTextSize(TypedValue.COMPLEX_UNIT_PX, V.dpf(tLen > 28 ? 30f : 38f));
         titleText.setText(it.title);

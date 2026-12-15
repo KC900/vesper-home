@@ -32,10 +32,10 @@ final class AvatarArt {
             "robot", "alien", "ghost", "rocket", "planet", "moon", "sun", "star",
             "cactus", "mushroom", "leaf", "coffee", "popcorn", "clapper", "headphones", "crown"
     };
-    static final String[] LABELS = {
-            "Fox", "Cat", "Owl", "Bear", "Wolf", "Panda", "Penguin", "Bunny",
-            "Robot", "Alien", "Ghost", "Rocket", "Planet", "Moon", "Sun", "Star",
-            "Cactus", "Mushroom", "Leaf", "Coffee", "Popcorn", "Clapper", "Headphones", "Crown"
+    static final int[] LABELS = {
+            R.string.av_fox, R.string.av_cat, R.string.av_owl, R.string.av_bear, R.string.av_wolf, R.string.av_panda, R.string.av_penguin, R.string.av_bunny,
+            R.string.av_robot, R.string.av_alien, R.string.av_ghost, R.string.av_rocket, R.string.av_planet, R.string.av_moon, R.string.av_sun, R.string.av_star,
+            R.string.av_cactus, R.string.av_mushroom, R.string.av_leaf, R.string.av_coffee, R.string.av_popcorn, R.string.av_clapper, R.string.av_headphones, R.string.av_crown
     };
     /**
      * The order the avatar chooser shows them in: a varied first row, then animals, then the rest. Only the
@@ -157,7 +157,7 @@ final class AvatarArt {
 
     static String labelFor(String key) {
         if (key == null) return "";
-        for (int i = 0; i < KEYS.length; i++) if (KEYS[i].equals(key)) return LABELS[i];
+        for (int i = 0; i < KEYS.length; i++) if (KEYS[i].equals(key)) return Tr.t(LABELS[i]);
         return key;
     }
 

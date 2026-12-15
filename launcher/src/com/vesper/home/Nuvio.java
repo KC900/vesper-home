@@ -41,9 +41,11 @@ final class Nuvio {
         long durationMs, positionMs, engaged;
         float vote;
         String spot;           // spotlight label: the TMDB list this title came from
+        boolean watchedPick;   // Streaming.becauseYouWatched's pick, which Home's spotlight shows first
         boolean watchNext;
         int watchNextType = -1; // TvContract.WatchNextPrograms.COLUMN_WATCH_NEXT_TYPE
         boolean kids;          // set by Streaming.classify
+        boolean numbered;      // a season and episode number came with it (its episode line starts with them, in any language)
         boolean directed;      // set by Streaming.tmdbPerson for directing/creator credits
         boolean mixedIn;       // a For you pick woven into the spotlight (HomeActivity.mixForYouIntoTrend)
         long matchId;          // TMDB id found by title
@@ -91,7 +93,7 @@ final class Nuvio {
         /** "1h 25m left", or "Under 1m left" near the end of a short video; only when minutes are known. */
         String leftLine() {
             long left = leftMs();
-            return left < 60_000 ? "Under 1m left" : duration(left) + " left";
+            return left < 60_000 ? Tr.s(R.string.nv_under_min) : Tr.s(R.string.nv_left, duration(left));
         }
 
         /**
@@ -108,7 +110,7 @@ final class Nuvio {
         String percentLine() {
             if (!shareOnly) return null;
             int pct = Math.round(progress() * 100);
-            return pct > 0 ? Math.min(pct, 99) + "% watched" : null;
+            return pct > 0 ? Tr.s(R.string.nv_pct_watched, Math.min(pct, 99)) : null;
         }
     }
 
@@ -146,17 +148,17 @@ final class Nuvio {
 
         /** What the Home hero says above a Continue watching title. */
         static String heroLabel(int type) {
-            if (type == NEXT) return "Next episode";
-            if (type == NEW) return "New episode";
-            return "Continue watching";
+            if (type == NEXT) return Tr.s(R.string.nv_hero_next);
+            if (type == NEW) return Tr.s(R.string.nv_hero_new);
+            return Tr.s(R.string.hm_cw);
         }
 
         static String label(int type, long positionMs, String appLabel) {
-            if (positionMs > 0 || type == CONTINUE) return "Continue watching";
-            if (type == NEXT) return "Play next episode";
-            if (type == NEW) return "Watch new episode";
-            String app = appLabel == null || appLabel.trim().isEmpty() ? "app" : appLabel.trim();
-            return "Open in " + app;
+            if (positionMs > 0 || type == CONTINUE) return Tr.s(R.string.hm_continue_action);
+            if (type == NEXT) return Tr.s(R.string.nv_play_next);
+            if (type == NEW) return Tr.s(R.string.nv_watch_new);
+            if (appLabel == null || appLabel.trim().isEmpty()) return Tr.s(R.string.nv_open_in_app);
+            return Tr.s(R.string.open_in, appLabel.trim());
         }
 
         static boolean useOwnLink(boolean watchNext, long positionMs, String intentUri) {
@@ -219,6 +221,8 @@ final class Nuvio {
         }
 
         List<Item> nuvio = new ArrayList<>(), others = new ArrayList<>();
+        // the apps turned off under "Fill in from other apps" (1.7.0): their rows count nowhere, picks included
+        final Set<String> fillOff = Apps.fillOff(U.prefs(c).getString(U.P_FILL_OFF, ""));
         Cursor cur = null;
         try {
             cur = c.getContentResolver().query(TvContract.PreviewPrograms.CONTENT_URI, null, null, null, null);
@@ -228,6 +232,7 @@ final class Nuvio {
                     if (it == null || TextUtils.isEmpty(it.art())) continue;
                     final boolean mine = active.equals(it.pkg);
                     if (!mine && U.isNuvioPkg(it.pkg)) continue;
+                    if (!mine && !mayFill(it.pkg, fillOff)) continue;
                     long cid = getLong(cur, "channel_id");
                     it.channel = channelNames.get(cid);
                     if (it.channel != null) r.channels.add(it.channel);
@@ -253,6 +258,7 @@ final class Nuvio {
                     if (it == null) continue;
                     final boolean mine = active.equals(it.pkg);
                     if (!mine && U.isNuvioPkg(it.pkg)) continue;
+                    if (!mine && !mayFill(it.pkg, fillOff)) continue;
                     it.engaged = getLong(cur, "last_engagement_time_utc_millis");
                     if (mine) nuvioNext.add(it); else otherNext.add(it);
                 }
@@ -286,6 +292,53 @@ final class Nuvio {
         return r;
     }
 
+    /** Whether another app's rows may fill in (1.7.0): every app may, except those turned off. Pure. */
+    static boolean mayFill(String pkg, Set<String> off) {
+        return pkg != null && (off == null || !off.contains(pkg));
+    }
+
+    /**
+     * The other apps that add titles to Continue watching now, Nuvio builds and Vesper left out: the ones "Apps that
+     * fill in" lists. Only Android's Continue watching list (Watch Next) counts, and only rows Home would show: an app
+     * with home-screen rows alone, or only titles Home leaves out, adds nothing (Shield, 14 Dec: such apps were
+     * listed). Empty when the TV's list can't be read. Off the main thread.
+     */
+    static Set<String> otherApps(Context c) {
+        List<Item> rows = new ArrayList<>();
+        Cursor cur = null;
+        try {
+            cur = c.getContentResolver().query(TvContract.WatchNextPrograms.CONTENT_URI, null, null, null, null);
+            if (cur != null) while (cur.moveToNext()) {
+                Item it = read(cur, true);
+                if (it == null || !U.isValidPackageName(it.pkg) || U.isNuvioPkg(it.pkg) || it.pkg.equals(c.getPackageName())) continue;
+                it.engaged = getLong(cur, "last_engagement_time_utc_millis");
+                rows.add(it);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "other apps", t);
+        } finally {
+            if (cur != null) cur.close();
+        }
+        return adding(rows);
+    }
+
+    /** The apps among Continue watching rows with at least one title Home keeps (HomeActivity.tidyContinue, per app). Pure. */
+    static Set<String> adding(List<Item> rows) {
+        Map<String, List<Item>> byApp = new java.util.TreeMap<>();
+        for (Item it : rows) {
+            if (it == null || it.pkg == null || it.title == null) continue;
+            List<Item> mine = byApp.get(it.pkg);
+            if (mine == null) byApp.put(it.pkg, mine = new ArrayList<>());
+            mine.add(it);
+        }
+        Set<String> out = new java.util.TreeSet<>();
+        for (Map.Entry<String, List<Item>> e : byApp.entrySet()) {
+            HomeActivity.tidyContinue(e.getValue());
+            if (!e.getValue().isEmpty()) out.add(e.getKey());
+        }
+        return out;
+    }
+
     private static void dedupe(List<Item> list) {
         Set<String> seen = new HashSet<>();
         List<Item> out = new ArrayList<>();
@@ -304,7 +357,8 @@ final class Nuvio {
         String ep = get(c, "episode_title");
         String sn = get(c, "season_display_number"), en = get(c, "episode_display_number");
         if (!TextUtils.isEmpty(sn) && !TextUtils.isEmpty(en)) {
-            it.episode = "S" + sn + " E" + en + (TextUtils.isEmpty(ep) ? "" : "  " + ep);
+            it.episode = Tr.s(R.string.episode_code, sn, en) + (TextUtils.isEmpty(ep) ? "" : "  " + ep);
+            it.numbered = true;
         } else {
             it.episode = ep;
         }
@@ -387,8 +441,8 @@ final class Nuvio {
 
     static String duration(long ms) {
         long m = ms / 60000;
-        if (m < 60) return m + "m";
-        return (m / 60) + "h " + (m % 60) + "m";
+        if (m < 60) return Tr.s(R.string.st_runtime_m, (int) m);
+        return Tr.s(R.string.st_runtime_hm, (int) (m / 60), (int) (m % 60));
     }
 
     /** Opens a title via its publishing app's own resume link first, never hijacking other apps into Nuvio/Stremio. */

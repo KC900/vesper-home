@@ -1,0 +1,12 @@
+# The languages built into Vesper, one code per line. All seven are on since 14 Dec 2026 (1.7.0): Gemini's and
+# Codex's independent reviews reconciled (e0fef99), strings_check.py reports each complete and up to date, and
+# their screens were checked on a TV (Chromecast HD, fd63659). AI translation, approved by Kristof on 14 Dec 2026.
+# A new language goes here only after the same: two reviews reconciled, complete, seen on a TV. Until then a TV in
+# that language shows English.
+nl
+fr
+de
+it
+es
+pt
+pl

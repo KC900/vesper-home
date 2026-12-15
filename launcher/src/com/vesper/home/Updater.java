@@ -313,7 +313,7 @@ final class Updater {
          */
         static String downloadBlock(String current, String latest) {
             if (current == null || current.isEmpty()) return upToDate(current);
-            if (latest == null || latest.isEmpty()) return "GitHub has no version to install right now. Try again later";
+            if (latest == null || latest.isEmpty()) return Tr.s(R.string.upd_none_on_github);
             if (!isNewerVersion(current, latest)) return upToDate(current);
             return null;
         }
@@ -323,8 +323,8 @@ final class Updater {
          * nothing newer can be told either: try again). Never a made-up version (Codex, RC5: Settings said "v1.0").
          */
         static String upToDate(String current) {
-            if (current == null || current.isEmpty()) return "Couldn't read this Vesper's version. Try again in a moment";
-            return "You're on the latest version (v" + current + ")";
+            if (current == null || current.isEmpty()) return Tr.s(R.string.upd_own_version_unread);
+            return Tr.s(R.string.upd_latest, current);
         }
 
         /** Only a plain version ("1.6.0") is kept as GitHub's latest; anything else (a hand-edited or older value) is none. */
@@ -370,15 +370,15 @@ final class Updater {
          */
         static String installVerdict(String installedPkg, long installedCode, Set<String> installedSigners,
                                      String apkPkg, long apkCode, Set<String> apkSigners) {
-            if (apkPkg == null || apkPkg.isEmpty()) return "Download wasn't a valid APK";
-            if (!apkPkg.equals(installedPkg)) return "That download isn't Vesper Home, so it wasn't installed";
+            if (apkPkg == null || apkPkg.isEmpty()) return Tr.s(R.string.upd_not_apk);
+            if (!apkPkg.equals(installedPkg)) return Tr.s(R.string.upd_not_vesper);
             if (installedSigners == null || installedSigners.isEmpty() || apkSigners == null || apkSigners.isEmpty()) {
-                return "Couldn't check who signed the update. Use Downloader code 4975548";
+                return Tr.s(R.string.upd_signer_unread);
             }
             if (!apkSigners.containsAll(installedSigners)) {
-                return "The update isn't signed like your Vesper Home, so it wasn't installed";
+                return Tr.s(R.string.upd_other_signer);
             }
-            if (apkCode <= installedCode) return "This TV already has this version or newer";
+            if (apkCode <= installedCode) return Tr.s(R.string.upd_not_newer);
             return null;
         }
 
@@ -563,7 +563,7 @@ final class Updater {
                 // version couldn't be read (RC5): nothing to install
                 if (block != null) throw new IOException(block);
                 if (!Meta.isAllowedDownloadUrl(dlUrl)) {
-                    throw new IOException("Unexpected download link — use Downloader code 4975548");
+                    throw new IOException(Tr.s(R.string.upd_odd_link));
                 }
                 con = openGitHub(dlUrl);
                 long total = con.getContentLengthLong();
@@ -582,7 +582,7 @@ final class Updater {
                             headGot += take;
                         }
                         got += n;
-                        if (got > MAX_APK_BYTES) throw new IOException("APK too large");
+                        if (got > MAX_APK_BYTES) throw new IOException(Tr.s(R.string.upd_too_large));
                         md.update(buf, 0, n);
                         os.write(buf, 0, n);
                         if (total > 0 && cb != null) {
@@ -596,16 +596,16 @@ final class Updater {
                     }
                 }
                 if (got < MIN_APK_BYTES || !Meta.isZipMagic(head)) {
-                    throw new IOException("Download wasn't a valid APK");
+                    throw new IOException(Tr.s(R.string.upd_not_apk));
                 }
                 if (!expectedSha.isEmpty()) {
                     String actual = hex(md.digest());
                     if (!expectedSha.equalsIgnoreCase(actual)) {
-                        throw new IOException("Download failed integrity check");
+                        throw new IOException(Tr.s(R.string.upd_integrity));
                     }
                 }
                 if (out.exists()) out.delete();
-                if (!tmp.renameTo(out)) throw new IOException("Couldn't save update on TV");
+                if (!tmp.renameTo(out)) throw new IOException(Tr.s(R.string.upd_save_failed));
                 String verdict = checkApk(app, out);
                 if (verdict != null) {
                     out.delete();
@@ -614,7 +614,7 @@ final class Updater {
             } catch (Throwable t) {
                 tmp.delete();
                 err = t.getMessage();
-                if (err == null || err.trim().isEmpty()) err = "Couldn't download update right now";
+                if (err == null || err.trim().isEmpty()) err = Tr.s(R.string.upd_download_failed);
             } finally {
                 if (con != null) con.disconnect();
             }
@@ -632,7 +632,7 @@ final class Updater {
                 if (launchInstaller(act)) {
                     if (cb != null) cb.onReady();
                 } else if (cb != null) {
-                    cb.onError("Couldn't open Android's installer — use Downloader code 4975548");
+                    cb.onError(Tr.s(R.string.upd_installer_failed));
                 }
             });
         });
@@ -660,11 +660,11 @@ final class Updater {
                     : PackageManager.GET_SIGNATURES;
             PackageInfo mine = pm.getPackageInfo(c.getPackageName(), flags);
             PackageInfo theirs = pm.getPackageArchiveInfo(apk.getPath(), flags);
-            if (theirs == null) return "Download wasn't a valid APK";
+            if (theirs == null) return Tr.s(R.string.upd_not_apk);
             return Meta.installVerdict(mine.packageName, versionCode(mine), signers(mine, false),
                     theirs.packageName, versionCode(theirs), signers(theirs, true));
         } catch (Throwable t) {
-            return "Couldn't check the update. Use Downloader code 4975548";
+            return Tr.s(R.string.upd_check_apk_failed);
         }
     }
 
@@ -694,7 +694,7 @@ final class Updater {
     private static HttpURLConnection openGitHub(String url) throws IOException {
         String u = url;
         for (int hop = 0; hop < 6; hop++) {
-            if (!Meta.isAllowedDownloadUrl(u)) throw new IOException("Blocked redirect host");
+            if (!Meta.isAllowedDownloadUrl(u)) throw new IOException(Tr.s(R.string.upd_blocked_redirect));
             HttpURLConnection con = (HttpURLConnection) new URL(u).openConnection();
             con.setInstanceFollowRedirects(false);
             con.setConnectTimeout(12000);
@@ -704,17 +704,17 @@ final class Updater {
             if (code >= 300 && code < 400 && code != 304) {
                 String loc = con.getHeaderField("Location");
                 con.disconnect();
-                if (loc == null) throw new IOException("Empty redirect");
+                if (loc == null) throw new IOException(Tr.s(R.string.upd_empty_redirect));
                 u = new URL(new URL(u), loc).toString();
                 continue;
             }
             if (code != 200) {
                 con.disconnect();
-                throw new IOException("GitHub answered HTTP " + code);
+                throw new IOException(Tr.s(R.string.upd_http, code));
             }
             return con;
         }
-        throw new IOException("Too many redirects");
+        throw new IOException(Tr.s(R.string.upd_redirects));
     }
 
     private static String hex(byte[] d) {

@@ -1,6 +1,6 @@
 # Vesper Home · Help, setup and privacy
 
-Device setup, troubleshooting, privacy details and acknowledgements for Vesper Home 1.6.1. Return to the [README](../README.md), or see [Features and Live TV](features.md) and [Build and tools](build-and-tools.md).
+Device setup, troubleshooting, privacy details and acknowledgements for Vesper Home 1.7.0. Return to the [README](../README.md), or see [Features and Live TV](features.md) and [Build and tools](build-and-tools.md).
 
 ## Install from a computer
 
@@ -59,7 +59,7 @@ The install scripts send your keys straight from your computer to your TV over l
 - **Manual updates from v1.4.0 onwards:** open **Settings → Backup & updates → About & updates** and choose **Install now**.
 - **Manual updates on v1.3.3:** open **Settings → Device & Live TV → About** and choose **Install now**.
 - **Earlier versions (or any version):** enter code **`4975548`** in Downloader and install. Your settings stay either way.
-- **Returning to your original launcher:** on Google TV or Android TV with Google’s launcher, open **Settings → Device & storage → Uninstall Vesper**. Vesper checks that Google Home is back before opening Android’s uninstall prompt; if the restore check fails, follow Vesper’s recovery prompt (Network debugging may be needed if Google Home is still disabled). On stock Fire TV or TVs without Google’s launcher, make sure another launcher handles Home first (stock Fire TV always keeps Amazon’s Home), then remove Vesper through the device’s app settings. From a computer, you can also run `mac/use-original-home.command` or `windows/use-original-home.bat` (or `uninstall-vesper`).
+- **Returning to your original launcher:** on Google TV or Android TV with Google’s launcher, open **Settings → Device & storage → Uninstall Vesper**. Vesper checks that Google Home is back before opening Android’s uninstall prompt; if the restore check fails, follow Vesper’s recovery prompt (Network debugging may be needed if Google Home is still disabled). On stock Fire TV, use **Settings → Device & storage → Uninstall Vesper** too, or remove it through the TV’s app settings; Amazon’s Home is always there. On other TVs without Google’s launcher, make sure another launcher handles Home first, then remove Vesper through the device’s app settings. From a computer, you can also run `mac/use-original-home.command` or `windows/use-original-home.bat` (or `uninstall-vesper`).
 
 ## Privacy
 
@@ -78,6 +78,7 @@ No Vesper account, no analytics, no crash reports. These are the network request
 | Your playlist and guide links | Only if you add a playlist: daily, 30 minutes after a failed download, and on **Reload now**; streams and logos when you watch or preview | Your channels |
 | Your add-ons | Only if you add one: its manifest daily, picked lists every 3 hours, channel lists when you open them in the guide, guides for the channels in focus, streams when you watch | Channels, guides and lists |
 
+- **Vesper Home button** (an accessibility service) watches the remote’s buttons so it can act on Home and on the buttons you gave a job. It can’t read the screen, and nothing it sees leaves the TV.
 - **Continue watching** comes from Android’s TV provider on the TV itself (where Nuvio, Jellyfin apps and other compatible TV apps write it).
 - **Phone setup** runs a small web server on your local network only while its QR code is open. A fresh random token protects it, and it closes when you press Done. Your phone only talks to the TV; the TV then checks what you enter where it needs to: a TMDB key with TMDB, a weather city with Open-Meteo, and a new add-on with that add-on. A backup goes straight from the TV to your phone, and a restore straight back.
 - **Backups and secrets:** TMDB keys, NextDNS keys, private playlist links and add-on links stay out of backup files unless you explicitly include them (and can then be locked with an AES-256 passphrase). Wallpapers and the TV-only **Hide setup checklist** preference are not included in backups.
@@ -96,7 +97,7 @@ No Vesper account, no analytics, no crash reports. These are the network request
 - **The Home button opens Google TV again:** force-stopping Vesper turns its Home-button service off. Turn **Vesper Home button** back on in **Settings → Device & storage → Home button (Accessibility)**, or run `mac/use-vesper-home.command` / `windows/use-vesper-home.bat`.
 - **The Home button never switches to Vesper:**
   - **Google TV (Android 13+):** if **Vesper Home button** is greyed out as a *restricted setting*, or turns straight back off, and Vesper’s App info has no option to allow it, run `mac/use-vesper-home.command` / `windows/use-vesper-home.bat` from a computer. Google TV 13+ has no Network debugging, so **Settings → Device & storage → Home screen** only works there after `adb tcpip 5555` from a computer (until the TV restarts). Both allow the restricted setting first.
-  - **Fire TV:** Fire OS has no default home app setting, and Amazon blocks apps from taking over the Home button, so Home always opens Amazon’s home screen. Vesper still works as an app: open it from **Your Apps & Channels** and move it to the front of the row.
+  - **Fire TV:** Fire OS has no default home app setting, and Amazon blocks apps from taking over the Home button, so Home always opens Amazon’s home screen. Vesper still works as an app: open it from **Your Apps & Channels** and move it to the front of the row. **Remote buttons** need the Home button service, which a Fire TV’s settings don’t list; advanced users can switch it on from a computer ([What works on each TV](../README.md#what-works-on-each-tv)).
 
 ## Credits and licence
 

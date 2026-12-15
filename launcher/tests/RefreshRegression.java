@@ -6,6 +6,7 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -24,6 +25,7 @@ public final class RefreshRegression {
     private static int checks;
 
     public static void main(String[] args) throws Exception {
+        Tr.use(HostText.read("launcher/res/values/strings.xml")); // the English the TV would show
         equal(2, HomeActivity.preservedIndex(Arrays.asList("b", "c", "a"), "a", 0), "reordered CW keeps program");
         equal(1, HomeActivity.preservedIndex(Arrays.asList("a", "c", "d"), "b", 1), "removed middle uses next neighbor");
         equal(1, HomeActivity.preservedIndex(Arrays.asList("a", "b"), "c", 2), "removed last uses previous neighbor");
@@ -155,6 +157,7 @@ public final class RefreshRegression {
         v151PatchChecks();
         v160Checks();
         v161Checks();
+        v170Checks();
         System.out.println("PASS: " + checks + " refresh regression checks");
     }
 
@@ -219,7 +222,7 @@ public final class RefreshRegression {
         old.pkgsOn.addAll(Arrays.asList(gtv, tvl, pkg));
         old.screensOn.addAll(Arrays.asList(gtvHome, vesper));
         old.adb = false;
-        equal(SettingsActivity.RESTORE_NEEDS_ADB, SettingsActivity.restoreGoogleHome(old, pkg, cls),
+        equal(Tr.s(R.string.restore_needs_adb), SettingsActivity.restoreGoogleHome(old, pkg, cls),
                 "(1.5.0, the stub as Google's home: asked for Network debugging the Chromecast doesn't have)");
 
         // Go back / Uninstall with local ADB (adb tcpip 5555 from a computer) on a Google TV where Home opens Vesper
@@ -269,8 +272,8 @@ public final class RefreshRegression {
         // 1.5.1 kept 1.5.0's notes (its WhatsNew.RELEASE was "1.5.0"); 1.6.0 has its own, which 1.5.x TVs see once
         equal(WhatsNew.NOTHING, WhatsNew.decide("1.5.0", "1.5.0", true), "1.5.0 → 1.5.1: no What's new card");
         equal(WhatsNew.SHOW, WhatsNew.decide(null, "1.5.0", true), "1.4 → 1.5.1: 1.5.0's card, once");
-        equal("1.6.0", WhatsNew.RELEASE, "1.6.0 has its own notes");
-        equal(WhatsNew.SHOW, WhatsNew.decide("1.5.0", WhatsNew.RELEASE, true), "1.5.1 → 1.6.0: 1.6.0's card, once");
+        equal("1.7.0", WhatsNew.RELEASE, "1.7.0 has its own notes (1.6.0's were the release before)");
+        equal(WhatsNew.SHOW, WhatsNew.decide("1.6.0", WhatsNew.RELEASE, true), "1.6.x → 1.7.0: 1.7.0's card, once");
     }
 
     /**
@@ -323,11 +326,11 @@ public final class RefreshRegression {
                 "allowed counts even on a managed TV");
         equal(SettingsActivity.CW_NOT_HERE, SettingsActivity.watchNextAnswer(false, false, true, true, true),
                 "Fire TV stays Fire TV");
-        truth(SettingsActivity.CW_POLICY_TEXT.contains("administrator") && !SettingsActivity.CW_POLICY_TEXT.contains("App info")
-                && SettingsActivity.CW_POLICY_TEXT.length() < 140, "the policy text says who decides, short enough for a toast");
-        truth(SettingsActivity.CW_APP_INFO_TEXT.contains("App info") && SettingsActivity.CW_APP_INFO_TEXT.contains("Permissions"),
+        truth(Tr.s(R.string.cw_policy).contains("administrator") && !Tr.s(R.string.cw_policy).contains("App info")
+                && Tr.s(R.string.cw_policy).length() < 140, "the policy text says who decides, short enough for a toast");
+        truth(Tr.s(R.string.cw_app_info).contains("App info") && Tr.s(R.string.cw_app_info).contains("Permissions"),
                 "the App info text says where to go");
-        truth(SettingsActivity.CW_NOT_HERE_TEXT.length() < 140 && SettingsActivity.CW_APP_INFO_TEXT.length() < 180,
+        truth(Tr.s(R.string.cw_not_here).length() < 140 && Tr.s(R.string.cw_app_info).length() < 180,
                 "both texts are short enough for a toast and a dialog");
 
         // Polish and Poland (GitHub issue 2)
@@ -699,7 +702,7 @@ public final class RefreshRegression {
         stuck.pkgsOn.addAll(Arrays.asList(gtv, pkg));
         stuck.screensOn.add(vesper);
         stuck.screenLocked = true;
-        equal(SettingsActivity.RESTORE_FAILED, SettingsActivity.restoreGoogleHome(stuck, pkg, cls),
+        equal(Tr.s(R.string.restore_failed), SettingsActivity.restoreGoogleHome(stuck, pkg, cls),
                 "package on but its HOME screen still off: refused, Vesper stays installed");
         truth(stuck.pkgsOn.contains(gtv) && vesper.equals(stuck.defaultHome()),
                 "(the package-only check 1.5's first fix used would have said yes here; Home still opens Vesper)");
@@ -723,7 +726,7 @@ public final class RefreshRegression {
         refused.pkgsOn.addAll(Arrays.asList(tvl, pkg));
         refused.screensOn.addAll(Arrays.asList(tvlHome, vesper));
         refused.homeLocked = true;
-        equal(SettingsActivity.RESTORE_FAILED, SettingsActivity.restoreGoogleHome(refused, pkg, cls),
+        equal(Tr.s(R.string.restore_failed), SettingsActivity.restoreGoogleHome(refused, pkg, cls),
                 "everything on, but Home still opens Vesper: refused");
 
         // Home falls to Android's chooser (no default): not a working Home for an uninstall
@@ -732,13 +735,13 @@ public final class RefreshRegression {
         chooserTv.screensOn.addAll(Arrays.asList(gtvHome, vesper));
         chooserTv.homeLocked = true;
         equal(chooser, chooserTv.defaultHome(), "set-up: Home opens Android's chooser");
-        equal(SettingsActivity.RESTORE_FAILED, SettingsActivity.restoreGoogleHome(chooserTv, pkg, cls), "the chooser doesn't count: refused");
+        equal(Tr.s(R.string.restore_failed), SettingsActivity.restoreGoogleHome(chooserTv, pkg, cls), "the chooser doesn't count: refused");
 
         // neither Google home screen: nothing is run, nothing changes, and it says why
         RestoreTv neither = new RestoreTv(null, vesper, other + ":" + svc);
         neither.pkgsOn.add(pkg);
         neither.screensOn.add(vesper);
-        equal(SettingsActivity.NO_GOOGLE_HOME, SettingsActivity.restoreGoogleHome(neither, pkg, cls), "no Google home screen: refused, with why");
+        equal(Tr.s(R.string.restore_no_google), SettingsActivity.restoreGoogleHome(neither, pkg, cls), "no Google home screen: refused, with why");
         truth(neither.ran.isEmpty() && (other + ":" + svc).equals(neither.a11y), "and no command was sent");
 
         // local ADB off: refused unless Google's home screen is already the Home
@@ -746,7 +749,7 @@ public final class RefreshRegression {
         noAdb.pkgsOn.addAll(Arrays.asList(tvl, pkg));
         noAdb.screensOn.addAll(Arrays.asList(tvlHome, vesper));
         noAdb.adb = false;
-        equal(SettingsActivity.RESTORE_NEEDS_ADB, SettingsActivity.restoreGoogleHome(noAdb, pkg, cls), "no local ADB: asks for Network debugging");
+        equal(Tr.s(R.string.restore_needs_adb), SettingsActivity.restoreGoogleHome(noAdb, pkg, cls), "no local ADB: asks for Network debugging");
         equal(0, noAdb.settles, "nothing ran, so nothing to wait for");
         noAdb.role = tvlHome; // put back some other way (Android's own settings, a script)
         equal(null, SettingsActivity.restoreGoogleHome(noAdb, pkg, cls), "already back without local ADB: uninstall may go on");
@@ -878,8 +881,9 @@ public final class RefreshRegression {
         truth(WhatsNew.ITEMS.length > 0 && WhatsNew.ITEMS.length <= WhatsNew.MAX_ITEMS, "1 to " + WhatsNew.MAX_ITEMS + " highlights (fits a TV screen)");
         Set<Integer> icons = new HashSet<>();
         for (WhatsNew.Item it : WhatsNew.ITEMS) {
-            truth(it.title != null && !it.title.isEmpty() && it.title.length() <= WhatsNew.MAX_TITLE, "a short title: " + it.title);
-            truth(it.text != null && !it.text.isEmpty() && it.text.length() <= WhatsNew.MAX_TEXT, "two or three lines at most: " + it.title + " (" + (it.text == null ? 0 : it.text.length()) + ")");
+            String title = Tr.en(it.title), text = Tr.en(it.text);
+            truth(!title.isEmpty() && title.length() <= WhatsNew.MAX_TITLE, "a short title: " + title);
+            truth(!text.isEmpty() && text.length() <= WhatsNew.MAX_TEXT, "two or three lines at most: " + title + " (" + text.length() + ")");
             truth((it.color >>> 24) == 0xFF, "an opaque colour: " + it.title);
             truth(icons.add(it.icon), "each highlight its own icon: " + it.title);
         }
@@ -930,7 +934,8 @@ public final class RefreshRegression {
                 && apps.contains("org.smarttube.stable") && apps.contains("org.smarttube.beta")
                 && apps.contains("com.teamsmart.videomanager.tv") && apps.contains("com.liskovsoft.smarttubetv.beta")
                 && apps.contains("com.google.android.youtube.tv"), "Fire TV YouTube, TizenTube and SmartTube's names are known");
-        truth(!Streaming.Trailer.NO_APP.isEmpty() && Streaming.Trailer.NO_APP.length() < 60, "a short message when no app can");
+        String noApp = Tr.s(R.string.st_no_trailer_app);
+        truth(!noApp.isEmpty() && noApp.length() < 60, "a short message when no app can");
 
         // Content language: India's languages, and titles made in India in the picked one
         String[] vals = Streaming.LocaleCfg.LANG_VALUES, labs = Streaming.LocaleCfg.LANG_LABELS;
@@ -975,25 +980,28 @@ public final class RefreshRegression {
         equal(9, Streaming.Spot.urls(api, "KEY", "ta-IN", "IN", 0, from, to, aired, localFrom, "t&a").length,
                 "a bad language code adds nothing to a link");
 
-        // Cinema Dock: room for 8 apps; a dock you never changed still starts with 6
-        List<String> installed = Arrays.asList("a", "b", "c", "d", "e", "f", "g", "h", "i", "j");
-        equal(8, Apps.DOCK_MAX, "the dock holds up to 8 apps");
-        equal(Arrays.asList("a", "b", "c", "d", "e", "f", "g", "h"),
-                Apps.dockPkgs("a,b,c,d,e,f,g,h,i,j", null, installed, null), "8 of your apps, in your order; the 9th waits");
+        // Cinema Dock: room for 10 apps (1.7.0; 8 before); a dock you never changed still starts with 6
+        List<String> installed = Arrays.asList("a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l");
+        equal(10, Apps.DOCK_MAX, "the dock holds up to 10 apps");
+        equal(Arrays.asList("a", "b", "c", "d", "e", "f", "g", "h", "i", "j"),
+                Apps.dockPkgs("a,b,c,d,e,f,g,h,i,j,k,l", null, installed, null), "10 of your apps, in your order; the 11th waits");
         equal(Arrays.asList("j", "i", "h", "g", "f", "e"),
                 Apps.dockPkgs(null, null, installed, Arrays.asList("j", "i", "h", "g", "f", "e", "d", "c")),
                 "a never-changed dock starts with 6 most-used apps, as before");
-        equal(8, Apps.dockPkgs(null, Arrays.asList("a", "b", "c", "d", "e", "f", "g", "h", "i"), installed, null).size(),
-                "older pins fill the dock up to 8");
+        equal(10, Apps.dockPkgs(null, Arrays.asList("a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"), installed, null).size(),
+                "older pins fill the dock up to 10");
+        equal(Arrays.asList("a", "b", "c", "d", "e", "f", "g", "h"),
+                Apps.dockPkgs("a,b,c,d,e,f,g,h", null, installed, null), "an 8-app dock from 1.6 stays as it was");
     }
 
     /** 1.5.0 review (round 3): fixes for the findings a third review traced in the code. */
     /** The fixes from the 1.5.0-beta.4 QA ride on the Shield. */
     private static void v150QaFixChecks() {
-        // a player stuck on its way out holds the guide's video surface: a fresh surface is tried, once per link
-        truth(LiveVideo.Surfaces.retry(1, false), "a player still letting go: try a fresh surface");
-        truth(!LiveVideo.Surfaces.retry(0, false), "no player letting go: a real error, no swap");
-        truth(!LiveVideo.Surfaces.retry(2, true), "a fresh surface was already tried for this link: no second swap");
+        // a player stuck on its way out holds the guide's video surface: the link gets a second try, once
+        // (1.7.0: after waiting for that player, see v170FreeTestFixChecks)
+        truth(LiveVideo.Surfaces.retry(1, false), "a player still letting go: try the link again");
+        truth(!LiveVideo.Surfaces.retry(0, false), "no player letting go: a real error, no second try");
+        truth(!LiveVideo.Surfaces.retry(2, true), "this link already had its second try: no third");
 
         // a channel that never shows a picture moves on to its next link instead of "Tuning..." for ever
         truth(GuideActivity.tuneStuck(false, GuideActivity.COVER_TUNING), "no picture, still tuning: stuck");
@@ -3289,6 +3297,7 @@ public final class RefreshRegression {
     private static Nuvio.Item pick(String type, long id, String title) {
         Nuvio.Item item = item(type, id, title);
         item.channel = "Because you watched Test";
+        item.watchedPick = true;
         return item;
     }
 
@@ -3326,7 +3335,7 @@ public final class RefreshRegression {
                 Apps.dockPkgs("smarttube,nuvio,smarttube", Arrays.asList("tidal", "nuvio"), installed, seed),
                 "duplicates dropped, pins after the order");
         equal(7, Apps.dockPkgs("nuvio,smarttube,tidal,nordvpn,netflix,youtube,kodi", null, installed, seed).size(),
-                "1.5.0: seven of your apps all stay (the dock holds up to 8)");
+                "1.5.0: seven of your apps all stay (the dock holds up to 10)");
     }
 
     /** Accessibility-list preservation and local-ADB command verification in Settings. */
@@ -4154,6 +4163,3117 @@ public final class RefreshRegression {
 
     // ------------------------------------------------------------------ 1.6.0
 
+    // ================================================================== 1.7.0
+
+    private static void v170Checks() throws Exception {
+        v170AmbientChecks();
+        v170RemapChecks();
+        v170LangChecks();
+        v170FireTvChecks();
+    }
+
+    // ------------------------------------------------------------------ 1.7.0: what a Fire TV can't do, said plainly
+
+    /**
+     * Seen on a Fire TV Stick 4K (Fire OS 8, 13 Dec): its ADB debugging answers a computer but never the TV itself, so
+     * every local ADB tweak ended in "Network debugging needed" with Android TV's steps, for a switch that was already
+     * on; and with Amazon's Ambient Experience there, Android's screensaver setting is ignored, Vesper's included.
+     */
+    private static void v170FireTvChecks() throws Exception {
+        truth(SettingsActivity.isFireTv("Amazon", false) && SettingsActivity.isFireTv("AMAZON", false), "a Fire TV: Amazon as the maker, any case");
+        truth(SettingsActivity.isFireTv("unknown", true), "or the feature Fire TVs declare");
+        truth(!SettingsActivity.isFireTv("NVIDIA", false) && !SettingsActivity.isFireTv("Google", false) && !SettingsActivity.isFireTv(null, false),
+                "the Shield, a Chromecast, no maker: not a Fire TV");
+
+        // what a local ADB run that got no answer says
+        for (boolean fire : new boolean[] {false, true}) {
+            for (boolean on : new boolean[] {false, true}) {
+                equal(SettingsActivity.ADB_ALLOW, SettingsActivity.adbFailure("waiting", fire, on), "Android's prompt is on screen: allow it, on any TV");
+            }
+        }
+        equal(SettingsActivity.ADB_FIRE_TV, SettingsActivity.adbFailure("off", true, true),
+                "a Fire TV with ADB debugging on and still no answer: Vesper can't do it there, said plainly");
+        equal(SettingsActivity.ADB_HOW_TO, SettingsActivity.adbFailure("off", true, false), "a Fire TV with it off: how to switch it on");
+        equal(SettingsActivity.ADB_HOW_TO, SettingsActivity.adbFailure("off", false, true), "any other TV: the steps, as before");
+        equal(SettingsActivity.ADB_HOW_TO, SettingsActivity.adbFailure("denied", true, true), "a Fire TV that said no to Vesper's key: the steps (Always allow)");
+        equal(SettingsActivity.ADB_HOW_TO, SettingsActivity.adbFailure("idle", true, true), "never tried: the steps");
+        equal(SettingsActivity.ADB_HOW_TO, SettingsActivity.adbFailure(null, true, true), "no state: the steps");
+        equal(3, new HashSet<>(Arrays.asList(SettingsActivity.ADB_ALLOW, SettingsActivity.ADB_HOW_TO, SettingsActivity.ADB_FIRE_TV)).size(), "three different answers");
+
+        // the TV screensaver row
+        equal(SettingsActivity.SAVER_SET, SettingsActivity.screensaverRow(false, false), "the TV's own screensaver: Set");
+        equal(SettingsActivity.SAVER_OURS, SettingsActivity.screensaverRow(true, false), "Vesper's: Vesper");
+        equal(SettingsActivity.SAVER_FIRE_TV, SettingsActivity.screensaverRow(false, true), "Amazon's Ambient Experience: Fire TV's own");
+        equal(SettingsActivity.SAVER_FIRE_TV, SettingsActivity.screensaverRow(true, true), "even with Vesper's set from a computer: Amazon's still shows");
+        equal(3, new HashSet<>(Arrays.asList(SettingsActivity.SAVER_SET, SettingsActivity.SAVER_OURS, SettingsActivity.SAVER_FIRE_TV)).size(), "three different rows");
+        equal("com.amazon.tv.ftvambient", SettingsActivity.FTV_AMBIENT, "Ambient Experience's package, as seen on the Fire TV");
+
+        // the Home screen row
+        equal("Fire TV", SettingsActivity.homeScreenLabel(false, false, true), "a Fire TV's Home goes to Amazon's home screen: Fire TV, not Google TV");
+        // Fire TV test, 14 Dec: Amazon opens its home before Vesper's Home button service ever sees the key
+        equal("Fire TV", SettingsActivity.homeScreenLabel(false, true, true), "Vesper's Home button service on (from a computer): still Fire TV, Amazon keeps Home");
+        equal("Vesper", SettingsActivity.homeScreenLabel(true, false, true), "Android opens Vesper: Vesper");
+        equal("Vesper", SettingsActivity.homeScreenLabel(true, true, true), "Android opens Vesper, service on too: Vesper");
+        for (boolean opens : new boolean[] {false, true}) {
+            for (boolean button : new boolean[] {false, true}) {
+                equal(SettingsActivity.homeScreenLabel(opens, button), SettingsActivity.homeScreenLabel(opens, button, false), "other TVs read as before");
+                equal(opens ? "Vesper" : "Fire TV", SettingsActivity.homeScreenLabel(opens, button, true), "on a Fire TV only Android opening Vesper counts");
+            }
+        }
+        // Remote buttons on a Fire TV: its Accessibility page doesn't list the service, so the row says so
+        truth(SettingsActivity.remoteHelp(true, false), "Fire TV, service off: Not on Fire TV yet");
+        truth(!SettingsActivity.remoteHelp(true, true), "Fire TV, service switched on from a computer: the list, as elsewhere");
+        truth(!SettingsActivity.remoteHelp(false, false) && !SettingsActivity.remoteHelp(false, true), "other TVs as before");
+
+        // where the app uses them
+        String settings = readSource("SettingsActivity.java");
+        int runAt = settings.indexOf("private void confirmRun(String title, String message, final Cmd cmdSupplier, final On verified, final Runnable onDone,\n");
+        String run = settings.substring(runAt, settings.indexOf("static boolean isFireTv(", runAt));
+        truth(run.contains("final int why = adbFailure(AdbLocal.state, fireTv, adbOn());") && !run.contains("\"waiting\".equals(AdbLocal.state)"),
+                "a run that got no answer asks adbFailure, with Android's own ADB switch");
+        truth(run.contains("if (why == ADB_ALLOW) {\n                            say(Tr.s(R.string.adb_allow_prompt), Toast.LENGTH_LONG);"),
+                "Android's prompt on screen: the toast that says to allow it, as before");
+        truth(run.contains("} else if (why == ADB_FIRE_TV) {\n                            glassMenu.show(getString(R.string.firetv_no_tweaks_title), getString(R.string.firetv_no_tweaks_text),\n"
+                        + "                                    new String[] {getString(R.string.ok)}, -1, pick -> { });\n                        } else {"),
+                "a Fire TV that can't says so, with only an OK that does nothing (no button that pretends to help)");
+        truth(run.contains("fireTv ? getString(R.string.firetv_debugging_steps)\n                                            : networkDebuggingHelp("),
+                "a Fire TV with debugging off gets Fire TV's own steps, not Android TV's");
+        equal(1, count(settings, "\"Amazon\".equalsIgnoreCase("), "one Fire TV test (isFireTv)");
+        truth(settings.contains("        boolean fireTv = fireTv();\n        boolean grantable;"), "Continue watching asks the same test");
+        truth(settings.contains("homeScreenLabel(vesperIsHome(), vesperA11yOn(), fireTv())"), "the Home screen row knows a Fire TV");
+        truth(settings.contains("say(fireTv() ? getString(R.string.homebtn_firetv_text)"), "and Go back there says Amazon keeps Home");
+        String dev = cut(settings, "private void buildDevice() {", "\n    }\n");
+        truth(ordered(dev, "final boolean fireTv = fireTv();", "if (fireTv) {",
+                "action(SettingsIndex.HOME_BUTTON.title(), rowHelp(SettingsIndex.HOME_BUTTON),",
+                "() -> getString(R.string.homebtn_firetv_value), this::fireTvHomeButton);", "} else {",
+                "action(SettingsIndex.HOME_BUTTON, () -> vesperA11yOn() ? Tr.s(R.string.on) : Tr.s(R.string.value_open), this::openGuidedAccessibility);"),
+                "a Fire TV's Home button row says Amazon keeps it; never into an Accessibility page that doesn't list Vesper");
+        truth(dev.contains("action(SettingsIndex.REMOTE.title(), rowHelp(SettingsIndex.REMOTE), this::remoteButtonsValue, this::remoteButtons);"),
+                "Remote buttons' help line on a Fire TV says it's not there yet");
+        truth(cut(settings, "private void fireTvHomeButton() {", "\n    }").contains(
+                "glassMenu.show(getString(R.string.homebtn_firetv_title), getString(R.string.homebtn_firetv_text),\n                new String[] {getString(R.string.ok)}, -1, pick -> { });"),
+                "pressed, it explains, with only an OK");
+        truth(ordered(cut(settings, "private void remoteButtons() {", "final Map<Integer, String> jobs = remoteJobs();"),
+                "if (remoteHelp(fireTv(), vesperA11yOn())) {", "glassMenu.show(getString(R.string.remote_firetv_title), getString(R.string.remote_firetv_text),",
+                "return;", "if (!vesperA11yOn()) {", "this::openGuidedAccessibility);"),
+                "Remote buttons on a Fire TV explains first; elsewhere it still offers to turn the service on");
+        HostText en17 = HostText.read("launcher/res/values/strings.xml");
+        truth(!en17.strings.containsKey("firetv_home_back"), "the line that said Home goes back to Amazon once the service is off is gone (it never had Home)");
+        for (String k : new String[] {"homebtn_firetv_help", "remote_firetv_help", "homebtn_firetv_title", "remote_firetv_title"})
+            truth(!en17.strings.get(k).trim().endsWith("."), k + ": no full stop on titles and help lines");
+        truth(settings.contains("return fireTv() && enabled(FTV_AMBIENT);")
+                && settings.contains("static final String FTV_AMBIENT = \"com.amazon.tv.ftvambient\";"), "Ambient Experience counts only when it's there and on");
+        truth(settings.contains("action(SettingsIndex.SCREENSAVER.title(), rowHelp(SettingsIndex.SCREENSAVER), this::screensaverValue, this::tvScreensaver);")
+                && settings.contains("case SAVER_FIRE_TV: return getString(R.string.screensaver_firetv_value);"), "the row says Fire TV's own there");
+        String saver = settings.substring(settings.indexOf("private void tvScreensaver() {"), settings.indexOf("private void requestDefaultHomeRole() {"));
+        truth(saver.indexOf("if (screensaverRow(ours, amazonAmbientHere()) == SAVER_FIRE_TV) {") > 0
+                && saver.indexOf("getString(R.string.screensaver_firetv_text)") < saver.indexOf("return;")
+                && saver.indexOf("return;") < saver.indexOf("String what = ours"),
+                "there the menu only says why, before any option that can't work");
+        truth(saver.contains("getString(R.string.screensaver_firetv_text),\n                    new String[] {getString(R.string.ok)}, -1, pick -> { });\n            return;\n        }"),
+                "with only an OK that does nothing");
+
+        // the texts
+        HostText en = HostText.read("launcher/res/values/strings.xml");
+        truth(en.strings.get("firetv_no_tweaks_text").contains("ADB debugging is on") && en.strings.get("firetv_no_tweaks_text").contains("never an app on the TV itself"),
+                "it says what's on and why that isn't enough");
+        truth(en.strings.get("firetv_debugging_steps").contains("My Fire TV → Developer options") && !en.strings.get("firetv_debugging_steps").contains("Device Preferences"),
+                "Fire TV's menu path, not Android TV's");
+        truth(en.strings.get("screensaver_firetv_text").contains("Ambient Experience") && en.strings.get("screensaver_firetv_text").contains("Ambient mode after"),
+                "what shows instead, and what still works on Vesper's Home");
+        truth(!en.strings.get("screensaver_is_ours").contains("screensaver settings"), "no promise of a screensaver page the TV may not have (Chromecast, 13 Dec)");
+
+        // the two help lines that still spoke of what a Fire TV doesn't have, and Uninstall Vesper there
+        truth(en.strings.get("screensaver_firetv_help").contains("Amazon's Ambient Experience") && !en.strings.get("screensaver_firetv_help").contains("Use Vesper"),
+                "the screensaver row's help line says what shows there");
+        truth(en.strings.get("uninstall_firetv_help").contains("Amazon's home screen stays") && !en.strings.get("uninstall_firetv_help").contains("Google"),
+                "Uninstall's help line: Amazon's home stays, nothing about Google's");
+        truth(SettingsIndex.UNINSTALL.help().contains("Google's home screen") && SettingsIndex.SCREENSAVER.help().startsWith("Use Vesper's Ambient"),
+                "other TVs keep their help lines");
+        String devRows = cut(settings, "private void buildDevice() {", "\n    }\n");
+        equal(1, count(devRows, "final boolean fireTv = fireTv();"), "one look at the TV for all its rows");
+        truth(ordered(devRows, "final boolean fireTv = fireTv();", "if (fireTv) {", "action(SettingsIndex.REMOTE.title(), rowHelp(SettingsIndex.REMOTE),",
+                "action(SettingsIndex.SCREENSAVER.title(),", "action(SettingsIndex.UNINSTALL.title(), rowHelp(SettingsIndex.UNINSTALL),"), "taken before the Home button, Remote buttons and Uninstall rows");
+        truth(settings.contains("action(SettingsIndex.UNINSTALL.title(), rowHelp(SettingsIndex.UNINSTALL),\n"
+                + "                () -> \"\\u203a\", fireTv ? this::uninstallOnFireTv : this::uninstallVesperSafely);"),
+                "a Fire TV's Uninstall row: its own help line and its own way");
+        String fireUninstall = settings.substring(settings.indexOf("private void uninstallOnFireTv() {"), settings.indexOf("private void openUninstall() {"));
+        truth(fireUninstall.indexOf("if (!enabled(AMAZON_HOME)) {") > 0
+                && fireUninstall.indexOf("getString(R.string.uninstall_firetv_no_home),\n                    new String[] {getString(R.string.ok)}, -1, pick -> { });\n            return;\n        }")
+                        > fireUninstall.indexOf("if (!enabled(AMAZON_HOME)) {"),
+                "with Amazon's home switched off it says so, with only an OK, and stops");
+        truth(fireUninstall.contains("glassMenu.confirm(getString(R.string.uninstall_firetv_title), getString(R.string.uninstall_firetv_text),\n"
+                + "                getString(R.string.uninstall_firetv_yes), this::openUninstall);")
+                && !fireUninstall.contains("restoreGoogleHome") && !fireUninstall.contains("AdbLocal"),
+                "otherwise one question, then Android's uninstall screen: no Google home to put back, no debugging needed");
+        truth(settings.contains("static final String AMAZON_HOME = \"com.amazon.tv.launcher\";")
+                && en.strings.get("uninstall_firetv_no_home").endsWith("adb shell pm enable com.amazon.tv.launcher"),
+                "Amazon's home screen, as seen on the Fire TV, and the command that switches it back on");
+        equal(1, count(settings, "new Intent(Intent.ACTION_DELETE"), "one place opens Android's uninstall screen");
+        truth(settings.contains("        if (!Apps.start(SettingsActivity.this, del)) {\n            Apps.start(SettingsActivity.this, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse(\"package:\" + pkg)));\n        }"),
+                "and Vesper's App info when it doesn't open, as before");
+        String safely = settings.substring(settings.indexOf("private void uninstallVesperSafely() {"), settings.indexOf("static final String AMAZON_HOME"));
+        truth(safely.indexOf("openUninstall();") > safely.indexOf("if (why != null) {\n                                say(why, Toast.LENGTH_LONG);\n                                return;\n                            }"),
+                "elsewhere uninstalling still waits until Google's home screen is back");
+
+        // the CHANGELOG says it, and lists both as fixed
+        String log = new String(java.nio.file.Files.readAllBytes(new java.io.File("CHANGELOG.md").toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        String v170 = log.substring(log.indexOf("## v1.7.0"), log.indexOf("## v1.6.1"));
+        truth(v170.contains("Where they don't (Google TV), **Use Vesper's Ambient**") && !v170.contains("(Google TV, Fire TV)"),
+                "Use Vesper's Ambient isn't promised for a Fire TV");
+        truth(v170.contains("- **Fire TV:** with Amazon's Ambient Experience, a Fire TV shows Amazon's screensaver whatever is set, so the row reads **Fire TV's own** and says why."),
+                "what a Fire TV shows instead");
+        int fixedAt = v170.indexOf("\n### Fixed in 1.7.0\n");
+        truth(fixedAt > v170.indexOf("\n### Remote\n") && fixedAt > 0, "a Fixed list after the features");
+        truth(v170.contains("- **A Settings change that can't work on a Fire TV now says so plainly,** instead of asking to turn on network debugging that's already on (Fire TV).")
+                && v170.contains("- **The Home screen row reads Fire TV,** not Google TV (Fire TV).")
+                && v170.contains("- **Uninstall Vesper opens Android's uninstall screen,** instead of stopping at a Google home screen the TV doesn't have (Fire TV)."),
+                "the three Fire TV fixes, with the device");
+    }
+
+    // ------------------------------------------------------------------ 1.7.0: Vesper in another language
+
+    /**
+     * The English text as the TV reads it, for the host checks: res/values/strings.xml by resource id (R.string,
+     * R.plurals), with Android's escapes undone. Plurals: "one" for 1, "other" for the rest, as in English.
+     */
+    static final class HostText implements Tr.Source {
+        final java.util.Map<String, String> strings = new java.util.LinkedHashMap<>();
+        final java.util.Map<String, java.util.Map<String, String>> plurals = new java.util.LinkedHashMap<>();
+        final Set<String> unformatted = new HashSet<>();
+        private final java.util.Map<Integer, String> names = new java.util.HashMap<>();
+
+        static HostText read(String path) throws Exception {
+            HostText t = new HostText();
+            org.w3c.dom.Element root = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder()
+                    .parse(new java.io.File(path)).getDocumentElement();
+            for (org.w3c.dom.Node n = root.getFirstChild(); n != null; n = n.getNextSibling()) {
+                if (!(n instanceof org.w3c.dom.Element)) continue;
+                org.w3c.dom.Element e = (org.w3c.dom.Element) n;
+                String name = e.getAttribute("name");
+                if ("false".equals(e.getAttribute("formatted"))) t.unformatted.add(name);
+                if (e.getTagName().equals("string")) {
+                    t.strings.put(name, android(e.getTextContent()));
+                } else {
+                    java.util.Map<String, String> items = new java.util.LinkedHashMap<>();
+                    for (org.w3c.dom.Node i = e.getFirstChild(); i != null; i = i.getNextSibling()) {
+                        if (i instanceof org.w3c.dom.Element) items.put(((org.w3c.dom.Element) i).getAttribute("quantity"), android(i.getTextContent()));
+                    }
+                    t.plurals.put(name, items);
+                }
+            }
+            for (String kind : new String[] {"string", "plurals"}) {
+                for (Field f : Class.forName("com.vesper.home.R$" + kind).getFields()) t.names.put(f.getInt(null), f.getName());
+            }
+            return t;
+        }
+
+        /** Android's escapes, as strings_check.py allows them: \n \' \" \\. */
+        static String android(String raw) {
+            StringBuilder b = new StringBuilder();
+            for (int i = 0; i < raw.length(); i++) {
+                char c = raw.charAt(i);
+                if (c != '\\') {
+                    b.append(c);
+                    continue;
+                }
+                char next = raw.charAt(++i);
+                b.append(next == 'n' ? '\n' : next);
+                if ("n'\"\\".indexOf(next) < 0) throw new IllegalArgumentException("escape \\" + next + " in " + raw);
+            }
+            return b.toString();
+        }
+
+        @Override public String text(int id, boolean english) {
+            String s = strings.get(names.get(id));
+            if (s == null) throw new IllegalArgumentException("no text with id " + id);
+            return s;
+        }
+
+        @Override public String plural(int id, int count, boolean english) {
+            java.util.Map<String, String> items = plurals.get(names.get(id));
+            if (items == null) throw new IllegalArgumentException("no plural with id " + id);
+            return count == 1 && items.containsKey("one") ? items.get("one") : items.get("other");
+        }
+
+        @Override public java.util.Locale locale() {
+            return java.util.Locale.ENGLISH;
+        }
+    }
+
+    private static Tr.Source fakeText(final java.util.Locale locale, final String[] texts, final String[] english) {
+        return new Tr.Source() {
+            @Override public String text(int id, boolean en) { return (en ? english : texts)[id]; }
+            @Override public String plural(int id, int count, boolean en) { return (en ? english : texts)[id + (count == 1 ? 0 : 1)]; }
+            @Override public java.util.Locale locale() { return locale; }
+        };
+    }
+
+    /** Runs a command from the repository's top folder: {exit code, what it printed}. */
+    private static String[] command(String... cmd) throws Exception {
+        Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        java.io.InputStream in = p.getInputStream();
+        for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+        return new String[] {String.valueOf(p.waitFor()), new String(out.toByteArray(), java.nio.charset.StandardCharsets.UTF_8)};
+    }
+
+    private static String file(String path) throws Exception {
+        return new String(java.nio.file.Files.readAllBytes(new java.io.File(path).toPath()), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    private static void v170LangChecks() throws Exception {
+        HostText en = HostText.read("launcher/res/values/strings.xml");
+        try {
+            v170LangRules();
+            v170LangFiles(en);
+            v170SettingsPilotChecks(en);
+            v170SettingsMoveChecks(en);
+            v170HomeMoveChecks(en);
+            v170GuideMoveChecks(en);
+            v170TextLanguageChecks(en);
+            v170StreamingMoveChecks(en);
+            v170PhoneSetupMoveChecks(en);
+            v170PlaylistMoveChecks(en);
+            v170AddonsMoveChecks(en);
+            v170DetailsMoveChecks(en);
+            v170DatesSearchMoveChecks(en);
+            v170AvatarsAddonsUpdatesMoveChecks(en);
+            v170WhatsNewAppsServiceMoveChecks(en);
+            v170HomeBitsMoveChecks(en);
+            v170LastMoveChecks(en);
+            v170HdmiTvSettingsChecks();
+            v170FreeTestFixChecks();
+            v170RedditAskChecks();
+            v170TranslationReviewChecks();
+            v170BehindSettingsChecks();
+            v170CodexLastChecks();
+            v170ReleaseDocsChecks();
+        } finally {
+            Tr.use(en); // whatever happens, the checks after this one read English
+        }
+    }
+
+    /**
+     * A language's draft as the TV would read it, English beside it: a text the draft lacks (or leaves empty) is
+     * English, as Android gives the default when a translation has no such text.
+     */
+    private static Tr.Source draftText(final String lang, final HostText en) throws Exception {
+        final HostText local = HostText.read("launcher/translations/values-" + lang + "/strings.xml");
+        return new Tr.Source() {
+            @Override public String text(int id, boolean english) {
+                if (english) return en.text(id, true);
+                try {
+                    String t = local.text(id, false);
+                    return t.isEmpty() ? en.text(id, true) : t;
+                } catch (RuntimeException missing) {
+                    return en.text(id, true);
+                }
+            }
+
+            @Override public String plural(int id, int count, boolean english) {
+                if (english) return en.plural(id, count, true);
+                try {
+                    String t = local.plural(id, count, false); // one or other only: enough for these checks, not for Polish
+                    return t == null || t.isEmpty() ? en.plural(id, count, true) : t;
+                } catch (RuntimeException missing) {
+                    return en.plural(id, count, true);
+                }
+            }
+
+            @Override public java.util.Locale locale() {
+                return java.util.Locale.forLanguageTag(lang);
+            }
+        };
+    }
+
+    /**
+     * 1.7.0, the Settings pilot (Codex): one row end to end through strings.xml. Remote buttons: its title, help
+     * line and search words by id, in the TV's language; Search matches the TV's language and English; the row is
+     * found on screen by the same text it shows; a language change shows at once; every language's draft keeps the
+     * definitions sound (no title twice on a page, no link); ł and ß don't vanish from a search.
+     */
+    /**
+     * Settings itself through strings.xml (1.7.0): a pseudo-language that wraps every text in «» shows that the page
+     * names and the helpers the checks call read the TV's language, and source checks keep the file that way.
+     */
+    private static void v170SettingsMoveChecks(final HostText en) throws Exception {
+        final Tr.Source pseudo = new Tr.Source() {
+            @Override public String text(int id, boolean english) { return english ? en.text(id, true) : "\u00ab" + en.text(id, true) + "\u00bb"; }
+            @Override public String plural(int id, int count, boolean english) {
+                return english ? en.plural(id, count, true) : "\u00ab" + en.plural(id, count, true) + "\u00bb";
+            }
+            @Override public java.util.Locale locale() { return java.util.Locale.ENGLISH; }
+        };
+        Tr.use(pseudo);
+        List<String> english = new ArrayList<>();
+        for (SettingsActivity.Cat c : SettingsActivity.categories(true)) {
+            if (!c.label.startsWith("\u00ab") || !c.subtitle.startsWith("\u00ab")) english.add(c.id);
+        }
+        equal("[]", english.toString(), "every page's name and line follow the TV's language, each time the rail is built");
+        equal("\u00abPersonal to Sam\u00bb", SettingsActivity.scopeBadgeText("look", true, "Sam"), "a personal page's badge");
+        equal("\u00abShared on this TV\u00bb", SettingsActivity.scopeBadgeText("layout", true, "Sam"), "a shared page's badge");
+        truth(SettingsActivity.detailSubtitleText("device", true, "Sam").startsWith("\u00abApplies to every profile on this TV. \u00abStorage"),
+                "a shared page's line, with the page's own line inside");
+        equal("\u00abVesper (Home button)\u00bb", SettingsActivity.homeScreenLabel(false, true, false), "the Home screen row's value");
+        equal("Vesper", SettingsActivity.homeScreenLabel(true, true, false), "Vesper stays a name");
+        truth(SettingsActivity.madeHomeFailure(false).startsWith("\u00ab") && SettingsActivity.madeHomeFailure(true).startsWith("\u00ab"),
+                "what didn't take, in the TV's language");
+        truth(SettingsActivity.networkDebuggingHelp(true, 34).startsWith("\u00abGoogle TV on Android 13")
+                && SettingsActivity.networkDebuggingHelp(true, 30).startsWith("\u00abThis tweak uses debugging over the network")
+                && SettingsActivity.networkDebuggingHelp(false, 30).startsWith("\u00abThis tweak uses on-device"), "the three debugging guides");
+        Tr.use(en);
+        equal("a  \u00b7  b  \u00b7  c", SettingsActivity.dot("a", "b", "c"), "Settings' separator stays in the code");
+        equal("1 hidden", Tr.n(R.plurals.hidden_count, 1), "a count: one");
+        equal("Remove the wallpaper?", Tr.n(R.plurals.wall_remove_all_q, 1), "one wallpaper");
+        equal("Remove all 4 wallpapers?", Tr.n(R.plurals.wall_remove_all_q, 4), "several");
+        equal("Tom (2) + 3 other titles", Tr.n(R.plurals.cw_label_both, 3, "Tom", 2), "the count first, then the app and its own count");
+
+        String settings = readSource("SettingsActivity.java");
+        List<String> left = new ArrayList<>();
+        for (String line : file("launcher/tests/texts-to-move.tsv").split("\n")) {
+            if (line.startsWith("move\tSettingsActivity.")) left.add(line);
+        }
+        equal("[]", left.toString(), "nothing on Settings' screens is still English in the code (only commands, keys and names are left)");
+        for (String call : new String[] {"section(\"", "railSection(\"", "sectionWithValue(\"", "V.caps(this, \"", "toggle(\"", "action(\"",
+                "modalButton(\"", "glassMenu.show(\"", "glassMenu.confirm(\"", "confirmRun(\"", "say(\"", ".setTitle(\"", "Button(\""}) {
+            truth(!settings.replace("glassMenu.show(\"Vesper Home v\" + ver,", "").contains(call),
+                    "no heading, row, button or message written in English (the update menu's title is Vesper's name): " + call);
+        }
+        for (String[] opt : new String[][] {{"reload_now", "reloadPlaylist();"}, {"pl_change_link_phone", "showPhoneSetup();"}, {"pl_own_guide", "{"}}) {
+            truth(settings.contains("opts.add(Tr.s(R.string." + opt[0] + "));") && settings.contains("o.equals(Tr.s(R.string." + opt[0] + "))) " + opt[1]),
+                    "the playlist menu matches what it picked by the same text it showed: " + opt[0]);
+        }
+        HostText texts = HostText.read("launcher/res/values/strings.xml");
+        String xml = file("launcher/res/values/strings.xml");
+        java.util.regex.Matcher hint = java.util.regex.Pattern.compile("<string name=\"(hint_[a-z_]+)\">([^<]*)</string>").matcher(xml);
+        int hints = 0;
+        while (hint.find()) {
+            hints++;
+            truth(!hint.group(2).contains("\u00b7"), "a hint is one key and what it does; Settings puts two side by side: " + hint.group(1));
+        }
+        truth(hints >= 13, "the hints are found (" + hints + ")");
+        truth(texts != null && settings.contains("String.join(\"  \\u00b7  \", parts)"), "the separator, written once");
+    }
+
+    /** Home through strings.xml (1.7.0): the same pseudo-language, the date pattern, and Home's source kept that way. */
+    private static void v170HomeMoveChecks(final HostText en) throws Exception {
+        Tr.use(new Tr.Source() {
+            @Override public String text(int id, boolean english) { return english ? en.text(id, true) : "\u00ab" + en.text(id, true) + "\u00bb"; }
+            @Override public String plural(int id, int count, boolean english) { return en.plural(id, count, english); }
+            @Override public java.util.Locale locale() { return java.util.Locale.ENGLISH; }
+        });
+        equal("\u00abFor you\u00bb", HomeActivity.fyLabel(null), "a pick with no reason of its own");
+        equal("\u00abFor you\u00bb", HomeActivity.fyLabel("For you"), "a pick an older Vesper kept with the English For you");
+        equal("Because you liked Dune", HomeActivity.fyLabel("Because you liked Dune"), "a pick's own reason stays");
+        equal("\u00abMoved to Sam\u2019s Continue watching\u00bb", Tr.s(R.string.hm_cw_moved, "Sam"), "a profile's name inside the sentence");
+        Tr.use(en);
+        equal("EEEE, d MMMM", Tr.datePattern(java.util.Locale.ENGLISH, "EEEE, d MMMM", "EEEEdMMMM"), "English keeps Vesper's own day and month");
+        equal("d MMM", Tr.datePattern(java.util.Locale.UK, "d MMM", "dMMM"), "and its short one");
+        equal("EEEE, d MMMM", Tr.datePattern(null, "EEEE, d MMMM", "EEEEdMMMM"), "no language: English");
+        equal("2 of 5", Tr.s(R.string.hm_cw_position, 2, 5), "where a card is in Continue watching");
+        equal("HDMI 3", Tr.s(R.string.hm_hdmi_n, 3), "an input with no name of its own");
+
+        String home = readSource("HomeActivity.java");
+        String settings = readSource("SettingsActivity.java");
+        List<String> left = new ArrayList<>();
+        for (String line : file("launcher/tests/texts-to-move.tsv").split("\n")) {
+            if (line.startsWith("move\tHomeActivity.") || line.startsWith("move\tU.greeting")) left.add(line);
+        }
+        equal("[]", left.toString(), "nothing on Home's screens is still English in the code (only patterns, a web address and names)");
+        for (String call : new String[] {"Toast.makeText(this, \"", "setContentDescription(\"", "glassMenu.show(\"", "glassMenu.offer(\"",
+                "opts.add(\"", "items.add(\"", "names.add(\"", "V.caps(this, \"", "header(block, \"", "header(wlBlock, \"",
+                "spotBtnLabel.setText(\""}) {
+            truth(!java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(call) + "[A-Za-z+]").matcher(home).find(),
+                    "no menu, message, heading or label written in English on Home: " + call);
+        }
+        for (String gone : new String[] {"\"Open in \" +", "UPDATE_OFFER_TEXT", "FY_EXTRA", "LIVE_LABEL"}) {
+            truth(!home.contains(gone), "Home's English labels and constants are gone: " + gone);
+        }
+        String greeting = cut(readSource("HomeActivity.java"), "static String greeting(int hour) {", "\n    }\n");
+        truth(ordered(greeting, "return Tr.s(R.string.hm_good_night);", "return Tr.s(R.string.hm_good_morning);",
+                "return Tr.s(R.string.hm_good_afternoon);", "return Tr.s(R.string.hm_good_evening);",
+                "return Tr.s(R.string.hm_good_late_evening);") && !greeting.contains("\"Good"),
+                "the greeting follows the TV's language (it lives on Home now, where the host checks can run it)");
+        truth(home.contains("hi = TextUtils.isEmpty(name) ? greet : Tr.s(R.string.hm_greeting_name, greet, name);"), "a name goes where the language puts it");
+        String apps = cut(home, "private void appMenu(final Apps.App a) {", "// --- moving a dock app");
+        truth(!apps.contains("startsWith(") && apps.contains("final int pick = ids.get(which);"),
+                "an app's menu acts on what was picked by its text's id, not its English");
+        java.util.Set<String> offered = new java.util.TreeSet<>(), handled = new java.util.TreeSet<>();
+        java.util.regex.Matcher id = java.util.regex.Pattern.compile("R\\.string\\.([a-z_]+)")
+                .matcher(cut(apps, "final List<Integer> ids = new ArrayList<>();", "for (int id : ids) items.add(Tr.t(id));"));
+        while (id.find()) offered.add(id.group(1));
+        id = java.util.regex.Pattern.compile("pick == R\\.string\\.([a-z_]+)").matcher(apps);
+        while (id.find()) handled.add(id.group(1));
+        handled.add("hm_app_info"); // the last else: App info
+        equal(offered.toString(), handled.toString(), "every item of an app's menu does what it says, and nothing else is handled");
+        equal(8, offered.size(), "the eight items");
+        equal(2, count(home, "Tr.s(R.string.hm_live_guide)"), "Live TV's dock name and the check that it's focused read the same text");
+        String guide = readSource("GuideActivity.java");
+        truth(settings.contains("Tr.datePattern(java.util.Locale.getDefault(), \"d MMM\", \"dMMM\")")
+                && count(home, "Tr.datePattern(Locale.getDefault(), \"EEEE, d MMMM\", \"EEEEdMMMM\")") == 2
+                && guide.contains("new SimpleDateFormat(Tr.datePattern(Locale.getDefault(), \"EEE d MMM\", \"EEEdMMM\"), Locale.getDefault())"),
+                "dates on Home, in Settings and in the guide ask Tr for their pattern");
+        for (String f : new String[] {"HomeActivity.java", "SettingsActivity.java", "GuideActivity.java", "AmbientDream.java"}) {
+            String src = readSource(f);
+            truth(!src.contains("getBestDateTimePattern") && !java.util.regex.Pattern.compile("DateFormat\\.format\\(\"[^\"]*[dM]").matcher(src).find(),
+                    "no day or month pattern of its own in " + f + " (times like HH:mm may be)");
+        }
+    }
+
+    /** The TV guide through strings.xml (1.7.0): counts, names Java already has in every language, and its source. */
+    private static void v170GuideMoveChecks(final HostText en) throws Exception {
+        Tr.use(en);
+        equal("1 channel", Tr.n(R.plurals.gd_channels, 1), "one channel (it said \"1 channels\")");
+        equal("5 channels", Tr.n(R.plurals.gd_channels, 5), "several");
+        equal("None of its 3 links answered.", Tr.n(R.plurals.gd_links_failed, 3), "every link failed");
+        equal("12 min left", Tr.n(R.plurals.gd_min_left, 12), "minutes left");
+        equal("Timed out.", Tr.s(R.string.sentence, "Timed out"), "a reason from elsewhere, ended as a sentence");
+        equal("Open in Nuvio", Tr.s(R.string.open_in, "Nuvio"), "the menu's Nuvio item, shared with Home");
+
+        java.util.Locale nl = new java.util.Locale("nl"), de = java.util.Locale.GERMAN, fr = java.util.Locale.FRENCH;
+        equal("Dutch", Tr.languageName("nl", "Dutch", java.util.Locale.ENGLISH), "English keeps the guide's own names");
+        equal("Dutch", Tr.languageName("nl", "Dutch", null), "no language: English");
+        equal("Niederl\u00e4ndisch", Tr.languageName("nl", "Dutch", de), "German names it itself");
+        equal("Fran\u00e7ais", Tr.languageName("fr", "French", fr), "with a capital, as at the start of a menu item");
+        equal("Xyz", Tr.languageName("xyz", "Xyz", nl), "a code nobody knows: the English");
+        equal("Duitsland", Tr.countryName("de", "Germany", nl), "a country in Dutch");
+        equal("India", Tr.countryName("in", "India", java.util.Locale.ENGLISH), "in English the list's own name");
+        equal("International", Tr.countryName("int", "International", nl), "not a country code: the list's own name");
+        List<String> unnamed = new ArrayList<>();
+        for (String lang : new String[] {"nl", "fr", "de", "it", "es", "pt", "pl"}) {
+            java.util.Locale in = new java.util.Locale(lang);
+            for (java.util.Map.Entry<String, String> e : GuideActivity.LANGS.entrySet()) {
+                String iso = GuideActivity.LANG_ISO.get(e.getKey());
+                String name = Tr.languageName(iso, e.getValue(), in);
+                if (iso == null || iso.isEmpty() || name.isEmpty() || !Character.isUpperCase(name.charAt(0)) || name.equalsIgnoreCase(iso)) {
+                    unnamed.add(lang + ":" + e.getKey());
+                }
+            }
+        }
+        equal("[]", unnamed.toString(), "every language in the guide has a code and a name in each of the seven languages");
+        equal(new java.util.TreeSet<>(GuideActivity.LANGS.keySet()).toString(), new java.util.TreeSet<>(GuideActivity.LANG_ISO.keySet()).toString(),
+                "the same languages in both");
+
+        String guide = readSource("GuideActivity.java");
+        List<String> left = new ArrayList<>();
+        for (String line : file("launcher/tests/texts-to-move.tsv").split("\n")) {
+            if (line.startsWith("move\tGuideActivity")) left.add(line);
+        }
+        equal("[]", left.toString(), "nothing on the guide's screens is still English in the code (only names, patterns and web headers)");
+        for (String call : new String[] {"iTitle.setText(\"", "iMeta.setText(\"", "iNext.setText(\"", "Toast.makeText(this, \"", "V.caps(this, \"",
+                "V.text(this, \"", "COVER_ERROR, \"", "COVER_TUNING, \"", "COVER_AUDIO, playing.name, \""}) {
+            truth(!java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(call) + "[A-Za-z]").matcher(guide).find(),
+                    "nothing written in English on the guide: " + call);
+        }
+        String names = cut(guide, "private String srcName(String k) {", "private TextView openChip;");
+        truth(!java.util.regex.Pattern.compile("return \"[A-Za-z]").matcher(names).find(), "the chips' names come from strings.xml or Java");
+        int items = count(guide, "menuItem(\"");
+        java.util.regex.Matcher item = java.util.regex.Pattern.compile("menuItem\\(\"\\\\u[0-9a-f]{4}  \" \\+ Tr\\.s\\(R\\.string\\.").matcher(guide);
+        int symbolThenText = 0;
+        while (item.find()) symbolThenText++;
+        truth(items >= 5 && items == symbolThenText,
+                "every channel menu item is its symbol and then a text from strings.xml (" + symbolThenText + " of " + items + ")");
+        truth(guide.contains("!\"Other\".equals(cat1) && !Tr.s(R.string.gd_other).equals(cat1)"),
+                "a channel's line leaves out Other, the list's English and the TV's language");
+        truth(guide.contains("if (\"validated\".equals(k)) return Tr.s(R.string.gd_src_validated);")
+                && guide.contains("\"validated\",\"\",\"online\",\"\""), "the two described sources are named in the TV's language");
+        truth(guide.contains("Tr.countryName(k, c.optString(\"name\"), Tr.locale())"), "countries are named in the texts' language");
+    }
+
+    /** Streaming through strings.xml (1.7.0): its sentences, names in the texts' language, and the pick known by a flag. */
+    private static void v170StreamingMoveChecks(final HostText en) throws Exception {
+        java.time.LocalDate today = java.time.LocalDate.of(2026, 12, 14);
+        Tr.use(new Tr.Source() { // every text in «»: a sentence written in the code would show without them
+            @Override public String text(int id, boolean english) { return english ? en.text(id, true) : "«" + en.text(id, true) + "»"; }
+            @Override public String plural(int id, int count, boolean english) {
+                return english ? en.plural(id, count, true) : "«" + en.plural(id, count, true) + "»";
+            }
+            @Override public java.util.Locale locale() { return java.util.Locale.ENGLISH; }
+        });
+        try {
+            equal("«From India»", Streaming.LocaleCfg.fromLabel("IN"), "Spotlight's label for titles made in India");
+            equal("«Series from the United Kingdom»", Streaming.LocaleCfg.madeHereTitle("series", "GB"), "a service page's series row");
+            equal("«Movies from Belgium»", Streaming.LocaleCfg.madeHereTitle("movie", "BE"), "and its films");
+            equal("«Tamil series from India»", Streaming.LocaleCfg.madeHereTitle("series", "IN", "ta"), "in one of India's languages");
+            equal("«Hindi movies from India»", Streaming.LocaleCfg.madeHereTitle("movie", "IN", "hi"), "films too");
+            equal("«More from Dune»", Streaming.Franchise.heading("Dune Collection"), "a film series on Details");
+            equal("«More in this series»", Streaming.Franchise.heading(null), "one without a name");
+            equal("«Announced»", Streaming.Franchise.upcoming("", today), "a film coming without a date");
+            equal("«New at home»", Tr.t(Streaming.SPOT_HOME), "Spotlight's labels");
+            equal("«Trending this week»", Tr.t(Streaming.SPOT_TRENDING), "the label a title without one gets");
+        } finally {
+            Tr.use(en);
+        }
+        equal("1 Season", Tr.n(R.plurals.st_seasons, 1), "one season");
+        equal("4 Seasons", Tr.n(R.plurals.st_seasons, 4), "more");
+        equal("1 Ep", Tr.n(R.plurals.st_episodes, 1), "one episode, short");
+        equal("36 Ep", Tr.n(R.plurals.st_episodes, 36), "more, short");
+        equal("2h 5m", Tr.s(R.string.st_runtime_hm, 2, 5), "a long film");
+        equal("48m", Tr.s(R.string.st_runtime_m, 48), "a short one");
+        equal("Opening in Nuvio…", Tr.s(R.string.st_opening_in, "Nuvio"), "while the app starts");
+        equal("Because you watched Dune", Tr.s(R.string.st_because_watched, "Dune"), "the pick's line");
+        equal("Born 1970", Tr.s(R.string.st_born, "1970"), "a person's year");
+
+        // Names in the texts' language: Dutch texts on a Dutch TV, then a Swedish TV that gets the English texts.
+        final String[] mark = {"nl"};
+        final java.util.Locale[] tv = {new java.util.Locale("nl", "BE")};
+        Tr.use(new Tr.Source() {
+            @Override public String text(int id, boolean english) {
+                return id == R.string.tr_language && !english ? mark[0] : en.text(id, english);
+            }
+            @Override public String plural(int id, int count, boolean english) { return en.plural(id, count, english); }
+            @Override public java.util.Locale locale() { return tv[0]; }
+        });
+        try {
+            equal("Nederland", Streaming.LocaleCfg.countryPhrase("NL"), "Dutch texts: the country's Dutch name, no English article");
+            equal("België", Streaming.LocaleCfg.regionLabel("BE"), "Content region's list in Dutch");
+            equal("From Verenigd Koninkrijk", Streaming.LocaleCfg.fromLabel("GB"), "the name inside the sentence (English stands in for Dutch here)");
+            equal("Bengaals (বাংলা)", Streaming.LocaleCfg.languageDisplayName("bn-IN"),
+                    "India's languages lead with the Dutch name, then their own");
+            equal("Bengaals series from India", Streaming.LocaleCfg.madeHereTitle("series", "IN", "bn"), "and so does their row");
+            equal("Français", Streaming.LocaleCfg.languageDisplayName("fr-FR"), "the others keep their own name");
+            mark[0] = "en";
+            tv[0] = new java.util.Locale("sv", "SE");
+            equal("the Netherlands", Streaming.LocaleCfg.countryPhrase("NL"), "a Swedish TV reads English: the English article");
+            equal("Belgium", Streaming.LocaleCfg.regionLabel("BE"), "and English names");
+            equal("Bengali (বাংলা)", Streaming.LocaleCfg.languageDisplayName("bn-IN"), "India's too");
+        } finally {
+            Tr.use(en);
+        }
+        equal("Belgium", Streaming.LocaleCfg.regionLabel("be"), "English texts: Vesper's own names");
+        equal("Tamil (தமிழ்)", Streaming.LocaleCfg.languageDisplayName("ta-IN"), "India's languages in English");
+        for (int i = 1; i < Streaming.LocaleCfg.LANG_VALUES.length; i++) {
+            equal(Streaming.LocaleCfg.LANG_LABELS[i], Streaming.LocaleCfg.languageLabel(i), "English keeps every Content language as it was");
+        }
+
+        // Because you watched: the pick is known by its flag, not by its English.
+        Nuvio.Item oldPick = pick("movie", 7, "Old");
+        oldPick.channel = "Omdat je Test keek";
+        Nuvio.Item a = item("movie", 1, "A"), b = item("movie", 2, "B"), newPick = pick("movie", 8, "New");
+        equal(Arrays.asList(newPick, a, b), HomeActivity.mergedTrendItems(Arrays.asList(oldPick, a, b), newPick),
+                "an earlier pick goes, whatever language its line is in");
+        Nuvio.Item fy = item("movie", 9, "FY");
+        fy.channel = "Because you watched Y";
+        equal(Arrays.asList(newPick, fy), HomeActivity.mergedTrendItems(Arrays.asList(fy), newPick),
+                "a For you title with the same words isn't the pick");
+
+        String streaming = readSource("Streaming.java"), home = readSource("HomeActivity.java"), settings = readSource("SettingsActivity.java");
+        truth(streaming.contains("pick.channel = Tr.s(R.string.st_because_watched, src.title);\n            pick.watchedPick = true;"),
+                "the pick is marked where it is made");
+        truth(home.contains("private static boolean isPick(Nuvio.Item it) { return it.watchedPick; }")
+                && !home.contains("startsWith(\"Because you watched"), "Home knows the pick by its mark");
+        int a0 = streaming.indexOf("GENRE_IDS = {"), a1 = streaming.indexOf("};", a0);
+        int t0 = streaming.indexOf("GENRE_TEXTS = {"), t1 = streaming.indexOf("};", t0);
+        truth(a0 > 0 && t0 > 0, "the genre lists are found");
+        int ids = streaming.substring(a0, a1).split(",").length;
+        java.util.Set<String> genres = new java.util.HashSet<>();
+        java.util.regex.Matcher g = java.util.regex.Pattern.compile("R\\.string\\.(st_genre_\\w+)").matcher(streaming.substring(t0, t1));
+        int named = 0;
+        while (g.find()) {
+            named++;
+            genres.add(g.group(1));
+        }
+        truth(ids == 26 && named == ids && genres.size() == ids, "every genre has its own text, in the ids' order (" + named + " of " + ids + ")");
+        java.util.regex.Pattern english = java.util.regex.Pattern.compile(
+                "(add\\(rows, |Toast\\.makeText\\([^,]+, |return |\\.spot = |born\\.add\\()\"[A-Z][a-z]");
+        truth(!english.matcher(streaming).find(),
+                "no row, message, label or line of Streaming's written in English");
+        truth(!settings.contains("LocaleCfg.LANG_LABELS") && !settings.contains("LocaleCfg.REGION_LABELS")
+                && count(settings, "Streaming.LocaleCfg.regionLabel(") == 2 && settings.contains("Streaming.LocaleCfg.languageLabel(i)"),
+                "Settings' Content language and region lists take their names from LocaleCfg");
+        List<String> left = new ArrayList<>();
+        for (String line : file("launcher/tests/texts-to-move.tsv").split("\n")) {
+            if (line.startsWith("move\tStreaming.")) left.add(line);
+        }
+        equal(new ArrayList<String>(), left, "nothing of Streaming's is still to move");
+    }
+
+    /**
+     * Phone setup through strings.xml (1.7.0): the page on the phone, its script's messages and what the TV answers
+     * come from the texts. A translation can't break the page: every text is made safe for HTML or for the script, and
+     * links and bold names go in where the text has a stand-in for them. A «» language shows nothing is left in English.
+     */
+    private static void v170PhoneSetupMoveChecks(final HostText en) throws Exception {
+        // html: the text made safe, then the markup put in where its stand-ins are
+        equal("Tap <a href='x'>Get</a> &amp; go &lt;b&gt;", PhoneSetup.html("Tap " + PhoneSetup.MARK1 + " & go <b>", "<a href='x'>Get</a>"),
+                "a text is escaped, the link given for it is not");
+        equal("&#39;B&#39; then &quot;A&quot;", PhoneSetup.html(PhoneSetup.MARK2 + " then " + PhoneSetup.MARK1, "&quot;A&quot;", "&#39;B&#39;"),
+                "a translation may put the stand-ins in another order");
+        equal("no stand-in here", PhoneSetup.html("no stand-in here", "<b>lost</b>"), "markup without a stand-in is left out");
+        equal("x &lt;i&gt;", PhoneSetup.html("x " + PhoneSetup.MARK1, "&lt;i&gt;"), "markup goes in as given (the caller escapes it)");
+        equal("<b>Look &amp; theme</b>", PhoneSetup.bold("Look & theme"), "a bold name is escaped inside");
+        equal("<a href='https://a.b/?x=1&amp;y=&#39;' target=_blank>&lt;x&gt;</a>", PhoneSetup.link("https://a.b/?x=1&y='", "<x>"),
+                "a link: its address and words escaped");
+        // js: a text as a script string
+        equal("\"a\\\"b\\\\c\\u000a\\u003c/script\\u003e\\u2028\\u0026\"", PhoneSetup.js("a\"b\\c\n</script>\u2028&"),
+                "a script text: quotes, backslash, line ends and anything that could end the script escaped");
+        equal("\"Ça va \u2192 «oui» ’\"", PhoneSetup.js("Ça va \u2192 «oui» ’"), "letters and marks stay as they are");
+        // English: the page reads as it did
+        equal("Settings \u2192 Look & theme \u2192 Backdrop",
+                PhoneSetup.path(R.string.search_rail_page, R.string.page_look, R.string.set_look_backdrop), "a place on the TV, as Settings names it");
+        String page = PhoneSetup.page("t0k", "", "", "", "", false, false, "", "");
+        truth(page.contains("<li>Tap <a href='https://www.themoviedb.org/settings/api' target=_blank>Get free key</a> above, create a free TMDB"),
+                "English: the first step, its link in place");
+        truth(page.contains("pick them on your TV in <b>Settings \u2192 Apps &amp; sources \u2192 Lists on the Watchlist shelf</b>."),
+                "English: the Watchlist shelf's place");
+        truth(page.contains("up to 20. They\u2019re cropped") && page.contains("<b>Settings \u2192 Look &amp; theme \u2192 Backdrop</b> (each profile"),
+                "English: the wallpapers' line, with how many and where");
+        truth(page.contains("placeholder='Paste your TMDB API Key'") && page.contains("placeholder='Add a playlist first' disabled"),
+                "English: an empty TV's placeholders");
+        truth(!page.contains(PhoneSetup.MARK1) && !page.contains(PhoneSetup.MARK2) && !page.contains(PhoneSetup.MARK3),
+                "no stand-in is left on the page");
+        String filled = PhoneSetup.page("t0k", PhoneSetup.maskSecret("0123456789abcdef0123456789abcdef"), "", "", "", true, true, "Mine", "");
+        truth(filled.contains("placeholder='Saved (\u2026cdef) \u2014 paste new to replace'") && filled.contains("\u2713 Saved \u00b7 Mine</span>")
+                && filled.contains("placeholder='Paste a new link to replace'"), "English: a set-up TV's placeholders and marks");
+        // the script: two parts, every T.x it uses is there, and wpAdded counts up to the most wallpapers
+        int s0 = page.indexOf("<script>"), s1 = page.indexOf("</script><script>"), s2 = page.lastIndexOf("</script>");
+        truth(s0 > 0 && s1 > s0 && s2 > s1 && count(page, "<script>") == 2, "the script comes in two parts");
+        String texts = page.substring(s0, s1), script = page.substring(s1, s2);
+        truth(script.startsWith("</script><script>function f(t)"), "the part that never changes starts with the filler");
+        java.util.Set<String> keys = new java.util.TreeSet<>(), used = new java.util.TreeSet<>();
+        java.util.regex.Matcher k = java.util.regex.Pattern.compile("[{,](\\w+):").matcher(PhoneSetup.scriptTexts());
+        while (k.find()) keys.add(k.group(1));
+        java.util.regex.Matcher u = java.util.regex.Pattern.compile("\\bT\\.(\\w+)").matcher(script);
+        while (u.find()) used.add(u.group(1));
+        java.util.Set<String> missing = new java.util.TreeSet<>(used), unused = new java.util.TreeSet<>(keys);
+        missing.removeAll(keys);
+        unused.removeAll(used);
+        equal("[] []", missing + " " + unused, "the script uses each of its texts, and has each it uses");
+        truth(texts.contains("wpAdded:[\"1 wallpaper added.\",\"2 wallpapers added.\"") && count(texts, "wallpapers added.") == Wallpapers.MAX - 1,
+                "one line for each number of wallpapers that can be added at once");
+        truth(texts.contains("adding:\"Adding %1$s of %2$s\u2026\""), "the script fills in its own numbers");
+        equal("Saved TMDB key, Guide link; cleared NextDNS ID",
+                PhoneSetup.formatChangeSummary(Arrays.asList("TMDB key", "Guide link"), Arrays.asList("NextDNS ID")), "what a save changed");
+        equal("", PhoneSetup.formatChangeSummary(new ArrayList<String>(), null), "nothing changed: nothing said");
+
+        // «»: nothing on the page or in its script stays in English
+        Tr.use(new Tr.Source() {
+            @Override public String text(int id, boolean english) { return english ? en.text(id, true) : "\u00ab" + en.text(id, true) + "\u00bb"; }
+            @Override public String plural(int id, int count, boolean english) {
+                return english ? en.plural(id, count, true) : "\u00ab" + en.plural(id, count, true) + "\u00bb";
+            }
+            @Override public java.util.Locale locale() { return java.util.Locale.ENGLISH; }
+        });
+        try {
+            List<String> english = new ArrayList<>();
+            for (String p : new String[] {PhoneSetup.page("t0k", "", "", "", "", false, false, "", ""),
+                    PhoneSetup.page("t0k", PhoneSetup.maskSecret("0123456789abcdef0123456789abcdef"), "x", "y", "z", true, true, "", ""),
+                    PhoneSetup.expiredPage()}) {
+                String shown = p.replaceAll("(?s)<style>.*?</style>", "").replaceAll("(?s)<script>.*?</script>", "")
+                        .replaceAll("(?s)<script>.*$", "").replaceAll("</?b>|<a [^>]*>|</a>", ""); // a sentence is read whole
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile(">([^<]+)<|placeholder='([^']*)'").matcher(shown);
+                while (m.find()) {
+                    String t = (m.group(1) != null ? m.group(1) : m.group(2)).trim();
+                    if (t.isEmpty() || t.startsWith("\u00ab") || t.startsWith("\u2713 \u00ab") || t.equals("\u00b7")) continue;
+                    if (Arrays.asList("Vesper Home", "API Key", "manifest.json", "Copy link", "my.nextdns.io",
+                            "Settings \u2192 API \u2192 Create \u2192 Developer", "your-worker.workers.dev", "https://\u2026/manifest.json",
+                            "x", "y", "z").contains(t)) continue;
+                    english.add(t);
+                }
+            }
+            equal("[]", english.toString(), "every text on the page and the expired page follows the TV's language");
+            String t = PhoneSetup.scriptTexts();
+            java.util.regex.Matcher v = java.util.regex.Pattern.compile("[:\\[,]\"([^\"]*)\"").matcher(t);
+            List<String> plain = new ArrayList<>();
+            int n = 0;
+            while (v.find()) {
+                n++;
+                if (!v.group(1).startsWith("\u00ab")) plain.add(v.group(1));
+            }
+            truth(n > 60 && plain.isEmpty(), "every message of the script follows the TV's language " + plain);
+            truth(t.contains("profilesOff:\"\u00abProfiles are off on this TV. Add one on the TV under \u00abSettings\u00bb \u2192 \u00abProfiles\u00bb,"),
+                    "a place on the TV is named in the TV's language too");
+            equal("\u00abSaved \u00abTMDB key\u00bb; cleared \u00abGuide link\u00bb\u00bb",
+                    PhoneSetup.formatChangeSummary(Arrays.asList(Tr.s(R.string.ps_f_tmdb)), Arrays.asList(Tr.s(R.string.ps_f_guide))),
+                    "what a save changed, in the TV's language");
+            equal("\u00abSaved (\u2026cdef)\u00bb", PhoneSetup.maskSecret("0123456789abcdef0123456789abcdef"), "a saved key's mark");
+            truth(PhoneSetup.validateTmdbKeyFormat("short").startsWith("\u00ab"), "a key's format message");
+        } finally {
+            Tr.use(en);
+        }
+
+        // a careless (or hostile) translation: markup, quotes and a closing script tag stay text
+        Tr.use(new Tr.Source() {
+            @Override public String text(int id, boolean english) {
+                return english || id == R.string.tr_language ? en.text(id, true) : "<img src=x onerror=alert(1)>'\"</script>" + en.text(id, true);
+            }
+            @Override public String plural(int id, int count, boolean english) {
+                return english ? en.plural(id, count, true) : "</script>'" + en.plural(id, count, true);
+            }
+            @Override public java.util.Locale locale() { return java.util.Locale.ENGLISH; }
+        });
+        try {
+            String bad = PhoneSetup.page("t0k", "", "", "", "", false, false, "", "") + PhoneSetup.expiredPage();
+            truth(!bad.contains("<img") && count(bad, "</script>") == 2 && bad.contains("placeholder='&lt;img src=x onerror=alert(1)&gt;&#39;&quot;"),
+                    "a translation's markup and quotes are shown as text, never run, and can't end an attribute or the script");
+            truth(PhoneSetup.scriptTexts().contains("\\u003cimg src=x onerror=alert(1)\\u003e'\\\"\\u003c/script\\u003e"), "nor a script text");
+        } finally {
+            Tr.use(en);
+        }
+
+        String src = readSource("PhoneSetup.java");
+        int p0 = src.indexOf("\"</script><script>\""), p1 = src.indexOf("static final String MARK1", p0);
+        truth(p0 > 0 && p1 > p0, "the page's script is found");
+        java.util.regex.Matcher js = java.util.regex.Pattern.compile("'[A-Z][a-z]+[ !.,\u2026][^']*'").matcher(src.substring(p0, p1));
+        truth(!js.find(), "the page's script writes no message in English (T has them all)");
+        truth(!java.util.regex.Pattern.compile("(emit|emitStatus|errors\\.add|notes\\.add|updated\\.add|cleared\\.add)\\(\"[A-Za-z]").matcher(src).find()
+                && !src.contains("{\\\"error\\\":\\\""), "what the TV says and answers comes from the texts");
+        List<String> left = new ArrayList<>();
+        for (String line : file("launcher/tests/texts-to-move.tsv").split("\n")) {
+            if (line.startsWith("move\tPhoneSetup.")) left.add(line);
+        }
+        equal(new ArrayList<String>(), left, "nothing of Phone setup's is still to move");
+    }
+
+    /**
+     * My playlist through strings.xml (1.7.0): why a playlist or its guide can't load and its channel counts come
+     * from the texts; a guide that broke off before is still known when its note was saved in another language or by
+     * 1.6; a reason put inside a sentence starts small, except in German; the name of a nameless channel stays
+     * "Channel N", as a channel's id is made from it (a language change mustn't lose its favourites).
+     */
+    private static void v170PlaylistMoveChecks(final HostText en) throws Exception {
+        equal("1 channel", Tr.n(R.plurals.pl_channels, 1), "one channel");
+        equal("155 channels", Tr.n(R.plurals.pl_channels, 155), "155 channels");
+        equal("20 with guide", Tr.n(R.plurals.pl_with_guide, 20), "how many have a guide");
+        equal("The server answered HTTP 403 (check your login or subscription)", Tr.s(R.string.pl_http_login, 403), "a login problem");
+        String cut = "It broke off before the end, so some channels may be missing; it tries again in a few hours";
+        truth(Playlist.said(cut, R.string.pl_guide_cut) && !Playlist.said(cut, R.string.pl_guide_cut_again)
+                && !Playlist.said("", R.string.pl_guide_cut) && !Playlist.said(null, R.string.pl_guide_cut), "a saved note is known by its text");
+        equal("the TV is offline right now", Tr.lowerFirst("The TV is offline right now"), "a reason inside a sentence starts small");
+        equal("TV off", Tr.lowerFirst("TV off"), "a word like TV keeps its capitals");
+        truth(Tr.lowerFirst(null) == null && "A".equals(Tr.lowerFirst("A")), "nothing, or one letter, as it is");
+        truth(looksShown("The secure connection failed (if your provider only works over plain HTTP, use http://)", null)
+                && !looksShown("https://example.com/list.m3u?user=a", null), "a sentence with an address in it is still a sentence");
+
+        final String[] lang = {"nl"};
+        Tr.use(new Tr.Source() {
+            @Override public String text(int id, boolean english) {
+                if (english) return en.text(id, true);
+                if (id == R.string.tr_language) return lang[0];
+                return "«" + en.text(id, true) + "»";
+            }
+            @Override public String plural(int id, int count, boolean english) {
+                return english ? en.plural(id, count, true) : "«" + en.plural(id, count, true) + "»";
+            }
+            @Override public java.util.Locale locale() { return new java.util.Locale(lang[0]); }
+        });
+        try {
+            truth(Playlist.said("«" + cut + "»", R.string.pl_guide_cut), "a note saved in the TV's language is known");
+            truth(Playlist.said(cut, R.string.pl_guide_cut), "and one 1.6 saved in English");
+            truth(!Playlist.said("«It's too big to read in full, so some channels may be missing»", R.string.pl_guide_cut),
+                    "another note isn't taken for it");
+            equal("«3 channels»", Tr.n(R.plurals.pl_channels, 3), "the count in the TV's language");
+            equal("de tv staat uit", Tr.lowerFirst("De tv staat uit"), "Dutch: small inside a sentence");
+            lang[0] = "de";
+            equal("Der Fernseher ist offline", Tr.lowerFirst("Der Fernseher ist offline"), "German keeps its capital");
+        } finally {
+            Tr.use(en);
+        }
+
+        String pl = readSource("Playlist.java"), guide = readSource("GuideActivity.java"), settings = readSource("SettingsActivity.java");
+        java.util.regex.Pattern english = java.util.regex.Pattern.compile("new Failure\\(\"|why = \"|d channels\"|(with guide|no guide|guide: )\"");
+        truth(!english.matcher(pl.replaceAll("(?s)/\\*.*?\\*/", "")).find(),
+                "no reason or count of Playlist's written in English (its comments may quote them)");
+        truth(pl.contains("static final int NAME = R.string.set_livetv_playlist;") && count(guide, "Tr.t(Playlist.NAME)") == 2
+                && count(settings, "Tr.t(Playlist.NAME)") == 1 && !guide.contains("Playlist.SRC, Playlist.NAME"),
+                "the playlist is named by Settings' text, wherever it's named");
+        truth(!pl.contains("private static String lower(") && !readSource("PhoneSetup.java").contains("private static String lowerFirst("),
+                "one way to put a reason inside a sentence: Tr.lowerFirst");
+        truth(readSource("PlaylistParser.java").contains(": \"Channel \" + (res.channels.size() + 1);"), "a nameless channel's name stays as its id");
+        List<String> left = new ArrayList<>();
+        for (String line : file("launcher/tests/texts-to-move.tsv").split("\n")) {
+            if (line.startsWith("move\tPlaylist")) left.add(line);
+        }
+        equal(new ArrayList<String>(), left, "nothing of Playlist's is still to move");
+    }
+
+    /**
+     * Add-ons through strings.xml (1.7.0): what one is used for, how it is doing and why one can't be added come from
+     * the texts. A translated "(link hidden)" can't break the link filter, whatever it holds ($ and \ included).
+     */
+    /** 1.7.0 (a Reddit ask, Kristof's call 14 Dec): hide Home's HDMI button; the TV's own settings one press away. */
+    private static void v170HdmiTvSettingsChecks() throws Exception {
+        // The switch only where there are HDMI inputs, also in search; a device can be several things at once
+        equal("layout.hdmi", firstHit("hdmi button", "hdmi"), "a TV with HDMI inputs finds the switch");
+        equal("layout.hdmi", firstHit("hdmi button", "xgimi hdmi"), "a projector too");
+        truth(!"layout.hdmi".equals(firstHit("hdmi button", "")) && !"layout.hdmi".equals(firstHit("hdmi button", "shield")),
+                "a box without inputs doesn't (a Shield, a Chromecast)");
+        equal("device.netflix", firstHit("netflix", "shield hdmi"), "a Shield-only row still shows on a Shield that has more traits");
+        truth(SettingsIndex.check(searchAll(), new java.util.HashSet<>(java.util.Arrays.asList("look", "spotlight", "layout", "livetv",
+                "sources", "device", "backup", "profiles", "setup", "rail"))).stream().noneMatch(b -> b.endsWith(": only")),
+                "hdmi is a kind of device the index knows");
+        equal("b", Backup.Policy.expectedType(U.P_HDMI_BUTTON), "the switch is in backups, as a yes or no");
+        truth(!java.util.Arrays.asList(Profiles.PERSONAL_BOOLEANS).contains(U.P_HDMI_BUTTON), "and the same for every profile: it's about this TV");
+        String home = readSource("HomeActivity.java"), settings = readSource("SettingsActivity.java");
+        truth(home.contains("showHdmi = prefs.getBoolean(U.P_HDMI_BUTTON, true) && hasHdmiInput(this);")
+                && home.contains("|| U.P_APPS_FIRST.equals(key) || U.P_CINEMA_DOCK.equals(key) || U.P_HDMI_BUTTON.equals(key)) {"),
+                "Home shows the button unless it's switched off, and rebuilds its top bar when the switch changes");
+        truth(settings.contains("if (HomeActivity.hasHdmiInput(this)) toggle(SettingsIndex.HDMI, U.P_HDMI_BUTTON, true);")
+                && settings.contains("return HomeActivity.hasHdmiInput(this) ? (kind + \" hdmi\").trim() : kind;"),
+                "Settings shows the switch, and search finds it, where Home could show the button");
+        // The TV's own settings: at the foot of Settings' rail, above Sleep, and a hold on Home's gear
+        truth(ordered(settings, "railSystemBtn = buildRailSystemButton();", "railFooter.addView(railSystemBtn,",
+                "railSleepBtn = buildRailSleepButton();", "railFooter.addView(railSleepBtn,"), "the rail's foot: the TV's settings, then Sleep");
+        truth(ordered(settings, "if (railSystemBtn != null) railFocusOrder.add(railSystemBtn);", "railFocusOrder.add(railSleepBtn);"),
+                "Up from Sleep reaches it, Down from it reaches Sleep");
+        String sys = cut(settings, "private View buildRailSystemButton() {", "\n    }\n");
+        truth(sys.contains("row.setOnClickListener(v -> Apps.start(this, new Intent(Settings.ACTION_SETTINGS)));")
+                && sys.contains("final String name = systemSettingsName();") && sys.contains("Tr.s(R.string.rail_system_help, systemSettingsHelp())"),
+                "it opens Android's settings, named as this TV names them, with the same help as on Device & storage");
+        truth(settings.contains("action(systemSettingsName(), systemSettingsHelp(),"), "Device & storage's row uses the same name");
+        truth(home.contains("settingsBtn.setOnLongClickListener(v -> {\n            openSetting(Settings.ACTION_SETTINGS);\n            return true;"),
+                "holding OK on Home's gear opens the TV's settings");
+        equal("Display, sound, network and apps. Also: hold OK on the gear on Home",
+                Tr.s(R.string.rail_system_help, Tr.s(R.string.set_device_system_help)), "the rail row's help");
+    }
+
+    /** 1.7.0: what the free test on the Shield (14 Dec, beta.2) found. */
+    /** 1.7.0: three small asks from Reddit (a fuller dock, Live TV opening an app, which apps fill in). */
+    /** The two translation reviews (Gemini, Codex) reconciled: the shared decisions and the English fixes they asked for. */
+    /** 1.7.0: over Home, Settings' panel floats over Home's picture blurred and veiled, not over a second sharp Home. */
+    private static void v170BehindSettingsChecks() throws Exception {
+        truth(SettingsActivity.BehindHome.blurs(true, true), "Home behind, a blurred copy: blurred Home");
+        truth(!SettingsActivity.BehindHome.blurs(false, true), "another app behind (a remote button opened Settings): that app shows, lightly dimmed");
+        truth(!SettingsActivity.BehindHome.blurs(true, false), "no blurred copy yet: the light dim");
+        truth(!SettingsActivity.BehindHome.blurs(false, false), "neither: the light dim");
+        int veil = SettingsActivity.BehindHome.VEIL >>> 24;
+        truth(veil >= 0x66 && veil <= 0xB3, "the veil calms the picture but keeps it there: alpha " + veil);
+
+        String settings = readSource("SettingsActivity.java"), home = readSource("HomeActivity.java");
+        String create = cut(settings, "@Override protected void onCreate(Bundle b) {", "// -------- Left Navigation Rail --------");
+        truth(ordered(create, "behind = new BehindHome(this);", "root.addView(behind, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));",
+                "Glass.register(behind);", "sheet = U.row(this);"), "it's the first thing in Settings, under the panel, and redraws with each new blurred copy");
+        truth(!create.contains("Ui.gradient(this, GradientDrawable.Orientation.RIGHT_LEFT, 0x4204060B"), "the old light dim is only the fallback now");
+        String draw = cut(settings, "@Override protected void onDraw(android.graphics.Canvas c) {", "\n        }\n    }");
+        truth(ordered(draw, "Bitmap bl = Glass.latestBlurred();", "boolean blur = blurs(HomeActivity.onScreen(), bl != null && !bl.isRecycled());",
+                "float l = blur ? level : 0f;", "if (l > 0f) {", "paint.setAlpha(Math.round(255 * l));", "c.drawBitmap(bl, null, dst, paint);",
+                "c.drawColor(veilAt(l));", "if (l < 1f) {", "light.setAlpha(Math.round(255 * (1f - l)));", "light.draw(c);"),
+                "the blurred copy drawn full size, then the veil, as far as the blur level goes; the light dim for the rest");
+
+        // Gemini's final 1.7.0 review, P3-6: on Look & theme ("Live preview") the blur steps aside so Home shows through
+        truth(SettingsActivity.BehindHome.levelFor(true) == 0f && SettingsActivity.BehindHome.levelFor(false) == 1f,
+                "the live-preview page shows Home through; every other page keeps the blur");
+        truth(SettingsActivity.BehindHome.veilAt(1f) == SettingsActivity.BehindHome.VEIL, "blurred: the whole veil");
+        truth(SettingsActivity.BehindHome.veilAt(0f) == (SettingsActivity.BehindHome.VEIL & 0xFFFFFF), "Home showing through: no veil, same colour");
+        int half = SettingsActivity.BehindHome.veilAt(0.5f) >>> 24;
+        truth(Math.abs(half - veil / 2) <= 1 && (SettingsActivity.BehindHome.veilAt(0.5f) & 0xFFFFFF) == (SettingsActivity.BehindHome.VEIL & 0xFFFFFF),
+                "halfway: half the veil (" + half + ")");
+        truth(SettingsActivity.BehindHome.veilAt(3f) == SettingsActivity.BehindHome.VEIL && SettingsActivity.BehindHome.veilAt(-1f) == (SettingsActivity.BehindHome.VEIL & 0xFFFFFF),
+                "a level out of range is held to 0..1");
+        truth(SettingsActivity.BehindHome.PEEK_WAIT_MS >= 200 && SettingsActivity.BehindHome.PEEK_WAIT_MS <= 800,
+                "the rail passing Look & theme doesn't flash Home: it waits " + SettingsActivity.BehindHome.PEEK_WAIT_MS + " ms");
+        truth(SettingsActivity.BehindHome.FADE_MS > 0 && SettingsActivity.BehindHome.FADE_MS <= 400, "and then steps aside quickly");
+        String prev = cut(settings, "void preview(boolean previewPage, boolean reducedMotion) {", "\n        }\n");
+        truth(ordered(prev, "this.reducedMotion = reducedMotion;", "removeCallbacks(toPreview);", "float to = levelFor(previewPage);",
+                "if (!placed) {", "level = to;", "} else if (to < level) {", "postDelayed(toPreview, PEEK_WAIT_MS);", "} else {", "fadeTo(to);"),
+                "opening Settings sets it; stepping aside waits; the blur comes back at once");
+        truth(ordered(cut(settings, "private void fadeTo(float to) {", "\n        }\n"), "stopFade();", "if (reducedMotion || level == to) {", "level = to;"),
+                "Reduced motion: no fade, it simply changes");
+        truth(ordered(cut(settings, "@Override protected void onDetachedFromWindow() {", "\n        }"), "removeCallbacks(toPreview);", "stopFade();"),
+                "nothing keeps running once Settings is gone");
+        truth(ordered(cut(settings, "private void updatePeekMode() {", "\n    }"), "peekBadge.setVisibility(wantPeek ? View.VISIBLE : View.GONE);",
+                "if (behind != null) behind.preview(wantPeek, prefs.getBoolean(U.P_REDUCED_MOTION, false));"),
+                "every page change tells the backdrop whether it's the live-preview page");
+
+        // Gemini's final 1.7.0 review, P2-1: Home rebuilding behind Settings forgets only its own glass, not Settings'
+        truth(Glass.keepOnRebuild(false, false), "another screen's view (Settings' backdrop and panel) stays");
+        truth(!Glass.keepOnRebuild(false, true), "Home's own old view goes");
+        truth(!Glass.keepOnRebuild(true, false) && !Glass.keepOnRebuild(true, true), "a view that's gone goes");
+        String glass = readSource("Glass.java");
+        truth(ordered(cut(glass, "static void clearHosts(android.content.Context owner) {", "\n    }"),
+                "View v = it.next().get();", "if (!keepOnRebuild(v == null, v != null && ownedBy(v.getContext(), owner))) it.remove();"),
+                "Glass drops only the rebuilding screen's views");
+        truth(!glass.contains("hosts.clear()"), "nothing empties the whole list any more");
+        truth(home.contains("Glass.clearHosts(this);") && !home.contains("Glass.clearHosts();"), "Home passes itself");
+        truth(ordered(cut(glass, "private static boolean ownedBy(", "\n    }"), "if (c == owner) return true;",
+                "if (!(c instanceof android.content.ContextWrapper)) return false;", "c = ((android.content.ContextWrapper) c).getBaseContext();"),
+                "a view made with a themed wrapper around Home still counts as Home's");
+        truth(settings.contains("new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)"), "scaled up smoothly, so it reads as a blur");
+        truth(ordered(cut(settings, "@Override protected void onResume() {", "\n    }"), "super.onResume();", "if (behind != null) behind.invalidate();"),
+                "back in front, it looks again at what's behind");
+        truth(ordered(cut(home, "@Override protected void onStart() {", "\n    }"), "started = true;", "startedCopy = new java.lang.ref.WeakReference<>(this);"),
+                "Home notes the copy that's on screen");
+        truth(cut(home, "static boolean onScreen() {", "\n    }").contains("return h != null && h.started && !h.isFinishing();"),
+                "on screen means started: a Home stopped behind another app doesn't count");
+
+        // Gemini's final 1.7.0 review, P2-2: a Netflix button pressed while the Shield sleeps only wakes it
+        truth(Remap.NOTHING.equals(Remap.netflixJobAtPress(true, true, "app:com.example.tv")), "Settings asking: Netflix coming up is undone");
+        truth(Remap.NOTHING.equals(Remap.netflixJobAtPress(true, false, null)), "Settings asking, whatever else");
+        truth("app:com.example.tv".equals(Remap.netflixJobAtPress(false, true, "app:com.example.tv")), "awake: the button's job, over Netflix if it comes up");
+        truth(Remap.netflixJobAtPress(false, false, "app:com.example.tv") == null, "asleep: nothing of ours, the button does what it always did");
+        truth(Remap.netflixJobAtPress(false, true, null) == null, "awake, no job: nothing of ours either");
+        truth(Remap.afterNetflixButton(Remap.NETFLIX_APP, 1500, Remap.netflixJobAtPress(false, false, "app:com.example.tv"), false, 0, false) == Remap.AFTER_NONE,
+                "the Shield wakes into Netflix after a sleeping press: Vesper leaves it alone");
+        truth(Remap.afterNetflixButton(Remap.NETFLIX_APP, 1500, Remap.netflixJobAtPress(false, true, "app:com.example.tv"), false, 0, false) == Remap.AFTER_JOB,
+                "awake, Netflix comes up anyway: the job, over it");
+        truth(readSource("HomeButtonService.java").contains(
+                "netflixJob = Remap.netflixJobAtPress(ask != null, screenOn(), Remap.current.get(KeyEvent.KEYCODE_BUTTON_12));"),
+                "the service asks whether the TV is awake at the press");
+
+        // Gemini's final 1.7.0 review, P3-5: a link refused at once also waits for an older player to let go first
+        truth(ordered(cut(readSource("LiveVideo.java"), "} catch (Exception e) {", "\n        }\n    }"),
+                "if (Surfaces.retry(releasing, freshTried)) {", "waitForRelease();", "return;", "state = ERROR;",
+                "if (onError != null) onError.onError(mp, MediaPlayer.MEDIA_ERROR_UNKNOWN, 0);"),
+                "an open that fails at once waits like an error that comes later, then reports");
+    }
+
+    /** Codex's last review of 1.7.0 (beta.8, 2ebd0cd): F1, F2, F4, F5, F6, F7, and F3 as 1.6.1 did it. */
+    private static void v170CodexLastChecks() throws Exception {
+        String settings = readSource("SettingsActivity.java");
+        // F1: every path to the Accessibility guide stops on a Fire TV and explains instead
+        truth(ordered(cut(settings, "private void openGuidedAccessibility() {", "\n    }"), "if (fireTv()) {", "fireTvHomeButton();", "return;",
+                "glassMenu.confirm(Tr.s(R.string.a11y_title),"), "the shared guide says what a Fire TV can't do before it would open Accessibility");
+        String checklist = cut(settings, "private void buildSetupChecklist() {", "\n    }");
+        truth(ordered(checklist, "final boolean fireTv = fireTv();",
+                "action(Tr.s(R.string.check_3), fireTv ? getString(R.string.homebtn_firetv_help) : Tr.s(R.string.check_3_help),",
+                "() -> fireTv ? getString(R.string.homebtn_firetv_value) : vesperA11yOn() ? Tr.s(R.string.check_on) : Tr.s(R.string.check_turn_on),",
+                "this::openGuidedAccessibility);"), "the checklist's Home button step reads as on Device & storage on a Fire TV");
+        truth(SettingsActivity.homeButtonStepDone(true, false) && SettingsActivity.homeButtonStepDone(false, true) && SettingsActivity.homeButtonStepDone(true, true),
+                "the step is done with the service on, and settled on a Fire TV");
+        truth(!SettingsActivity.homeButtonStepDone(false, false), "elsewhere it waits for the service");
+        truth(cut(settings, "private int setupDoneCount() {", "\n    }").contains("if (homeButtonStepDone(vesperA11yOn(), fireTv())) n++;"),
+                "the count uses it, so a Fire TV doesn't open Settings on the checklist for a step it can't take");
+        equal("setup", SettingsActivity.initialCategory(false, null, 2, "look"), "two steps left: the checklist, as before");
+        equal("look", SettingsActivity.initialCategory(false, null, 3, "look"), "a Fire TV with its key and Continue watching: where it left off");
+        String devHelp = cut(settings, "private String deviceHelp(SettingsIndex.Def d) {", "\n    }");
+        truth(ordered(devHelp, "boolean fire = fireTv();",
+                "if (d == SettingsIndex.HOME_BUTTON && fire) return getString(R.string.homebtn_firetv_help);",
+                "if (d == SettingsIndex.REMOTE && remoteHelp(fire, vesperA11yOn())) return getString(R.string.remote_firetv_help);",
+                "if (d == SettingsIndex.SCREENSAVER && amazonAmbientHere()) return getString(R.string.screensaver_firetv_help);",
+                "if (d == SettingsIndex.UNINSTALL && fire) return getString(R.string.uninstall_firetv_help);", "return null;"),
+                "one place knows a Fire TV's help lines");
+        truth(cut(settings, "private String rowHelp(SettingsIndex.Def d) {", "\n    }").contains(
+                "String own = deviceHelp(d);\n        return own != null ? own : d.help();"), "a row asks deviceHelp first, as Search does");
+        for (String row : new String[] {"HOME_BUTTON", "REMOTE", "SCREENSAVER", "UNINSTALL"})
+            truth(settings.contains("action(SettingsIndex." + row + ".title(), rowHelp(SettingsIndex." + row + "),"), "the " + row + " row shows it");
+        truth(cut(settings, "private CharSequence resultText(SettingsIndex.Def d) {", "\n    }").contains(
+                "else if (deviceHelp(d) != null) detail = dot(findCategory(d.cat).label, deviceHelp(d));"), "and Search shows the same line");
+        // F2: a cached service page in another language is made again
+        long now = 50_000_000L;
+        truth(Streaming.Mem.fresh(now - 1000, "en", "en", now), "same language, an hour old: shown again");
+        truth(!Streaming.Mem.fresh(now - 1000, "en", "nl", now), "the TV's language changed: made again, so the headings follow");
+        truth(!Streaming.Mem.fresh(now - 1000, null, "en", now), "no language noted: made again");
+        truth(!Streaming.Mem.fresh(now - 6 * 3600_000L, "en", "en", now) && Streaming.Mem.fresh(now - 6 * 3600_000L + 1, "en", "en", now), "six hours, as before");
+        truth(!Streaming.Mem.fresh(null, "en", "en", now), "nothing stored");
+        String st = readSource("Streaming.java");
+        truth(ordered(cut(st, "static void load(Context c, final String key, final Cb cb) {", "\n    }"),
+                "hit = mem.get(key);", "at = memAt.get(key);", "madeIn = memLang.get(key);"), "load reads the language the page was made in, not today's");
+        truth(cut(st, "static void load(Context c, final String key, final Cb cb) {", "\n    }").contains(
+                "if (hit != null && Mem.fresh(at, madeIn, textLanguage(), System.currentTimeMillis())) { cb.done(hit); return; }"), "load asks fresh()");
+        String sync = cut(st, "static List<Row> loadSync(Context c, String key) {", "\n    }");
+        truth(ordered(sync, "final String langAtStart = textLanguage();", "final String langNow = textLanguage();",
+                "if (!rows.isEmpty() && langNow.equals(langAtStart)) {", "memLang.put(key, langNow);"),
+                "a page made while the language changed is shown once, never kept");
+        truth(cut(st, "static void clearMemCache() {", "\n    }").contains("memLang.clear();"), "a cache clear forgets the languages too");
+        truth(cut(st, "private static String textLanguage() {", "\n    }").contains("return Tr.locale().toLanguageTag();"),
+                "the language the texts are in (English on a TV Vesper doesn't speak)");
+        // F3: as in 1.6.1, a Netflix press that wakes a Shield with Netflix off and quiet mode on bounces the store page
+        truth(Remap.afterNetflixButton(Remap.PLAY_STORE, 1500, Remap.netflixJobAtPress(false, false, "app:com.example.tv"), false, 0, true) == Remap.AFTER_BACK,
+                "asleep, quiet mode: the store page goes back, as 1.6.1 did (the button does what it always did)");
+        truth(Remap.afterNetflixButton(Remap.PLAY_STORE, 1500, Remap.netflixJobAtPress(false, false, null), false, 0, false) == Remap.AFTER_NONE,
+                "asleep, quiet mode off: left alone");
+        // F4: What's new promises a Fire TV only what it can do
+        equal(WhatsNew.ITEMS.length, WhatsNew.items(false).length, "other TVs: every highlight");
+        WhatsNew.Item[] fire = WhatsNew.items(true);
+        equal(WhatsNew.ITEMS.length - 2, fire.length, "a Fire TV: two fewer");
+        for (WhatsNew.Item it : fire) truth(it.title != R.string.wn_screensaver_title && it.title != R.string.wn_remote_title,
+                "no screensaver hand-over or Remote buttons on a Fire TV: " + Tr.t(it.title));
+        truth(fire.length > 0 && fire[0].title == R.string.wn_language_title, "the languages lead there");
+        truth(readSource("WhatsNew.java").contains("final Item[] shown = items(SettingsActivity.isFireTv(android.os.Build.MANUFACTURER,")
+                && !cut(readSource("WhatsNew.java"), "final Item[] shown = items(", "scroll.addView(grid,").contains("ITEMS["), "the card draws what items() picked");
+        // F5: the changelog doesn't promise the screensaver never asks the network
+        String log = file("CHANGELOG.md");
+        truth(!log.contains("**No new requests:**") && log.contains("reusing what Home saved when it can (no new service or address)"),
+                "the screensaver's sources, said as they are");
+        // F6: French keeps its non-breaking space before a colon
+        String fr = file("launcher/translations/values-fr/strings.xml");
+        truth(!fr.contains(" :") && fr.contains("Fire TV\u00a0: elle"), "French colons never start a line on their own");
+        // F7: the glossary ends cleanly
+        truth(!file("launcher/translations/GLOSSARY.md").endsWith("\n\n"), "no blank line at the glossary's end");
+    }
+
+    /** What the 1.7.0 release says in the README, its guide pages and the changelog matches the app. */
+    private static void v170ReleaseDocsChecks() throws Exception {
+        String manifest = file("launcher/AndroidManifest.xml");
+        String readme = file("README.md"), features = file("docs/features.md"), help = file("docs/help-and-privacy.md"), log = file("CHANGELOG.md");
+        java.util.regex.Matcher vn = java.util.regex.Pattern.compile("android:versionName=\"([^\"]+)\"").matcher(manifest);
+        truth(vn.find(), "the manifest has a version");
+        String version = vn.group(1);
+        boolean release = !version.contains("-");
+        truth(version.startsWith(WhatsNew.RELEASE), "the build is a " + WhatsNew.RELEASE + " build: " + version);
+        // the changelog says released only in a release build, and in progress only in a test build
+        String section = cut(log, "## v" + WhatsNew.RELEASE + "\n", "\n---\n");
+        truth(release ? !section.contains("In progress") && !log.contains("| [v" + WhatsNew.RELEASE + "](#v170) | In progress")
+                : section.contains("*In progress (" + version + "), not released yet*"), "the changelog's state matches " + version);
+        for (String g : new String[] {features, help})
+            truth(g.contains("Vesper Home " + WhatsNew.RELEASE), "each guide page names this version");
+        // the Fire TV command for advanced users names Vesper's real service
+        truth(manifest.contains("android:name=\".HomeButtonService\"") && manifest.contains("package=\"com.vesper.home\""), "the service it names exists");
+        // Copying a block must never switch off someone's screen reader (Codex's release review, R2): reading and writing
+        // are two blocks, and what to do with a service that's already on comes before the block that writes
+        String fire = cut(readme, "**Fire TV, for advanced users:**", "</details>");
+        java.util.regex.Matcher fence = java.util.regex.Pattern.compile("(?s)```bash\n(.*?)\n```").matcher(fire);
+        List<String> blocks = new ArrayList<>();
+        while (fence.find()) blocks.add(fence.group(1));
+        equal(Arrays.asList("adb shell settings get secure enabled_accessibility_services\nadb shell settings get secure accessibility_enabled",
+                "adb shell settings put secure enabled_accessibility_services com.vesper.home/com.vesper.home.HomeButtonService\nadb shell settings put secure accessibility_enabled 1").toString(),
+                blocks.toString(), "one block that only reads both settings, then one that writes them, naming Vesper's service");
+        truth(ordered(fire, "write both answers down", blocks.get(0), "**Does the first answer name a service,**", "Skip the next block: it would switch that service off.",
+                "FIRST_ANSWER:com.vesper.home/com.vesper.home.HomeButtonService`", "**Only if the first answer is `null` or empty:**", blocks.get(1),
+                "**To undo,** put both answers back", "adb shell settings delete secure"), "the README keeps a service that's already on, and undoes both settings");
+        truth(readme.contains("<a id=\"what-works-on-each-tv\"></a>") && features.contains("../README.md#what-works-on-each-tv")
+                && help.contains("../README.md#what-works-on-each-tv"), "the guide pages point at the README's per-TV table");
+        String table = cut(readme, "| | Android TV and Shield | Google TV | Fire TV |", "\n\n");
+        String[][] fireTvCells = {{"Home, Search, Live TV, profiles, Settings", "Yes, opened as an app"}, {"Vesper’s menus in your language", "Yes"},
+                {"The Home button opens Vesper", "No: Amazon keeps the Home button"}, {"Remote buttons with a job", "Not from the TV’s settings (see below)"},
+                {"Ambient as the TV’s own screensaver", "No: Amazon’s Ambient Experience shows its own. Ambient still comes on over Vesper’s Home"}};
+        List<String> said = new ArrayList<>(), meant = new ArrayList<>();
+        for (String row : table.split("\n")) if (row.startsWith("| ") && !row.startsWith("| |")) {
+            String[] cell = row.split(" \\| |^\\| | \\|$");
+            said.add(cell[1] + " = " + cell[4]);
+        }
+        for (String[] c : fireTvCells) meant.add(c[0] + " = " + c[1]);
+        equal(meant.toString(), said.toString(), "every row says plainly what a Fire TV can and can't do");
+        // the dock's size, in words and in figures
+        equal(10, Apps.DOCK_MAX, "the dock holds ten");
+        truth(readme.contains("The dock holds up to ten apps.") && features.contains("up to 10 of your apps") && !readme.contains("eight apps"), "and the docs say so");
+        // the languages the docs name are the ones the APK offers
+        StringBuilder codes = new StringBuilder();
+        for (String line : file("launcher/translations/OFFERED").split("\n"))
+            if (!line.trim().isEmpty() && !line.trim().startsWith("#")) codes.append(line.trim()).append(' ');
+        String offered = codes.toString().trim();
+        for (String lang : new String[] {"Dutch", "French", "German", "Italian", "Spanish", "Portuguese", "Polish"})
+            truth(readme.contains(lang) && features.contains(lang), "the docs name " + lang);
+        equal("nl fr de it es pt pl", offered, "the seven the docs name are the seven offered");
+        truth(!readme.contains("stay in English"), "the README no longer says the menus are English only");
+    }
+
+    private static void v170TranslationReviewChecks() throws Exception {
+        // Help lines end without a full stop, in English and in every language (the glossary's voice rule)
+        HostText en = HostText.read("launcher/res/values/strings.xml");
+        List<String> helps = new ArrayList<>();
+        for (String k : en.strings.keySet()) if (k.startsWith("set_") && k.endsWith("_help")) helps.add(k);
+        helps.addAll(Arrays.asList("look_theme_help", "storage_card_help"));
+        truth(helps.size() > 60, "the Settings help lines are found (" + helps.size() + ")");
+        int seen = 0;
+        for (String lang : new String[] {"", "nl", "fr", "de", "it", "es", "pt", "pl"}) {
+            HostText t = lang.isEmpty() ? en : HostText.read("launcher/translations/values-" + lang + "/strings.xml");
+            for (String k : helps) {
+                String v = t.strings.get(k);
+                if (v == null || v.isEmpty()) continue;
+                seen++;
+                boolean clock = v.trim().endsWith(" a. m.") || v.trim().endsWith(" p. m.");  // Spanish 1:00 p. m. is a time, not a full stop
+                truth(clock || !v.trim().endsWith("."), (lang.isEmpty() ? "en" : lang) + " " + k + " ends without a full stop: " + v);
+            }
+        }
+        truth(seen > 7 * 60, "help lines checked in every language (" + seen + ")");
+
+        // The refresh row says 24 hours, not "every Daily"; the service page names the user's own player
+        String settings = readSource("SettingsActivity.java");
+        truth(cut(settings, "private void buildSpotlight() {", "\n    }").contains("Tr.n(R.plurals.hours, 12), Tr.n(R.plurals.hours, 24)});")
+                && !settings.contains("R.string.daily"), "New titles every 24 hours");
+        truth(!en.strings.containsKey("daily"), "the Daily text is gone");
+        String service = readSource("ServiceActivity.java");
+        truth(service.contains("kicker.setText(Tr.s(R.string.sv_streaming_on, U.playerLabel(this, U.playerPkg(this))));")
+                && !service.contains("sv_streaming_on, \"Nuvio\""), "Streaming on <your player>, not always Nuvio");
+
+        // A new language rebuilds Home (it keeps running through locale changes, so nothing else would redraw it)
+        String home = readSource("HomeActivity.java");
+        truth(ordered(home, "@Override public void onConfigurationChanged(android.content.res.Configuration c) {",
+                "String now = c.getLocales().get(0).toLanguageTag();",
+                "if (builtIn != null && !builtIn.equals(now) && !isFinishing()) recreate();"), "a language change builds Home again");
+        // Every screen that keeps running through a language change (locale in its configChanges) rebuilds itself,
+        // from the language it noted on its first line: the plain screen too, not only Home (Gemini prompt, 14 Dec).
+        String mf = file("launcher/AndroidManifest.xml");
+        java.util.regex.Matcher act = java.util.regex.Pattern.compile("<activity\\b[^>]*?android:name=\"\\.(\\w+)\"[^>]*>", java.util.regex.Pattern.DOTALL).matcher(mf);
+        java.util.List<String> keepsRunning = new java.util.ArrayList<>();
+        while (act.find()) {
+            java.util.regex.Matcher cc = java.util.regex.Pattern.compile("android:configChanges=\"([^\"]*)\"").matcher(act.group());
+            if (cc.find() && java.util.Arrays.asList(cc.group(1).split("\\|")).contains("locale")) keepsRunning.add(act.group(1));
+        }
+        truth(keepsRunning.contains("HomeActivity") && keepsRunning.contains("SafeActivity"),
+                "Home and the plain screen keep running through a language change: " + keepsRunning);
+        for (String a : keepsRunning) {
+            String src = readSource(a + ".java");
+            truth(ordered(src, "@Override public void onConfigurationChanged(android.content.res.Configuration c) {",
+                    "String now = c.getLocales().get(0).toLanguageTag();",
+                    "if (builtIn != null && !builtIn.equals(now) && !isFinishing()) recreate();"), a + " rebuilds when the language changes");
+            truth(ordered(src, "super.onCreate(b);\n        builtIn = getResources().getConfiguration().getLocales().get(0).toLanguageTag();"),
+                    a + " notes the language it's built in, right after super.onCreate");
+        }
+        truth(ordered(home, "super.onCreate(b);\n        builtIn = getResources().getConfiguration().getLocales().get(0).toLanguageTag();",
+                "if (strayCopy()) return;"), "Home knows the language it was built in, from its first line");
+        truth(file("launcher/AndroidManifest.xml").contains("fontScale|locale|layoutDirection"), "Home still keeps running for other changes");
+
+        // One title is "Serie", the choice of what to show "Serien": English says Series for both, two texts
+        String kinds = readSource("HomeActivity.java") + readSource("DetailsSheet.java") + readSource("ServiceActivity.java");
+        int one = kinds.split("\\? Tr\\.s\\(R\\.string\\.one_series\\) : Tr\\.s\\(R\\.string\\.film\\)", -1).length - 1;
+        equal(4, one, "one title's kind is the singular, beside Film");
+        truth(!kinds.contains("R.string.series)"), "no single title says the plural");
+        truth(readSource("SettingsActivity.java").contains("Tr.s(R.string.films), Tr.s(R.string.series)}")
+                && readSource("Addons.java").contains("Tr.s(R.string.series) : Tr.s(R.string.films)"), "lists of titles keep the plural");
+        equal("Serie", HostText.read("launcher/translations/values-de/strings.xml").strings.get("one_series"), "de: Serie · 2014");
+
+        // The Settings header has two short lines beside the version: one long word ("VESPER-EINSTELLUNGEN") broke
+        // mid-word on the TV, so every word must fit a line (13 capitals do, 16 don't)
+        for (String lang : new String[] {"", "nl", "fr", "de", "it", "es", "pt", "pl"}) {
+            String brand = lang.isEmpty() ? HostText.read("launcher/res/values/strings.xml").strings.get("rail_brand")
+                    : HostText.read("launcher/translations/values-" + lang + "/strings.xml").strings.get("rail_brand");
+            int longest = 0;
+            for (String w : brand.split(" ")) longest = Math.max(longest, w.length());
+            truth(longest <= 14, "Settings header words fit a line in " + (lang.isEmpty() ? "en" : lang) + ": " + brand);
+        }
+        equal("fim às %s", HostText.read("launcher/translations/values-pt/strings.xml").strings.get("hm_done_by"),
+                "pt: Termina em 21min · fim às 16:15, not ends twice");
+
+        // Decisions both reviews agreed on
+        equal("OK", HostText.read("launcher/translations/values-es/strings.xml").strings.get("ok"), "es: the button says OK, like the remote");
+        equal("Feliz Dia de São Valentim", HostText.read("launcher/translations/values-pt/strings.xml").strings.get("at_valentine"),
+                "pt: 14 February isn't Brazil's Dia dos Namorados (12 June)");
+        HostText nl = HostText.read("launcher/translations/values-nl/strings.xml");
+        equal("Herkomst: %s", nl.strings.get("st_from_country"), "nl: no 'uit Verenigde Staten' without its article");
+        equal("Paese: %s", HostText.read("launcher/translations/values-it/strings.xml").strings.get("st_from_country"), "it: no 'Da Stati Uniti'");
+        equal("Téléphone et sauvegarde", HostText.read("launcher/translations/values-fr/strings.xml").strings.get("sec_phone_backup"),
+                "fr: the phone stays in the heading");
+    }
+
+    private static void v170RedditAskChecks() throws Exception {
+        // Live TV opens: Vesper's guide, or a chosen app that's still on the TV
+        java.util.Set<String> onTv = new java.util.HashSet<>(Arrays.asList("com.iptv.player", "com.vesper.home"));
+        java.util.function.Predicate<String> has = onTv::contains;
+        equal(null, Apps.liveTvApp("", "com.vesper.home", has), "nothing chosen: Vesper's guide");
+        equal(null, Apps.liveTvApp(null, "com.vesper.home", has), "never set: Vesper's guide");
+        equal("com.iptv.player", Apps.liveTvApp("com.iptv.player", "com.vesper.home", has), "a chosen app on the TV opens");
+        equal("com.iptv.player", Apps.liveTvApp(" com.iptv.player ", "com.vesper.home", has), "spaces around it don't matter");
+        equal(null, Apps.liveTvApp("com.gone.app", "com.vesper.home", has), "an uninstalled app falls back to the guide");
+        equal(null, Apps.liveTvApp("com.vesper.home", "com.vesper.home", has), "Vesper itself is never the app");
+        equal(null, Apps.liveTvApp("not a package", "com.vesper.home", s -> true), "a broken value (a hand-made backup) too");
+        for (String pkg : new String[] {"com.a", "com.vesper.home", "a_b.c9"}) truth(Apps.packageName(pkg), "a package name: " + pkg);
+        for (String pkg : new String[] {"x", "1com.a", "com..a", "com.a.", "", " com.a", null}) truth(!Apps.packageName(pkg), "not one: " + pkg);
+        String rule = "[a-zA-Z][a-zA-Z0-9_]*(\\\\.[a-zA-Z0-9_]+)+\"";
+        truth(readSource("U.java").contains(rule) && readSource("Apps.java").contains(rule), "Apps' package rule is U's");
+        equal(null, Apps.liveTvApp("com.iptv.player", "com.vesper.home", null), "nothing known about the TV: the guide");
+        String home = readSource("HomeActivity.java");
+        String openLive = cut(home, "private void openLiveGuide() {", "\n    }");
+        truth(ordered(openLive, "String app = Apps.liveTvApp(this);", "if (Apps.launchPackage(this, app)) return;",
+                "Intent i = new Intent(this, GuideActivity.class);"), "OK on Live TV opens the app first, the guide if it won't open");
+        String liveHero = cut(home, "private void showLiveHero() {", "\n    }");
+        truth(ordered(liveHero, "String app = Apps.liveTvApp(this);", "Apps.labelOf(this, app)", "return;",
+                "GuideActivity.LiveNow ln = liveNow;"), "the spotlight names the app, without Vesper's on now");
+        truth(cut(home, "private void loadLiveNow(boolean force) {", "\n    }").contains("if (Apps.liveTvApp(this) != null) return;"),
+                "Vesper's guide isn't read for an app");
+        truth(cut(home, "private void startLivePreview() {", "final int token = ++liveToken;").contains("if (Apps.liveTvApp(this) != null) return;"),
+                "no muted preview of Vesper's channels for an app");
+        truth(ordered(home, "} else if (U.P_LIVE_OPENS.equals(key)) {", "liveOpensChanged();"), "Home follows the choice at once");
+        String opensChanged = cut(home, "private void liveOpensChanged() {", "\n    }");
+        truth(opensChanged.contains("stopLivePreview();") && opensChanged.contains("liveNow = null;")
+                && opensChanged.contains("showLiveHero();"), "a change stops the preview, forgets on now and redraws the spotlight");
+        String service = readSource("HomeButtonService.java");
+        truth(ordered(cut(service, "} else if (Remap.GUIDE.equals(job)) {", "} else if (Remap.SETTINGS.equals(job)) {"),
+                "String app = Apps.liveTvApp(this);", "if (app == null || !Apps.launchPackage(this, app)) Apps.start(this, new Intent(this, GuideActivity.class));"),
+                "a remote button set to Live TV opens the same");
+        String settings = readSource("SettingsActivity.java");
+        truth(ordered(cut(settings, "private void buildLiveTv() {", "\n    }"), "toggle(SettingsIndex.LIVE_HOME, U.P_LIVE_HOME, true);",
+                "action(SettingsIndex.LIVE_OPENS, this::liveOpensLabel, this::pickLiveOpens);"), "the row sits under Live TV on Home");
+        truth(cut(settings, "private void pickAppFor(final int keyCode) {", "\n    }").contains("pickApp(pkg -> setRemoteJob(keyCode, Remap.APP + pkg));"),
+                "Remote buttons and Live TV share one app picker");
+        String pickLive = cut(settings, "private void pickLiveOpens() {", "\n    }");
+        truth(pickLive.contains("if (which == 0) setLiveOpens(\"\");") && pickLive.contains("pickApp(this::setLiveOpens);"),
+                "the guide clears the choice; another app goes through the picker");
+        truth(cut(settings, "private void setLiveOpens(String pkg) {", "\n    }").contains("putString(U.P_LIVE_OPENS, pkg)"), "the choice is saved");
+        equal("livetv.opens", firstHit("iptv", ""), "\"iptv\" finds Live TV opens");
+        equal("livetv.opens", firstHit("live tv opens", ""), "and its name does");
+
+        // Apps that fill in: every app may, except those turned off
+        equal(new java.util.LinkedHashSet<>(Arrays.asList("com.a.b", "com.c.d")), Apps.fillOff("com.a.b\n\n com.c.d \nbad\ncom.a.b"),
+                "one package a line; blanks, broken names and repeats dropped");
+        truth(Apps.fillOff(null).isEmpty() && Apps.fillOff("").isEmpty(), "never set: every app fills in");
+        equal("com.c.d\ncom.a.b", Apps.fillOffText(Arrays.asList("com.c.d", "x", "com.a.b", "com.c.d")), "saved in order, cleaned");
+        equal("", Apps.fillOffText(null), "nothing to save");
+        equal(Apps.fillOff("com.a.b\ncom.c.d"), Apps.fillOff(Apps.fillOffText(Apps.fillOff("com.a.b\ncom.c.d"))), "it reads back the same");
+        java.util.Set<String> off = Apps.fillOff("com.google.android.youtube.tv");
+        truth(!Nuvio.mayFill("com.google.android.youtube.tv", off), "an app turned off adds nothing");
+        truth(Nuvio.mayFill("com.amazon.amazonvideo.livingroom", off), "the others still fill in");
+        truth(Nuvio.mayFill("com.any.app", null) && !Nuvio.mayFill(null, off), "nothing off: all; no package: nothing");
+        String nuvio = readSource("Nuvio.java");
+        String load = cut(nuvio, "static Result load(Context c, final String active, boolean fillFromOthers) {", "\n    }");
+        truth(load.contains("Apps.fillOff(U.prefs(c).getString(U.P_FILL_OFF, \"\"))"), "the reader knows the apps turned off");
+        truth(load.split("if \\(!mine && !mayFill\\(it.pkg, fillOff\\)\\) continue;", -1).length == 3,
+                "they're left out of both the home-screen rows and Continue watching, never the Nuvio in use");
+        truth(ordered(home, "} else if (U.P_FILL_OFF.equals(key)) {", "loadNuvio();"), "Home reads Continue watching again on a change");
+        truth(ordered(cut(settings, "private void buildSources() {", "\n    }"), "toggle(SettingsIndex.FILL, U.P_HERO_FILL, true);",
+                "action(SettingsIndex.FILL_APPS, this::fillAppsLabel, this::pickFillApps);"), "the row sits under Fill in from other apps");
+        String showFill = cut(settings, "private void showFillApps(final List<String[]> apps, int focus) {", "\n    }");
+        truth(showFill.contains("if (!now.remove(pkg)) now.add(pkg);") && showFill.contains("putString(U.P_FILL_OFF, Apps.fillOffText(now))")
+                && showFill.contains("showFillApps(apps, which);"), "OK turns one app on or off and the list stays open");
+        truth(cut(settings, "private void pickFillApps() {", "\n    }").contains("pkgs.addAll(Apps.fillOff("),
+                "an app turned off is listed even when it shares nothing now, so it can come back");
+        // Only apps that add Continue watching titles are listed (Shield, 14 Dec: apps with home-screen rows alone
+        // were), judged by Home's own rules, one app at a time
+        long t = System.currentTimeMillis();
+        List<Nuvio.Item> rows = new ArrayList<>(Arrays.asList(
+                progressRow("com.a.player", "A Film", null, 7_200_000, 3_000_000, t - 3_600_000),
+                progressRow("com.b.started", "Opened By Mistake", null, 7_200_000, 60_000, t - 3_600_000),
+                progressRow("com.c.old", "Long Ago", "S1 E2", 2_400_000, 600_000, t - 100L * 86_400_000L),
+                progressRow("com.d.series", "A Series", "S2 E5", 2_400_000, 60_000, t - 86_400_000L),
+                progressRow("com.d.series", "A Series", "S2 E6", 2_400_000, 0, t - 2 * 86_400_000L),
+                progressRow("com.e.same", "A Film", null, 7_200_000, 3_000_000, t - 7_200_000)));
+        equal(new java.util.TreeSet<>(Arrays.asList("com.a.player", "com.d.series", "com.e.same")), Nuvio.adding(rows),
+                "listed: apps with a title Home shows; not one only just started, nor one untouched for 90 days");
+        truth(Nuvio.adding(new ArrayList<Nuvio.Item>()).isEmpty(), "nothing shared: nobody listed");
+        String others = cut(nuvio, "static Set<String> otherApps(Context c) {", "\n    }");
+        truth(others.contains("TvContract.WatchNextPrograms.CONTENT_URI") && !others.contains("PreviewPrograms"),
+                "only Android's Continue watching list counts, not home-screen rows (Home never shows those)");
+        truth(others.contains("Item it = read(cur, true);") && others.contains("it.engaged = getLong(cur, \"last_engagement_time_utc_millis\");")
+                && others.contains("return adding(rows);"), "rows read as Continue watching reads them, then Home's rules");
+        truth(others.contains("U.isNuvioPkg(it.pkg)") && others.contains("it.pkg.equals(c.getPackageName())"), "Nuvio builds and Vesper left out");
+        truth(cut(settings, "private void pickFillApps() {", "\n    }").contains("new java.util.LinkedHashSet<>(Nuvio.otherApps(app));"),
+                "the list starts from those apps");
+        List<String> youtube = new ArrayList<>();
+        for (SettingsIndex.Def d : SettingsIndex.find(searchAll(), "youtube", "", 6)) youtube.add(d.id);
+        truth(youtube.contains("sources.fill_apps"), "\"youtube\" finds Apps that fill in: " + youtube);
+
+        // both choices are the TV's, and go in a backup as text
+        for (String k : new String[] {U.P_LIVE_OPENS, U.P_FILL_OFF}) {
+            equal("s", Backup.Policy.expectedType(k), k + " is text in a backup");
+            truth(Backup.Policy.shouldExportSharedKey(k, false), k + " goes in a backup");
+            truth(Backup.Policy.typeFits(k, "s", null) && !Backup.Policy.typeFits(k, "b", null), k + ": only text restores");
+        }
+    }
+
+    private static void v170FreeTestFixChecks() throws Exception {
+        // F7: a channel whose first link hangs used to burn through its other links in milliseconds, each failing
+        // with "surface already connected" while the hung player let go; now a link waits for that, then tries again
+        truth(LiveVideo.Surfaces.reopen(0, true), "the last older player is released: the waiting link opens");
+        truth(!LiveVideo.Surfaces.reopen(1, true), "another older player still holds the surface: keep waiting");
+        truth(!LiveVideo.Surfaces.reopen(0, false), "nothing waiting: a release opens nothing");
+        truth(LiveVideo.Surfaces.WAIT_MS >= 5_000 && LiveVideo.Surfaces.WAIT_MS <= 20_000,
+                "a link waits 5-20 s for the surface before trying anyway");
+        equal(1_000L, LiveVideo.Surfaces.tuneLeft(true, 40_000, 10_000, 15_000), "still waiting for the surface: not timed yet");
+        equal(5_000L, LiveVideo.Surfaces.tuneLeft(false, 20_000, 10_000, 15_000), "opened 10 s ago: 5 s left");
+        equal(0L, LiveVideo.Surfaces.tuneLeft(false, 25_000, 10_000, 15_000), "15 s since it opened: time's up");
+        equal(0L, LiveVideo.Surfaces.tuneLeft(false, 90_000, 10_000, 15_000), "long past: time's up, never negative");
+        String live = readSource("LiveVideo.java");
+        String onError = cut(live, "mp.setOnErrorListener((p, what, extra) -> {", "\n            });");
+        truth(onError.contains("Surfaces.retry(releasing, freshTried)") && onError.contains("waitForRelease();")
+                && !onError.contains("swapSurface()"), "a surface failure waits for the older player, not just a swap");
+        String waitFor = cut(live, "private void waitForRelease() {", "\n    }");
+        truth(waitFor.contains("freshTried = true;") && waitFor.contains("release(false);")
+                && waitFor.contains("postDelayed(stopWaiting, Surfaces.WAIT_MS)"),
+                "the wait marks the second try, lets go of the failed player and has an end");
+        truth(cut(live, "releaseOffMain(() -> {", "});\n").contains("Surfaces.reopen(releasing, waitingForRelease)) open();"),
+                "each finished release may open the waiting link");
+        String open = cut(live, "private void open() {", "requestAudioFocus();");
+        truth(open.contains("waitingForRelease = false;") && open.contains("openedAt = SystemClock.elapsedRealtime();"),
+                "opening ends any wait and starts the link's clock");
+        truth(cut(live, "void stopPlayback() {", "\n    }").contains("removeCallbacks(stopWaiting)"),
+                "stopping the channel ends a wait too");
+        String guide = readSource("GuideActivity.java");
+        truth(guide.contains("checkTuning(token, TUNE_LIMIT_MS);") && !guide.contains("}, TUNE_LIMIT_MS);"),
+                "the guide's tuning limit goes through checkTuning");
+        truth(cut(guide, "private void checkTuning(final int token, long delay) {", "\n    }")
+                .contains("LiveVideo.Surfaces.tuneLeft(video.waiting(), android.os.SystemClock.elapsedRealtime(), video.openedAt(), TUNE_LIMIT_MS)"),
+                "it counts from the real open and skips a wait");
+        truth(cut(guide, "private void checkTuning(final int token, long delay) {", "\n    }").contains("if (left > 0) checkTuning(token, left);"),
+                "time left: it looks again then, instead of moving on");
+
+        // F1: Search settings names the TV's settings row as the screen does, and finds it by that name
+        equal(0, SettingsIndex.systemTag("shield"), "a Shield shows the Shield's name");
+        equal(0, SettingsIndex.systemTag("shield hdmi"), "with inputs too");
+        equal(1, SettingsIndex.systemTag("xgimi hdmi"), "a projector shows the projector's name");
+        equal(2, SettingsIndex.systemTag(""), "anything else the plain one");
+        equal(2, SettingsIndex.systemTag("hdmi"), "a TV with inputs the plain one");
+        equal("Shield settings", SettingsIndex.shownTitle(SettingsIndex.SYSTEM, "shield"), "on a Shield");
+        equal("System settings", SettingsIndex.shownTitle(SettingsIndex.SYSTEM, ""), "elsewhere");
+        equal(SettingsIndex.NETFLIX.title(), SettingsIndex.shownTitle(SettingsIndex.NETFLIX, "shield"), "other rows: their title");
+        equal("device.system", firstHit("shield settings", "shield"), "\"shield settings\" finds it on a Shield");
+        equal("device.system", firstHit("shield", "shield"), "\"shield\" too");
+        equal("device.system", firstHit("tv settings", "shield"), "\"tv settings\" too (a search-only name)");
+        equal("device.system", firstHit("android settings", "shield"), "\"android settings\" too");
+        equal("device.system", firstHit("tv settings", ""), "and elsewhere");
+        equal("device.system", firstHit("system settings", "shield"), "the plain name still works on a Shield");
+        truth(!"device.system".equals(firstHit("shield", "")), "a box that isn't a Shield isn't found by \"shield\"");
+        String settings = readSource("SettingsActivity.java");
+        truth(cut(settings, "private CharSequence resultText(SettingsIndex.Def d) {", "\n    }")
+                .contains("SettingsIndex.shownTitle(d, device())"), "the result shows the device's name");
+        truth(cut(settings, "private String systemSettingsName() {", "\n    }")
+                .contains("SettingsIndex.shownTitle(SettingsIndex.SYSTEM, device())"), "the rail row and the result agree");
+
+        // F2: "netflix" also finds Remote buttons, where the Netflix button gets its job
+        List<String> netflix = new ArrayList<>();
+        for (SettingsIndex.Def d : SettingsIndex.find(searchAll(), "netflix", "shield", 6)) netflix.add(d.id);
+        truth(netflix.contains("device.netflix") && netflix.contains("device.remote"),
+                "\"netflix\" finds Disable Netflix button and Remote buttons: " + netflix);
+
+        // F9: NVIDIA's Input Viewer is a tool ("inpu-tv-iewer" read as a TV app)
+        equal(Apps.TOOLS, Apps.guess(null, "com.nvidia.inputviewer"), "Input Viewer goes under Tools");
+
+        // F3: the row says Ambient mode like the rows around it
+        equal("Clock in Ambient mode", SettingsIndex.AMBIENT_CLOCK.title(), "Ambient with a capital, as elsewhere");
+
+        // F4: the Watchlist pill keeps the width of its longest label, so Close doesn't move
+        equal(Watchlist.State.values().length, Watchlist.saveLabels().size(), "every label the pill can show");
+        truth(Watchlist.saveLabels().contains(Watchlist.saveLabel(Watchlist.State.SAVED))
+                && Watchlist.saveLabels().contains(Watchlist.saveLabel(Watchlist.State.NOT_SAVED)), "saved and not saved among them");
+        String sheet = readSource("DetailsSheet.java");
+        truth(cut(sheet, "saveBtnText = saveRef[0];", "actionsRow.addView(saveBtn")
+                .contains("saveBtnText.setMinWidth((int) Math.ceil(widest));"), "the pill is as wide as its longest label");
+    }
+
+    /** 1.7.0: the last texts (profile picker, sleep timer, weather, greetings, menus, memory sizes), from strings.xml. */
+    private static void v170LastMoveChecks(final HostText en) throws Exception {
+        equal("because you liked Dune", HomeActivity.fyReasonPhrase("Because you liked Dune"), "a pick's reason after the heading");
+        equal("because you watched The Bear", HomeActivity.fyReasonPhrase(Tr.s(R.string.st_because_watched, "The Bear")), "and the other reason");
+        equal(null, HomeActivity.fyReasonPhrase("For you"), "an older pick without a reason");
+        equal("2.5 GB", MemStats.mb(2_621_440L), "a size in GB, one decimal");
+        equal("500 MB", MemStats.mb(512_000L), "a size in MB");
+        equal("Back to continue as Mila", Tr.s(R.string.po_back_continue, "Mila"), "Back keeps the profile that was on");
+        equal("Nothing found for \u201cxyz\u201d", Tr.s(R.string.gm_nothing_found, "xyz"), "nothing found, with what was typed");
+        String home = readSource("HomeActivity.java");
+        truth(!home.contains("channel.startsWith(\"Because \")"), "the reason isn't known by its English");
+        // No English word written straight into a view: one word in small letters slips past the texts finder.
+        java.util.regex.Pattern literal = java.util.regex.Pattern.compile("\\.setText\\(\"[^\"]*[A-Za-z][^\"]*\"\\)");
+        for (java.io.File f : new java.io.File("launcher/src/com/vesper/home").listFiles()) {
+            if (!f.getName().endsWith(".java")) continue;
+            java.util.regex.Matcher m = literal.matcher(readSource(f.getName()));
+            truth(!m.find(), f.getName() + ": a view gets its words from strings.xml" + (m.hitEnd() ? "" : " (" + m.group() + ")"));
+        }
+        Tr.use(new Tr.Source() {
+            @Override public String text(int id, boolean english) {
+                if (id == R.string.tr_language) return english ? "en" : "de"; // texts "in German", so numbers are too
+                if (english) return en.text(id, true);
+                return "\u00ab" + en.text(id, true) + "\u00bb";
+            }
+            @Override public String plural(int id, int count, boolean english) {
+                return english ? en.plural(id, count, true) : "\u00ab" + en.plural(id, count, true) + "\u00bb";
+            }
+            @Override public java.util.Locale locale() { return java.util.Locale.GERMAN; }
+        });
+        try {
+            equal("\u00ab45m\u00bb", Nuvio.duration(45 * 60_000L), "a short runtime, in the TV's language");
+            equal("\u00ab1h 25m\u00bb", Nuvio.duration(85 * 60_000L), "a long one");
+            equal("\u00ab2,5 GB\u00bb", MemStats.mb(2_621_440L), "a size with the language's own decimal sign");
+            equal("\u00ab500 MB\u00bb", MemStats.mb(512_000L), "a size in MB, in the TV's language");
+            equal("\u00abAutomatic\u00bb", Weather.locationValue(new MapPrefs()), "the weather place, in the TV's language");
+            equal("\u00abGood evening\u00bb", HomeActivity.greeting(19), "the evening, in the TV's language");
+        } finally {
+            Tr.use(en);
+        }
+        // From 20:00 the greeting is a text of its own, so Spanish can say "buenas noches" there.
+        Tr.use(new Tr.Source() {
+            @Override public String text(int id, boolean english) {
+                if (!english && id == R.string.hm_good_late_evening) return "Buenas noches";
+                if (!english && id == R.string.hm_good_evening) return "Buenas tardes";
+                return en.text(id, true);
+            }
+            @Override public String plural(int id, int count, boolean english) { return en.plural(id, count, true); }
+            @Override public java.util.Locale locale() { return java.util.Locale.ENGLISH; }
+        });
+        try {
+            equal("Buenas tardes", HomeActivity.greeting(17), "17:00 is the evening");
+            equal("Buenas tardes", HomeActivity.greeting(19), "until 20:00");
+            equal("Buenas noches", HomeActivity.greeting(20), "from 20:00 the late evening");
+            equal("Buenas noches", HomeActivity.greeting(23), "until midnight");
+        } finally {
+            Tr.use(en);
+        }
+        for (String f : new String[] {"GlassMenu.java", "ProfileOverlay.java", "Weather.java", "SleepReceiver.java", "AtmosphereView.java"}) {
+            String code = readSource(f).replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\n]*", "");
+            truth(!code.contains("\"Cancel\"") && !code.contains("\"Add profile\"") && !code.contains("\"Automatic") && !code.contains("\"Merry")
+                    && !code.contains("\"Sleep timer"), f + ": its texts come from strings.xml");
+        }
+    }
+
+    /** 1.7.0: Continue watching's lines, the weather, profiles, wallpapers, backups and the plain screen, from strings.xml. */
+    private static void v170HomeBitsMoveChecks(final HostText en) throws Exception {
+        equal("1h 25m", Nuvio.duration(5_100_000L), "a duration, as the runtime is written");
+        equal("25m", Nuvio.duration(1_500_000L), "minutes only");
+        equal("Open in app", Nuvio.Resume.label(-1, 0, " "), "no app name: a whole sentence");
+        equal("Open in Nuvio", Nuvio.Resume.label(-1, 0, "Nuvio"), "the app's name");
+        equal("S2 E5", Tr.s(R.string.episode_code, "2", "5"), "a season and episode as the TV provider gives them");
+        String nuvio = readSource("Nuvio.java"), streaming = readSource("Streaming.java");
+        truth(nuvio.contains("it.episode = Tr.s(R.string.episode_code, sn, en) + (TextUtils.isEmpty(ep) ? \"\" : \"  \" + ep);\n            it.numbered = true;"),
+                "the episode line in the TV's language, and a flag that says it has numbers");
+        equal(2, count(streaming, "it.numbered || (!TextUtils.isEmpty(it.episode) && it.episode.matches("),
+                "a series is known by the flag, not by English letters (the pattern stays for older items)");
+        truth(readSource("Watchlist.java").contains("x.numbered = it.numbered;"), "a Watchlist copy keeps the flag");
+        equal("Rain", WeatherGlyph.describe(61), "the weather in words");
+        equal("Profile", Profiles.Model.sanitizeName("  "), "a profile without a name");
+        equal("Me", Profiles.Model.defaultList(null).get(0).name, "the first profile");
+        equal(Profiles.PALETTE.length, Profiles.PALETTE_NAMES.length, "each colour has a name");
+        equal("Coral", Tr.t(Profiles.PALETTE_NAMES[0]), "a colour's name");
+        equal("There are already 20 wallpapers on this TV: remove one first", Tr.n(R.plurals.wp_full, 20), "a full TV");
+        equal("That picture is too small for a TV (at least 640x360)", Tr.s(R.string.wp_too_small, 640, 360), "the smallest size");
+        equal("Restored settings and 3 profiles", Tr.n(R.plurals.bk_restored_profiles, 3), "a restore with profiles");
+        equal("Pick a passphrase of 8 to 256 characters.", Tr.s(R.string.bk_passphrase_length, 8, 256), "the passphrase's length");
+
+        Tr.use(new Tr.Source() {
+            @Override public String text(int id, boolean english) {
+                if (english || id == R.string.tr_language) return en.text(id, english);
+                return "\u00ab" + en.text(id, true) + "\u00bb";
+            }
+            @Override public String plural(int id, int count, boolean english) {
+                return english ? en.plural(id, count, true) : "\u00ab" + en.plural(id, count, true) + "\u00bb";
+            }
+            @Override public java.util.Locale locale() { return java.util.Locale.ENGLISH; }
+        });
+        try {
+            equal("\u00abNext episode\u00bb", Nuvio.Resume.heroLabel(Nuvio.Resume.NEXT), "the hero, in the TV's language");
+            equal("\u00ab\u00ab1h 25m\u00bb left\u00bb", Tr.s(R.string.nv_left, Nuvio.duration(5_100_000L)), "time left, in the TV's language");
+            equal("\u00abFog\u00bb", WeatherGlyph.describe(45), "the weather, in the TV's language");
+            equal("\u00abMe\u00bb", Profiles.Model.defaultList("").get(0).name, "the first profile, in the TV's language");
+            truth(new Backup.Seal.WrongPassphrase().getMessage().startsWith("\u00abWrong passphrase"), "a wrong passphrase, in the TV's language");
+            boolean said = false;
+            try {
+                Backup.Seal.seal("{}", "short".toCharArray(), new java.security.SecureRandom(), 1000);
+            } catch (IllegalArgumentException e) {
+                said = e.getMessage().startsWith("\u00abPick a passphrase of 8 to 256");
+            }
+            truth(said, "a short passphrase, in the TV's language");
+        } finally {
+            Tr.use(en);
+        }
+    }
+
+    /** 1.7.0: What's new (1.7.0's own highlights), All apps and a service's page, from strings.xml. */
+    private static void v170WhatsNewAppsServiceMoveChecks(final HostText en) throws Exception {
+        equal("Find this again under Settings \u203a Backup & updates",
+                Tr.s(R.string.wn_find_again, Tr.s(R.string.search_rail_page) + " \u203a " + Tr.s(R.string.page_backup)), "where the card is again, as before");
+        equal("Ambient as the screensaver", Tr.t(WhatsNew.ITEMS[0].title), "1.7.0's first highlight");
+        String wn = readSource("WhatsNew.java");
+        truth(!wn.contains("new Item(Icon.SEARCH, Profiles.PALETTE[0], \"") && wn.contains("Tr.t(it.title)") && wn.contains("Tr.t(it.text)"),
+                "the highlights are texts, drawn in the TV's language");
+        equal("Move to Watch", Tr.s(R.string.aa_move_to, Tr.s(R.string.aa_watch)), "an app's menu: move it to a group");
+        String apps = readSource("AllAppsActivity.java");
+        truth(apps.contains("Tr.s(R.string.aa_ok_open) + \"  \\u00b7  \" + Tr.s(R.string.aa_long_press)"), "the two hints side by side, as before");
+        equal("US catalog", Tr.s(R.string.sv_catalog, "US"), "a service's catalog from another country");
+        equal("TMDB key needed for the Netherlands", Tr.s(R.string.sv_key_needed, "the Netherlands"), "a key needed for a country");
+        equal("Streaming on Nuvio", Tr.s(R.string.sv_streaming_on, "Nuvio"), "the kicker");
+
+        Tr.use(new Tr.Source() {
+            @Override public String text(int id, boolean english) {
+                if (english || id == R.string.tr_language) return en.text(id, english);
+                return "\u00ab" + en.text(id, true) + "\u00bb";
+            }
+            @Override public String plural(int id, int count, boolean english) {
+                return english ? en.plural(id, count, true) : "\u00ab" + en.plural(id, count, true) + "\u00bb";
+            }
+            @Override public java.util.Locale locale() { return java.util.Locale.ENGLISH; }
+        });
+        try {
+            for (WhatsNew.Item it : WhatsNew.ITEMS) {
+                truth(Tr.t(it.title).startsWith("\u00ab") && Tr.t(it.text).startsWith("\u00ab"), "a highlight in the TV's language: " + Tr.en(it.title));
+            }
+        } finally {
+            Tr.use(en);
+        }
+    }
+
+    /** 1.7.0: the avatars' names, why an add-on can't be reached, and why an update can't be installed, from strings.xml. */
+    private static void v170AvatarsAddonsUpdatesMoveChecks(final HostText en) throws Exception {
+        equal("Fox", AvatarArt.labelFor("fox"), "an avatar's name");
+        equal("Clapper", AvatarArt.labelFor("clapper"), "the clapperboard");
+        equal("the add-on refused (HTTP 401); check its settings", Tr.s(R.string.sm_http_refused, 401), "an add-on refusing, with the code");
+        equal("GitHub answered HTTP 502", Tr.s(R.string.upd_http, 502), "GitHub's answer code");
+        String stremio = readSource("Stremio.java"), updater = readSource("Updater.java");
+        equal(0, count(stremio, "new Failure(\""), "every add-on failure comes from strings.xml");
+        equal(0, count(updater, "new IOException(\""), "every update failure comes from strings.xml");
+        truth(stremio.contains("static final String UA = \"VesperHome (Android TV; Stremio add-on client)\";"),
+                "the add-on client's name for servers stays as it is (it's no text on screen)");
+
+        Tr.use(new Tr.Source() {
+            @Override public String text(int id, boolean english) {
+                if (english || id == R.string.tr_language) return en.text(id, english);
+                return "\u00ab" + en.text(id, true) + "\u00bb";
+            }
+            @Override public String plural(int id, int count, boolean english) {
+                return english ? en.plural(id, count, true) : "\u00ab" + en.plural(id, count, true) + "\u00bb";
+            }
+            @Override public java.util.Locale locale() { return java.util.Locale.ENGLISH; }
+        });
+        try {
+            equal("\u00abOwl\u00bb", AvatarArt.labelFor("owl"), "an avatar's name in the TV's language");
+            equal("headphones", AvatarArt.labelFor("headphones").replace("\u00ab", "").replace("\u00bb", "").toLowerCase(java.util.Locale.ROOT),
+                    "a name still follows its key");
+            equal("\u00abYou're on the latest version (v1.6.0)\u00bb", Updater.Meta.upToDate("1.6.0"), "up to date, in the TV's language");
+            truth(Updater.Meta.installVerdict("com.vesper.home", 10303, new HashSet<>(Arrays.asList("k")), "com.vesper.home", 10303,
+                    new HashSet<>(Arrays.asList("k"))).startsWith("\u00abThis TV already has"), "an install refused, in the TV's language");
+        } finally {
+            Tr.use(en);
+        }
+    }
+
+    /** 1.7.0: Details' date note and Search's texts from strings.xml; day and month names follow the texts' language. */
+    private static void v170DatesSearchMoveChecks(final HostText en) throws Exception {
+        java.time.LocalDate today = java.time.LocalDate.of(2026, 12, 10);
+        equal("Starts tomorrow", Dates.series("Planned", "2026-12-11", null, 0, 0, null, 0, 0, today), "a start tomorrow, a sentence of its own");
+        equal("New episode Sat 12 Dec \u00b7 S2 E5",
+                Dates.series("Returning Series", "2024-01-01", "2026-12-12", 2, 5, "2026-12-05", 2, 4, today), "a date in the sentence");
+        equal("S2 E5", Tr.s(R.string.episode_code, 2, 5), "a season and episode, short");
+        String dates = readSource("Dates.java");
+        truth(!dates.contains("\"Mon\"") && !dates.contains("\"Jan\"") && !dates.contains("\"today\"") && !dates.contains("\"tomorrow\""),
+                "no English day or month names, and no today or tomorrow joined into sentences");
+        truth(dates.contains("DateTimeFormatter.ofPattern(Tr.datePattern(l, english, fields), l)") && dates.contains("java.util.Locale l = Tr.locale();"),
+                "dates in the language of the texts, in its own order");
+        equal("Press Voice or type to search movies, series, actors, directors, and apps.",
+                Tr.s(R.string.sr_press_voice, Tr.s(R.string.sr_voice)), "the hint names the Voice button");
+        equal("Searching TMDB for \"Dune\"\u2026", Tr.s(R.string.sr_searching_for, "Dune"), "searching, with the words searched for");
+        equal("No matches found for \"x y\".", Tr.s(R.string.sr_no_matches, "x y"), "nothing found");
+        String search = readSource("SearchSheet.java");
+        truth(!search.contains("press Voice") && !search.contains("Press Voice") && !search.contains("\"Voice\""), "Search names the Voice button with its text");
+        for (String line : search.split("\n")) {
+            if (line.contains("emptyHint.setText(") || line.contains("voiceLabel.setText(") || line.contains("msg = ")) {
+                truth(!line.contains(" + "), "a Search message is one whole text, nothing joined to it in code: " + line.trim());
+            }
+        }
+
+        Tr.use(new Tr.Source() {
+            @Override public String text(int id, boolean english) {
+                if (english || id == R.string.tr_language) return en.text(id, english);
+                return "\u00ab" + en.text(id, true) + "\u00bb";
+            }
+            @Override public String plural(int id, int count, boolean english) {
+                return english ? en.plural(id, count, true) : "\u00ab" + en.plural(id, count, true) + "\u00bb";
+            }
+            @Override public java.util.Locale locale() { return java.util.Locale.ENGLISH; }
+        });
+        try {
+            equal("\u00abNew episode tomorrow\u00bb \u00b7 \u00abS2 E5\u00bb",
+                    Dates.series("Returning Series", "2024-01-01", "2026-12-11", 2, 5, null, 0, 0, today), "the date note in the TV's language");
+            equal("\u00abAt home since 14 Oct\u00bb", Dates.film(java.util.Collections.singletonList(new String[] {"BE", "4", "2026-10-14"}), "BE", today),
+                    "at home since, in the TV's language");
+            equal("\u00abEnded\u00bb", Dates.series("Ended", null, null, 0, 0, null, 0, 0, today), "ended, in the TV's language");
+            equal("\u00abPress \u00abVoice\u00bb or type to search movies, series, actors, directors, and apps.\u00bb",
+                    Tr.s(R.string.sr_press_voice, Tr.s(R.string.sr_voice)), "the Voice button's own name in the hint");
+        } finally {
+            Tr.use(en);
+        }
+    }
+
+    /** 1.7.0: the Details sheet's texts and the Watchlist button's come from strings.xml; the vote count keeps its separators. */
+    private static void v170DetailsMoveChecks(final HostText en) throws Exception {
+        equal("1 vote", Tr.n(R.plurals.ds_votes, 1, "1"), "one vote");
+        equal("31,482 votes", Tr.n(R.plurals.ds_votes, 31482, "31,482"), "votes, the number as the TV writes it");
+        equal("All (12)", Tr.s(R.string.ds_filter_all, 12), "a person's filter, with its count");
+        equal("Directing (3)", Tr.s(R.string.ds_filter_directing, 3), "directing");
+        equal("Tom Hanks as Chuck Noland", Tr.s(R.string.ds_cast_as, "Tom Hanks", "Chuck Noland"), "a cast photo, read out");
+        equal("+ Watchlist", Watchlist.saveLabel(Watchlist.State.NOT_SAVED), "not saved: + Watchlist");
+        equal("Removing\u2026", Watchlist.saveLabel(Watchlist.State.REMOVING), "while removing");
+        String sheet = readSource("DetailsSheet.java");
+        truth(sheet.contains("pill(false, -1, Watchlist.saveLabel(Watchlist.State.NOT_SAVED), saveRef"),
+                "Details' Save button starts with Watchlist's own label (one text, not two)");
+        truth(sheet.contains("Tr.n(R.plurals.ds_votes, (int) Math.min(d.voteCount, Integer.MAX_VALUE), NumberFormat.getIntegerInstance().format(d.voteCount))"),
+                "the vote count picks the form and keeps the TV's separators");
+        truth(!sheet.contains("\" votes\"") && !sheet.contains("\" as \""), "no English joined into the vote count or a cast name");
+
+        Tr.use(new Tr.Source() {
+            @Override public String text(int id, boolean english) {
+                if (english || id == R.string.tr_language) return en.text(id, english);
+                return "\u00ab" + en.text(id, true) + "\u00bb";
+            }
+            @Override public String plural(int id, int count, boolean english) {
+                return english ? en.plural(id, count, true) : "\u00ab" + en.plural(id, count, true) + "\u00bb";
+            }
+            @Override public java.util.Locale locale() { return java.util.Locale.ENGLISH; }
+        });
+        try {
+            equal("\u00ab\u2039 Back to Heat\u00bb", DetailsSheet.backTo("Heat", "1995", "Collateral"), "Back to, in the TV's language");
+            equal("\u00ab\u2713 Saved\u00bb", Watchlist.saveLabel(Watchlist.State.SAVED), "Saved, in the TV's language");
+            equal("\u00ab2,001 votes\u00bb", Tr.n(R.plurals.ds_votes, 2001, "2,001"), "votes, in the TV's language");
+        } finally {
+            Tr.use(en);
+        }
+    }
+
+    private static void v170AddonsMoveChecks(final HostText en) throws Exception {
+        long now = 1_000_000_000L;
+        equal("1 min ago", Addons.Health.ago(now - 60_000, now), "a minute");
+        equal("3 h ago", Addons.Health.ago(now - 3 * 3_600_000L, now), "hours");
+        equal("4 days ago", Addons.Health.ago(now - 4 * 86_400_000L, now), "days");
+        equal("2 with a problem", Addons.Health.problems(Arrays.asList(failing(now), failing(now), null)), "two with a problem");
+        Stremio.Manifest m = new Stremio.Manifest();
+        m.catalogs.add(cat("tv", false, false));
+        equal("1 channel list in Live TV", Addons.uses(m), "one channel list");
+        m.catalogs.add(cat("tv", false, false));
+        m.catalogs.add(cat("movie", false, false));
+        equal("2 channel lists in Live TV  ·  1 list for the Watchlist shelf", Addons.uses(m), "what an add-on is used for");
+        m.catalogs.add(cat("series", false, false));
+        truth(Addons.uses(m).endsWith("2 lists for the Watchlist shelf"), "two lists");
+        equal("there are already 12 add-ons on this TV; remove one first", Tr.n(R.plurals.ad_full, 12), "a full TV");
+
+        final String[] hidden = {"«(link hidden)»"};
+        Tr.use(new Tr.Source() {
+            @Override public String text(int id, boolean english) {
+                if (english || id == R.string.tr_language) return en.text(id, english);
+                return id == R.string.ad_link_hidden ? hidden[0] : "«" + en.text(id, true) + "»";
+            }
+            @Override public String plural(int id, int count, boolean english) {
+                return english ? en.plural(id, count, true) : "«" + en.plural(id, count, true) + "»";
+            }
+            @Override public java.util.Locale locale() { return java.util.Locale.ENGLISH; }
+        });
+        try {
+            Addons.Health h = new Addons.Health();
+            equal("«Not used since the TV started»", Addons.Health.describe(h, now), "an unused add-on, in the TV's language");
+            h.ok(now - 5 * 60_000);
+            equal("«Working» · «5 min ago»", Addons.Health.describe(h, now), "working, and when");
+            h.failed("no answer", true, now - 60_000);
+            equal("«Problem «1 min ago»: no answer» · «showing saved lists»", Addons.Health.describe(h, now),
+                    "a problem, when, and that saved lists stand in");
+            equal("«yesterday»", Addons.Health.ago(now - 86_400_000L - 5, now), "yesterday");
+            equal("«a problem»", Addons.Health.problems(Arrays.asList(failing(now))), "one add-on with a problem");
+            equal("«it didn't answer»", Addons.Health.safe(""), "no message");
+            truth(Addons.removeText(null).startsWith("«Removes its link") && Addons.uses(m).startsWith("«2 channel lists"),
+                    "removing one, and what it's used for");
+            hidden[0] = "(lien $1 \\ caché)";
+            equal("see (lien $1 \\ caché) now", Addons.Health.safe("see https://x.example/a/manifest.json now"),
+                    "a translation with $ and \\ replaces the link as written");
+        } finally {
+            Tr.use(en);
+        }
+        String src = readSource("Addons.java");
+        truth(!src.contains("new Stremio.Failure(\"") && !src.contains("return \"Working") && !src.contains("\" min ago\"")
+                && src.contains("? Tr.s(R.string.series) : Tr.s(R.string.films);"), "no reason, line or label of the add-ons' in English");
+        List<String> left = new ArrayList<>();
+        for (String line : file("launcher/tests/texts-to-move.tsv").split("\n")) {
+            if (line.startsWith("move\tAddons.")) left.add(line);
+        }
+        equal(new ArrayList<String>(), left, "nothing of the add-ons' is still to move");
+    }
+
+    private static Addons.Health failing(long now) {
+        Addons.Health h = new Addons.Health();
+        h.failed("x", false, now - 1000);
+        return h;
+    }
+
+    /**
+     * Names follow the texts (1.7.0): languages and countries are named in the language Vesper's texts are in, which
+     * is the TV's only when Vesper has it; a TV in a language Vesper doesn't have yet gets English texts and names.
+     */
+    private static void v170TextLanguageChecks(final HostText en) throws Exception {
+        equal(java.util.Locale.ENGLISH, Tr.locale(), "the English texts: English names");
+        equal("German", Tr.languageName("de", "German", Tr.locale()), "so a language keeps Vesper's English name");
+        equal("en", Tr.s(R.string.tr_language), "the English says it is English");
+        final String[] mark = {"nl"};
+        final java.util.Locale[] tv = {new java.util.Locale("nl", "BE")};
+        Tr.use(new Tr.Source() {
+            @Override public String text(int id, boolean english) {
+                if (id != R.string.tr_language || english) return en.text(id, english);
+                if (mark[0] == null) throw new IllegalArgumentException("no text with id " + id);
+                return mark[0];
+            }
+            @Override public String plural(int id, int count, boolean english) { return en.plural(id, count, english); }
+            @Override public java.util.Locale locale() { return tv[0]; }
+        });
+        try {
+            equal(new java.util.Locale("nl", "BE"), Tr.locale(), "a Dutch TV with Dutch texts: the TV's own");
+            equal("Duits", Tr.languageName("de", "German", Tr.locale()), "German named in Dutch");
+            equal("Duitsland", Tr.countryName("DE", "Germany", Tr.locale()), "and Germany");
+            mark[0] = "en"; // Vesper has no Swedish: Android falls back to the English strings.xml
+            tv[0] = new java.util.Locale("sv", "SE");
+            equal(java.util.Locale.ENGLISH, Tr.locale(), "a Swedish TV gets the English texts, so English names");
+            equal("German", Tr.languageName("de", "German", Tr.locale()), "German, not the Swedish name");
+            equal("Germany", Tr.countryName("DE", "Germany", Tr.locale()), "Germany, too");
+            mark[0] = "nl";
+            tv[0] = null;
+            equal(java.util.Locale.ENGLISH, Tr.locale(), "the TV's language unknown: English");
+            mark[0] = null;
+            tv[0] = new java.util.Locale("nl");
+            equal(java.util.Locale.ENGLISH, Tr.locale(), "no mark to read: English");
+            Tr.use(null);
+            equal(java.util.Locale.ENGLISH, Tr.locale(), "before Tr is set up: English");
+        } finally {
+            Tr.use(en);
+        }
+        // Every call of the name helpers asks Tr which language, never the TV's own setting.
+        int calls = 0, asked = 0;
+        java.io.File[] files = new java.io.File("launcher/src/com/vesper/home").listFiles();
+        truth(files != null && files.length > 20, "the sources are found");
+        for (java.io.File f : files) {
+            if (!f.getName().endsWith(".java")) continue;
+            String src = readSource(f.getName());
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("Tr\\.(languageName|countryName)\\(").matcher(src);
+            while (m.find()) {
+                calls++;
+                int end = src.indexOf(';', m.end());
+                if (end > 0 && src.substring(m.end(), end).contains("Tr.locale())")) asked++;
+            }
+        }
+        truth(calls >= 2 && asked == calls, "every language or country name is asked in the texts' language (" + asked + " of " + calls + ")");
+    }
+
+    private static void v170SettingsPilotChecks(HostText en) throws Exception {
+        String[] langs = {"nl", "fr", "de", "it", "es", "pt", "pl"};
+        Tr.use(en);
+        SettingsIndex.Def remote = SettingsIndex.REMOTE;
+        truth(remote.moved() && remote.titleId == R.string.remote_title && remote.helpId == R.string.set_device_remote_help
+                && remote.wordsId == R.string.set_device_remote_words, "Remote buttons takes its texts from strings.xml");
+        equal("Remote buttons", remote.title(), "the English title");
+        equal("Give a spare button on the remote a job: an app, All apps, Live TV or Vesper's settings", remote.help(), "and help line");
+        equal("[Remote buttons]", remote.tags().toString(), "found on screen by the title it shows");
+        equal("device.remote", firstHit("remote buttons", ""), "Search finds it in English");
+        equal("device.remote", firstHit("remap", ""), "and by its other words");
+
+        HostText nl = HostText.read("launcher/translations/values-nl/strings.xml");
+        Tr.use(draftText("nl", en));
+        equal(nl.strings.get("remote_title"), remote.title(), "a TV in Dutch: the Dutch title, at once (nothing kept from English)");
+        equal(nl.strings.get("set_device_remote_help"), remote.help(), "and help line");
+        equal("[" + nl.strings.get("remote_title") + "]", remote.tags().toString(), "the row is found by the Dutch title it shows");
+        equal("Device & storage  \u00b7  " + nl.strings.get("set_device_remote_help"), remote.detail("Device & storage"), "a result's second line in Dutch");
+        equal("device.remote", firstHit("afstandsbediening", ""), "Search finds it by a Dutch word of its title");
+        equal("device.remote", firstHit("hoe wijzig ik de knoppen", ""), "Dutch small words are left out of a question");
+        equal("device.remote", firstHit("sneltoets", ""), "and by a Dutch search word");
+        equal("device.remote", firstHit("remote buttons", ""), "the English still finds it on a Dutch TV");
+        equal("layout.weather", firstHit("weather", ""), "a row that hasn't moved yet: as before");
+        String value = Tr.n(R.plurals.remote_count, 3);
+        equal("3 ingesteld", value, "its value, filled in, from the Dutch plural");
+
+        Tr.use(en);
+        equal("Remote buttons", remote.title(), "and back to English when the TV is");
+        equal("", firstHit("afstandsbediening", ""), "a Dutch word finds nothing on an English TV");
+
+        Set<String> cats = new HashSet<>();
+        for (SettingsActivity.Cat c : SettingsActivity.categories(true)) cats.add(c.id);
+        for (String lang : langs) {
+            Tr.use(draftText(lang, en));
+            equal("[]", SettingsIndex.check(searchAll(), cats).toString(), lang + ": the definitions stay sound (no title twice on a page, no link)");
+            equal("device.remote", firstHit(remote.title(), ""), lang + ": the title it shows finds it");
+            truth(!remote.title().isEmpty() && !remote.help().isEmpty(), lang + ": a title and a help line");
+        }
+        Tr.use(en);
+
+        // a translation that gives two settings on one page the same title: a search jump couldn't tell them apart
+        final Tr.Source clash = new Tr.Source() {
+            @Override public String text(int id, boolean english) { return !english && id == R.string.remote_title ? "Network" : en.text(id, true); }
+            @Override public String plural(int id, int count, boolean english) { return en.plural(id, count, true); }
+            @Override public java.util.Locale locale() { return java.util.Locale.ENGLISH; }
+        };
+        Tr.use(clash);
+        String clashes = SettingsIndex.check(searchAll(), cats).toString();
+        truth(clashes.contains("device.network: title twice on its page") || clashes.contains("device.remote: title twice on its page"),
+                "a translated title that repeats another on its page is found");
+        Tr.use(en);
+
+        equal("wylacz", SettingsIndex.norm("wy\u0142\u0105cz"), "Polish \u0142 becomes l, not a gap");
+        equal("grosse", SettingsIndex.norm("Gr\u00f6\u00dfe"), "German \u00df becomes ss");
+        equal("oeuvre ae o d", SettingsIndex.norm("\u0153uvre \u00e6 \u00f8 \u0111"), "and the other letters NFD keeps whole");
+
+        // the row: built from its definition, tagged with the title it shows, which is what a search jump looks for
+        String settings = readSource("SettingsActivity.java");
+        truth(settings.contains("action(SettingsIndex.REMOTE.title(), rowHelp(SettingsIndex.REMOTE), this::remoteButtonsValue, this::remoteButtons);"), "Settings builds the row from SettingsIndex.REMOTE (its title; on a Fire TV its own help line)");
+        truth(settings.contains("private LinearLayout action(SettingsIndex.Def d, Text value, Runnable onClick) {\n        return action(d.title(), d.help(), value, onClick);"),
+                "with its title and help in the TV's language");
+        truth(settings.contains("        row.setTag(title);\n"), "and a row is tagged with the title it shows");
+        truth(settings.contains("List<String> tags = SettingsIndex.tags(d);"), "a search jump looks for the definition's tags");
+        String tr = readSource("Tr.java");
+        truth(tr.contains("static String t(int id) {\n        return get(source, id, 0, false, null);"), "Tr.t falls back to English like Tr.s");
+
+        // the whole index after the pilot: every setting from strings.xml; what a row is found by is what it shows
+        List<String> notMoved = new ArrayList<>();
+        for (SettingsIndex.Def d : SettingsIndex.defs()) if (!d.moved()) notMoved.add(d.id);
+        equal("[]", notMoved.toString(), "every setting takes its title, help, search words and tags from strings.xml");
+        List<String> comparedInEnglish = new ArrayList<>();
+        for (SettingsIndex.Def d : SettingsIndex.defs()) {
+            Set<String> shown = new LinkedHashSet<>(d.tags());
+            shown.add(d.title());
+            for (String t : shown) {
+                String q = "\"" + t.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+                if (settings.contains(q + ".equals(") || settings.contains(".equals(" + q + ")") || settings.contains("focusRow(" + q + ")"))
+                    comparedInEnglish.add(d.id + ": " + t);
+            }
+        }
+        equal("[]", comparedInEnglish.toString(), "Settings never matches a row by a setting's English title or tag (it asks the index)");
+        List<String> prompts = new ArrayList<>();
+        for (java.io.File f : new java.io.File("launcher/src/com/vesper/home").listFiles()) {
+            if (f.getName().endsWith(".java") && file("launcher/src/com/vesper/home/" + f.getName()).contains("EXTRA_PROMPT, \"")) prompts.add(f.getName());
+        }
+        equal("[]", prompts.toString(), "voice search's prompt comes from strings.xml (the text scan skips putExtra)");
+        truth(file("launcher/res/values/strings.xml").contains("<string name=\"set_look_atmosphere_tag\" translatable=\"false\">Atmosphere:</string>")
+                && settings.contains("pill.setTag(SettingsIndex.ATMOSPHERE.tag() + lab);"),
+                "the Atmosphere pills' tag is a key, the same in every language, and ends in the colon a prefix search needs");
+        truth(settings.contains("row.setTag(SettingsIndex.SLEEP.title());") && settings.contains("V.text(this, SettingsIndex.SLEEP.title(), 10.5f"),
+                "the rail's Sleep timer shows, and is found by, the index's title");
+        truth(settings.contains("focusRow(SettingsIndex.ADD_PROFILE.tag())")
+                && settings.contains("action(SettingsIndex.ADD_PROFILE.tag(), SettingsIndex.ADD_PROFILE.help(),"),
+                "+ Add profile is shown, and found, by the same text");
+        truth(settings.contains("return SettingsIndex.shownTitle(SettingsIndex.SYSTEM, device());")
+                && settings.contains("action(systemSettingsName(), systemSettingsHelp(),"),
+                "System settings: its name on each device comes from the index's tags (the rail's row uses it too, 1.7.0)");
+        for (String lang : langs) {
+            Tr.use(draftText(lang, en));
+            List<String> sys = SettingsIndex.tags(SettingsIndex.SYSTEM);
+            truth(sys.size() == 3 && sys.get(2).equals(SettingsIndex.SYSTEM.title()), lang + ": System settings' third name is its title");
+            truth(SettingsIndex.ATMOSPHERE.tag().equals("Atmosphere:"), lang + ": the Atmosphere key stays as it is");
+        }
+        Tr.use(en);
+    }
+
+    private static void v170LangRules() throws Exception {
+        // 1. Before the app has started there's no text yet, and no crash either
+        Tr.use(null);
+        equal("", Tr.s(0), "no source: empty, never a crash");
+        equal("", Tr.s(0, "x"), "also with something to fill in");
+        equal("", Tr.n(0, 2), "and a plural");
+
+        // 2. Filling in, as Android's own getString does
+        String[] en = {"Open %s", "%d button", "%d buttons", "%1$s: %2$d", "100% sure", "Button %d", "%1$d of %2$s"};
+        Tr.use(fakeText(java.util.Locale.ENGLISH, en, en));
+        equal("Open Player", Tr.s(0, "Player"), "something filled in");
+        equal("100% sure", Tr.s(4), "a text asked for without anything to fill in is never run through the formatter");
+        equal("Open %s", Tr.s(0), "as it's written");
+        equal("Open %s", Tr.s(0, (Object[]) null), "nor with nothing at all");
+        equal("Red: 2", Tr.s(3, "Red", 2), "numbered placeholders");
+        equal("1 button", Tr.n(1, 1), "one");
+        equal("2 buttons", Tr.n(1, 2), "many");
+        equal("0 buttons", Tr.n(1, 0), "none is many in English");
+        Tr.use(fakeText(java.util.Locale.ENGLISH, new String[] {"%1$d of %2$s", "%1$d of %2$s"}, en));
+        equal("3 of Movies", Tr.n(0, 3, "Movies"), "a plural: the count is the first thing filled in, the rest follow");
+        equal("1 of Movies", Tr.n(0, 1, "Movies"), "also for one");
+
+        // 3. The TV's language writes the numbers, as Android's own getString does
+        Tr.use(fakeText(java.util.Locale.forLanguageTag("ar-EG"), en, en));
+        equal("Button ٧", Tr.s(5, 7), "in the TV's own digits");
+
+        // 4. A broken translation never takes a screen down: the English instead, in English
+        String[] nl = {"%d openen", "%d knop", "%d knoppen %s", "%2$s: %1$d", "100% zeker", "Knop %d %s", "x"};
+        Tr.use(fakeText(java.util.Locale.forLanguageTag("ar-EG"), nl, en));
+        equal("Open Player", Tr.s(0, "Player"), "%d given a name: the English");
+        equal("١ knop", Tr.n(1, 1), "a sound translation stays");
+        equal("2 buttons", Tr.n(1, 2), "a placeholder with nothing to fill it: the English");
+        equal("Red: 2", Tr.s(3, "Red", 2), "swapped types: the English");
+        equal("Button 7", Tr.s(5, 7), "the English is filled in the English way");
+        equal("100% zeker", Tr.s(4), "nothing to fill in: never broken");
+
+        // 5. Broken English as well: the English as it's written, still no crash
+        String[] bad = {"Open %d", "%d button", "%q buttons", "%1$s: %2$d", "", "Button %d", ""};
+        Tr.use(fakeText(java.util.Locale.ENGLISH, bad, bad));
+        equal("Open %d", Tr.s(0, "Player"), "a broken English text shows as it's written");
+        equal("%q buttons", Tr.n(1, 2), "a broken plural too");
+        Tr.use(fakeText(java.util.Locale.ENGLISH, nl, bad));
+        equal("Open %d", Tr.s(0, "Player"), "both broken: the English as it's written, not the translation");
+        Tr.use(fakeText(java.util.Locale.ENGLISH, nl, new String[] {null, null, null, null, null, null, null}));
+        equal("%d openen", Tr.s(0, "Player"), "and with no English at all, the text as it's written");
+
+        // 6. A text that can't be found, or comes back empty-handed: the English; found nowhere: ""
+        Tr.use(new Tr.Source() {
+            @Override public String text(int id, boolean english) {
+                if (!english) throw new IllegalStateException("not found");
+                return id == 0 ? "Open %s" : null;
+            }
+            @Override public String plural(int id, int count, boolean english) { return english ? "%d buttons" : null; }
+            @Override public java.util.Locale locale() { return java.util.Locale.ENGLISH; }
+        });
+        equal("Open Player", Tr.s(0, "Player"), "a text that can't be found: the English");
+        equal("Open %s", Tr.s(0), "also with nothing to fill in");
+        equal("2 buttons", Tr.n(1, 2), "a plural that comes back empty-handed: the English");
+        equal("", Tr.s(1), "found nowhere: empty, never a crash");
+        equal("-2 buttons", Tr.n(1, -2), "a count is filled in as it is");
+
+        // 7. On the TV: the TV's language, with the English made once beside it (Tr.Pair runs here; only init is Android's)
+        final String[] tv = {"nl"};
+        final int[] made = {0};
+        Tr.Res local = new Tr.Res() {
+            @Override public String string(int id) { return tv[0] + id; }
+            @Override public String plural(int id, int count) { return tv[0] + id + "x" + count; }
+            @Override public java.util.Locale locale() { return java.util.Locale.forLanguageTag(tv[0]); }
+        };
+        Tr.Pair pair = new Tr.Pair(local, () -> {
+            made[0]++;
+            return new Tr.Res() {
+                @Override public String string(int id) { return "en" + id; }
+                @Override public String plural(int id, int count) { return "en" + id + "x" + count; }
+                @Override public java.util.Locale locale() { return java.util.Locale.ENGLISH; }
+            };
+        });
+        equal("nl7|nl7x2|nl", pair.text(7, false) + "|" + pair.plural(7, 2, false) + "|" + pair.locale().getLanguage(), "the TV's language");
+        equal(0, made[0], "the English isn't made until it's needed");
+        equal("en7|en7x2", pair.text(7, true) + "|" + pair.plural(7, 2, true), "the English when it's asked for");
+        pair.text(8, true);
+        equal(1, made[0], "made once, then kept");
+        tv[0] = "fr";
+        equal("fr7|fr7x2|fr", pair.text(7, false) + "|" + pair.plural(7, 2, false) + "|" + pair.locale().getLanguage(),
+                "the TV's own is asked afresh each time, so it follows a change of the TV's language");
+        equal("fr7x1|fr7x7|en7x1|en7x7", pair.plural(7, 1, false) + "|" + pair.plural(7, 7, false) + "|" + pair.plural(7, 1, true) + "|" + pair.plural(7, 7, true),
+                "the count goes to the resources as it is, so they pick one or many (Codex's recheck: a fixed count gave \"1 items\")");
+        final int[] tries = {0};
+        Tr.Pair flaky = new Tr.Pair(local, () -> {
+            if (tries[0]++ == 0) throw new IllegalStateException("not yet");
+            return new Tr.Res() {
+                @Override public String string(int id) { return "en" + id; }
+                @Override public String plural(int id, int count) { return "en" + id + "x" + count; }
+                @Override public java.util.Locale locale() { return java.util.Locale.ENGLISH; }
+            };
+        });
+        boolean threw = false;
+        try {
+            flaky.text(3, true);
+        } catch (IllegalStateException e) {
+            threw = true;
+        }
+        equal("true|en3|fr3|2", threw + "|" + flaky.text(3, true) + "|" + flaky.text(3, false) + "|" + tries[0],
+                "English that can't be made yet is tried again next time, never replaced by the TV's own");
+        Tr.use(new Tr.Pair(new Tr.Res() {
+            @Override public String string(int id) { return "%d openen"; }
+            @Override public String plural(int id, int count) { return "%d knoppen %s"; }
+            @Override public java.util.Locale locale() { return java.util.Locale.ENGLISH; }
+        }, () -> { throw new IllegalStateException("no English"); }));
+        equal("%d openen|%d knoppen %s", Tr.s(0, "Player") + "|" + Tr.n(0, 2), "no English to fall back on: the text as written, no crash");
+        String tr = readSource("Tr.java");
+        equal("    /** On the TV: the app's resources (never a screen's, which closes), with the English beside them. */\n"
+                + "    static void init(android.content.Context c) {\n"
+                + "        final android.content.Context app = c.getApplicationContext() != null ? c.getApplicationContext() : c;\n"
+                + "        use(new Pair(res(app), () -> {\n"
+                + "            android.content.res.Configuration english = new android.content.res.Configuration();\n"
+                + "            english.setLocale(Locale.ENGLISH); // only the language; everything else stays the TV's\n"
+                + "            return res(app.createConfigurationContext(english));\n"
+                + "        }));\n"
+                + "    }\n\n"
+                + "    /** A context's resources, asked afresh each time. */\n"
+                + "    private static Res res(final android.content.Context c) {\n"
+                + "        return new Res() {\n"
+                + "            @Override public String string(int id) { return c.getResources().getString(id); }\n"
+                + "            @Override public String plural(int id, int count) { return c.getResources().getQuantityString(id, count); }\n"
+                + "            @Override public Locale locale() { return c.getResources().getConfiguration().getLocales().get(0); }\n"
+                + "        };\n"
+                + "    }\n"
+                + "}\n", tr.substring(Math.max(0, tr.indexOf("    /** On the TV: the app's resources"))),
+                "the only part of Tr the checks can't run is this, word for word: the app's resources as Tr's own, "
+                + "English resources (only the language changed) as the fallback, asked afresh each time");
+        String app = readSource("App.java");
+        truth(app.contains("try {\n            Tr.init(this); // text for the plain-Java helpers; the screens read their own\n        } catch (Throwable ignored) {"),
+                "Tr gets its text when the app starts, and that can never stop the app");
+        truth(app.indexOf("CrashGuard.install(this);") < app.indexOf("Tr.init(this);"), "after the crash guard is in place");
+        truth(!app.contains("onConfigurationChanged"), "nothing to redo when the TV's language changes: Android's resources follow it");
+    }
+
+    /** What the app's code asks of its text, as javac sees it: real calls, real types, no comments. */
+    static final class TextUse {
+        final List<String> faults = new ArrayList<>();
+        final Set<String> used = new HashSet<>();
+        final Set<String> members = new HashSet<>();
+        final java.util.Map<String, List<String>> literals = new java.util.TreeMap<>();
+        /** {member, text}: string literals outside Tr and outside the moved members that look like on-screen English. */
+        final List<String[]> shown = new ArrayList<>();
+        int calls;
+    }
+
+    /** Calls whose string arguments are keys, links, log lines or comparisons, never on-screen text. */
+    private static final Set<String> NOT_SHOWN_CALLS = new HashSet<>(Arrays.asList(("d i w e v wtf getString putString getBoolean putBoolean"
+            + " getInt putInt getLong putLong getFloat putFloat remove contains optString optInt optLong optBoolean optDouble optJSONArray"
+            + " optJSONObject getJSONArray getJSONObject getDouble has put putExtra getStringExtra getBooleanExtra getIntExtra hasExtra"
+            + " getLongExtra setAction setPackage setClassName equals equalsIgnoreCase startsWith endsWith indexOf lastIndexOf split replace"
+            + " replaceAll matches compile setRequestProperty getHeaderField exec parse forLanguageTag getIdentifier loadClass getMethod"
+            + " forName getSystemService getSharedPreferences openFileOutput openFileInput appendQueryParameter getQueryParameter encode"
+            + " decode getPackageInfo getLaunchIntentForPackage setComponent").split(" ")));
+
+    /**
+     * Whether a string literal looks like on-screen English: words, not a key, link, id, pattern, constant or
+     * language tag, and not an argument of a call in NOT_SHOWN_CALLS. A rough sieve on purpose: what it lets through
+     * is listed in launcher/tests/texts-to-move.tsv, with a reason when it stays.
+     */
+    static boolean looksShown(String t, String call) {
+        if (!t.matches("(?s).*[A-Za-z]{2}.*")) return false;
+        // a bare address is data; a sentence that mentions one ("…use http://") is still a sentence
+        if (t.contains("://") && !t.contains(" ")) return false;
+        if (t.startsWith("/") || t.startsWith("com.") || t.startsWith("android.") || t.startsWith("org.")) return false;
+        if (t.matches("[a-z0-9_.:\\-/@#?=&|%$*+]+") || t.matches("[A-Z0-9_]+")) return false;
+        if (java.util.regex.Pattern.compile("\\\\[dswbS.]|\\(\\?|\\[\\^|\\^\\[|\\$\\)").matcher(t).find()) return false;
+        if (call != null && NOT_SHOWN_CALLS.contains(call)) return false;
+        if (t.matches("[a-z]+(?:[A-Z][a-z0-9]*)+") || t.matches("[a-z]{2}(-[A-Z]{2})?")) return false;
+        return !t.startsWith("<") && !t.startsWith("{");
+    }
+
+    /** A text as one line of texts-to-move.tsv: backslash, line breaks and tab written out. */
+    static String tsvText(String s) {
+        return s.replace("\\", "\\\\").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t");
+    }
+
+    /** The English text {@code name} has something to fill in. */
+    private static boolean fillsIn(HostText en, String name) {
+        return en.strings.containsKey(name) && !en.unformatted.contains(name) && !placeholdersOf(en.strings.get(name)).isEmpty();
+    }
+
+    /** {index: "s" or "d"} of an English text (strings_check.py has made sure it's sound). */
+    private static java.util.Map<Integer, String> placeholdersOf(String text) {
+        java.util.Map<Integer, String> found = new java.util.TreeMap<>();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("%(?:([0-9]+)\\$)?([sd])").matcher(text.replace("%%", ""));
+        for (int plain = 0; m.find(); ) found.put(m.group(1) == null ? ++plain : Integer.parseInt(m.group(1)), m.group(2));
+        return found;
+    }
+
+    private static javax.tools.JavaFileObject javaSource(String name, final String code) {
+        return new javax.tools.SimpleJavaFileObject(java.net.URI.create("string:///" + name + ".java"), javax.tools.JavaFileObject.Kind.SOURCE) {
+            @Override public CharSequence getCharContent(boolean ignoreErrors) { return code; }
+        };
+    }
+
+    /**
+     * Every Tr.s and Tr.n call: an R.string/R.plurals written out, as many values as its English has placeholders, a
+     * whole number for each %d, nothing filled into a formatted="false" text, no array or null where the values go.
+     * A text with placeholders, and every plural, is named only as the first argument of a Tr call: not in a
+     * variable, not for String.format, not for getString. javac says which field a name is, however it's written,
+     * and an import of R's text types is a fault of its own. No Android call that fills in a text or picks a plural's
+     * form (getString(id, args), getQuantityString, getQuantityText, on any android.* class), nor a method reference to
+     * one or to Tr, outside Tr. No looking a text up by name: getIdentifier only for artwork, in LOOKUPS; no
+     * reflection on R. Which texts are used, and the string literals in {@code inventory} members
+     * ("Class.member(Types)"), with the local and anonymous classes and lambdas written inside them.
+     */
+    static TextUse textUse(Iterable<? extends javax.tools.JavaFileObject> units, final HostText en, final Set<String> inventory) throws Exception {
+        javax.tools.JavaCompiler javac = javax.tools.ToolProvider.getSystemJavaCompiler();
+        javax.tools.DiagnosticCollector<javax.tools.JavaFileObject> diags = new javax.tools.DiagnosticCollector<>();
+        final com.sun.source.util.JavacTask task = (com.sun.source.util.JavacTask) javac.getTask(null, null, diags,
+                Arrays.asList("-proc:none", "-implicit:none", "-nowarn", "-encoding", "UTF-8", "-classpath", System.getProperty("java.class.path")), null, units);
+        Iterable<? extends com.sun.source.tree.CompilationUnitTree> parsed = task.parse();
+        task.analyze();
+        final TextUse use = new TextUse();
+        for (javax.tools.Diagnostic<? extends javax.tools.JavaFileObject> d : diags.getDiagnostics()) {
+            if (d.getKind() == javax.tools.Diagnostic.Kind.ERROR) use.faults.add("javac: " + d.getSource().getName() + ":" + d.getLineNumber() + ": " + d.getMessage(null));
+        }
+        final com.sun.source.util.Trees trees = com.sun.source.util.Trees.instance(task);
+        for (final com.sun.source.tree.CompilationUnitTree unit : parsed) {
+            new com.sun.source.util.TreePathScanner<Void, Void>() {
+                String owner = "", member = "";
+
+                String where(com.sun.source.tree.Tree t) {
+                    String file = unit.getSourceFile().getName();
+                    return file.substring(file.lastIndexOf('/') + 1) + ":" + unit.getLineMap().getLineNumber(trees.getSourcePositions().getStartPosition(unit, t));
+                }
+
+                String qualified(javax.lang.model.element.Element e) {
+                    return e instanceof javax.lang.model.element.TypeElement ? ((javax.lang.model.element.TypeElement) e).getQualifiedName().toString() : "";
+                }
+
+                boolean inTr() {
+                    return owner.equals("Tr") || owner.startsWith("Tr.");
+                }
+
+                /** The method a literal is an argument of, however deep in its expression ("new X" for a constructor). */
+                String callName() {
+                    for (com.sun.source.util.TreePath p = getCurrentPath().getParentPath(); p != null; p = p.getParentPath()) {
+                        com.sun.source.tree.Tree x = p.getLeaf();
+                        if (x instanceof com.sun.source.tree.MethodInvocationTree) {
+                            com.sun.source.tree.ExpressionTree sel = ((com.sun.source.tree.MethodInvocationTree) x).getMethodSelect();
+                            return sel instanceof com.sun.source.tree.MemberSelectTree ? ((com.sun.source.tree.MemberSelectTree) sel).getIdentifier().toString() : sel.toString();
+                        }
+                        if (x instanceof com.sun.source.tree.NewClassTree) return "new " + ((com.sun.source.tree.NewClassTree) x).getIdentifier();
+                        if (x instanceof com.sun.source.tree.MethodTree || x instanceof com.sun.source.tree.ClassTree) return null;
+                    }
+                    return null;
+                }
+
+                /** A class of its own (top level, or a member of one) is a new owner; a local or anonymous class belongs to the member it's written in. */
+                @Override public Void visitClass(com.sun.source.tree.ClassTree t, Void v) {
+                    String o = owner, m = member;
+                    if (member.isEmpty() && t.getSimpleName().length() > 0) owner = (owner.isEmpty() ? "" : owner + ".") + t.getSimpleName();
+                    super.visitClass(t, v);
+                    owner = o;
+                    member = m;
+                    return null;
+                }
+
+                @Override public Void visitMethod(com.sun.source.tree.MethodTree t, Void v) {
+                    String m = member;
+                    if (member.isEmpty()) {
+                        StringBuilder b = new StringBuilder(owner).append('.').append(t.getName()).append('(');
+                        javax.lang.model.element.Element el = trees.getElement(getCurrentPath());
+                        String sep = "";
+                        for (javax.lang.model.element.VariableElement p : el instanceof javax.lang.model.element.ExecutableElement
+                                ? ((javax.lang.model.element.ExecutableElement) el).getParameters() : new ArrayList<javax.lang.model.element.VariableElement>()) {
+                            String type = task.getTypes().erasure(p.asType()).toString();
+                            b.append(sep).append(type.substring(type.lastIndexOf('.') + 1));
+                            sep = ",";
+                        }
+                        member = b.append(')').toString();
+                        use.members.add(member);
+                    }
+                    super.visitMethod(t, v);
+                    member = m;
+                    return null;
+                }
+
+                @Override public Void visitVariable(com.sun.source.tree.VariableTree t, Void v) {
+                    String m = member;
+                    if (member.isEmpty() && getCurrentPath().getParentPath().getLeaf() instanceof com.sun.source.tree.ClassTree) {
+                        member = owner + "." + t.getName();
+                        use.members.add(member);
+                    }
+                    super.visitVariable(t, v);
+                    member = m;
+                    return null;
+                }
+
+                /** An import isn't a use; an import of R's text types or their names hides which text a name is. */
+                @Override public Void visitImport(com.sun.source.tree.ImportTree t, Void v) {
+                    String q = t.getQualifiedIdentifier().toString();
+                    if (q.matches("com\\.vesper\\.home\\.R\\.(\\*|(string|plurals)(\\..*)?)")) {
+                        use.faults.add(where(t) + ": import " + q + ": write R.string.<name> or R.plurals.<name> out in full");
+                    }
+                    return null;
+                }
+
+                /** "string/x" or "plurals/x" when the tree at this path is one of the app's own R.string or R.plurals fields. */
+                String textField(com.sun.source.util.TreePath p) {
+                    javax.lang.model.element.Element el = trees.getElement(p);
+                    if (el == null || el.getKind() != javax.lang.model.element.ElementKind.FIELD) return null;
+                    String type = qualified(el.getEnclosingElement());
+                    return type.equals("com.vesper.home.R.string") ? "string/" + el.getSimpleName()
+                            : type.equals("com.vesper.home.R.plurals") ? "plurals/" + el.getSimpleName() : null;
+                }
+
+                @Override public Void visitIdentifier(com.sun.source.tree.IdentifierTree t, Void v) {
+                    String field = textField(getCurrentPath());
+                    if (field != null) textUsed(t, field);
+                    return super.visitIdentifier(t, v);
+                }
+
+                @Override public Void visitMemberSelect(com.sun.source.tree.MemberSelectTree t, Void v) {
+                    String field = textField(getCurrentPath());
+                    if (field != null) textUsed(t, field);
+                    if (t.getIdentifier().contentEquals("class")
+                            && qualified(trees.getElement(new com.sun.source.util.TreePath(getCurrentPath(), t.getExpression()))).matches("com\\.vesper\\.home\\.R(\\.(string|plurals))?")) {
+                        use.faults.add(where(t) + ": no reflection on R's texts: name each text written out");
+                    }
+                    return super.visitMemberSelect(t, v);
+                }
+
+                void textUsed(com.sun.source.tree.Tree t, String field) {
+                    use.used.add(field);
+                    String name = field.substring(field.indexOf('/') + 1);
+                    boolean plural = field.startsWith("plurals/");
+                    if ((plural || fillsIn(en, name)) && !firstOfTr(t, plural ? "n" : "s")) {
+                        use.faults.add(where(t) + ": " + name + (plural ? " is a plural" : " has placeholders")
+                                + ": name it only as the first argument of Tr." + (plural ? "n" : "s") + ", which fills it in safely");
+                    }
+                }
+
+                boolean isTr(javax.lang.model.element.Element el, String name) {
+                    return el instanceof javax.lang.model.element.ExecutableElement && qualified(el.getEnclosingElement()).equals("com.vesper.home.Tr")
+                            && el.getSimpleName().contentEquals(name);
+                }
+
+                /** {@code t} (the tree at the current path) is the first argument of a Tr.s or Tr.n call. */
+                boolean firstOfTr(com.sun.source.tree.Tree t, String name) {
+                    com.sun.source.util.TreePath up = getCurrentPath().getParentPath();
+                    if (!(up.getLeaf() instanceof com.sun.source.tree.MethodInvocationTree)) return false;
+                    com.sun.source.tree.MethodInvocationTree call = (com.sun.source.tree.MethodInvocationTree) up.getLeaf();
+                    if (call.getArguments().isEmpty() || call.getArguments().get(0) != t) return false;
+                    return isTr(trees.getElement(new com.sun.source.util.TreePath(up, call.getMethodSelect())), name);
+                }
+
+                /** An Android call that fills in a text or picks a plural's form: those throw on a translation Java can't fill in. */
+                boolean androidFills(javax.lang.model.element.Element el) {
+                    if (!(el instanceof javax.lang.model.element.ExecutableElement) || !qualified(el.getEnclosingElement()).startsWith("android.")) return false;
+                    String n = el.getSimpleName().toString();
+                    List<? extends javax.lang.model.element.VariableElement> ps = ((javax.lang.model.element.ExecutableElement) el).getParameters();
+                    return n.equals("getQuantityString") || n.equals("getQuantityText")
+                            || n.equals("getString") && ps.size() > 1 && ps.get(0).asType().getKind() == javax.lang.model.type.TypeKind.INT;
+                }
+
+                @Override public Void visitMemberReference(com.sun.source.tree.MemberReferenceTree t, Void v) {
+                    javax.lang.model.element.Element el = trees.getElement(getCurrentPath());
+                    if (isTr(el, "s") || isTr(el, "n") || androidFills(el) && !inTr()) {
+                        use.faults.add(where(t) + ": call " + el.getSimpleName() + " itself, not through ::, so the check sees its text and values");
+                    }
+                    return super.visitMemberReference(t, v);
+                }
+
+                @Override public Void visitLiteral(com.sun.source.tree.LiteralTree t, Void v) {
+                    if (t.getKind() == com.sun.source.tree.Tree.Kind.STRING_LITERAL) {
+                        String s = (String) t.getValue();
+                        if (inventory.contains(member)) use.literals.computeIfAbsent(member, k -> new ArrayList<>()).add(s);
+                        else if (!inTr() && looksShown(s, callName())) use.shown.add(new String[] {member.isEmpty() ? owner : member, s});
+                        if (s.matches("(?s)(.*\\.)?R\\$.*")) use.faults.add(where(t) + ": no reflection on R's texts: name each text written out");
+                    }
+                    return super.visitLiteral(t, v);
+                }
+
+                @Override public Void visitMethodInvocation(com.sun.source.tree.MethodInvocationTree t, Void v) {
+                    javax.lang.model.element.Element el = trees.getElement(new com.sun.source.util.TreePath(getCurrentPath(), t.getMethodSelect()));
+                    if (isTr(el, "s") || isTr(el, "n")) {
+                        trCall(t, el.getSimpleName().toString());
+                    } else if (androidFills(el) && !inTr()) {
+                        use.faults.add(where(t) + (el.getSimpleName().contentEquals("getString")
+                                ? ": fill in through Tr.s, so a translation Java can't fill in doesn't take the screen down"
+                                : ": a plural goes through Tr.n, so a translation Java can't fill in doesn't take the screen down"));
+                    } else if (el instanceof javax.lang.model.element.ExecutableElement && el.getSimpleName().contentEquals("getIdentifier")
+                            && qualified(el.getEnclosingElement()).equals("android.content.res.Resources")) {
+                        com.sun.source.tree.ExpressionTree type = t.getArguments().size() > 1 ? t.getArguments().get(1) : null;
+                        Object kind = type instanceof com.sun.source.tree.LiteralTree ? ((com.sun.source.tree.LiteralTree) type).getValue() : null;
+                        if (!LOOKUPS.contains(member) || !Arrays.asList("drawable", "mipmap", "xml").contains(kind)) {
+                            use.faults.add(where(t) + ": getIdentifier looks up artwork only (drawable, mipmap, xml, written out), in a member listed in LOOKUPS; a text is named written out");
+                        }
+                    }
+                    return super.visitMethodInvocation(t, v);
+                }
+
+                void trCall(com.sun.source.tree.MethodInvocationTree t, String name) {
+                    List<? extends com.sun.source.tree.ExpressionTree> args = t.getArguments();
+                    String kind = name.equals("s") ? "string" : "plurals";
+                    com.sun.source.tree.ExpressionTree first = args.get(0);
+                    String field = textField(new com.sun.source.util.TreePath(getCurrentPath(), first));
+                    if (field == null || !field.startsWith(kind + "/") || !first.toString().matches("(com\\.vesper\\.home\\.)?R\\." + kind + "\\.\\w+")) {
+                        use.faults.add(where(t) + ": Tr." + name + " takes R." + kind + ".<name>, written out");
+                        return;
+                    }
+                    String res = field.substring(kind.length() + 1);
+                    String english = name.equals("s") ? en.strings.get(res) : en.plurals.containsKey(res) ? en.plurals.get(res).get("other") : null;
+                    if (english == null) {
+                        use.faults.add(where(t) + ": no English " + kind + " " + res);
+                        return;
+                    }
+                    use.calls++;
+                    boolean plain = en.unformatted.contains(res);
+                    List<? extends com.sun.source.tree.ExpressionTree> values = args.subList(1, args.size()); // for Tr.n the count is the first
+                    if (plain && (name.equals("n") || !values.isEmpty())) {
+                        use.faults.add(where(t) + ": " + res + " is formatted=\"false\": nothing may be filled in");
+                        return;
+                    }
+                    int at = name.equals("s") ? 1 : 2; // where the Object... values start
+                    if (args.size() == at + 1) {
+                        javax.lang.model.type.TypeKind k = trees.getTypeMirror(new com.sun.source.util.TreePath(getCurrentPath(), args.get(at))).getKind();
+                        if (k == javax.lang.model.type.TypeKind.ARRAY || k == javax.lang.model.type.TypeKind.NULL) {
+                            use.faults.add(where(t) + ": " + res + ": pass the values themselves, not an array or null");
+                            return;
+                        }
+                    }
+                    java.util.Map<Integer, String> wanted = plain ? new java.util.TreeMap<>() : placeholdersOf(english);
+                    int need = wanted.isEmpty() ? 0 : java.util.Collections.max(wanted.keySet());
+                    if (values.size() != need) {
+                        use.faults.add(where(t) + ": " + res + " fills in " + need + (need == 1 ? " value" : " values") + ", the call gives " + values.size());
+                        return;
+                    }
+                    for (java.util.Map.Entry<Integer, String> w : wanted.entrySet()) {
+                        if (!w.getValue().equals("d")) continue;
+                        javax.lang.model.type.TypeMirror type = trees.getTypeMirror(new com.sun.source.util.TreePath(getCurrentPath(), values.get(w.getKey() - 1)));
+                        String k = type.getKind().isPrimitive() ? type.getKind().toString() : type.toString();
+                        if (!k.matches("INT|LONG|SHORT|BYTE|java\\.lang\\.(Integer|Long|Short|Byte)")) {
+                            use.faults.add(where(t) + ": " + res + " has %" + w.getKey() + "$d, the call gives " + type + " (Android would throw)");
+                        }
+                    }
+                }
+            }.scan(unit, null);
+        }
+        return use;
+    }
+
+    /** The members that may look up another app's artwork by name (icon packs): nothing else may use getIdentifier. */
+    private static final Set<String> LOOKUPS = new HashSet<>(Arrays.asList("IconPacks.icon(Context,ComponentName)", "IconPacks.read(Context,String)"));
+
+    /**
+     * What the members whose text has moved may still hold, member by member, in order: names (Vesper Home), signs
+     * (the arrow between a button and its job, the chevron after a value), Android's key-code prefix, a digits
+     * pattern, an empty default. A new literal there fails until it's moved into strings.xml or added here on purpose.
+     */
+    private static java.util.Map<String, List<String>> literalsAllowed() {
+        java.util.Map<String, List<String>> m = new java.util.TreeMap<>();
+        m.put("Remap.actionLabel(String,String)", Arrays.asList("Vesper Home"));
+        m.put("Remap.keyLabel(int,String)", Arrays.asList("", "KEYCODE_", "KEYCODE_", "\\d+"));
+        m.put("SettingsActivity.pickJob(int)", Arrays.asList("Vesper Home"));
+        m.put("SettingsActivity.remoteButtons()", Arrays.asList("  →  "));
+        m.put("SettingsActivity.remoteButtonsValue()", Arrays.asList(" ›"));
+        m.put("SettingsActivity.tvScreensaver()", Arrays.asList(""));
+        m.put("SettingsActivity.screensaverValue()", Arrays.asList("Vesper", " \u203a"));
+        return m;
+    }
+
+    /** What a line of texts-to-move.tsv may say about its text: still to move, or why it stays English. */
+    static final List<String> TEXT_STATUSES = Arrays.asList("move", "name", "data");
+
+    /**
+     * Every on-screen-looking English text still written in the code (looksShown, outside Tr and the moved members)
+     * is listed in launcher/tests/texts-to-move.tsv as "status, member, text": "move" until it's in strings.xml, or
+     * why it stays ("name": a name that stays a name, like a service or Vesper; "data": matched against or sent out,
+     * never shown as is). A text that isn't listed fails, so no new English slips in while the rest moves; a listed
+     * line the code no longer has fails too, so the list only shrinks. On a mismatch the build writes what it found
+     * to launcher/build/texts-found.tsv, with the statuses it could keep.
+     */
+    private static void textsToMove(TextUse app) throws Exception {
+        java.util.Map<String, Integer> found = new java.util.TreeMap<>(), listed = new java.util.TreeMap<>();
+        for (String[] x : app.shown) found.merge(x[0] + "\t" + tsvText(x[1]), 1, Integer::sum);
+        java.util.Map<String, String> status = new java.util.HashMap<>();
+        int moves = 0, lineNo = 0;
+        List<String> malformed = new ArrayList<>();
+        for (String line : file("launcher/tests/texts-to-move.tsv").split("\n")) {
+            lineNo++;
+            if (line.isEmpty() || line.startsWith("#")) continue;
+            String[] f = line.split("\t", 3);
+            if (f.length < 3 || !TEXT_STATUSES.contains(f[0])) {
+                malformed.add(lineNo + ": " + line);
+                continue;
+            }
+            if (f[0].equals("move")) moves++;
+            listed.merge(f[1] + "\t" + f[2], 1, Integer::sum);
+            status.put(f[1] + "\t" + f[2], f[0]);
+        }
+        equal("[]", malformed.toString(), "every line of texts-to-move.tsv is status, member, text, with status one of " + TEXT_STATUSES);
+        List<String> news = new ArrayList<>(), gone = new ArrayList<>();
+        for (java.util.Map.Entry<String, Integer> e : found.entrySet()) {
+            for (int i = listed.getOrDefault(e.getKey(), 0); i < e.getValue(); i++) news.add(e.getKey());
+        }
+        for (java.util.Map.Entry<String, Integer> e : listed.entrySet()) {
+            for (int i = found.getOrDefault(e.getKey(), 0); i < e.getValue(); i++) gone.add(e.getKey());
+        }
+        if (!news.isEmpty() || !gone.isEmpty()) {
+            StringBuilder b = new StringBuilder("# status\tmember\ttext (written by RefreshRegression from the code as it is)\n");
+            for (java.util.Map.Entry<String, Integer> e : found.entrySet()) {
+                for (int i = 0; i < e.getValue(); i++) b.append(status.getOrDefault(e.getKey(), "move")).append('\t').append(e.getKey()).append('\n');
+            }
+            java.nio.file.Files.write(java.nio.file.Paths.get("launcher/build/texts-found.tsv"), b.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+        equal("[]", news.toString(), "on-screen English that isn't in launcher/tests/texts-to-move.tsv: put it in strings.xml"
+                + " (or list it with a reason; launcher/build/texts-found.tsv has the list as the code is now)");
+        equal("[]", gone.toString(), "lines in launcher/tests/texts-to-move.tsv the code no longer has: take them out"
+                + " (launcher/build/texts-found.tsv has the list as the code is now)");
+        System.out.println("texts still to move into strings.xml: " + moves);
+    }
+
+    /** The lines of a probe's faults, in order as text ("[10, 4]"); anything else in full. */
+    private static String faultLines(TextUse use, String probe) {
+        Set<String> lines = new java.util.TreeSet<>();
+        for (String f : use.faults) lines.add(f.startsWith(probe + ".java:") ? f.substring(probe.length() + 6, f.indexOf(": ")) : f);
+        return lines.toString();
+    }
+
+    private static void v170LangFiles(HostText en) throws Exception {
+        Tr.use(en);
+        // 8. javac's own view of the calls: first on planted faults, then on the app
+        String probe = "package com.vesper.home;\n"
+                + "class TextProbe extends android.app.Activity {\n"
+                + "    void a(android.content.SharedPreferences p, String name, int n, long big, Integer boxed) {\n"
+                + "        Tr.s(R.string.remote_full, name);\n"
+                + "        Tr.s(R.string.remote_full, n);\n"
+                + "        Tr.s(R.string.remote_full, big);\n"
+                + "        Tr.s(R.string.remote_full, boxed);\n"
+                + "        Tr.s(R.string.remote_set_to, name);\n"
+                + "        Tr.s(R.string.remote_set_to, name, n);\n"
+                + "        Tr.s(R.string.remote_full);\n"
+                + "        Tr.s(R.string.remote_title, name);\n"
+                + "        Tr.s(R.string.remote_title);\n"
+                + "        Tr.s(R.string.remote_given_back, (Object[]) null);\n"
+                + "        Tr.n(R.plurals.remote_count, n);\n"
+                + "        Tr.n(R.plurals.remote_count, n, name);\n"
+                + "        Tr.s(5);\n"
+                + "        getString(R.string.remote_full, n);\n"
+                + "        getString(R.string.remote_title);\n"
+                + "        getResources().getString(R.string.remote_full, n);\n"
+                + "        getResources().getQuantityString(R.plurals.remote_count, n, n);\n"
+                + "        p.getString(\"key\", \"\");\n"
+                + "        String.format(getString(R.string.remote_full), n);\n"
+                + "        int id = R.string.remote_set_to;\n"
+                + "        java.util.function.IntFunction<String> f = Tr::s;\n"
+                + "        java.util.function.BiFunction<Integer, Object[], String> g = this::getString;\n"
+                + "        java.util.function.IntFunction<String> h = this::getString;\n"
+                + "        String both = getString(n > 1 ? R.string.remote_title : R.string.remote_add);\n"
+                + "        // R.string.screensaver_title\n"
+                + "    }\n"
+                + "    String shown() { return \"Remote\" + \" \" + \"buttons\"; }\n"
+                + "}\n";
+        TextUse planted = textUse(Arrays.asList(javaSource("TextProbe", probe)), en, new HashSet<>(Arrays.asList("TextProbe.shown()")));
+        equal("[10, 11, 13, 15, 16, 17, 19, 20, 22, 23, 24, 25, 4, 8]", faultLines(planted, "TextProbe"),
+                "each planted fault is found, on its line, and nothing else: " + planted.faults);
+        truth(planted.faults.contains("TextProbe.java:22: remote_full has placeholders: name it only as the first argument of Tr.s, which fills it in safely"),
+                "a screen that fills in a text itself with String.format is found (" + planted.faults + ")");
+        truth(planted.faults.contains("TextProbe.java:24: call s itself, not through ::, so the check sees its text and values"),
+                "and Tr through a method reference");
+        truth(planted.faults.contains("TextProbe.java:4: remote_full has %1$d, the call gives java.lang.String (Android would throw)"),
+                "the English says %d, the call gives a name: found from the call itself, not from the text (" + planted.faults + ")");
+        equal(java.util.Collections.singletonMap("TextProbe.shown()", Arrays.asList("Remote buttons")), planted.literals, "a text glued from literal pieces is found whole (javac joins them)");
+        truth(!planted.used.contains("string/screensaver_title") && planted.used.contains("string/remote_full"), "a name in a comment isn't a use");
+
+        // javac says which field a name is, however it's written: an imported type, a static import, a Fragment, a lookup by name
+        String spelled = "package com.vesper.home;\n"
+                + "import com.vesper.home.R.string;\n"
+                + "import static com.vesper.home.R.plurals.*;\n"
+                + "import static com.vesper.home.R.string.screensaver_title;\n"
+                + "class SpelledProbe extends android.app.Activity {\n"
+                + "    String a(int n, String name, android.app.Fragment fragment, android.content.res.Resources res) throws Exception {\n"
+                + "        String x = Tr.s(R.string.remote_given_back, String.format(getString(string.remote_full), name));\n"
+                + "        int c = remote_count;\n"
+                + "        fragment.getString(R.string.remote_title, n);\n"
+                + "        java.util.function.BiFunction<Integer, Object[], String> g = fragment::getString;\n"
+                + "        int id = res.getIdentifier(\"remote_full\", \"string\", \"com.vesper.home\");\n"
+                + "        Object f = R.string.class.getField(\"remote_full\").get(null);\n"
+                + "        Class.forName(\"com.vesper.home.R$plurals\");\n"
+                + "        Tr.s(R.string.remote_given_back, null);\n"
+                + "        Tr.s(string.remote_given_back, name);\n"
+                + "        Tr.s(R.string.remote_title);\n"
+                + "        fragment.getString(R.string.remote_title);\n"
+                + "        res.getIdentifier(\"icon\", \"drawable\", \"com.example\");\n"
+                + "        return x + Tr.s(R.string.remote_given_back, name);\n"
+                + "    }\n"
+                + "}\n";
+        TextUse spelling = textUse(Arrays.asList(javaSource("SpelledProbe", spelled)), en, new HashSet<String>());
+        equal("[10, 11, 12, 13, 14, 15, 18, 2, 3, 4, 7, 8, 9]", faultLines(spelling, "SpelledProbe"),
+                "each way past the check is found, on its line (an artwork lookup outside LOOKUPS too), and nothing else: " + spelling.faults);
+        truth(spelling.faults.contains("SpelledProbe.java:7: remote_full has placeholders: name it only as the first argument of Tr.s, which fills it in safely"),
+                "Codex's recheck R1: an imported R.string, filled in with String.format, inside a sound Tr call (" + spelling.faults + ")");
+        truth(spelling.faults.contains("SpelledProbe.java:14: remote_given_back: pass the values themselves, not an array or null"),
+                "R4: a bare null where the values go");
+        truth(!spelling.used.contains("string/screensaver_title"), "an import isn't a use");
+
+        // a plural with more to fill in than its count: the values after the count are checked the same way
+        HostText more = HostText.read("launcher/res/values/strings.xml");
+        java.util.Map<String, String> forms = new java.util.LinkedHashMap<>();
+        forms.put("one", "%1$d set on %2$s");
+        forms.put("other", "%1$d set on %2$s");
+        more.plurals.put("remote_count", forms);
+        TextUse plural = textUse(Arrays.asList(javaSource("PluralProbe", "package com.vesper.home;\nclass PluralProbe {\n    void a(int n, String name, Object[] all) {\n"
+                + "        Tr.n(R.plurals.remote_count, n, name);\n"
+                + "        Tr.n(R.plurals.remote_count, n, all);\n"
+                + "        Tr.n(R.plurals.remote_count, n, null);\n"
+                + "        Tr.n(R.plurals.remote_count, n);\n"
+                + "        Tr.n(R.plurals.remote_count, n, n);\n"
+                + "    }\n}\n")), more, new HashSet<String>());
+        equal("[PluralProbe.java:5: remote_count: pass the values themselves, not an array or null, "
+                + "PluralProbe.java:6: remote_count: pass the values themselves, not an array or null, "
+                + "PluralProbe.java:7: remote_count fills in 2 values, the call gives 1]", plural.faults.toString(), "Tr.n's values after the count: no array, no null, as many as the text has");
+
+        // the first argument is the app's own field of the right kind, not just spelt like one
+        TextUse shadow = textUse(Arrays.asList(javaSource("ShadowProbe", "package com.vesper.home;\nclass ShadowProbe {\n"
+                + "    static class R { static class string { static final int remote_title = 1; } }\n"
+                + "    void a(int n) {\n"
+                + "        Tr.s(R.string.remote_title);\n"
+                + "        Tr.s(com.vesper.home.R.plurals.remote_count);\n"
+                + "        Tr.n(com.vesper.home.R.string.remote_title, n);\n"
+                + "        Tr.s(com.vesper.home.R.string.remote_title);\n"
+                + "    }\n}\n")), en, new HashSet<String>());
+        equal("[5, 6, 7]", faultLines(shadow, "ShadowProbe"), "a look-alike R, and a text of the wrong kind, are found; the full name is fine: " + shadow.faults);
+        truth(shadow.faults.contains("ShadowProbe.java:7: Tr.n takes R.plurals.<name>, written out"), "Tr.n with a string: " + shadow.faults);
+
+        // R7: a member's literals, also in the local and anonymous classes and lambdas written inside it; an overload
+        // and a member class are members of their own
+        TextUse scoped = textUse(Arrays.asList(javaSource("LocalProbe", "package com.vesper.home;\nclass LocalProbe {\n"
+                + "    String label(int k) {\n"
+                + "        class Name { String show() { return \"English only\"; } }\n"
+                + "        if (k == 305) return new Name().show();\n"
+                + "        Runnable r = new Runnable() { public void run() { String s = \"anonymous\"; } };\n"
+                + "        java.util.function.Supplier<String> l = () -> \"lambda\";\n"
+                + "        return \"x\";\n"
+                + "    }\n"
+                + "    String label(String k) { return \"another overload\"; }\n"
+                + "    static class Inner { String label(int k) { return \"a member class\"; } }\n"
+                + "    String twice() { return \"a\" + k() + \"a\"; }\n"
+                + "    String k() { return \"\"; }\n"
+                + "}\n")), en, new HashSet<>(Arrays.asList("LocalProbe.label(int)", "LocalProbe.twice()")));
+        java.util.Map<String, List<String>> found = new java.util.TreeMap<>();
+        found.put("LocalProbe.label(int)", Arrays.asList("English only", "anonymous", "lambda", "x"));
+        found.put("LocalProbe.twice()", Arrays.asList("a", "a"));
+        equal(found, scoped.literals, "a member's literals, in order and as many as there are, wherever inside it they're written");
+        truth(scoped.members.containsAll(Arrays.asList("LocalProbe.label(String)", "LocalProbe.Inner.label(int)", "LocalProbe.k()")) && !scoped.members.contains("LocalProbe.Name.show()"),
+                "members by owner and parameter types; a local class isn't one: " + scoped.members);
+        HostText marked = HostText.read("launcher/res/values/strings.xml");
+        marked.unformatted.add("remote_full");
+        marked.unformatted.add("remote_count");
+        TextUse unformatted = textUse(Arrays.asList(javaSource("TextProbe", "package com.vesper.home;\nclass TextProbe {\n    void a(int n) {\n"
+                + "        Tr.s(R.string.remote_full, n);\n        Tr.s(R.string.remote_full);\n        Tr.n(R.plurals.remote_count, n);\n    }\n}\n")), marked, new HashSet<>());
+        equal("[TextProbe.java:4: remote_full is formatted=\"false\": nothing may be filled in, TextProbe.java:6: remote_count is formatted=\"false\": nothing may be filled in]",
+                unformatted.faults.toString(), "formatted=\"false\" doesn't stop Android's formatter: nothing may be filled into such a text");
+
+        List<java.io.File> sources = new ArrayList<>();
+        List<java.io.File> todo = new ArrayList<>(Arrays.asList(new java.io.File("launcher/src")));
+        while (!todo.isEmpty()) {
+            java.io.File f = todo.remove(todo.size() - 1);
+            java.io.File[] in = f.listFiles();
+            if (in != null) todo.addAll(Arrays.asList(in));
+            else if (f.getName().endsWith(".java")) sources.add(f);
+        }
+        // The members whose text has moved into strings.xml. A member that's renamed or moved fails here, so the list
+        // can't quietly shrink; the literals they may still hold are literalsAllowed().
+        Set<String> inventory = new java.util.TreeSet<>(Arrays.asList("SettingsActivity.remoteButtonsValue()", "SettingsActivity.buttonName(int)",
+                "SettingsActivity.jobName(String)", "SettingsActivity.remoteButtons()", "SettingsActivity.editButton(int)", "SettingsActivity.askTimeout",
+                "SettingsActivity.stopAskingForButton()", "SettingsActivity.askForButton()", "SettingsActivity.gotButton(int,int)", "SettingsActivity.pickJob(int)",
+                "SettingsActivity.pickAppFor(int)", "SettingsActivity.setRemoteJob(int,String)", "SettingsActivity.saveRemoteJobs(Map)",
+                "SettingsActivity.tvScreensaver()", "SettingsActivity.screensaverValue()", "SettingsActivity.uninstallOnFireTv()", "Remap.keyLabel(int,String)", "Remap.actionLabel(String,String)"));
+        TextUse app = textUse(javax.tools.ToolProvider.getSystemJavaCompiler().getStandardFileManager(null, null, java.nio.charset.StandardCharsets.UTF_8)
+                .getJavaFileObjectsFromFiles(sources), en, inventory);
+        equal("[]", app.faults.toString(), "every Tr call in the app fits its text, and nothing fills in a text past Tr");
+        truth(app.calls >= 12, "the Tr calls are found (" + app.calls + ")");
+        for (String m : inventory) truth(app.members.contains(m), "a member whose text has moved is still there: " + m);
+        for (String m : LOOKUPS) truth(app.members.contains(m), "a member that may look up artwork by name is still there: " + m);
+        equal(literalsAllowed(), app.literals, "the members whose text has moved hold no English of their own; only these names, signs and keys");
+        textsToMove(app);
+
+        // 9. The English: every text is used (by javac's count, or by Android's own XML, as strings_check.py reads it), and reads as it should
+        String[] xml = command("python3", "launcher/strings_check.py", "--xml-uses");
+        equal("0", xml[0], "strings_check.py --xml-uses: " + xml[1]);
+        Set<String> xmlUses = new HashSet<>(Arrays.asList(xml[1].trim().split("\n")));
+        truth(xmlUses.contains("string/a11y_label") && xmlUses.contains("string/a11y_desc"), "the manifest's and res/xml's texts are read: " + xmlUses);
+        truth(en.strings.size() + en.plurals.size() >= 47, "the English is read (" + (en.strings.size() + en.plurals.size()) + " texts)");
+        for (String name : en.strings.keySet()) {
+            truth(app.used.contains("string/" + name) || xmlUses.contains("string/" + name), "a text that's used: " + name);
+            truth(!fillsIn(en, name) || !xmlUses.contains("string/" + name), "Android's XML can't fill in a text: " + name);
+        }
+        for (String name : en.plurals.keySet()) {
+            truth(app.used.contains("plurals/" + name) && !xmlUses.contains("plurals/" + name), "a plural that's used, from Java only: " + name);
+        }
+        String remap = readSource("Remap.java");
+        truth(remap.contains("return Tr.s(R.string.remote_button_number, keyCode);") && remap.contains("case HOME: return \"Vesper Home\"; // a name"),
+                "Remap's names come from the resources too; Vesper Home is a name");
+        equal("Button 305 | Open Player | Nothing | All apps", Remap.keyLabel(305, null) + " | " + Remap.actionLabel("app:com.example.player", "Player")
+                + " | " + Remap.actionLabel(null, null) + " | " + Remap.actionLabel(Remap.ALL_APPS, null), "Remap reads the English resources");
+        Tr.use(new Tr.Source() { // a Dutch TV, for this one text
+            @Override public String text(int id, boolean english) { return id == R.string.remote_button_number && !english ? "Knop %d" : en.text(id, english); }
+            @Override public String plural(int id, int count, boolean english) { return en.plural(id, count, english); }
+            @Override public java.util.Locale locale() { return java.util.Locale.forLanguageTag("nl"); }
+        });
+        equal("Knop 305 | Open Player", Remap.keyLabel(305, null) + " | " + Remap.actionLabel("app:com.example.player", "Player"),
+                "and reads a translation the same way, next to the English");
+        Tr.use(en);
+        equal("2 set", Tr.n(R.plurals.remote_count, 2), "a real plural, by its id");
+        equal("That's as many buttons as Vesper keeps (24). Give one back first.", Tr.s(R.string.remote_full, 24), "Android's \\' is a plain apostrophe");
+        truth(Tr.s(R.string.screensaver_explain).contains("with the clock.\n\nIf the TV's own"), "and \\n a line break");
+
+        // 10. Java fills in every translation with the English's arguments (strings_check.py says the same; this is Java's own word)
+        java.util.regex.Pattern token = java.util.regex.Pattern.compile("%(?:(\\d+)\\$)?([sd])");
+        int filled = 0;
+        for (String lang : new String[] {"nl", "fr", "pl", "es", "de", "it", "pt"}) {
+            HostText t = HostText.read("launcher/translations/values-" + lang + "/strings.xml");
+            truth(t.strings.size() + t.plurals.size() > 0, lang + " is read");
+            List<String[]> texts = new ArrayList<>();
+            for (java.util.Map.Entry<String, String> e : t.strings.entrySet()) texts.add(new String[] {e.getKey(), e.getValue(), en.strings.get(e.getKey())});
+            for (java.util.Map.Entry<String, java.util.Map<String, String>> e : t.plurals.entrySet()) {
+                for (String item : e.getValue().values()) texts.add(new String[] {e.getKey(), item, en.plurals.get(e.getKey()).get("other")});
+            }
+            for (String[] x : texts) {
+                if (x[1].isEmpty() || en.unformatted.contains(x[0])) continue;
+                java.util.regex.Matcher m = token.matcher(x[2]);
+                List<Object> args = new ArrayList<>();
+                for (int plain = 0; m.find(); ) {
+                    int i = m.group(1) == null ? ++plain : Integer.parseInt(m.group(1));
+                    while (args.size() < i) args.add(null);
+                    args.set(i - 1, m.group(2).equals("d") ? (Object) 7 : "Ab");
+                }
+                try {
+                    String.format(java.util.Locale.forLanguageTag(lang), x[1], args.toArray());
+                    filled++;
+                } catch (RuntimeException e) {
+                    truth(false, lang + " " + x[0] + ": Java can't fill in \"" + x[1] + "\": " + e);
+                }
+            }
+        }
+        truth(filled >= 4 * 46, "every translation filled in (" + filled + ")");
+
+        // 11. The checker: the build runs it first, and each of its rules catches what it's for, in every language
+        String build = file("launcher/build.sh");
+        truth(build.contains("\nset -e\n"), "build.sh stops at the first failure");
+        truth(build.indexOf("\npython3 strings_check.py\n") > 0 && build.indexOf("\npython3 strings_check.py\n") < build.indexOf("aapt2\" compile --dir res"),
+                "build.sh checks the text before it compiles anything");
+        truth(build.contains("OFFERED_LANGS=$(python3 strings_check.py --offered)\nfor L in $OFFERED_LANGS; do\n  \"$BT/aapt2\" compile \"translations/values-$L/strings.xml\" -o build/res/"),
+                "only the offered languages are compiled, from translations/, and a failing list stops the build");
+        truth(build.contains("build/res/res.zip ${LANG_FLATS[@]+\"${LANG_FLATS[@]}\"} \\"), "and linked into the app");
+        int link = build.indexOf("\"$BT/aapt2\" link "), apkAt = build.indexOf("\"$BT/aapt2\" dump badging build/base.apk > build/res/badging.txt\n"
+                + "\"$BT/aapt2\" dump resources build/base.apk > build/res/resources.txt\n"
+                + "python3 strings_check.py --apk build/res/badging.txt build/res/resources.txt\n");
+        truth(link > 0 && apkAt > link && apkAt < build.indexOf("javac "),
+                "the built app's languages and texts are checked against the offered ones, before anything else is built");
+        String oneCommand = file("launcher/check.sh"), ci = file(".github/workflows/build-apk.yml");
+        truth(oneCommand.contains("\nset -euo pipefail\n") && oneCommand.indexOf("\n./build.sh\n") > 0
+                && oneCommand.indexOf("\n./build.sh\n") < oneCommand.indexOf("javac -nowarn -encoding UTF-8 ")
+                && oneCommand.contains("java -Dfile.encoding=UTF-8 -cp \"launcher/build/test-classes:launcher/build/classes:$JAR\" com.vesper.home.RefreshRegression\n"),
+                "one command builds (text checks first) and then runs these checks, in UTF-8, stopping at the first failure");
+        truth(ci.contains("run: BUILD_TOOLS=34.0.0 launcher/check.sh\n") && ci.contains("actions/setup-python@v5\n        with: { python-version: \"3.12\" }")
+                && !ci.contains("RefreshRegression"), "CI runs that same command, on a Python it names");
+        String[] selftest = command("python3", "launcher/strings_check.py", "--selftest");
+        equal("0", selftest[0], "strings_check.py --selftest: " + selftest[1]);
+        truth(selftest[1].contains("selftest: all rules catch what they are for, in every language"), "the self test ran");
+        // 12. The gate: a language is in the app only once it's offered. Since 14 Dec 2026 all seven are: both AI
+        // reviews reconciled (e0fef99), each complete, their screens checked on a TV (fd63659). Asked first, so a
+        // language that drops out or comes in ends here with what to do, not with a check further on.
+        String[] offered = command("python3", "launcher/strings_check.py", "--offered");
+        equal("0|nl fr de it es pt pl", offered[0] + "|" + offered[1].trim().replaceAll("\\s+", " "),
+                "translations/OFFERED lists the seven languages 1.7.0 ships: Dutch, French, German, Italian, Spanish,"
+                + " Portuguese (Brazil) and Polish. A new one is added only after two independent reviews are reconciled"
+                + " and its screens were checked on a TV; then change this check. Offered now");
+        String[] check = command("python3", "launcher/strings_check.py");
+        equal("0", check[0], "strings_check.py finds nothing wrong: " + check[1]);
+        for (String lang : new String[] {"de", "es", "fr", "it", "nl", "pl", "pt"})
+            truth(check[1].contains("strings: " + lang + ": offered, 0 untranslated, 0 outdated"), "it read " + lang + ", complete: " + check[1]);
+
+        String[] built = command("python3", "launcher/strings_check.py", "--apk", "launcher/build/res/badging.txt", "launcher/build/res/resources.txt");
+        equal("0", built[0], "the app this build made holds exactly the offered languages, each with every text: " + built[1]);
+        truth(file("launcher/build/res/badging.txt").contains("\nlocales: '--_--' 'de' 'es' 'fr' 'it' 'nl' 'pl' 'pt'\n"),
+                "aapt2 says so itself: English and the seven");
+        truth(!new java.io.File("launcher/assets/lang").exists() && !new java.io.File("launcher/lang_sync.py").exists(), "the small-file route is gone");
+    }
+
+    /** 1.7.0: remote buttons with a job of their own. */
+    private static void v170RemapChecks() throws Exception {
+        final int RED = 183, GUIDE_KEY = 172, PLAY = 126, NETFLIX = 199;
+
+        // 1. The buttons the TV needs never get a job
+        int[] needed = {0, -1, 3, 4, 111, 19, 20, 21, 22, 23, 268, 269, 270, 271, 66, 160, 96, 97, 110, 24, 25, 164, 91, 26, 177, 223, 276, 224};
+        for (int k : needed) {
+            truth(!Remap.allowed(k, false) && !Remap.allowed(k, true), "the TV needs key " + k + " itself");
+            equal(null, Remap.with(new java.util.LinkedHashMap<Integer, String>(), k, Remap.ALL_APPS, false), "no job for key " + k);
+            truth(Remap.parse(k + "=apps", false).isEmpty(), "and none from a saved list either, key " + k);
+        }
+        truth(Remap.allowed(RED, false) && Remap.allowed(GUIDE_KEY, true) && Remap.allowed(PLAY, false) && Remap.allowed(82, false),
+                "colour, guide, media and menu buttons can get one");
+        truth(Remap.allowed(NETFLIX, false) && Remap.allowed(NETFLIX, true), "the Netflix button too, also on a Shield (1.7.0)");
+        equal(Remap.NOTHING, Remap.parse(NETFLIX + "=none", true).get(NETFLIX), "and a Shield keeps its job in the saved list");
+        truth(Remap.allowed(18, false) && Remap.allowed(27, false) && Remap.allowed(267, false) && Remap.allowed(272, false)
+                && Remap.allowed(92, false) && Remap.allowed(109, false) && Remap.allowed(275, false) && Remap.allowed(277, false),
+                "the keys right next to the needed ones are free");
+        truth(Remap.allowed(176, false) && Remap.allowed(178, false) && Remap.allowed(82, true),
+                "Settings, Input and Menu are spare buttons on many remotes: none of them can lock anyone out");
+
+        // 2. Jobs
+        for (String ok : new String[] {"apps", "guide", "settings", "home", "none", "app:com.example.player", "app:a.b_c.D9"}) {
+            truth(Remap.validAction(ok), "a real job: " + ok);
+        }
+        for (String bad : new String[] {null, "", "search", "APPS", "app:", "app:player", "app:com.example;reboot", "app:com.example player",
+                "app:.com.example", "app:9com.example", "apps ", "app:com.example/.Main", "intent:#Intent;end"}) {
+            truth(!Remap.validAction(bad), "not a job: " + bad);
+        }
+        StringBuilder longPkg = new StringBuilder("app:a");
+        while (longPkg.length() < 210) longPkg.append(".b");
+        truth(!Remap.validAction(longPkg.toString()), "an endless package name isn't one");
+        equal("com.example.player", Remap.appOf("app:com.example.player"), "the app of an app job");
+        equal(null, Remap.appOf("apps"), "no app in a fixed job");
+        equal(null, Remap.appOf("app:not a package"), "nor in a broken one");
+        equal(null, Remap.appOf(null), "nor in none");
+
+        // 3. The saved list, read with suspicion
+        java.util.Map<Integer, String> m = Remap.parse("183=app:com.example.player;172=guide;126=none", false);
+        equal("[183, 172, 126]", m.keySet().toString(), "in the order it was saved");
+        equal("app:com.example.player", m.get(RED), "the job comes back");
+        equal("183=app:com.example.player;172=guide;126=none", Remap.format(m), "written the way it's read");
+        equal("", Remap.format(new java.util.LinkedHashMap<Integer, String>()), "an empty list");
+        equal("", Remap.format(null), "no list");
+        truth(Remap.parse(null, false).isEmpty() && Remap.parse("", false).isEmpty() && Remap.parse(";;=;x=apps;183;183=", false).isEmpty(),
+                "nothing usable: an empty list");
+        equal("{183=apps}", Remap.parse(" 183 = apps ;183=guide;4=apps;184=bogus;abc=apps", false).toString(),
+                "spaces are fine; a second job for a button, a needed button, a made-up job and a non-number are dropped");
+        equal("{199=apps, 172=guide}", Remap.parse("199=apps;172=guide", true).toString(), "on a Shield the Netflix button keeps its job from a restored list (1.7.0)");
+        equal(2, Remap.parse("199=apps;172=guide", false).size(), "elsewhere it stays");
+        StringBuilder many = new StringBuilder();
+        for (int k = 300; k < 330; k++) many.append(k).append("=none;");
+        equal(Remap.MAX, Remap.parse(many.toString(), false).size(), "never more than the limit");
+        StringBuilder giant = new StringBuilder();
+        while (giant.length() <= 8000) giant.append("183=apps;");
+        truth(Remap.parse(giant.toString(), false).isEmpty(), "an absurdly long value isn't read at all");
+
+        // 4. Changing the list
+        java.util.Map<Integer, String> one = Remap.with(new java.util.LinkedHashMap<Integer, String>(), RED, "apps", false);
+        java.util.Map<Integer, String> two = Remap.with(one, GUIDE_KEY, "guide", false);
+        equal("{183=apps}", one.toString(), "a change makes a new list; the old one is as it was");
+        equal("{183=home, 172=guide}", Remap.with(two, RED, "home", false).toString(), "a new job for a button keeps its place");
+        equal(null, Remap.with(two, RED, "bogus", false), "a made-up job is refused");
+        equal("{183=apps, 172=guide, 199=none}", Remap.with(two, NETFLIX, "none", true).toString(), "the Netflix button on a Shield can have a job (1.7.0)");
+        equal(null, Remap.with(two, 4, "apps", true), "Back still can't");
+        equal("{172=guide}", Remap.without(two, RED).toString(), "giving a button back");
+        equal("{183=apps, 172=guide}", two.toString(), "again without touching the list it came from");
+        equal("{183=apps, 172=guide}", Remap.without(two, 999).toString(), "a button that had no job: nothing changes");
+        java.util.Map<Integer, String> full = Remap.parse(many.toString(), false);
+        equal(null, Remap.with(full, RED, "apps", false), "a full list takes no more buttons");
+        truth(Remap.with(full, 300, "apps", false) != null, "but a button already in it can change its job");
+
+        // 5. What the service does with a key event
+        equal(Remap.PASS, Remap.decide(java.util.Collections.<Integer, String>emptyMap(), RED, true, 0), "no jobs at all: every key passes");
+        equal(Remap.PASS, Remap.decide(null, RED, true, 0), "no list: every key passes");
+        equal(Remap.PASS, Remap.decide(two, PLAY, true, 0), "a button without a job passes, down");
+        equal(Remap.PASS, Remap.decide(two, PLAY, true, 7), "and held: its repeats still reach the app");
+        equal(Remap.PASS, Remap.decide(two, PLAY, false, 0), "and up");
+        equal(Remap.FIRE, Remap.decide(two, RED, true, 0), "a button with a job fires when it goes down");
+        equal(Remap.SWALLOW, Remap.decide(two, RED, true, 1), "held: no second firing, and the app sees none of it");
+        equal(Remap.SWALLOW, Remap.decide(two, RED, false, 0), "its release is swallowed too");
+        equal(Remap.FIRE, Remap.decide(Remap.parse("126=none", false), PLAY, true, 0), "'Nothing' is a job: the press is taken");
+
+        // 5b. Press after press (Remap.Gate): Settings' question, a lost release, the TV asleep (Gemini's review, F3 and F12)
+        final boolean[] awake = {true};
+        final int[] asked = {0};
+        java.util.function.BooleanSupplier isAwake = () -> { asked[0]++; return awake[0]; };
+        Remap.Gate g = new Remap.Gate();
+        equal(Remap.PASS, g.key(two, PLAY, true, 0, false, isAwake), "no job: passes");
+        equal(0, asked[0], "and costs nothing: asleep is only asked for a button with a job");
+        equal(Remap.FIRE, g.key(two, RED, true, 0, false, isAwake), "awake: a job fires");
+        equal(Remap.SWALLOW, g.key(two, RED, true, 1, false, isAwake), "once");
+        equal(Remap.SWALLOW, g.key(two, RED, false, 0, false, isAwake), "its release too");
+        equal(Remap.ANSWER, g.key(two, PLAY, true, 0, true, isAwake), "Settings asks: the next press is its answer, job or not");
+        equal(Remap.SWALLOW, g.key(two, PLAY, true, 3, false, isAwake), "held, after the question ended: still Settings'");
+        equal(Remap.SWALLOW, g.key(two, PLAY, false, 0, false, isAwake), "its release too: no app sees half a press");
+        equal(Remap.PASS, g.key(two, PLAY, true, 0, false, isAwake), "and then the button is its own again");
+        equal(Remap.PASS, g.key(two, PLAY, false, 0, false, isAwake), "release");
+        equal(Remap.ANSWER, g.key(two, RED, true, 0, true, isAwake), "a button with a job answers the question too, and fires nothing");
+        equal(Remap.FIRE, g.key(two, RED, true, 0, false, isAwake), "its release got lost (out of range): the next fresh press counts again");
+        equal(Remap.SWALLOW, g.key(two, RED, false, 0, false, isAwake), "release");
+        awake[0] = false;
+        asked[0] = 0;
+        equal(Remap.PASS, g.key(two, RED, true, 0, false, isAwake), "asleep: Android gets the press (it may wake the TV) and no job starts");
+        truth(asked[0] > 0, "asleep was asked");
+        awake[0] = true;
+        equal(Remap.PASS, g.key(two, RED, true, 2, false, isAwake), "the TV woke while it was held: its repeats still go along");
+        equal(Remap.PASS, g.key(two, RED, false, 0, false, isAwake), "and its release, so Android never sees half a press");
+        equal(Remap.FIRE, g.key(two, RED, true, 0, false, isAwake), "awake again: the next press fires");
+        equal(Remap.SWALLOW, g.key(two, RED, false, 0, false, isAwake), "release");
+        awake[0] = false;
+        equal(Remap.PASS, g.key(two, RED, true, 0, false, isAwake), "asleep again");
+        awake[0] = true;
+        equal(Remap.FIRE, g.key(two, RED, true, 0, false, isAwake), "its release never came, and a fresh press comes awake: that one fires");
+        equal(Remap.PASS, g.key(Remap.parse("", false), RED, false, 0, false, isAwake), "the jobs were cleared meanwhile: the release passes");
+
+        // 6. Names
+        equal("Media play pause", Remap.keyLabel(85, "KEYCODE_MEDIA_PLAY_PAUSE"), "Android's name, readable");
+        equal("Prog red", Remap.keyLabel(RED, "KEYCODE_PROG_RED"), "a colour button");
+        equal("Button 12", Remap.keyLabel(NETFLIX, "KEYCODE_BUTTON_12"), "a numbered button");
+        equal("Button 12", Remap.buttonName(NETFLIX, "KEYCODE_BUTTON_12", false), "elsewhere it's button 12");
+        equal("Netflix button", Remap.buttonName(NETFLIX, "KEYCODE_BUTTON_12", true), "on a Shield it's the Netflix button");
+        equal("Prog red", Remap.buttonName(RED, "KEYCODE_PROG_RED", true), "other buttons keep Android's name on a Shield");
+        // After the Shield's Netflix button (1.7.0): what NVIDIA opens is answered, once, within 4 s
+        String N = Remap.NETFLIX_APP, STORE = Remap.PLAY_STORE;
+        equal(Remap.AFTER_JOB, Remap.afterNetflixButton(N, 800, Remap.ALL_APPS, false, 0, true), "Netflix came up: the job, over it");
+        equal(Remap.AFTER_JOB, Remap.afterNetflixButton(N, 800, Remap.NOTHING, false, 0, false), "Nothing: back where you were");
+        equal(Remap.AFTER_NONE, Remap.afterNetflixButton(N, 800, Remap.ALL_APPS, true, 0, true), "once per press");
+        equal(Remap.AFTER_NONE, Remap.afterNetflixButton(N, 4000, Remap.ALL_APPS, false, 0, true), "not after 4 s: Netflix opened from Home stays");
+        equal(Remap.AFTER_NONE, Remap.afterNetflixButton(N, -1, Remap.ALL_APPS, false, 0, true), "nor before the press");
+        equal(Remap.AFTER_NONE, Remap.afterNetflixButton(N, 800, null, false, 0, true), "no job: Netflix opens as always");
+        equal(Remap.AFTER_JOB, Remap.afterNetflixButton(STORE, 500, "app:org.example.player", false, 0, true), "Netflix switched off: the job over its store page");
+        equal(Remap.AFTER_BACK, Remap.afterNetflixButton(STORE, 500, null, false, 2, true), "no job: Disable Netflix button's answer, as before");
+        equal(Remap.AFTER_NONE, Remap.afterNetflixButton(STORE, 500, null, false, 3, true), "at most three times");
+        equal(Remap.AFTER_NONE, Remap.afterNetflixButton(STORE, 500, null, false, 0, false), "and only with Disable Netflix button on");
+        equal(Remap.AFTER_NONE, Remap.afterNetflixButton("org.example.player", 300, Remap.ALL_APPS, false, 0, true), "another app is left alone");
+        equal(Remap.AFTER_NONE, Remap.afterNetflixButton(null, 300, Remap.ALL_APPS, false, 0, true), "a window without a package too");
+        equal("Button 305", Remap.keyLabel(305, "305"), "a code Android has no name for");
+        equal("Button 305", Remap.keyLabel(305, null), "or no name at all");
+        equal("Button 305", Remap.keyLabel(305, "KEYCODE_"), "or an empty one");
+        equal("Open Player", Remap.actionLabel("app:com.example.player", "Player"), "an app job by the app's name");
+        equal("An app that can't be opened", Remap.actionLabel("app:com.example.player", null), "an app that's gone or turned off");
+        equal("All apps", Remap.actionLabel("apps", null), "All apps");
+        equal("Live TV", Remap.actionLabel("guide", null), "Live TV");
+        equal("Vesper settings", Remap.actionLabel("settings", null), "Vesper settings");
+        equal("Vesper Home", Remap.actionLabel("home", null), "Vesper Home");
+        equal("Nothing", Remap.actionLabel("none", null), "Nothing");
+        equal("Nothing", Remap.actionLabel(null, null), "no job");
+
+        // 7. Wired in (source: Android's key events)
+        String svc = readSource("HomeButtonService.java");
+        String onKey = svc.substring(svc.indexOf("@Override public boolean onKeyEvent(KeyEvent e) {"), svc.indexOf("// ------------------------------------------------------------------ remote buttons"));
+        truth(onKey.indexOf("case KeyEvent.KEYCODE_HOME:") < onKey.indexOf("default:\n                return otherKey(e);"),
+                "Home keeps its own handling; the rest can have a job");
+        String netflix = onKey.substring(onKey.indexOf("case KeyEvent.KEYCODE_BUTTON_12:"), onKey.indexOf("default:"));
+        truth(netflix.indexOf("if (!U.isShield()) return otherKey(e);") > 0
+                && netflix.indexOf("if (!U.isShield()) return otherKey(e);") < netflix.indexOf("netflixKeyAt = SystemClock.uptimeMillis();"),
+                "button 12 is the Netflix button only on a Shield; elsewhere it's a button like any other (Gemini's review, F4)");
+        truth(netflix.contains("netflixJob = Remap.netflixJobAtPress(ask != null, screenOn(), Remap.current.get(KeyEvent.KEYCODE_BUTTON_12));")
+                && netflix.contains("appAtPress = lastApp;\n                    clsAtPress = lastCls;")
+                && netflix.trim().endsWith("return otherKey(e);"),
+                "on a Shield each press is remembered with its job (Settings asking: Netflix is undone; asleep: none), then goes through the gate like any button");
+        String watch = svc.substring(svc.indexOf("@Override public void onAccessibilityEvent(AccessibilityEvent e) {"), svc.indexOf("@Override public void onInterrupt()"));
+        truth(watch.indexOf("Remap.afterNetflixButton(pkg, SystemClock.uptimeMillis() - netflixKeyAt, netflixJob, netflixJobDone,") > 0
+                && watch.indexOf("Remap.afterNetflixButton(") < watch.indexOf("lastApp = pkg;")
+                && watch.contains("netflixJobDone = true;\n                if (Remap.NOTHING.equals(netflixJob)) bounceBack(appAtPress, clsAtPress);\n                else doJob(KeyEvent.KEYCODE_BUTTON_12, netflixJob);"),
+                "what NVIDIA opens after the press is answered before it counts as the app in front: the job once, or back where you were");
+        truth(svc.contains("SettingsActivity.class.getName().equals(cls)") && svc.contains("Intent.FLAG_ACTIVITY_REORDER_TO_FRONT"),
+                "back to Vesper's Settings as it was, not to Home, when the press came from there");
+        String other = svc.substring(svc.indexOf("private boolean otherKey(KeyEvent e) {"), svc.indexOf("private void doJob(int code, String job) {"));
+        truth(other.contains("gate.key(map, code, down, e.getRepeatCount(), a != null, this::screenOn)"),
+                "every key event goes through the gate, with Settings' question and whether the TV is awake");
+        truth(other.indexOf("if (verdict == Remap.ANSWER) {\n            ask = null;") > 0 && other.contains("a.pressed(code);")
+                && other.contains("doJob(code, map.get(code));") && other.contains("return verdict != Remap.PASS;"),
+                "an answer goes to Settings once, a job fires, and a key that passes is never consumed");
+        truth(!svc.contains("takenKey"), "what's taken is the gate's to remember, nowhere else");
+        String job = svc.substring(svc.indexOf("private void doJob(int code, String job) {"));
+        job = job.substring(0, job.indexOf("\n    }\n"));
+        truth(job.contains("Apps.launchPackage(this, pkg)") && job.contains("openVesper(true);") && job.contains("GuideActivity.class")
+                && job.contains("SettingsActivity.class") && job.contains("} catch (Throwable ignored) {"), "each job, and none can take the service down");
+        truth(job.contains("if (!Apps.launchPackage(this, pkg)) {") && job.contains("Tr.s(R.string.remote_app_cant_open,")
+                && job.contains("Toast.LENGTH_LONG).show();"), "an app that's gone or turned off says so, so the button doesn't just seem broken");
+        truth(job.contains("new Intent(this, SettingsActivity.class)\n                        .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP)"),
+                "'Vesper settings' pressed again brings back the open Settings, never a second one (F8)");
+        truth(svc.contains("loadRemap();\n        try {\n            U.prefs(this).registerOnSharedPreferenceChangeListener(remapChanged);")
+                && svc.contains("if (key == null || Remap.P_MAP.equals(key) || U.P_PROFILE_REV.equals(key)) loadRemap();"),
+                "the list is read when the service starts, when it changes, and after any restore: with or without a list in it (F1)");
+        String restore = readSource("Backup.java");
+        restore = restore.substring(restore.indexOf("private static int restoreLocked("));
+        restore = restore.substring(0, restore.indexOf("\n    }\n"));
+        final String bump = "\n        hed.putInt(U.P_PROFILE_REV, ";
+        truth(restore.indexOf("hed.clear();") > 0 && restore.indexOf(bump) > restore.indexOf("hed.clear();")
+                && restore.indexOf("\n        hed.commit();") > restore.indexOf(bump),
+                "and a restore always moves the profile counter on, in the same write that clears the old settings");
+        truth(svc.contains("Remap.parse(U.prefs(this).getString(Remap.P_MAP, \"\"), U.isShield())"), "always through the suspicious reader");
+
+        String settings = readSource("SettingsActivity.java");
+        truth(settings.contains("action(SettingsIndex.REMOTE.title(), rowHelp(SettingsIndex.REMOTE), this::remoteButtonsValue, this::remoteButtons);"), "the row is on Device & storage");
+        truth(settings.contains("if (!vesperA11yOn()) {\n            glassMenu.confirm(getString(R.string.remote_needs_service_title),"),
+                "without the Home button service it says so instead of pretending");
+        truth(settings.contains("@Override protected void onDestroy() {\n        cancelPendingFocus();\n        stopAskingForButton();"),
+                "a closed Settings never keeps taking a press");
+        truth(settings.contains("U.MAIN.postDelayed(askTimeout, 15000);") && settings.contains("HomeButtonService.ask = null;\n        U.MAIN.removeCallbacks(askTimeout);"),
+                "'Press the button' gives up by itself");
+        truth(settings.contains("if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) return;")
+                && settings.contains("if (!Remap.allowed(keyCode, U.isShield())) {"), "Back cancels; a needed button is refused with a reason");
+        truth(settings.contains("if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) return;"),
+                "OK on the dialog's Cancel button cancels, without a lecture about needed buttons");
+        truth(settings.contains("@Override protected void onPause() {\n        stopAskingForButton();\n        super.onPause();")
+                && !settings.contains("protected void onStop()"),
+                "Settings covered, even by a see-through window, stops asking: the next press belongs to what's in front");
+        equal(1, count(settings, "protected void onPause()"),
+                "one onPause: 1.6.1's updater listener and this question share it (a rebase once merged in a second; Gemini, F10)");
+        String stopAsk = settings.substring(settings.indexOf("private boolean stopAskingForButton() {"), settings.indexOf("private void askForButton() {"));
+        truth(stopAsk.indexOf("if (!asking.close()) return false;") > 0 && stopAsk.indexOf("HomeButtonService.ask = null;") < stopAsk.indexOf("if (!asking.close())")
+                && stopAsk.indexOf("glassMenu.dismissImmediate(true);") > stopAsk.indexOf("if (!asking.close())"),
+                "ending a question goes by Settings' own record, not by whether the service still holds it, and takes its dialog along");
+        String ask = settings.substring(settings.indexOf("private void askForButton() {"), settings.indexOf("private void gotButton(int question, int keyCode) {"));
+        truth(ask.indexOf("final int question = asking.open();") > ask.indexOf("glassMenu.show(") && ask.contains("gotButton(question, keyCode)"),
+                "each question has its number (opened after its dialog, so showing it can't end it) and its answer carries it");
+        truth(ask.indexOf("glassMenu.onClose(this::stopAskingForButton);") > ask.indexOf("glassMenu.show(")
+                && ask.indexOf("glassMenu.onClose(this::stopAskingForButton);") < ask.indexOf("final int question = asking.open();"),
+                "its dialog gone any way at all (Back, a click beside it, another dialog) ends the question (F5)");
+        String menu = readSource("GlassMenu.java");
+        truth(count(menu, "overlay = null;") == 2 && count(menu, "        closed();\n        if (onStateChange != null) onStateChange.run();") == 2
+                && menu.contains("closeHook = overlay == null ? null : r;") && menu.contains("Runnable h = closeHook;\n        closeHook = null;\n        if (h != null) h.run();")
+                && count(menu, "closeHook = ") == 2,
+                "both ways a dialog goes run its close hook, once; a new dialog first closes the old one (showInternal)");
+        truth(menu.contains("                              final int[] swatches, final Pick pick) {\n        dismissImmediate(false);"),
+                "showing a dialog closes the one before it");
+        truth(settings.contains("android.content.pm.ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);\n                if (ai.enabled) app ="),
+                "a turned-off app is listed as one that can't be opened (F14)");
+        String got = settings.substring(settings.indexOf("private void gotButton(int question, int keyCode) {"));
+        truth(got.indexOf("if (!asking.answer(question) || isFinishing() || isDestroyed()) return;") > 0
+                && got.indexOf("if (!asking.answer(question)") < got.indexOf("glassMenu.dismissImmediate(true);"),
+                "an answer to a question that has ended touches nothing on screen");
+
+        // the order of events, on the host (F4 in Codex's language review)
+        Remap.Asking q = new Remap.Asking();
+        truth(!q.isOpen() && !q.close() && !q.answer(0) && !q.answer(1), "no question: nothing to end or answer");
+        int first = q.open();
+        truth(q.isOpen() && first != 0, "a question is open");
+        truth(q.answer(first) && !q.isOpen(), "its answer counts");
+        truth(!q.answer(first), "once");
+        int second = q.open();
+        truth(second != first, "a new question gets a new number");
+        truth(q.close() && !q.answer(second), "the service took a press, then Settings was covered before the answer ran: it doesn't count");
+        int third = q.open();
+        int fourth = q.open();
+        truth(!q.answer(third) && q.isOpen(), "an answer to an older question neither counts nor ends the open one");
+        truth(q.answer(fourth), "the open one still takes its answer");
+        truth(!q.answer(0), "number 0 is never a question");
+        String strings = new String(java.nio.file.Files.readAllBytes(new java.io.File("launcher/res/values/strings.xml").toPath()),
+                java.nio.charset.StandardCharsets.UTF_8);
+        truth(strings.contains("buttons you gave a job") && strings.contains("it never reads the screen"),
+                "Android's Accessibility screen says what the service acts on");
+        String a11y = new String(java.nio.file.Files.readAllBytes(new java.io.File("launcher/res/xml/home_button_service.xml").toPath()),
+                java.nio.charset.StandardCharsets.UTF_8);
+        truth(a11y.contains("android:canRetrieveWindowContent=\"false\""), "and it still can't read the screen");
+
+        // 8. In search and in backups
+        equal("device.remote", firstHit("remote buttons", ""), "by its title");
+        equal("device.remote", firstHit("remap", ""), "by the usual word for it");
+        truth(!Backup.Policy.isTransientKey(Remap.P_MAP) && Backup.Policy.shouldExportSharedKey(Remap.P_MAP, false), "the list travels in a backup");
+        equal("s", Backup.Policy.expectedType(Remap.P_MAP), "as text, so a backup with another type is refused");
+    }
+
+    /** 1.7.0: Ambient as the TV's own screensaver. */
+    private static void v170AmbientChecks() throws Exception {
+        final String pkg = "com.vesper.home";
+
+        // 1. Android's screensaver setting: is it Vesper's, and the commands that hand it over and back
+        equal("com.vesper.home/.AmbientDream", Ambient.component(pkg), "Vesper's screensaver as Android writes it");
+        truth(Ambient.isOurs("com.vesper.home/.AmbientDream", pkg), "written short");
+        truth(Ambient.isOurs("com.vesper.home/com.vesper.home.AmbientDream", pkg), "written in full");
+        truth(Ambient.isOurs(" com.vesper.home/.AmbientDream ,com.other/.Dream", pkg), "the first of a list is the one in use");
+        truth(!Ambient.isOurs("com.other/.Dream,com.vesper.home/.AmbientDream", pkg), "second in a list isn't in use");
+        truth(!Ambient.isOurs(null, pkg) && !Ambient.isOurs("", pkg) && !Ambient.isOurs(",", pkg), "unset: not Vesper's");
+        truth(!Ambient.isOurs("com.vesper.home/.AmbientDreamer", pkg) && !Ambient.isOurs("com.vesper.homex/.AmbientDream", pkg)
+                && !Ambient.isOurs("com.vesper.home/.HomeButtonService", pkg), "a look-alike isn't Vesper's");
+        equal(null, Ambient.first("  "), "nothing in the setting");
+        equal("a.b/.C", Ambient.first("a.b/.C,d.e/.F"), "the first component");
+
+        truth(Ambient.validSetting("com.amazon.bueller.photos/.daydream.ScreenSaverService"), "a plain component");
+        truth(Ambient.validSetting("a.b/.C,d.e/f.g.H$I"), "a list of them");
+        for (String bad : new String[] {null, "", "a.b", "a.b/.C; reboot", "a.b/.C && rm -rf /", "a.b/.C d.e/.F", "a.b/.C,",
+                "$(reboot)/.C", "a.b/.C\nreboot", "a.b/`id`", "a.b/.C|x", "a b/.C"}) {
+            truth(!Ambient.validSetting(bad), "not a list of components, never near the shell: " + bad);
+        }
+        StringBuilder huge = new StringBuilder("a.b/.C");
+        while (huge.length() <= 400) huge.append(",a.b/.C");
+        truth(!Ambient.validSetting(huge.toString()), "an endless list is refused");
+
+        equal("com.google.dream/.Aerial", Ambient.toRemember("com.google.dream/.Aerial", pkg), "the TV's own choice is remembered");
+        equal("", Ambient.toRemember("com.vesper.home/.AmbientDream", pkg), "Vesper's own isn't something to put back");
+        equal("", Ambient.toRemember(null, pkg), "unset: nothing to remember");
+        equal("", Ambient.toRemember("a.b/.C; reboot", pkg), "anything odd isn't kept");
+
+        equal("settings put secure screensaver_components 'com.vesper.home/.AmbientDream' && settings put secure screensaver_enabled 1",
+                Ambient.useCommand(pkg), "taking over: Vesper's, then (only if that worked) a screensaver switched on at all");
+        equal("settings put secure screensaver_components 'com.google.dream/.Aerial'", Ambient.giveBackCommand("com.google.dream/.Aerial", false, pkg),
+                "giving back: what the TV had");
+        equal("settings put secure screensaver_components 'com.example/.Outer$Inner'", Ambient.giveBackCommand("com.example/.Outer$Inner", false, pkg),
+                "in quotes: a $ (an inner class) reaches Android as it is, not as a shell variable (Gemini's review, F2)");
+        equal("settings put secure screensaver_components 'a.b/.C,d.e/.F' && settings put secure screensaver_enabled 0",
+                Ambient.giveBackCommand("a.b/.C,d.e/.F", true, pkg), "the TV had its screensaver off: off again (F9)");
+        equal("settings delete secure screensaver_components && settings put secure screensaver_enabled 0", Ambient.giveBackCommand("", true, pkg),
+                "off before, nothing remembered: the TV's default, and off");
+        equal("settings delete secure screensaver_components", Ambient.giveBackCommand("", false, pkg), "nothing remembered: the TV's default");
+        equal("settings delete secure screensaver_components", Ambient.giveBackCommand(null, false, pkg), "nothing remembered (null)");
+        equal("settings delete secure screensaver_components", Ambient.giveBackCommand("com.vesper.home/.AmbientDream", false, pkg),
+                "never 'back' to Vesper's own");
+        equal("settings delete secure screensaver_components", Ambient.giveBackCommand("a.b/.C; reboot", false, pkg),
+                "an odd remembered value never reaches the shell");
+        for (String q : new String[] {"a.b/.C'", "a.b/.C' ; reboot '", "'a.b/.C'"}) {
+            truth(!Ambient.validSetting(q), "no quote ever gets in, so nothing can end the quotes early: " + q);
+        }
+        truth(Ambient.wasOff("0") && Ambient.wasOff(" 0\n") && !Ambient.wasOff("1") && !Ambient.wasOff(null) && !Ambient.wasOff("")
+                && !Ambient.wasOff("off"), "off is the setting's 0; unset or unreadable is not off, and then it's left as it is");
+
+        // 2. What's behind the clock
+        equal(Ambient.NONE, Ambient.source(false, true, 5, true), "rotation off: the clock alone, whatever there is");
+        equal(Ambient.PHOTOS, Ambient.source(true, true, 5, true), "Home shows your wallpapers: so does the screensaver");
+        equal(Ambient.TITLES, Ambient.source(true, false, 5, true), "Home shows titles: the spotlight's");
+        equal(Ambient.TITLES, Ambient.source(true, true, 0, true), "wallpaper mode with none saved: titles");
+        equal(Ambient.PHOTOS, Ambient.source(true, false, 3, false), "no TMDB key, wallpapers saved: those");
+        equal(Ambient.NONE, Ambient.source(true, false, 0, false), "no key and no wallpapers: the clock alone");
+        equal(Ambient.NONE, Ambient.source(true, true, 0, false), "the same in wallpaper mode");
+        equal(Ambient.PHOTOS, Ambient.withoutTitles(2), "the spotlight gave nothing: wallpapers");
+        equal(Ambient.NONE, Ambient.withoutTitles(0), "and with none of those: the clock alone");
+
+        equal(1920, Ambient.wallWidth(2L << 30), "2 GB: full-HD pictures");
+        equal(1280, Ambient.wallWidth((2L << 30) - 1), "under 2 GB: smaller ones");
+        equal(1280, Ambient.wallWidth(0), "memory unknown: the smaller ones");
+        equal("original", Ambient.tmdbSize(1920), "TMDB's size for full HD");
+        equal("w1280", Ambient.tmdbSize(1280), "and for the smaller");
+        String home = readSource("HomeActivity.java");
+        truth(home.contains("WALL_W = mi.totalMem >= (2L << 30) ? 1920 : 1280;")
+                && home.contains("static String tmdbWallSize() { return WALL_W >= 1920 ? \"original\" : \"w1280\"; }"),
+                "these are Home's own two rules, unchanged");
+
+        // 3. The run through the pictures
+        Ambient.Deck<String> deck = new Ambient.Deck<>(new java.util.Random(7));
+        equal(null, deck.next(), "an empty deck gives nothing");
+        deck.set(java.util.Arrays.asList("a", "b", "c", null));
+        equal(3, deck.size(), "a missing entry is left out");
+        String prev = null;
+        java.util.Map<String, Integer> seen = new java.util.HashMap<>();
+        for (int i = 0; i < 60; i++) {
+            String n = deck.next();
+            truth(n != null && !n.equals(prev), "never the same picture twice in a row (draw " + i + ")");
+            seen.merge(n, 1, Integer::sum);
+            prev = n;
+            if (i % 3 == 2) truth(seen.get("a").equals(seen.get("b")) && seen.get("b").equals(seen.get("c")),
+                    "every third draw each picture has had as many turns");
+        }
+        Ambient.Deck<String> two = new Ambient.Deck<>(new java.util.Random(1));
+        two.set(java.util.Arrays.asList("x", "y"));
+        String p2 = two.next();
+        for (int i = 0; i < 20; i++) {
+            String n = two.next();
+            truth(!n.equals(p2), "two pictures simply take turns");
+            p2 = n;
+        }
+        Ambient.Deck<String> one = new Ambient.Deck<>(new java.util.Random(1));
+        one.set(java.util.Collections.singletonList("only"));
+        truth("only".equals(one.next()) && "only".equals(one.next()), "one picture: that one, again");
+        deck.set(java.util.Arrays.asList("d", "e"));
+        for (int i = 0; i < 6; i++) {
+            String after = deck.next();
+            truth("d".equals(after) || "e".equals(after), "a new set replaces the old: only the new ones come");
+        }
+        deck.set(null);
+        equal(null, deck.next(), "nothing set: nothing comes");
+        truth(Ambient.ART_MS == 60_000L && Ambient.RETRY_MS < Ambient.ART_MS && Ambient.RETRIES > 0 && Ambient.RETRIES * Ambient.RETRY_MS < Ambient.ART_MS,
+                "a picture a minute; a missing first one is retried within that minute");
+
+        // 4. Where the clock sits
+        for (int s = -6; s < 12; s++) {
+            float[] n = Ambient.nudge(s);
+            int m = Math.floorMod(s, 6);
+            truth(n[0] == (m % 3 - 1) * 14f && n[1] == (m / 3 == 0 ? 0f : -12f), "the nudge is Home's Ambient pattern, step " + s);
+            truth(Math.abs(n[0]) <= 14f && n[1] <= 0f && n[1] >= -12f, "a nudge stays small and never goes below its corner");
+            float[] at = Ambient.roam(s), next = Ambient.roam(s + 1);
+            truth(at[0] >= 0f && at[0] <= 1f && at[1] >= 0f && at[1] <= 1f, "a place on the screen");
+            truth(Math.abs(at[0] - next[0]) >= 0.5f, "the next place is at least half a screen across");
+            truth(at[1] != next[1], "and on the other half, top or bottom");
+        }
+        Set<String> places = new HashSet<>();
+        for (int s = 0; s < 6; s++) places.add(Ambient.roam(s)[0] + "/" + Ambient.roam(s)[1]);
+        equal(6, places.size(), "six different places before the round starts again");
+        Ambient.roam(0)[0] = 9f;
+        equal(0f, Ambient.roam(0)[0], "a caller can't move the places");
+        truth(home.contains("float dx = (ambientShiftStep % 3 - 1) * V.dpf(14);")
+                && home.contains("float dy = (ambientShiftStep / 3 == 0 ? 0 : -1) * V.dpf(12);"), "Home's own pattern, unchanged");
+
+        // 5. Wired in (source: Android's own classes)
+        String manifest = new String(java.nio.file.Files.readAllBytes(new java.io.File("launcher/AndroidManifest.xml").toPath()),
+                java.nio.charset.StandardCharsets.UTF_8);
+        String entry = manifest.substring(manifest.indexOf("android:name=\".AmbientDream\""));
+        entry = entry.substring(0, entry.indexOf("</service>"));
+        truth(entry.contains("android:permission=\"android.permission.BIND_DREAM_SERVICE\""), "only Android can start the screensaver");
+        truth(entry.contains("<action android:name=\"android.service.dreams.DreamService\" />"), "Android lists it as a screensaver");
+        truth(entry.contains("android:name=\"android.service.dream\"") && entry.contains("@xml/ambient_dream"), "with its settings link");
+        String dreamXml = new String(java.nio.file.Files.readAllBytes(new java.io.File("launcher/res/xml/ambient_dream.xml").toPath()),
+                java.nio.charset.StandardCharsets.UTF_8);
+        truth(dreamXml.contains("android:settingsActivity=\"com.vesper.home/.SettingsActivity\""), "the link opens Vesper's settings");
+
+        String dream = readSource("AmbientDream.java");
+        truth(dream.contains("setInteractive(false);"), "any button ends the screensaver");
+        truth(dream.contains("@Override public void onDreamingStarted() {\n        super.onDreamingStarted();\n        guarded(this::start);")
+                && dream.contains("@Override public void onDreamingStopped() {\n        guarded(this::stop);")
+                && dream.contains("guarded(() -> {\n            stop();\n            if (wall != null) wall.release();"),
+                "start, stop and teardown can't stop Vesper");
+        String build = dream.substring(dream.indexOf("@Override public void onAttachedToWindow() {"), dream.indexOf("private void build() {"));
+        truth(build.contains("try {") && build.contains("build();") && build.contains("} catch (Throwable t) {") && build.contains("Color.BLACK"),
+                "a screensaver that can't be built is a black screen");
+        equal(count(dream, "Img.load("), count(dream, "bm -> guarded("), "every picture answer is guarded");
+        truth(dream.contains("guarded(() -> {\n                if (!dreaming) return;\n                step++;"), "so is the minute's tick");
+        String stop = dream.substring(dream.indexOf("private void stop() {"), dream.indexOf("private void guarded("));
+        truth(stop.contains("Img.cancel(owner);") && stop.contains("U.MAIN.removeCallbacks(minute);") && stop.contains("unregisterReceiver(timeRx);")
+                && stop.contains("wall.pause();"), "ending it drops what it waited for");
+        truth(stop.contains("clockBox.animate().cancel();") && stop.contains("art.animate().cancel();") && stop.contains("credit.animate().cancel();"),
+                "and every fade that's still running (Gemini's review, F13)");
+        truth(dream.contains("withEndAction(() -> {\n                if (!dreaming) return;\n                clockBox.setTranslationX(x);"),
+                "a clock move that ends after the screensaver did changes nothing");
+        truth(dream.contains("Img.load(getApplicationContext(), uri, wallW, Img.Lane.HERO, owner, slot,"), "one picture slot, asked for as a backdrop");
+        truth(dream.contains("prefs.getBoolean(U.P_AMBIENT_ART, true)") && dream.contains("prefs.getBoolean(U.P_AMBIENT_CLOCK, true)")
+                && dream.contains("prefs.getBoolean(U.P_REDUCED_MOTION, false)") && dream.contains("prefs.getBoolean(U.P_CLOCK_24H, true)"),
+                "it follows Ambient's two switches, Reduced motion and the 24-hour clock");
+        truth(dream.contains("Streaming.trending(app)") && !dream.contains("http"), "titles come from the spotlight's own loader, no address of its own");
+        truth(dream.contains("art.setAlpha(0f);") && dream.contains("wall.show(bm, 1);"), "black until a first picture, not the gradient");
+
+        String settings = readSource("SettingsActivity.java");
+        truth(settings.contains("action(SettingsIndex.SCREENSAVER.title(), rowHelp(SettingsIndex.SCREENSAVER), this::screensaverValue, this::tvScreensaver);")
+                && settings.contains("case SAVER_OURS: return \"Vesper\";") && settings.contains("default: return getString(R.string.screensaver_set) + \" \\u203a\";"),
+                "the row is on Device & storage");
+        String row = settings.substring(settings.indexOf("private void tvScreensaver() {"), settings.indexOf("private void requestDefaultHomeRole() {"));
+        truth(row.contains("Ambient.useCommand(pkg)") && row.contains("this::ambientIsScreensaver,"), "taking over is verified from the setting itself");
+        truth(row.indexOf("putString(P_DREAM_BEFORE, Ambient.toRemember(screensaverSetting(), pkg))") > 0
+                && row.indexOf("putString(P_DREAM_BEFORE, Ambient.toRemember(screensaverSetting(), pkg))") < row.indexOf("return Ambient.useCommand(pkg);"),
+                "what the TV had is remembered before it changes");
+        truth(row.contains("Ambient.giveBackCommand(prefs.getString(P_DREAM_BEFORE, \"\"), prefs.getBoolean(P_DREAM_WAS_OFF, false), pkg)")
+                && row.contains("() -> !ambientIsScreensaver()"), "giving back is verified too");
+        truth(row.indexOf(".putBoolean(P_DREAM_WAS_OFF, screensaverOff())") > 0
+                && row.indexOf(".putBoolean(P_DREAM_WAS_OFF, screensaverOff())") < row.indexOf("return Ambient.useCommand(pkg);")
+                && row.contains("prefs.edit().remove(P_DREAM_BEFORE).remove(P_DREAM_WAS_OFF).apply();"),
+                "whether the TV's screensaver was off is remembered before taking over, and forgotten once given back");
+        truth(settings.contains("boolean ambient = prefs.getInt(U.P_AMBIENT_MIN, 0) > 0 || ambientIsScreensaver();"),
+                "Ambient's two switches show while Vesper's Ambient is the TV's screensaver, also with Ambient mode after at Never (F7)");
+        truth(SettingsIndex.AMBIENT_ART.needs().contains("TV screensaver") && SettingsIndex.AMBIENT_CLOCK.needs().contains("TV screensaver"),
+                "and search says either one brings them");
+        truth(row.contains("new Intent(Settings.ACTION_DREAM_SETTINGS)"), "the TV's own screensaver page is offered");
+
+        // 6. In search, and out of backups
+        equal("device.screensaver", firstHit("daydream", ""), "Android's old name for it");
+        equal("device.screensaver", firstHit("tv screensaver", ""), "by its title");
+        boolean ambientListed = false;
+        for (SettingsIndex.Def d : SettingsIndex.find(searchAll(), "screensaver", "", 6)) ambientListed |= "device.ambient".equals(d.id);
+        truth(ambientListed, "'screensaver' still finds Ambient mode after");
+        truth(Backup.Policy.isTransientKey(SettingsActivity.P_DREAM_BEFORE) && !Backup.Policy.shouldExportSharedKey(SettingsActivity.P_DREAM_BEFORE, true),
+                "the screensaver this TV had stays out of a backup");
+        truth(!Backup.Policy.shouldRestoreKey(SettingsActivity.P_DREAM_BEFORE), "and a backup can't bring one in");
+        truth(Backup.Policy.isTransientKey(SettingsActivity.P_DREAM_WAS_OFF) && !Backup.Policy.shouldExportSharedKey(SettingsActivity.P_DREAM_WAS_OFF, true)
+                && !Backup.Policy.shouldRestoreKey(SettingsActivity.P_DREAM_WAS_OFF), "nor whether it was off");
+        equal("[setup_hidden, dream_before, dream_was_off]", java.util.Arrays.toString(Backup.Policy.KEPT_ON_RESTORE),
+                "a restore keeps both for this TV, so giving back still can after one (Gemini's review, F6), and 1.6.1's checklist switch");
+        String restoring = readSource("Backup.java");
+        restoring = restoring.substring(restoring.indexOf("private static int restoreLocked("));
+        truth(restoring.indexOf("for (String k : Policy.KEPT_ON_RESTORE) {") > restoring.indexOf("hed.clear();")
+                && restoring.indexOf("for (String k : Policy.KEPT_ON_RESTORE) {") < restoring.indexOf("applyTypedObject(shared, hed);")
+                && restoring.contains("if (v instanceof Boolean) hed.putBoolean(k, (Boolean) v);\n            else if (v instanceof String) hed.putString(k, (String) v);"),
+                "put back after the clear, before the backup's own: text and switches alike");
+    }
+
     private static void v160Checks() throws Exception {
         v160DatesChecks();
         v160FranchiseChecks();
@@ -4306,6 +7426,7 @@ public final class RefreshRegression {
         v161Beta6Checks(home);
         v161Beta7Checks(home);
         v161FinalChecks(home);
+        v170ContinueOrderChecks(home);
     }
 
     /** Android's record of app changes as a test stands it in: its count goes up by one per app added, removed or updated. */
@@ -4385,8 +7506,10 @@ public final class RefreshRegression {
         String noted = cut(home, "private void loadNuvio() {", "final String forProfile");
         truth(ordered(noted, "final String from = U.nuvioPkg(this);", "cwFrom = from;"), "noted where Continue watching is read from");
         truth(cut(home, "private void fillServices() {", "svcRow.removeAllViews();").contains("showPlayerName();")
-                && home.contains("svcSub = header(block, \"Streaming services\");\n        showPlayerName();"), "the services heading names the player picked now");
-        truth(home.contains("if (svcSub != null) svcSub.setText(\"on \" + U.playerLabel(this, U.playerPkg(this)));"), "from the same pick as Open");
+                && home.contains("svcSub = header(block, Tr.s(R.string.hm_services));\n        showPlayerName();"),
+                "the services heading names the player picked now");
+        truth(home.contains("if (svcSub != null) svcSub.setText(Tr.s(R.string.hm_on_player, U.playerLabel(this, U.playerPkg(this))));"),
+                "from the same pick as Open");
 
         // F2: a held Up/Down while a row keeps asking for layout. A frame model with the real helper and wait limit:
         // layout pending every frame, the press at frame 0, a repeat every second frame.
@@ -4496,6 +7619,76 @@ public final class RefreshRegression {
                 "Auto picks again on return; another Nuvio app is followed only when Auto ranks it first (Arc stayed on the Shield), and not 'at once' (final review)");
         truth(log.contains("Volume and mute still work while it plays."), "the welcome line says volume still works");
     }
+
+    /** GitHub #7 (1.7.0): Continue watching keeps the order you watched in. TMDB's genres mark much anime and animation
+     *  as Kids; that used to send the newest title to the end of the row (13th of 13, past the 12 cards Home shows). */
+    private static void v170ContinueOrderChecks(String home) throws Exception {
+        long now = System.currentTimeMillis();
+        // One older title: the newest, flagged Kids, stays first
+        List<Nuvio.Item> two = new ArrayList<>(Arrays.asList(cwRow("Older Show", "S2 E3", now - 60_000, false),
+                cwRow("Frieren", "S1 E5", now, true)));
+        HomeActivity.tidyContinue(two);
+        equal(Arrays.asList("Frieren", "Older Show"), titles(two), "#7: the newest title stays first, Kids or not");
+
+        // Twelve older titles, handed over out of order: all thirteen stay, newest first
+        List<Nuvio.Item> many = new ArrayList<>();
+        List<String> expected = new ArrayList<>();
+        expected.add("Frieren");
+        for (int i = 1; i <= 12; i++) expected.add("Older " + i);
+        for (int i = 12; i >= 1; i -= 2) many.add(cwRow("Older " + i, "S1 E" + i, now - i * 60_000L, false));
+        many.add(cwRow("Frieren", "S1 E5", now, true));
+        for (int i = 11; i >= 1; i -= 2) many.add(cwRow("Older " + i, "S1 E" + i, now - i * 60_000L, false));
+        List<Nuvio.Item> flagged = new ArrayList<>(many);
+        HomeActivity.tidyContinue(flagged);
+        equal(expected, titles(flagged), "#7: 13 titles, newest first, the Kids one not moved to the end");
+
+        // The flag changes nothing about the order
+        List<Nuvio.Item> unflagged = new ArrayList<>();
+        for (Nuvio.Item it : many) unflagged.add(cwRow(it.title, it.episode, it.engaged, false));
+        HomeActivity.tidyContinue(unflagged);
+        equal(titles(unflagged), titles(flagged), "#7: the same order with and without the Kids flag");
+        List<Nuvio.Item> allKids = new ArrayList<>();
+        for (Nuvio.Item it : many) allKids.add(cwRow(it.title, it.episode, it.engaged, true));
+        HomeActivity.tidyContinue(allKids);
+        equal(expected, titles(allKids), "#7: and when every title is flagged");
+
+        // Both apps report the same title: the newest copy wins, flagged or not
+        Nuvio.Item newCopy = cwRow("Frieren", "S1 E6", now, true), oldCopy = cwRow("Frieren", "S1 E5", now - 300_000, false);
+        List<Nuvio.Item> dup = new ArrayList<>(Arrays.asList(oldCopy, cwRow("Other", "S1 E1", now - 120_000, false), newCopy));
+        HomeActivity.tidyContinue(dup);
+        equal(Arrays.asList("Frieren", "Other"), titles(dup), "#7: one Frieren, still first");
+        truth(dup.get(0) == newCopy, "#7: and it's the newest copy (S1 E6)");
+
+        // The rules that stay: 90 days, just started, each title once
+        Nuvio.Item stale = cwRow("Stale Kids Show", "S1 E1", now - 91L * 86_400_000L, true);
+        Nuvio.Item started = cwRow("Just Started Film", null, now - 1_000, true);
+        started.durationMs = 7_200_000; started.positionMs = 60_000;
+        List<Nuvio.Item> rules = new ArrayList<>(Arrays.asList(stale, started, cwRow("Kept", "S1 E2", now - 2_000, true)));
+        HomeActivity.tidyContinue(rules);
+        equal(Arrays.asList("Kept"), titles(rules), "#7: 90 days and just started still leave the row");
+
+        // Source: no Kids partition, no Kids badge; the flag still feeds recommendations
+        String tidy = cut(home, "static void tidyContinue(List<Nuvio.Item> list) {", "static boolean barelyStarted(");
+        truth(!tidy.contains("kids"), "#7: tidyContinue doesn't look at the Kids flag");
+        String fill = cut(home, "cwRow.removeAllViews();", "p.addView(thumb, new LinearLayout.LayoutParams(V.dp(66), V.dp(42)));");
+        truth(!fill.contains("kids") && !fill.contains("Kids") && !fill.contains("markKids"), "#7: no Kids badge on Continue watching");
+        equal(0, count(home, "markKids"), "#7: the badge's mixed-row check is gone");
+        truth(readSource("Streaming.java").contains("it.kids = !grown && (gs.contains(10762) || gs.contains(16) || familyFirst);"),
+                "#7: Streaming still marks Kids titles (For you and Because you watched use it)");
+        truth(readSource("ForYou.java").contains("!it.kids"), "#7: For you still leaves Kids titles out of its grown-up seeds");
+    }
+
+    private static Nuvio.Item cwRow(String title, String episode, long engaged, boolean kids) {
+        Nuvio.Item it = new Nuvio.Item();
+        it.title = title;
+        it.episode = episode;
+        it.durationMs = 2_400_000;
+        it.positionMs = 600_000; // ten minutes in
+        it.engaged = engaged;
+        it.kids = kids;
+        return it;
+    }
+
 
     /** 1.6.1 release: Codex's final review (F1-F3) and its surviving fault. */
     private static void v161FinalChecks(String home) throws Exception {
@@ -4822,14 +8015,15 @@ public final class RefreshRegression {
                 "Settings opens by the same rules it's tested with");
         equal(3, count(settings, "P_HIDE_SETUP"), "named three times: its key, where Settings opens, and its switch");
         String list = cut(settings, "private void buildSetupChecklist() {", "private void openGuidedAccessibility() {");
-        truth(list.contains("toggle(\"Hide setup checklist\",") && list.contains("P_HIDE_SETUP, false);"), "the switch, off by default");
-        truth(ordered(list, "4. Continue watching access", "Phone setup (QR)", "Hide setup checklist"), "at the bottom of the checklist");
-        truth(list.contains("always in Apps & sources \\u2192 Setup checklist"), "it says where the checklist always is");
-        truth(ordered(list, "1. TMDB API key", "2. Default home app", "3. Home button (Accessibility)", "4. Continue watching access")
+        truth(list.contains("toggle(Tr.s(R.string.check_hide),") && list.contains("P_HIDE_SETUP, false);"), "the switch, off by default");
+        truth(ordered(list, "R.string.check_4", "SettingsIndex.PHONE_SETUP.title()", "R.string.check_hide"), "at the bottom of the checklist");
+        truth(Tr.s(R.string.check_hide_help).contains("always in Apps & sources \u2192 Setup checklist"), "it says where the checklist always is");
+        truth(ordered(list, "R.string.check_1", "R.string.check_2", "R.string.check_3", "R.string.check_4")
                 && !list.contains("setupHidden"), "the steps stay as they are");
+        equal("4. Continue watching access", Tr.s(R.string.check_4), "the steps keep their English");
         String count = cut(settings, "private int setupDoneCount() {", "private void buildSetupChecklist() {");
         truth(!count.contains("P_HIDE_SETUP") && !count.contains("hidden"), "hiding never counts as a step done");
-        truth(settings.contains("action(SettingsIndex.CHECKLIST, () -> setupDoneCount() + \" / 4 done\", () -> selectCategory(\"setup\", true));"),
+        truth(settings.contains("action(SettingsIndex.CHECKLIST, () -> Tr.s(R.string.check_done, setupDoneCount(), 4), () -> selectCategory(\"setup\", true));"),
                 "Apps & sources still opens it");
         truth(SettingsIndex.defs().contains(SettingsIndex.CHECKLIST), "Search settings still finds it");
         String sel = cut(settings, "private void selectCategory(String catId, boolean focusDetail) {", "updateRailSelectionStyle();");
@@ -4853,7 +8047,7 @@ public final class RefreshRegression {
         // The update dot: where a download stops, the menu is refreshed too; progress stays cheap
         String upd = cut(settings, "private void startInAppUpdate() {", "private void checkForUpdates(");
         String ready = cut(upd, "@Override public void onReady() {", "@Override public void onNeedPermission() {");
-        String perm = cut(upd, "@Override public void onNeedPermission() {", "glassMenu.confirm(\"Allow installing updates\",");
+        String perm = cut(upd, "@Override public void onNeedPermission() {", "glassMenu.confirm(Tr.s(R.string.upd_perm_title),");
         String err = cut(upd, "@Override public void onError(String message) {", "\n            }\n");
         String prog = cut(upd, "@Override public void onProgress(int pct) {", "@Override public void onReady() {");
         truth(ready.contains("if (!isFinishing() && !isDestroyed()) refreshAll();"), "ready: both panes");
@@ -4913,7 +8107,7 @@ public final class RefreshRegression {
         truth(personal.contains("for (String k : PERSONAL_INTS) {\n            if (src.contains(k)) dst.putInt(k, src.getInt(k, 0));\n            else dst.remove(k);"),
                 "a profile without a picked speed swaps in without one");
         // The help says what it does
-        truth(SettingsIndex.EVENING.help.contains("unless you picked its speed"), "Evening mode's help names the exception");
+        truth(SettingsIndex.EVENING.help().contains("unless you picked its speed"), "Evening mode's help names the exception");
         // Rotation stays tied to More info: each countdown is armed only while it has focus
         String tick = cut(home, "private final Runnable trendTick = new Runnable() {", "private boolean spotReady()");
         truth(tick.contains("if (!started || spotBtn == null || !spotBtn.hasFocus()) return;"), "no rotation while browsing another row");
@@ -4980,7 +8174,7 @@ public final class RefreshRegression {
         // Reduced motion: the shelves and the dock fade in place
         equal(4, count(home, "* rise"), "every slide of the shelves and the dock goes through Reduced motion");
         truth(home.contains("return reducedMotion ? 0f : 1f;"), "and Reduced motion takes it to nothing");
-        truth(SettingsIndex.REDUCED_MOTION.help.contains("sliding shelves"), "its help says so");
+        truth(SettingsIndex.REDUCED_MOTION.help().contains("sliding shelves"), "its help says so");
         truth(SettingsIndex.find(SettingsIndex.defs(), "shelves sliding", "shield", 3).contains(SettingsIndex.REDUCED_MOTION),
                 "and Search finds it by that");
 
@@ -5436,6 +8630,8 @@ public final class RefreshRegression {
         }
         while (own.find()) if (vesper.contains(own.group(1))) used.add(own.group(1));
         equal("[CrashGuard, SettingsActivity]", used.toString(), "the plain screen uses the guard and opens Settings, nothing else of Vesper");
+        truth(!safeCode.contains("Tr.") && !java.util.regex.Pattern.compile("getString\\(R\\.string\\.\\w+,").matcher(safeCode).find()
+                && count(safeCode, "getString(R.string.") >= 10, "its texts through Android's own getString, nothing filled in (a bad translation can't stop it)");
         truth(!safeCode.contains("getSharedPreferences") && !safeCode.contains("java.net") && !safeCode.contains("Bitmap")
                 && !safeCode.contains("getFilesDir"), "no saved settings, no network, no pictures");
         truth(safeCode.contains("new Intent(this, SettingsActivity.class)"), "Settings by class literal: that doesn't load it");
@@ -5443,7 +8639,7 @@ public final class RefreshRegression {
                 "no longer held (an update): the plain screen makes way for Home");
         truth(safe.contains("CrashGuard.release(this);\n        goHome();"), "Try Vesper again: release, then Home");
         truth(safe.contains("@Override public void onBackPressed() {}"), "Back has nowhere to go from a home screen");
-        truth(safe.contains("\"For a bug report: \" + reportLine()") && safe.contains("CrashGuard.lastNote(this)"),
+        truth(safe.contains("getString(R.string.safe_bug_report) + \" \" + reportLine()") && safe.contains("CrashGuard.lastNote(this)"),
                 "the plain screen shows the version and where Home stopped");
 
         // 9. The ADB test switch answers before anything saved is read
@@ -5459,8 +8655,8 @@ public final class RefreshRegression {
     private static void v160Beta6Checks() throws Exception {
         String safe = readSource("SafeActivity.java");
         String code = safe.replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\n]*", "");
-        truth(code.contains("button(\"Vesper settings\", v -> openSettings())"), "the Vesper settings button goes through openSettings");
-        truth(code.contains("button(\"Android settings\", v -> open(new Intent(android.provider.Settings.ACTION_SETTINGS)))"),
+        truth(code.contains("button(getString(R.string.hm_settings), v -> openSettings())"), "the Vesper settings button goes through openSettings");
+        truth(code.contains("button(getString(R.string.safe_android_settings), v -> open(new Intent(android.provider.Settings.ACTION_SETTINGS)))"),
                 "Android settings is opaque: the plain screen stays as it is");
         int at = code.indexOf("private void openSettings() {");
         truth(at > 0, "openSettings exists");
@@ -5773,11 +8969,20 @@ public final class RefreshRegression {
         equal("[]", shield.toString(), "no text names the Shield on every device (the device's own name and its Settings label aside)");
         equal("[]", named.toString(), "no text names an add-on");
         java.util.List<String> namedDocs = new java.util.ArrayList<>();
-        for (String doc : new String[] {"README.md", "CHANGELOG.md"}) {
+        java.util.List<String> docs = new java.util.ArrayList<>(java.util.Arrays.asList("README.md", "CHANGELOG.md"));
+        // the translators' public notes too (Codex's last 1.7.0 review, F7)
+        java.io.File[] trDocs = new java.io.File("launcher/translations").listFiles((dir, name) -> name.endsWith(".md"));
+        truth(trDocs != null && trDocs.length > 0, "the translation notes are found");
+        for (java.io.File f : trDocs) docs.add("launcher/translations/" + f.getName());
+        // and the README's guide pages (docs/, since main's README makeover)
+        java.io.File[] guides = new java.io.File("docs").listFiles((dir, name) -> name.endsWith(".md"));
+        truth(guides != null && guides.length >= 3, "the guide pages are found");
+        for (java.io.File f : guides) docs.add("docs/" + f.getName());
+        for (String doc : docs) {
             String text = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(doc)), java.nio.charset.StandardCharsets.UTF_8);
             for (String hit : namedWords(sha, addonNames, text)) namedDocs.add(doc + ": " + hit);
         }
-        equal("[]", namedDocs.toString(), "the README and the changelog name no add-on either");
+        equal("[]", namedDocs.toString(), "the README, its guide pages, the changelog and the translation notes name no add-on either");
         // The check itself, on a made-up word and its test-only hash: no real name is spelled here (RC5-RC6 review, P3-7)
         java.util.Set<String> withProbe = new java.util.HashSet<>(addonNames);
         withProbe.add("36fe88fdc31ef9e4"); // "zzvesperprobe"
@@ -5786,11 +8991,13 @@ public final class RefreshRegression {
                 && namedWords(sha, addonNames, "Lists from your add-ons").isEmpty(), "the name check finds a name, and only a name");
         equal("[]", addon.toString(), "on-screen text spells it add-on");
         truth(strings > 3000, "the scan read the sources (" + strings + " strings)");
-        equal("This device and the TV go to sleep: OK for 30, 60 or 90 minutes or after your film", SettingsIndex.SLEEP.help, "the sleep timer, any device");
-        truth(readSource("SettingsActivity.java").contains("helpText.setText(\"" + SettingsIndex.SLEEP.help + "\");"), "the same words on the rail");
-        truth(readSource("SearchSheet.java").contains("\"Press Voice or type to search movies, series, actors, directors, and apps.\""), "search: the Voice button, any remote");
-        truth(SettingsIndex.NUVIO_LIVE.help.contains("“TV GUIDE” link"), "Nuvio's own link name, quoted as its label");
-        truth(SettingsIndex.SHELF_LISTS.help.startsWith("Up to 3 film or series lists from your add-ons as more sides of the Watchlist shelf"), "lists, no names");
+        equal("This device and the TV go to sleep: OK for 30, 60 or 90 minutes or after your film", SettingsIndex.SLEEP.help(), "the sleep timer, any device");
+        truth(readSource("SettingsActivity.java").contains("helpText.setText(SettingsIndex.SLEEP.help());"), "the same words on the rail");
+        truth(readSource("SearchSheet.java").contains("Tr.s(R.string.sr_press_voice, Tr.s(R.string.sr_voice))")
+                && "Press Voice or type to search movies, series, actors, directors, and apps.".equals(Tr.s(R.string.sr_press_voice, Tr.s(R.string.sr_voice))),
+                "search: the Voice button, any remote");
+        truth(SettingsIndex.NUVIO_LIVE.help().contains("“TV GUIDE” link"), "Nuvio's own link name, quoted as its label");
+        truth(SettingsIndex.SHELF_LISTS.help().startsWith("Up to 3 film or series lists from your add-ons as more sides of the Watchlist shelf"), "lists, no names");
     }
 
     /** The words of {@code text} whose hash (SHA-256 of the lower-case word, first 16 hex digits) is in {@code hashes}: their hashes. */
@@ -6092,7 +9299,9 @@ public final class RefreshRegression {
         }
         // the switch: Settings › Layout & weather, on by default, the same for every profile, in backups
         String settings = readSource("SettingsActivity.java");
-        truth(settings.contains("        toggle(SettingsIndex.CLOCK_24H, U.P_CLOCK_24H, true);\n        toggle(SettingsIndex.INTRO, U.P_INTRO, true);"), "on by default, under the clock");
+        truth(settings.contains("        toggle(SettingsIndex.CLOCK_24H, U.P_CLOCK_24H, true);\n"
+                + "        if (HomeActivity.hasHdmiInput(this)) toggle(SettingsIndex.HDMI, U.P_HDMI_BUTTON, true); // 1.7.0\n"
+                + "        toggle(SettingsIndex.INTRO, U.P_INTRO, true);"), "on by default, under the clock (and the HDMI button on a TV with inputs)");
         truth(!java.util.Arrays.asList(Profiles.PERSONAL_BOOLEANS).contains(U.P_INTRO), "the TV's, not a profile's: it shows before one is picked");
         equal("b", Backup.Policy.expectedType(U.P_INTRO), "backs up as a switch");
         truth(!Backup.Policy.isTransientKey(U.P_INTRO), "and is in a backup");
@@ -6122,7 +9331,8 @@ public final class RefreshRegression {
         truth(Backup.Policy.isTransientKey(Updater.K_OFFERED) && "s".equals(Backup.Policy.expectedType(Updater.K_OFFERED)), "what was offered is this TV's, not in a backup");
         truth(home.contains("        if (!resumed || isFinishing() || isDestroyed() || ambient || settingsOver || wakeAt != 0 || sheetOpen() || glassMenu == null) return;"),
                 "only on Home with nothing open (the welcome, the picker, What's new, a menu, Details, search)");
-        int shows = home.indexOf("glassMenu.offer(\"Vesper Home \" + latest + \" is here\", UPDATE_OFFER_TEXT, new String[] {\"Install now\", \"Later\"}, 1,\n"
+        int shows = home.indexOf("glassMenu.offer(Tr.s(R.string.hm_update_title, latest), Tr.s(R.string.hm_update_text),\n"
+                + "                new String[] {Tr.s(R.string.upd_install_now_button), Tr.s(R.string.later)}, 1,\n"
                 + "                () -> Updater.markOffered(this, latest), which -> {\n"
                 + "                    if (which == 0) {\n                        Intent i = new Intent(this, SettingsActivity.class);\n");
         truth(shows > 0 && count(home, "Updater.markOffered(") == 1 && count(home, "glassMenu.offer(") == 1,
@@ -6160,7 +9370,7 @@ public final class RefreshRegression {
                 && !settings.contains("getBooleanExtra(EXTRA_INSTALL_UPDATE"), "Settings: only with Home's ticket");
         truth(settings.contains("getIntent().removeExtra(EXTRA_INSTALL_UPDATE); // once") && settings.contains("        jumpTo(SettingsIndex.ABOUT);\n"
                 + "        if (Updater.isDownloading()) return;\n        if (hasUpdate()) startInAppUpdate();"), "Settings: About & updates, then the one-click update (once)");
-        truth(!HomeActivity.UPDATE_OFFER_TEXT.contains("Shield") && HomeActivity.UPDATE_OFFER_TEXT.contains("Settings › Backup & updates"),
+        truth(!Tr.s(R.string.hm_update_text).contains("Shield") && Tr.s(R.string.hm_update_text).contains("Settings › Backup & updates"),
                 "it says where to find it later");
         equal(0L, Updater.Meta.offerWait(4000, 4000), "a remote still for the whole wait: now");
         equal(0L, Updater.Meta.offerWait(60_000, 4000), "still for long: now");
@@ -6791,7 +10001,7 @@ public final class RefreshRegression {
 
     private static List<SettingsIndex.Def> searchAll() {
         List<SettingsIndex.Def> all = new ArrayList<>(SettingsIndex.defs());
-        for (SettingsActivity.Cat c : SettingsActivity.categories(false)) all.add(SettingsIndex.page(c.id, c.label, c.subtitle));
+        for (SettingsActivity.Cat c : SettingsActivity.categories(false)) all.add(SettingsIndex.page(c.id, c.labelId, c.subtitleId));
         return all;
     }
 
@@ -6821,7 +10031,7 @@ public final class RefreshRegression {
         equal("layout.temp_unit", firstHit("fahrenheit", ""), "a word from the help line");
         equal("layout.temp_unit", firstHit("celsius", ""), "and the other one");
         equal("device.network", firstHit("wifi", ""), "a synonym");
-        equal("device.ambient", firstHit("screensaver", ""), "screensaver is Ambient mode after");
+        equal("device.screensaver", firstHit("screensaver", ""), "screensaver is the TV screensaver row (1.7.0)");
         equal("sources.tmdb_key", firstHit("tmdb", ""), "the title beats help lines that mention it");
         equal("page.livetv", firstHit("live tv", ""), "a page by its name");
         equal("livetv.playlist", firstHit("m3u", ""), "m3u finds the playlist");
@@ -6830,7 +10040,10 @@ public final class RefreshRegression {
         equal("spotlight.language", firstHit("language", ""), "language");
         equal("layout.evening", firstHit("night", ""), "night is Evening mode");
         equal("sources.hidden_cw", firstHit("show hidden", ""), "Show hidden\u2026 rows, in Settings' order");
-        equal("", firstHit("netflix", ""), "a Shield-only setting isn't offered elsewhere");
+        for (SettingsIndex.Def d : SettingsIndex.find(searchAll(), "netflix", "", 6)) {
+            truth(!"device.netflix".equals(d.id), "a Shield-only setting isn't offered elsewhere");
+        }
+        equal("device.remote", firstHit("netflix", ""), "elsewhere \"netflix\" finds Remote buttons (1.7.0)");
         equal("device.netflix", firstHit("netflix", "shield"), "on a Shield it is");
         equal("", firstHit("power button", "shield"), "the XGIMI power button isn't offered on a Shield");
         equal("", firstHit("subtitles", ""), "nothing for a word no setting has");
@@ -6841,7 +10054,7 @@ public final class RefreshRegression {
 
         List<SettingsIndex.Def> weather = SettingsIndex.find(searchAll(), "weather", "", 6);
         truth(weather.contains(SettingsIndex.TEMP_UNIT) && weather.contains(SettingsIndex.WEATHER_PLACE), "and the rows that belong to it");
-        equal("Weather", SettingsIndex.byId(SettingsIndex.TEMP_UNIT.parent).title, "Temperature shows once Weather is on");
+        equal("Weather", SettingsIndex.byId(SettingsIndex.TEMP_UNIT.parent).title(), "Temperature shows once Weather is on");
         equal("[Shield settings, Projector settings, System settings]", SettingsIndex.tags(SettingsIndex.SYSTEM).toString(),
                 "the system settings row has a name per device");
         equal("[]", SettingsIndex.tags(SettingsIndex.THEME).toString(), "the theme: the page's own first focus");
@@ -7036,6 +10249,16 @@ public final class RefreshRegression {
         equal(0, (int) first.get(0), "a long series keeps its first films");
         equal("More from Dune", Streaming.Franchise.heading("Dune Collection"), "TMDB's Collection ending goes");
         equal("More from Dune", Streaming.Franchise.heading("Dune - Collectie"), "Dutch ending too");
+        equal("Good afternoon", HomeActivity.greeting(16), "the afternoon until 17:00");
+        equal("Good evening", HomeActivity.greeting(19), "the evening");
+        equal("Good evening", HomeActivity.greeting(23), "the late evening says the same in English");
+        equal("More from Dune", Streaming.Franchise.heading("Dune - Saga"), "French ending");
+        equal("More from Dune", Streaming.Franchise.heading("Dune - Collezione"), "Italian ending");
+        equal("More from Dune", Streaming.Franchise.heading("Dune - Colecci\u00f3n"), "Spanish ending");
+        equal("More from Duna", Streaming.Franchise.heading("Duna - Cole\u00e7\u00e3o"), "Portuguese ending");
+        equal("More from Diuna", Streaming.Franchise.heading("Diuna - Kolekcja"), "Polish ending");
+        equal("More from The Twilight Saga", Streaming.Franchise.heading("The Twilight Saga"), "a Saga without the dash is the name");
+        equal("More in this series", Streaming.Franchise.heading("Saga"), "only the word");
         equal("More from Star Wars", Streaming.Franchise.heading("  Star Wars  "), "a name without the ending stays");
         equal("More in this series", Streaming.Franchise.heading(null), "no name");
         equal("More in this series", Streaming.Franchise.heading("Collection"), "only the ending");
@@ -7066,7 +10289,7 @@ public final class RefreshRegression {
         equal(be, beUrls[3], "the spotlight's list 3 is New at home");
         String[] seriesOnly = Streaming.Spot.urls(api, "KEY", "nl-BE", "BE", 2, "2026-10-11", "2026-12-10", "2025-12-10", "2024-12-10");
         equal(null, seriesOnly[3], "a series-only spotlight asks for no films");
-        equal("New at home", Streaming.SPOT_HOME, "the spotlight's label for them");
+        equal("New at home", Tr.t(Streaming.SPOT_HOME), "the spotlight's label for them");
 
         List<String[]> film = rel("BE", "3", "2026-09-01T00:00:00.000Z", "BE", "4", "2026-10-14T00:00:00.000Z", "US", "4", "2026-09-20");
         equal("At home since 14 Oct", Dates.film(film, "BE", today), "out to stream in Belgium since 14 Oct");

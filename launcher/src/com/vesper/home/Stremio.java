@@ -337,9 +337,9 @@ final class Stremio {
         try {
             m = parseManifest(new JSONObject(body));
         } catch (Throwable e) {
-            throw new Failure("that link isn't a Stremio-compatible add-on (no manifest there)", false);
+            throw new Failure(Tr.s(R.string.ad_not_addon), false);
         }
-        if (m.id.isEmpty() || m.name.isEmpty()) throw new Failure("that link isn't a Stremio-compatible add-on (no manifest there)", false);
+        if (m.id.isEmpty() || m.name.isEmpty()) throw new Failure(Tr.s(R.string.ad_not_addon), false);
         return m;
     }
 
@@ -355,7 +355,7 @@ final class Stremio {
         } catch (Failure f) {
             throw f;
         } catch (Throwable e) { // also a list too big for memory, or nested too deep to read
-            throw new Failure("the add-on sent a list Vesper can't read", false);
+            throw new Failure(Tr.s(R.string.sm_bad_list), false);
         }
     }
 
@@ -375,7 +375,7 @@ final class Stremio {
         } catch (Failure f) {
             throw f;
         } catch (Throwable e) { // also odd values in the programmes: a schedule is never worth a crash
-            throw new Failure("the add-on sent a schedule Vesper can't read", false);
+            throw new Failure(Tr.s(R.string.sm_bad_schedule), false);
         }
     }
 
@@ -436,7 +436,7 @@ final class Stremio {
         } catch (Failure f) {
             throw f;
         } catch (Throwable e) {
-            throw new Failure("the add-on sent links Vesper can't read", false);
+            throw new Failure(Tr.s(R.string.sm_bad_links), false);
         }
         JSONArray out = new JSONArray();
         if (a == null) return out;
@@ -553,17 +553,17 @@ final class Stremio {
                 String next = redirectTarget(at, con.getHeaderField("Location"));
                 con.disconnect();
                 con = null;
-                if (next == null) throw new Failure("the add-on sent Vesper somewhere it can't follow", false);
-                if (hop >= MAX_REDIRECTS) throw new Failure("the add-on redirected too many times", false);
+                if (next == null) throw new Failure(Tr.s(R.string.sm_bad_redirect), false);
+                if (hop >= MAX_REDIRECTS) throw new Failure(Tr.s(R.string.sm_redirects), false);
                 at = next;
             }
-            if (code == 404) throw new Failure("the add-on has no answer there (HTTP 404)", false);
-            if (code == 401 || code == 403) throw new Failure("the add-on refused (HTTP " + code + "); check its settings", false);
-            if (code == 429) throw new Failure("the add-on is busy (too many requests); try again in a minute", true);
-            if (code >= 500) throw new Failure("the add-on's server had a problem (HTTP " + code + ")", true);
-            if (code != 200) throw new Failure("the add-on answered HTTP " + code, false);
+            if (code == 404) throw new Failure(Tr.s(R.string.sm_http_404), false);
+            if (code == 401 || code == 403) throw new Failure(Tr.s(R.string.sm_http_refused, code), false);
+            if (code == 429) throw new Failure(Tr.s(R.string.sm_http_busy), true);
+            if (code >= 500) throw new Failure(Tr.s(R.string.sm_http_server, code), true);
+            if (code != 200) throw new Failure(Tr.s(R.string.sm_http, code), false);
             long len = con.getContentLengthLong();
-            if (len > (dropKey == null ? maxBytes : maxRead)) throw new Failure("the add-on's answer is too large", false);
+            if (len > (dropKey == null ? maxBytes : maxRead)) throw new Failure(Tr.s(R.string.sm_too_large), false);
             try (InputStream in = con.getInputStream()) {
                 if (dropKey != null) return Trim.read(in, dropKey, maxBytes, maxRead);
                 ByteArrayOutputStream bo = new ByteArrayOutputStream();
@@ -572,7 +572,7 @@ final class Stremio {
                 long total = 0;
                 while ((n = in.read(b)) > 0) {
                     total += n;
-                    if (total > maxBytes) throw new Failure("the add-on's answer is too large", false);
+                    if (total > maxBytes) throw new Failure(Tr.s(R.string.sm_too_large), false);
                     bo.write(b, 0, n);
                 }
                 return bo.toString("UTF-8");
@@ -580,19 +580,19 @@ final class Stremio {
         } catch (Failure f) {
             throw f;
         } catch (UnknownHostException e) {
-            throw new Failure("couldn't find the add-on's server (no internet, or a typo in the link)", true);
+            throw new Failure(Tr.s(R.string.sm_no_server), true);
         } catch (SocketTimeoutException e) {
-            throw new Failure("the add-on took too long to answer", true);
+            throw new Failure(Tr.s(R.string.sm_timeout), true);
         } catch (java.net.MalformedURLException e) {
-            throw new Failure("that isn't a valid link", false);
+            throw new Failure(Tr.s(R.string.sm_bad_link), false);
         } catch (javax.net.ssl.SSLException e) {
-            throw new Failure("couldn't open a secure connection to the add-on", true);
+            throw new Failure(Tr.s(R.string.sm_no_tls), true);
         } catch (Trim.TooLarge e) {
-            throw new Failure("the add-on's answer is too large", false);
+            throw new Failure(Tr.s(R.string.sm_too_large), false);
         } catch (IOException e) {
-            throw new Failure("couldn't reach the add-on", true);
+            throw new Failure(Tr.s(R.string.sm_unreachable), true);
         } catch (Throwable t) {
-            throw new Failure("couldn't reach the add-on", true);
+            throw new Failure(Tr.s(R.string.sm_unreachable), true);
         } finally {
             if (con != null) con.disconnect();
         }
@@ -665,7 +665,7 @@ final class Stremio {
             int bytes = c <= 0x7F ? 1 : c <= 0x7FF ? 2
                     : Character.isLowSurrogate((char) c) && out.length() > 0
                     && Character.isHighSurrogate(out.charAt(out.length() - 1)) ? 1 : 3;
-            if (keptBytes + bytes > maxOut) throw new Failure("the add-on's answer is too large", false);
+            if (keptBytes + bytes > maxOut) throw new Failure(Tr.s(R.string.sm_too_large), false);
             keptBytes += bytes;
             out.append((char) c);
         }
