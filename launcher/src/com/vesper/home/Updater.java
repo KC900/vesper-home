@@ -1,21 +1,29 @@
 package com.vesper.home;
 
 import android.app.Activity;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.content.pm.SigningInfo;
 import android.net.Uri;
 import android.os.Build;
+import android.provider.Settings;
 import android.text.TextUtils;
+import android.widget.Toast;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
@@ -48,6 +56,9 @@ final class Updater {
      * Before RC5 it was in Home's settings, which a backup replaces.
      */
     static final String K_OFFERED = "upd_offered", OFFERS = "updates";
+
+    /** Android 12's and 13's flags: this compiles against Android 11. */
+    private static final int FLAG_MUTABLE = 1 << 25, RECEIVER_NOT_EXPORTED_FLAG = 0x4;
 
     private static volatile boolean checking;
     private static volatile boolean downloading;
@@ -382,6 +393,25 @@ final class Updater {
             return null;
         }
 
+        /**
+         * How the update reaches Android's installer. From Android 13 on, an app installed from an APK file has its
+         * accessibility service locked ("restricted setting") and switched off, at every update again; an install
+         * session does neither (1.7.2, GitHub #9). Only while the service is on, as it then brings Home back itself:
+         * without it a session leaves you on Google's home, where the old way ends on Android's "App installed" page
+         * with Open. Older Android has no such lock.
+         */
+        static boolean useSession(int sdk, boolean homeButtonOn) { return sdk >= 33 && homeButtonOn; }
+
+        /** What an install session's answer asks of us. */
+        static final int ASK = 0, NOTHING = 1, SAY_FAILED = 2;
+
+        static int sessionAnswer(int status) {
+            if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) return ASK; // Android's own "update this app?"
+            // Done (Vesper is being replaced), or Cancel in that question
+            if (status == PackageInstaller.STATUS_SUCCESS || status == PackageInstaller.STATUS_FAILURE_ABORTED) return NOTHING;
+            return SAY_FAILED;
+        }
+
         private static int parseIntSafe(String s) {
             try { return Integer.parseInt(s.replaceAll("[^0-9]", "")); } catch (Throwable e) { return 0; }
         }
@@ -642,6 +672,94 @@ final class Updater {
         if (act == null) return false;
         File f = ApkProvider.apkFile(act);
         if (!f.exists() || f.length() < MIN_APK_BYTES) return false;
+        boolean homeButtonOn = SettingsActivity.hasAccessibilityService(
+                Settings.Secure.getString(act.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES),
+                act.getPackageName(), HomeButtonService.class.getName());
+        if (!Meta.useSession(Build.VERSION.SDK_INT, homeButtonOn)) return openApk(act);
+        U.IO.execute(() -> oneAtATime(() -> installSession(act, f)));
+        return true;
+    }
+
+    /** Its own lock: the one on this class is also taken on the main thread (the install tickets). */
+    private static final Object STARTING = new Object();
+
+    /**
+     * Two updates started close together take turns. Each first clears the sessions before it, and one that's still
+     * being written would fail and go the old way (Codex, 1.7.2).
+     */
+    static void oneAtATime(Runnable start) {
+        synchronized (STARTING) { start.run(); }
+    }
+
+    /** Through an install session (Android 13+, Home button service on). Android asks the same question; if no session can start, the old way. */
+    private static void installSession(Activity act, File apk) {
+        final Context app = act.getApplicationContext();
+        PackageInstaller pi = null;
+        BroadcastReceiver rx = null;
+        int id = -1;
+        try {
+            pi = app.getPackageManager().getPackageInstaller();
+            // An update that was never answered would wait for days
+            for (PackageInstaller.SessionInfo old : pi.getMySessions()) abandon(pi, old.getSessionId());
+            PackageInstaller.SessionParams p =
+                    new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+            p.setAppPackageName(app.getPackageName());
+            p.setSize(apk.length());
+            id = pi.createSession(p);
+            try (PackageInstaller.Session s = pi.openSession(id)) {
+                try (InputStream in = new FileInputStream(apk);
+                     OutputStream out = s.openWrite(ApkProvider.APK_NAME, 0, apk.length())) {
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    s.fsync(out);
+                }
+                String action = app.getPackageName() + ".update." + id; // its own: an abandoned session answers too
+                rx = sessionReceiver(pi, id);
+                app.registerReceiver(rx, new IntentFilter(action), RECEIVER_NOT_EXPORTED_FLAG);
+                // Mutable: Android writes its answer into it
+                s.commit(PendingIntent.getBroadcast(app, id, new Intent(action).setPackage(app.getPackageName()),
+                        FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT).getIntentSender());
+            }
+        } catch (Throwable t) {
+            android.util.Log.w("VesperUpdate", "no install session: " + t.getClass().getSimpleName());
+            if (rx != null) try { app.unregisterReceiver(rx); } catch (Throwable ignored) {}
+            if (id != -1) abandon(pi, id);
+            U.MAIN.post(() -> { if (!openApk(act)) sayFailed(app); });
+        }
+    }
+
+    /** Holds no screen: a question can stay unanswered for as long as Vesper runs. */
+    private static BroadcastReceiver sessionReceiver(PackageInstaller pi, int id) {
+        return new BroadcastReceiver() {
+            @Override public void onReceive(Context c, Intent i) {
+                int what = Meta.sessionAnswer(i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE));
+                if (what == Meta.ASK) {
+                    Intent ask = i.getParcelableExtra(Intent.EXTRA_INTENT);
+                    // A question left open from an earlier try belongs to a session that's gone, and Android would
+                    // bring that one back: start over
+                    if (ask != null && Apps.start(c, ask.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK))) {
+                        HomeButtonService.noteSelfUpdate(c); // as in openApk
+                        return; // the answer still comes
+                    }
+                }
+                try { c.unregisterReceiver(this); } catch (Throwable ignored) {}
+                if (what == Meta.ASK) abandon(pi, id); // the question couldn't be shown: don't leave it waiting
+                if (what != Meta.NOTHING) sayFailed(c);
+            }
+        };
+    }
+
+    private static void abandon(PackageInstaller pi, int id) {
+        try { pi.abandonSession(id); } catch (Throwable ignored) {}
+    }
+
+    private static void sayFailed(Context c) {
+        Toast.makeText(c.getApplicationContext(), Tr.s(R.string.upd_installer_failed), Toast.LENGTH_LONG).show();
+    }
+
+    /** The APK itself, handed to Android's installer. */
+    private static boolean openApk(Activity act) {
         Intent i = new Intent(Intent.ACTION_VIEW);
         i.setDataAndType(ApkProvider.APK_URI, "application/vnd.android.package-archive");
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);

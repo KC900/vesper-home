@@ -7,6 +7,7 @@ What changed in each release of **Vesper Home** (`com.vesper.home`).
 
 | Version | Date | In short |
 |---|---|---|
+| [v1.7.2](#v172) | 16 Dec 2026 | The Home button stays on when you update, on Android 13 and later |
 | [v1.7.1](#v171) | 16 Dec 2026 | OK in Ambient opens the film you see, a message when no player app is installed, the screensaver in the setup checklist |
 | [v1.7.0](#v170) | 15 Dec 2026 | Seven more languages, Ambient as the TV's own screensaver, remote buttons with a job, Live TV opening the app you choose, a 10-app dock |
 | [v1.6.1](#v161) | 13 Dec 2026 | Your place on the shelf kept while Home refreshes, the spotlight speed you picked kept after dark, a setup checklist you can hide, apps installed from another app ready to pin |
@@ -25,6 +26,20 @@ What changed in each release of **Vesper Home** (`com.vesper.home`).
 | [v1.1.1](#v111) | 5 Dec 2026 | Custom icons for Vesper's tiles, safe uninstall, setup checklist, update check |
 | [v1.1.0](#v110) | 5 Dec 2026 | Phone setup (QR), °C / °F, Nuvio forks |
 | [v1.0.0](#v100) | 3 Dec 2026 | First release |
+
+---
+
+## v1.7.2
+
+*16 December 2026*
+
+**In short:** on a TV with Android 13 or later, updating Vesper no longer switches the Home button off.
+
+### Fixed in 1.7.2
+
+- **The Home button stays on when you update.** On Android 13 and later, **Install now** made Android switch **Vesper Home button** off and lock it. Home then opened the TV's own home screen and **Remote buttons** stopped, until you switched it on again from a computer. Vesper now hands the update to Android another way, with the same question on screen. Thanks to the tip in [#9](https://github.com/KC900/vesper-home/issues/9).
+- **One last time:** updating *to* 1.7.2 can still switch it off, because the version already on your TV does the installing. [Unlock it once, then switch it back on](docs/help-and-privacy.md#troubleshooting). Later updates leave it on.
+- **Older Android:** TVs with Android 12 or earlier, such as the Shield, don't have this lock and update as before.
 
 ---
 

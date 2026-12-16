@@ -3106,7 +3106,7 @@ public final class RefreshRegression {
     }
 
     /** v1.3.3 stability fixes + in-app updater metadata & security checks. */
-    private static void v133Checks() {
+    private static void v133Checks() throws Exception {
         // PhoneSetup HTML escaping (single-quoted attributes)
         equal("O&#39;Fallon", PhoneSetup.escHtml("O'Fallon"), "escHtml escapes apostrophes for single-quoted HTML attributes");
         equal("St. John&#39;s &amp; &quot;Test&quot;", PhoneSetup.escHtml("St. John's & \"Test\""), "escHtml escapes all special HTML chars");
@@ -3116,6 +3116,42 @@ public final class RefreshRegression {
                 "normalizeLiveTvUrl strips trailing /manifest.json");
         equal("https://my-worker.workers.dev/abc123", PhoneSetup.normalizeLiveTvUrl("my-worker.workers.dev/abc123/manifest.json/"),
                 "normalizeLiveTvUrl strips trailing slash and /manifest.json on bare host");
+
+        // 1.7.2 (GitHub #9): from Android 13 on an APK file locks the Home button service at every update, a session doesn't
+        for (int sdk = 26; sdk <= 40; sdk++) {
+            equal(sdk >= 33, Updater.Meta.useSession(sdk, true), "Home button on: an install session from Android 13 on: " + sdk);
+            equal(false, Updater.Meta.useSession(sdk, false), "Home button off: nothing to lose, the old way with its Open button: " + sdk);
+        }
+        equal(Updater.Meta.ASK, Updater.Meta.sessionAnswer(-1), "Android's own question comes up");
+        equal(Updater.Meta.NOTHING, Updater.Meta.sessionAnswer(0), "installed: nothing to say");
+        equal(Updater.Meta.NOTHING, Updater.Meta.sessionAnswer(3), "Cancel: nothing to say");
+        for (int st : new int[] {1, 2, 4, 5, 6, 7, 8, 99, -2}) {
+            equal(Updater.Meta.SAY_FAILED, Updater.Meta.sessionAnswer(st), "a failed update is never silent: " + st);
+        }
+        String upd = readSource("Updater.java");
+        String viaSession = cut(upd, "private static void installSession(", "private static BroadcastReceiver sessionReceiver(");
+        truth(viaSession.contains("U.MAIN.post(() -> { if (!openApk(act)) sayFailed(app); });"), "no session: the old way, or a message");
+        truth(ordered(viaSession, "app.registerReceiver(rx,", "s.commit("), "listening before Android can answer");
+        truth(ordered(viaSession, "pi.getMySessions()", "pi.createSession("), "an unanswered update makes way for this one");
+        truth(cut(upd, "private static BroadcastReceiver sessionReceiver(", "private static void abandon(").contains("ask.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)"),
+                "each try gets its own question, not the one left open by the try before");
+        truth(upd.contains("U.IO.execute(() -> oneAtATime(() -> installSession(act, f)));"), "updates started close together take turns");
+        equal(2, upd.split("installSession\\(").length - 1, "and nothing starts a session around that");
+        // The first is still writing its session when the second one starts (Codex, 1.7.2)
+        List<String> turns = java.util.Collections.synchronizedList(new ArrayList<>());
+        java.util.concurrent.CountDownLatch writing = new java.util.concurrent.CountDownLatch(1), written = new java.util.concurrent.CountDownLatch(1);
+        Thread one = new Thread(() -> Updater.oneAtATime(() -> {
+            turns.add("1 starts"); writing.countDown(); await(written); turns.add("1 done"); }), "update-1");
+        Thread two = new Thread(() -> Updater.oneAtATime(() -> turns.add("2 starts")), "update-2");
+        one.start(); await(writing);
+        two.start(); two.join(200);
+        equal("[1 starts]", turns.toString(), "the second update waits while the first is being written");
+        long[] ticket = {0};
+        Thread screen = new Thread(() -> ticket[0] = Updater.issueInstallTicket(), "screen");
+        screen.start(); screen.join(2000);
+        truth(ticket[0] != 0, "and the screen never waits for that");
+        written.countDown(); one.join(2000); two.join(2000);
+        equal("[1 starts, 1 done, 2 starts]", turns.toString(), "then the second one takes over");
 
         // Updater.Meta parsing, version comparison, and download URL allowlist
         String sampleRelease = "{\"tag_name\":\"latest\",\"name\":\"Vesper Home v1.3.3\",\"assets\":[{\"name\":\"VesperHome.apk\","
