@@ -88,7 +88,7 @@
     <string name="set_spotlight_speed_help">Spotlight advances while More info has focus</string>
     <string name="set_spotlight_speed_words">rotation interval speed seconds hero carousel</string>
     <string name="set_spotlight_refresh">New titles every</string>
-    <string name="set_spotlight_refresh_help">How often the spotlight picks a fresh batch of titles</string>
+    <string name="set_spotlight_refresh_help">New titles at fixed times: every 6 hours means at 0:00, 6:00, 12:00 and 18:00</string>
     <string name="set_spotlight_refresh_words">refresh batch interval hours daily</string>
     <string name="set_spotlight_language">Content language</string>
     <string name="set_spotlight_language_help">Language for TMDB titles, descriptions, logos and search (falls back to English if unavailable)</string>
@@ -251,7 +251,7 @@
     <string name="set_device_home_button_help">Turn on Vesper Home button under Accessibility so the remote Home button opens Vesper (no PC needed)</string>
     <string name="set_device_home_button_words">remote</string>
     <string name="set_device_ambient">Ambient mode after</string>
-    <string name="set_device_ambient_help">Set to Never to let your TV’s own screensaver start instead</string>
+    <string name="set_device_ambient_help">Film artwork fills Home; OK opens the title you see</string>
     <string name="set_device_ambient_words">screensaver idle timeout</string>
     <string name="set_device_screensaver_help">Use Vesper\'s Ambient as this TV\'s own screensaver, whatever app is open</string>
     <string name="set_device_screensaver_words">daydream dream idle art frame</string>
@@ -619,6 +619,7 @@
         <item quantity="one">✓ Allowed · %d title</item>
         <item quantity="other">✓ Allowed · %d titles</item>
     </plurals>
+    <string name="check_saver_help">Film artwork and the time when nobody’s using the TV</string>
     <string name="check_phone_help">Upload custom icons for apps, Live TV, All apps &amp; Settings or set your weather city</string>
     <string name="check_hide">Hide setup checklist</string>
     <string name="check_hide_help">Takes it out of the menu, and Settings stops opening on it. It’s always in Apps &amp; sources → Setup checklist</string>
@@ -1073,6 +1074,8 @@
     <!-- %s: an app's name -->
     <string name="st_opening_in">Opening in %s…</string>
     <string name="st_no_trailer_app">No app on this TV can play YouTube trailers</string>
+    <!-- Open was pressed on a title, but the TV has no player app -->
+    <string name="st_no_player">To play this, first install Nuvio or Stremio</string>
     <!-- Phone setup: the page on the phone, and what the TV says about it (PhoneSetup), 1.7.0 -->
     <!-- The phone page's name, in the browser tab -->
     <string name="ps_page_title">Vesper Home Setup</string>

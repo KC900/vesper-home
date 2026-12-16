@@ -216,8 +216,8 @@
     <!-- en: New titles every -->
     <string name="set_spotlight_refresh">Nowe tytuły co</string>
 
-    <!-- en: How often the spotlight picks a fresh batch of titles -->
-    <string name="set_spotlight_refresh_help">Jak często Wyróżnione wybierają nowy zestaw tytułów</string>
+    <!-- en: New titles at fixed times: every 6 hours means at 0:00, 6:00, 12:00 and 18:00 -->
+    <string name="set_spotlight_refresh_help">Nowe tytuły o stałych porach: co 6 godzin to 0:00, 6:00, 12:00 i 18:00</string>
 
     <!-- en: refresh batch interval hours daily -->
     <string name="set_spotlight_refresh_words">odśwież odświeżanie zestaw interwał godziny codziennie</string>
@@ -702,8 +702,8 @@
     <!-- en: Ambient mode after -->
     <string name="set_device_ambient">Tryb Ambient po</string>
 
-    <!-- en: Set to Never to let your TV’s own screensaver start instead -->
-    <string name="set_device_ambient_help">Ustaw Nigdy, by zamiast tego włączał się wygaszacz ekranu telewizora</string>
+    <!-- en: Film artwork fills Home; OK opens the title you see -->
+    <string name="set_device_ambient_help">Kadry z filmów wypełniają ekran główny; OK otwiera widoczny tytuł</string>
 
     <!-- en: screensaver idle timeout -->
     <string name="set_device_ambient_words">wygaszacz bezczynność czas</string>
@@ -860,7 +860,6 @@
 
     <!-- en: This tweak uses ADB debugging on the TV itself:\n1. Settings → My Fire TV → Developer options (not there? About → press your Fire TV\'s name 7 times)\n2. Turn on ADB debugging\n3. Try again and pick \"Always allow\" if a prompt appears\n\nNewer Fire TVs only let a computer use it; Vesper then says so. -->
     <string name="firetv_debugging_steps">Ta zmiana korzysta z debugowania ADB na samym telewizorze:\n1. Settings → My Fire TV → Developer options (nie ma? About → naciśnij 7 razy nazwę swojego Fire TV)\n2. Włącz ADB debugging\n3. Spróbuj ponownie i wybierz „Always allow”, jeśli pojawi się pytanie\n\nNowsze Fire TV pozwalają na to tylko komputerowi; Vesper wtedy o tym powie.</string>
-
 
     <!-- en: Fire TV shows Amazon\'s Ambient Experience as its screensaver -->
     <string name="screensaver_firetv_help">Fire TV pokazuje jako wygaszacz ekranu Ambient Experience Amazona</string>
@@ -1698,6 +1697,9 @@
         <item quantity="many">✓ Dozwolone · %d tytułów</item>
         <item quantity="other">✓ Dozwolone · %d tytułu</item>
     </plurals>
+
+    <!-- en: Film artwork and the time when nobody’s using the TV -->
+    <string name="check_saver_help">Kadry z filmów i godzina, gdy nikt nie korzysta z telewizora</string>
 
     <!-- en: Upload custom icons for apps, Live TV, All apps & Settings or set your weather city -->
     <string name="check_phone_help">Wgraj własne ikony aplikacji, Telewizji na żywo, Wszystkich aplikacji i Ustawień lub ustaw miasto pogody</string>
@@ -2832,6 +2834,9 @@
 
     <!-- en: No app on this TV can play YouTube trailers -->
     <string name="st_no_trailer_app">Żadna aplikacja na tym telewizorze nie odtworzy zwiastunów z YouTube</string>
+
+    <!-- en: To play this, first install Nuvio or Stremio -->
+    <string name="st_no_player">Aby to odtworzyć, najpierw zainstaluj Nuvio lub Stremio</string>
 
     <!-- en: Vesper Home Setup -->
     <string name="ps_page_title">Konfiguracja Vesper Home</string>

@@ -523,6 +523,7 @@ final class Addons {
             }
             if (!replaced) list.add(added);
             keep(c, added.fp, got);
+            RELOADS.reloaded(added.fp); // added again: an answer still on its way was asked of the old one
             saveList(c, list);
             return added;
         }
@@ -541,6 +542,7 @@ final class Addons {
             }
             still.name = got.m.name;
             keep(c, a.fp, got);
+            RELOADS.reloaded(a.fp); // before saveList: Home hears of it and reads the titles again
             saveList(c, list);
         }
         return got.m;
@@ -552,6 +554,7 @@ final class Addons {
      */
     static void remove(Context c, String fp) {
         Set<String> gone = new HashSet<>();
+        RELOADS.reloaded(fp); // before its lists are deleted below: an answer still on its way can't bring one back
         synchronized (LOCK) {
             List<Addon> list = list(c), keep = new ArrayList<>();
             for (Addon a : list) {
@@ -868,22 +871,79 @@ final class Addons {
 
     /** Titles shown from one list (its first page). */
     static final int SHELF_ITEMS = 30;
-    /** Home asks an add-on for a list's titles again after this long. */
-    static final long SHELF_TTL_MS = 3 * 3600_000L;
+    /** Home asks an add-on for a list's titles again after this long (3 hours until 1.7.1; GitHub #12). */
+    static final long SHELF_TTL_MS = 30 * 60_000L;
+    /** How often Home looks whether a list's saved titles are that old, also when an add-on didn't answer. */
+    static final long SHELF_CHECK_MS = 5 * 60_000L;
+    /**
+     * Counts each add-on's reloads (removing it or adding it again counts as one), and remembers under which one a
+     * list's saved titles were asked for: asked before the last reload, they are read again, however late that answer
+     * came in (the clock can't tell). Kept while Vesper runs. Plain Java.
+     */
+    static final class Reloads {
+        private final Map<String, Integer> done = new HashMap<>(), asked = new HashMap<>();
+
+        synchronized void reloaded(String addon) {
+            done.put(addon, count(addon) + 1);
+        }
+
+        /** Read this before asking the add-on; {@link #save} wants it with the answer. */
+        synchronized int count(String addon) {
+            Integer n = done.get(addon);
+            return n == null ? 0 : n;
+        }
+
+        /**
+         * Keeps an answer as the list's saved titles, unless the add-on was reloaded since it was asked: these may be
+         * the old titles then, and Home asks again already. One step, so no reload and no other answer comes in between
+         * (Codex's recheck of 1.7.1-beta.5).
+         */
+        synchronized boolean save(File answer, File list, String addon, int count) {
+            if (count != count(addon) || !answer.renameTo(list)) {
+                //noinspection ResultOfMethodCallIgnored
+                answer.delete();
+                return false;
+            }
+            asked.put(list.getName(), count);
+            return true;
+        }
+
+        /** The list's saved titles were asked for after its add-on's last reload (or there was none yet). */
+        synchronized boolean current(String list, String addon) {
+            Integer n = asked.get(list);
+            return (n == null ? 0 : n) == count(addon);
+        }
+    }
+
+    private static final Reloads RELOADS = new Reloads();
 
     /**
-     * The first titles of a shelf list as Home cards; a saved copy when it's under 3 hours old, the last saved copy
-     * when the add-on can't be reached. Empty when there's nothing at all. With {@code network} false only the
-     * saved copy is read, however old (Home's first draw). On a background thread when {@code network} is true.
+     * Whether a list's saved titles are new enough: under {@link #SHELF_TTL_MS} old. Not when saved "later than now":
+     * the TV's clock was wrong. Pure.
+     */
+    static boolean shelfFresh(long savedAt, long now) {
+        return savedAt <= now && now - savedAt < SHELF_TTL_MS;
+    }
+
+    /** Whether Home looks at its lists again; both on the clock that never jumps. Pure. */
+    static boolean shelfDue(long askedAt, long now) {
+        return now - askedAt >= SHELF_CHECK_MS;
+    }
+
+    /**
+     * The first titles of a shelf list as Home cards; a saved copy when it's fresh ({@link #shelfFresh}) and not from
+     * before a reload ({@link Reloads}), the last one when the add-on can't be reached. Empty when there's nothing at
+     * all. With {@code network} false only the saved copy is read, however old (Home's first draw). On a background
+     * thread when {@code network} is true.
      */
     static List<Nuvio.Item> shelfItems(Context c, HomeList h, boolean network) {
         // starts with the add-on's fingerprint, so removing the add-on deletes it too (see remove)
         String addonFp = h.key.substring(0, h.key.indexOf('|'));
         File f = new File(c.getCacheDir(), "addon_shelf_" + addonFp + "_" + PlaylistParser.fingerprint(h.key).substring(0, 12) + ".json");
         String body = null;
-        long now = System.currentTimeMillis();
+        final int reload = RELOADS.count(addonFp); // before asking: see Reloads
         try {
-            if (f.exists() && (!network || now - f.lastModified() < SHELF_TTL_MS)) {
+            if (f.exists() && (!network || (RELOADS.current(f.getName(), addonFp) && shelfFresh(f.lastModified(), System.currentTimeMillis())))) {
                 body = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
             }
         } catch (Throwable ignored) {}
@@ -902,8 +962,7 @@ final class Addons {
                 body = keep.toString();
                 File tmp = new File(f.getPath() + "." + Thread.currentThread().getId() + ".tmp");
                 try (FileOutputStream o = new FileOutputStream(tmp)) { o.write(body.getBytes(StandardCharsets.UTF_8)); }
-                //noinspection ResultOfMethodCallIgnored
-                if (!tmp.renameTo(f)) tmp.delete();
+                RELOADS.save(tmp, f, addonFp, reload);
             } catch (Throwable e) {
                 try {
                     if (f.exists()) body = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);

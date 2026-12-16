@@ -4445,6 +4445,10 @@ public final class RefreshRegression {
             v170LastMoveChecks(en);
             v170HdmiTvSettingsChecks();
             v170FreeTestFixChecks();
+            openWithoutPlayerChecks();
+            v171AmbientChecks();
+            v171RingChecks();
+            v171RefreshChecks();
             v170RedditAskChecks();
             v170TranslationReviewChecks();
             v170BehindSettingsChecks();
@@ -4729,7 +4733,8 @@ public final class RefreshRegression {
         try {
             equal("Nederland", Streaming.LocaleCfg.countryPhrase("NL"), "Dutch texts: the country's Dutch name, no English article");
             equal("België", Streaming.LocaleCfg.regionLabel("BE"), "Content region's list in Dutch");
-            equal("From Verenigd Koninkrijk", Streaming.LocaleCfg.fromLabel("GB"), "the name inside the sentence (English stands in for Dutch here)");
+            equal("From het Verenigd Koninkrijk", Streaming.LocaleCfg.fromLabel("GB"), "the name inside the sentence, with its Dutch article (English stands in for Dutch here)");
+            equal("Verenigd Koninkrijk", Streaming.LocaleCfg.countryPhrase("GB"), "rows such as Films · Verenigd Koninkrijk keep the bare name");
             equal("Bengaals (বাংলা)", Streaming.LocaleCfg.languageDisplayName("bn-IN"),
                     "India's languages lead with the Dutch name, then their own");
             equal("Bengaals series from India", Streaming.LocaleCfg.madeHereTitle("series", "IN", "bn"), "and so does their row");
@@ -4993,7 +4998,7 @@ public final class RefreshRegression {
      * Add-ons through strings.xml (1.7.0): what one is used for, how it is doing and why one can't be added come from
      * the texts. A translated "(link hidden)" can't break the link filter, whatever it holds ($ and \ included).
      */
-    /** 1.7.0 (a Reddit ask, Kristof's call 14 Dec): hide Home's HDMI button; the TV's own settings one press away. */
+    /** 1.7.0 (a Reddit ask, 14 Dec): hide Home's HDMI button; the TV's own settings one press away. */
     private static void v170HdmiTvSettingsChecks() throws Exception {
         // The switch only where there are HDMI inputs, also in search; a device can be several things at once
         equal("layout.hdmi", firstHit("hdmi button", "hdmi"), "a TV with HDMI inputs finds the switch");
@@ -5202,13 +5207,16 @@ public final class RefreshRegression {
         truth(vn.find(), "the manifest has a version");
         String version = vn.group(1);
         boolean release = !version.contains("-");
-        truth(version.startsWith(WhatsNew.RELEASE), "the build is a " + WhatsNew.RELEASE + " build: " + version);
+        final String core = version.replaceFirst("-.*", ""), anchor = "#v" + core.replace(".", "");
+        // a small update keeps the notes of the release before it (1.7.1 keeps 1.7.0's, as 1.6.1 kept 1.6.0's)
+        equal(WhatsNew.RELEASE.replaceFirst("\\.\\d+$", ""), core.replaceFirst("\\.\\d+$", ""), "What's new is this line's: " + version);
         // the changelog says released only in a release build, and in progress only in a test build
-        String section = cut(log, "## v" + WhatsNew.RELEASE + "\n", "\n---\n");
-        truth(release ? !section.contains("In progress") && !log.contains("| [v" + WhatsNew.RELEASE + "](#v170) | In progress")
+        String section = cut(log, "## v" + core + "\n", "\n---\n");
+        truth(log.contains("| [v" + core + "](" + anchor + ") |"), "the changelog's table has this version");
+        truth(release ? !section.contains("In progress") && !log.contains("| [v" + core + "](" + anchor + ") | In progress")
                 : section.contains("*In progress (" + version + "), not released yet*"), "the changelog's state matches " + version);
         for (String g : new String[] {features, help})
-            truth(g.contains("Vesper Home " + WhatsNew.RELEASE), "each guide page names this version");
+            truth(g.contains("Vesper Home " + core), "each guide page names this version");
         // the Fire TV command for advanced users names Vesper's real service
         truth(manifest.contains("android:name=\".HomeButtonService\"") && manifest.contains("package=\"com.vesper.home\""), "the service it names exists");
         // Copying a block must never switch off someone's screen reader (Codex's release review, R2): reading and writing
@@ -5333,7 +5341,41 @@ public final class RefreshRegression {
         equal("Feliz Dia de São Valentim", HostText.read("launcher/translations/values-pt/strings.xml").strings.get("at_valentine"),
                 "pt: 14 February isn't Brazil's Dia dos Namorados (12 June)");
         HostText nl = HostText.read("launcher/translations/values-nl/strings.xml");
-        equal("Herkomst: %s", nl.strings.get("st_from_country"), "nl: no 'uit Verenigde Staten' without its article");
+        // "Uit België", not "Herkomst: België" (15 Dec), with the article where Dutch needs one
+        equal("Uit %s", nl.strings.get("st_from_country"), "nl: Uit België");
+        final HostText dutch = nl, english = HostText.read("launcher/res/values/strings.xml");
+        Tr.use(new Tr.Source() {
+            @Override public String text(int id, boolean en) { return id == R.string.st_from_country && !en ? dutch.strings.get("st_from_country") : id == R.string.tr_language && !en ? "nl" : english.text(id, en); }
+            @Override public String plural(int id, int count, boolean en) { return english.plural(id, count, en); }
+            @Override public java.util.Locale locale() { return new java.util.Locale("nl", "BE"); }
+        });
+        try {
+            String[][] from = {{"BE", "Uit België"}, {"NL", "Uit Nederland"}, {"FR", "Uit Frankrijk"}, {"DE", "Uit Duitsland"}, {"IN", "Uit India"}, {"be", "Uit België"},
+                    {"GB", "Uit het Verenigd Koninkrijk"}, {"PH", "Uit de Filipijnen"}, {"AE", "Uit de Verenigde Arabische Emiraten"}, {"DO", "Uit de Dominicaanse Republiek"}};
+            for (String[] f : from) equal(f[1], Streaming.LocaleCfg.fromLabel(f[0]), "nl: " + f[1]);
+            for (String v : Streaming.LocaleCfg.REGION_VALUES) equal("GB".equals(v) ? "het " : "US".equals(v) ? "de " : "", Streaming.LocaleCfg.dutchArticle(v), "the article of every region in the list: " + v);
+            for (String r : java.util.Locale.getISOCountries()) {
+                String name = new java.util.Locale("", r).getDisplayCountry(new java.util.Locale("nl"));
+                if (name.startsWith("Verenigde ") || name.endsWith("Republiek") || (name.endsWith("eilanden") && !name.contains(" en ")))
+                    equal("de ", Streaming.LocaleCfg.dutchArticle(r), "de " + name);
+            }
+            equal("", Streaming.LocaleCfg.dutchArticle(null), "no region, no article");
+            // the article is Dutch's alone: every other language keeps its own sentence round the bare name
+            for (String lang : new String[] {"en", "fr", "de", "it", "es", "pt", "pl"}) {
+                final HostText own = "en".equals(lang) ? english : HostText.read("launcher/translations/values-" + lang + "/strings.xml");
+                final String tag = lang;
+                Tr.use(new Tr.Source() {
+                    @Override public String text(int id, boolean en) { return id == R.string.st_from_country && !en ? own.strings.get("st_from_country") : id == R.string.tr_language && !en ? tag : english.text(id, en); }
+                    @Override public String plural(int id, int count, boolean en) { return english.plural(id, count, en); }
+                    @Override public java.util.Locale locale() { return new java.util.Locale(tag); }
+                });
+                for (String r : new String[] {"GB", "US", "PH", "BE"}) {
+                    equal(own.strings.get("st_from_country").replace("%s", Streaming.LocaleCfg.countryPhrase(r)), Streaming.LocaleCfg.fromLabel(r), lang + ": no Dutch article before " + r);
+                }
+            }
+        } finally {
+            Tr.use(english);
+        }
         equal("Paese: %s", HostText.read("launcher/translations/values-it/strings.xml").strings.get("st_from_country"), "it: no 'Da Stati Uniti'");
         equal("Téléphone et sauvegarde", HostText.read("launcher/translations/values-fr/strings.xml").strings.get("sec_phone_backup"),
                 "fr: the phone stays in the heading");
@@ -5441,6 +5483,325 @@ public final class RefreshRegression {
             truth(Backup.Policy.shouldExportSharedKey(k, false), k + " goes in a backup");
             truth(Backup.Policy.typeFits(k, "s", null) && !Backup.Policy.typeFits(k, "b", null), k + ": only text restores");
         }
+    }
+
+    /** After 1.7.0: Open on a TV without Nuvio or Stremio did nothing and said nothing (asked on Reddit, 15 Dec 2026). */
+    private static void openWithoutPlayerChecks() throws Exception {
+        equal(null, Streaming.NotOpened.name(true, false, "Nuvio Arc", "Heat"), "no player on the TV: say which to install");
+        equal(null, Streaming.NotOpened.name(true, false, null, "Heat"), "the same when the player's name isn't known");
+        equal("Nuvio Arc", Streaming.NotOpened.name(true, true, " Nuvio Arc ", "Heat"), "the picked player is gone, another is there: name it");
+        equal("Plex", Streaming.NotOpened.name(false, false, "Plex", "Heat"), "another app that didn't open: never 'install Nuvio'");
+        equal("Heat", Streaming.NotOpened.name(false, true, null, " Heat "), "an app without a known name: the title");
+        equal("Heat", Streaming.NotOpened.name(false, false, "  ", "Heat"), "a blank name counts as none");
+        equal("", Streaming.NotOpened.name(false, true, null, null), "nothing known: no crash");
+
+        String say = Tr.s(R.string.st_no_player);
+        truth(say.contains("Nuvio") && say.contains("Stremio") && say.length() <= 60, "a short message that names both players");
+        for (String lang : new String[] {"nl", "fr", "de", "it", "es", "pt", "pl"}) {
+            String xml = file("launcher/translations/values-" + lang + "/strings.xml");
+            int at = xml.indexOf("<string name=\"st_no_player\">");
+            truth(at > 0, lang + " has the message");
+            String text = xml.substring(at, xml.indexOf("</string>", at));
+            truth(text.contains("Nuvio") && text.contains("Stremio") && !text.contains(say), lang + " names both players in its own words");
+        }
+
+        // Every way a title opens ends in openApp, which says so when nothing opened
+        String st = file("launcher/src/com/vesper/home/Streaming.java"), nu = file("launcher/src/com/vesper/home/Nuvio.java");
+        equal(2, st.split("Apps\\.launchPackage\\(", -1).length, "Streaming starts an app in one place only");
+        truth(st.contains("if (Apps.launchPackage(c, pkg)) return true;\n        sayNotOpened(c, pkg, title);\n        return false;"),
+                "and that place says so when it didn't open");
+        truth(!nu.contains("Apps.launchPackage("), "Continue watching goes through it too");
+        int in = st.indexOf("static boolean openIn("), none = st.indexOf("U.installedPlayerPkgs(c).isEmpty()) {", in);
+        truth(in > 0 && none > in && none < st.indexOf("Profiles.claimCwOnOpen(c, it);", in)
+                && none < st.indexOf("R.string.st_opening_in", in), "no player: said first, before 'Opening in…' and before the title is claimed");
+        String home = file("launcher/src/com/vesper/home/HomeActivity.java");
+        truth(home.contains("if (!Apps.launchPackage(this, U.nuvioPkg(this))) {\n                Toast.makeText(this, Tr.s(R.string.nuvio_missing)"),
+                "a service tile that needs Nuvio says so too");
+    }
+
+    /** 1.7.1 (GitHub #12): add-on lists read again in time and on Reload, and a Spotlight batch without the last one's titles. */
+    private static void v171RefreshChecks() throws Exception {
+        final long min = 60_000L, now = 1_800_000_000_000L;
+        truth(Addons.shelfFresh(now - 29 * min, now) && Addons.shelfFresh(now, now), "titles saved under half an hour ago will do");
+        truth(!Addons.shelfFresh(now - 30 * min, now) && !Addons.shelfFresh(now - 170 * min, now), "older ones are read again (3 hours before 1.7.1)");
+        truth(!Addons.shelfFresh(now + min, now), "saved later than now: the TV's clock was wrong, so read again");
+        truth(!Addons.shelfFresh(0, now), "no date: read again");
+        // Reload now: only an answer asked for after it counts, whatever the clock or the file's date says
+        Addons.Reloads r = new Addons.Reloads();
+        truth(r.current("a1", "a") && r.current("b1", "b"), "nothing reloaded yet: the titles saved last time will do");
+        int before = r.count("a"); // Home asks; the add-on is slow
+        r.reloaded("a");
+        truth(!r.current("a1", "a") && !r.current("a2", "a"), "Reload: all of its lists are read again");
+        truth(r.current("b1", "b"), "another add-on's aren't");
+        truth(before != r.count("a"), "the slow answer from before Reload comes in: Vesper knows it's late");
+        java.io.File dir = java.nio.file.Files.createTempDirectory("vesper-reloads").toFile();
+        java.io.File a1 = new java.io.File(dir, "a1");
+        truth(r.save(answer(dir, "new"), a1, "a", r.count("a")) && "new".equals(text(a1)), "the answer asked for after it is kept");
+        truth(r.current("a1", "a") && !r.current("a2", "a"), "and is the new one, for its own list only");
+        truth(!r.save(answer(dir, "old"), a1, "a", before), "the slow one comes in last: not kept");
+        truth("new".equals(text(a1)) && r.current("a1", "a"), "the new titles stay, and still count as the new ones");
+        equal(1, dir.list().length, "and its file is gone");
+        // Codex's recheck of beta.5: a reload right while an answer is put in place waits until it is, and then counts
+        final Addons.Reloads mid = r;
+        final boolean[] between = {false};
+        final Thread[] press = {null};
+        java.io.File slow = new java.io.File(answer(dir, "mid").getPath()) {
+            @Override public boolean renameTo(java.io.File to) {
+                press[0] = new Thread(() -> mid.reloaded("a"));
+                press[0].start();
+                try { press[0].join(150); } catch (InterruptedException e) { throw new RuntimeException(e); }
+                between[0] = !press[0].isAlive();
+                return super.renameTo(to);
+            }
+        };
+        truth(r.save(slow, a1, "a", r.count("a")), "an answer is put in place");
+        press[0].join(5000);
+        truth(!between[0], "no reload gets in between the check, the file and the note of what it was asked for");
+        truth(!r.current("a1", "a"), "Reload again: read again");
+        truth(!r.save(new java.io.File(dir, "none"), a1, "a", r.count("a")) && !r.current("a1", "a"), "a file that can't be put in place doesn't count");
+        for (java.io.File left : dir.listFiles()) truth(left.delete(), "cleaned up");
+        truth(dir.delete(), "cleaned up too");
+        truth(!Addons.shelfDue(7 * min, 12 * min - 1) && Addons.shelfDue(7 * min, 12 * min), "Home looks every 5 minutes");
+        truth(Addons.SHELF_CHECK_MS + Addons.SHELF_TTL_MS <= 35 * min, "so a list is never much over half an hour behind, also after a restart");
+
+        String addons = readSource("Addons.java");
+        String reload = addons.substring(addons.indexOf("static Stremio.Manifest reload(Context c, Addon a)"), addons.indexOf("static void remove(Context c, String fp)"));
+        int marked = reload.indexOf("RELOADS.reloaded(a.fp);");
+        truth(marked > reload.indexOf("keep(c, a.fp, got);") && marked < reload.indexOf("saveList(c, list);") && marked > 0,
+                "Reload marks the saved titles as old once the add-on answered, before Home hears of it");
+        String items = cut(addons, "static List<Nuvio.Item> shelfItems(Context c, HomeList h, boolean network) {", "\n    }\n");
+        truth(ordered(items, "final int reload = RELOADS.count(addonFp);", "if (f.exists() && (!network || (RELOADS.current(f.getName(), addonFp) && shelfFresh(f.lastModified(), System.currentTimeMillis())))) {",
+                "a = Stremio.catalogPage(h.base, h.catalog, null, 0);", "RELOADS.save(tmp, f, addonFp, reload);"),
+                "counted before asking, checked after the answer; saved titles still show first, and when the add-on can't be reached");
+        truth(!items.contains("renameTo") && count(addons, "RELOADS.save(") == 1, "a list's file is put in place by that one step only");
+        String gone = addons.substring(addons.indexOf("static void remove(Context c, String fp)"), addons.indexOf("static void refreshStale(Context c)"));
+        truth(ordered(gone, "RELOADS.reloaded(fp);", "n.startsWith(\"addon_shelf_\" + fp)"), "removing an add-on: an answer still on its way can't bring its list back");
+        truth(addons.contains("RELOADS.reloaded(added.fp); // added again: an answer still on its way was asked of the old one\n            saveList(c, list);"),
+                "adding one again: the same, before Home hears of it");
+        String home = readSource("HomeActivity.java");
+        String load = home.substring(home.indexOf("private void loadAddonShelf() {"), home.indexOf("private void loadForYou() {"));
+        truth(load.indexOf("aoAskedAt = SystemClock.elapsedRealtime();") > 0 && load.indexOf("aoAskedAt = ") < load.indexOf("aoLoads.begin()"),
+                "the wait counts from the asking: a slow add-on isn't asked over and over, its answer never shown");
+        equal(1, count(home, "aoAskedAt = "), "and from nothing else");
+        truth(home.contains("if (!ambient && !aoLists.isEmpty() && Addons.shelfDue(aoAskedAt, SystemClock.elapsedRealtime())) loadAddonShelf();"), "Home's own check");
+
+        // a batch never repeats the one before it while there are enough others, also when one list is short: on the
+        // Shield (1.7.1-beta.4) three of the few Belgian titles came straight back while other lists had new ones
+        for (int[] sizes : new int[][] {{45, 30, 30, 0}, {45, 30, 30, 24}, {45, 30, 30, 13}, {45, 30, 30, 3}, {60, 3, 0, 0}, {48, 0, 0, 1}, {12, 12, 12, 12}}) {
+            List<List<Nuvio.Item>> base = spotLists(sizes);
+            java.util.Set<String> last = new java.util.HashSet<>();
+            for (long batch = 80_000; batch < 80_200; batch++) {
+                List<List<Nuvio.Item>> lists = new ArrayList<>();
+                for (int l = 0; l < 4; l++) lists.add(Streaming.Spot.shuffle(base.get(l), batch * 1_000_003L + l, last));
+                List<Nuvio.Item> out = Streaming.Spot.batch(lists, last, Streaming.Spot.SIZE);
+                equal(Streaming.Spot.SIZE, out.size(), "a full batch");
+                java.util.Set<String> now24 = Streaming.Spot.parseKeys(Streaming.Spot.joinKeys(out, Streaming.Spot.SIZE));
+                equal(Streaming.Spot.SIZE, now24.size(), "no title twice");
+                for (Nuvio.Item it : out) truth(!last.contains(Streaming.Spot.itemKey(it)), Arrays.toString(sizes) + " batch " + batch + " repeats " + it.title);
+                last = now24;
+            }
+        }
+        // not enough others: the new ones first, the last batch's fill the rest, none twice
+        List<List<Nuvio.Item>> few = spotLists(20, 8, 2, 0);
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (Nuvio.Item it : few.get(0)) seen.add(Streaming.Spot.itemKey(it));
+        List<Nuvio.Item> tight = Streaming.Spot.batch(few, seen, Streaming.Spot.SIZE);
+        equal(Streaming.Spot.SIZE, tight.size(), "a short supply still fills the batch");
+        for (int i = 0; i < tight.size(); i++) truth(seen.contains(Streaming.Spot.itemKey(tight.get(i))) == (i >= 10), "the 10 new ones come first: place " + i);
+        equal(Streaming.Spot.SIZE, Streaming.Spot.parseKeys(Streaming.Spot.joinKeys(tight, 99)).size(), "none twice then either");
+        equal(5, Streaming.Spot.batch(spotLists(4, 1, 0, 0), seen, Streaming.Spot.SIZE).size(), "fewer titles than places: all of them");
+        // without a last batch nothing changes: the same order as before
+        for (int local : new int[] {0, 13}) {
+            List<List<Nuvio.Item>> lists = spotLists(45, 30, 30, local);
+            equal(Streaming.Spot.joinKeys(Streaming.Spot.mix(lists, local == 0 ? Streaming.Spot.CYCLE : Streaming.Spot.CYCLE_LOCAL, Streaming.Spot.SIZE), 99),
+                    Streaming.Spot.joinKeys(Streaming.Spot.batch(lists, new java.util.HashSet<>(), Streaming.Spot.SIZE), 99), "a first batch is mixed as before, local titles " + local);
+        }
+        String streaming = readSource("Streaming.java");
+        truth(streaming.contains("out.addAll(Spot.batch(lists, prevKeys, Spot.SIZE));") && streaming.contains("\"spot_cur_keys\", Spot.joinKeys(out, Spot.SIZE))"), "every title of a batch is remembered");
+
+        // the setting says when: the times it names are when a batch changes
+        for (int h : new int[] {0, 6, 12, 18}) {
+            long at = 20_000L * 86_400_000L + h * 3_600_000L;
+            truth(Streaming.Spot.batch(at - 1, 0, 360) + 1 == Streaming.Spot.batch(at, 0, 360), "every 6 hours: a new batch at " + h + ":00");
+        }
+        for (String lang : new String[] {"", "nl", "de", "fr", "it", "es", "pt", "pl"}) {
+            String xml = file(lang.isEmpty() ? "launcher/res/values/strings.xml" : "launcher/translations/values-" + lang + "/strings.xml");
+            int at = xml.indexOf("name=\"set_spotlight_refresh_help\">");
+            String help = xml.substring(at, xml.indexOf("</string>", at));
+            truth(help.contains("6") && help.contains("0:00, 6:00, 12:00 ") && help.contains(" 18:00"), "New titles every says when, in " + (lang.isEmpty() ? "en" : lang));
+        }
+    }
+
+    /** The spotlight's four lists with this many films each (trending, new, popular, made in the region). */
+    private static List<List<Nuvio.Item>> spotLists(int... sizes) {
+        List<List<Nuvio.Item>> base = new ArrayList<>();
+        for (int l = 0; l < 4; l++) {
+            List<Nuvio.Item> one = new ArrayList<>();
+            for (int i = 0; i < sizes[l]; i++) one.add(item("movie", 1000 * (l + 1) + i, "t" + l + "-" + i));
+            base.add(one);
+        }
+        return base;
+    }
+
+    private static java.io.File answer(java.io.File dir, String titles) throws Exception {
+        java.io.File f = new java.io.File(dir, titles + ".tmp");
+        java.nio.file.Files.write(f.toPath(), titles.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return f;
+    }
+
+    private static String text(java.io.File f) throws Exception {
+        return new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /** The shelves' ring is still there when Home comes back (seen gone on the Shield, 1.7.1-beta.1; since 1.6.0). */
+    private static void v171RingChecks() throws Exception {
+        for (boolean attached : new boolean[] {true, false}) for (boolean card : new boolean[] {true, false})
+            truth(!FocusRing.lost(false, attached, card), "Home out of sight: the ring keeps its card, attached " + attached + ", shown " + card);
+        truth(!FocusRing.lost(true, true, true), "Home in sight, the card too: it stays");
+        truth(FocusRing.lost(true, false, true) && FocusRing.lost(true, true, false) && FocusRing.lost(true, false, false),
+                "Home in sight and the card refilled or hidden: the ring lets go, as before");
+        String ring = readSource("FocusRing.java").replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\n]*", "");
+        String frame = ring.substring(ring.indexOf("public boolean onPreDraw() {"));
+        frame = frame.substring(0, frame.indexOf("\n    }\n"));
+        truth(frame.contains("if (lost(isShown(), target.isAttachedToWindow(), target.isShown())) {"), "each frame asks about Home first: the ring's own isShown()");
+        equal(1, count(frame, "target = null;"), "and lets go of the card nowhere else");
+        String home = readSource("HomeActivity.java");
+        truth(home.contains("ui.addView(focusRing, "), "the ring sits in Home's own layer, so it's out of sight exactly when Home is");
+        truth(!ring.contains("setVisibility("), "and never hides itself that way");
+    }
+
+    /** Home's big picture with Android's side replaced: the last one put up. */
+    static class WallDouble extends HeroWall {
+        android.graphics.Bitmap up;
+        WallDouble() { super(null); }
+        @Override void show(android.graphics.Bitmap b, int fadeMs) { up = b; }
+    }
+
+    private static Object get(Object of, String name) throws Exception {
+        Field f = HomeActivity.class.getDeclaredField(name);
+        f.setAccessible(true);
+        return f.get(of);
+    }
+
+    /** A card (or the spotlight) gets focus and Home asks for its backdrop, as showItem and showBackdrop do; only {@code loads} arrive. */
+    private static void picture(HomeActivity at, java.util.Set<String> loads, String key, Nuvio.Item card, String art, String instead) throws Exception {
+        if (card != null) { set(at, "cardItem", card); set(at, "cardKey", key); }
+        final Nuvio.Item title = at.titleOf(key);
+        HomeActivity.backdropPictures(art, instead, true, new HomeActivity.BackdropSource<android.graphics.Bitmap>() {
+            @Override public void load(String url, boolean download, java.util.function.Consumer<android.graphics.Bitmap> done) {
+                try {
+                    done.accept(loads.contains(url) ? bare(android.graphics.Bitmap.class) : null);
+                } catch (Exception e) { throw new RuntimeException(e); }
+            }
+            @Override public void show(android.graphics.Bitmap bm) { at.showOnWall(bm, 0, title); }
+        }, found -> {});
+    }
+
+    /** 1.7.1: OK in Ambient opens the title on screen, over Home and in the TV's screensaver; the checklist offers it. */
+    private static void v171AmbientChecks() throws Exception {
+        final int down = android.view.KeyEvent.ACTION_DOWN, up = android.view.KeyEvent.ACTION_UP;
+        for (int ok : new int[] {android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_NUMPAD_ENTER}) {
+            truth(Ambient.opens(down, ok, 0), "OK opens the title on screen: key " + ok);
+            truth(!Ambient.opens(down, ok, 1) && !Ambient.opens(up, ok, 0), "not while it's held, nor when it's let go: key " + ok);
+        }
+        for (int other : new int[] {android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT, android.view.KeyEvent.KEYCODE_DPAD_UP,
+                android.view.KeyEvent.KEYCODE_DPAD_DOWN, android.view.KeyEvent.KEYCODE_BACK, android.view.KeyEvent.KEYCODE_MENU,
+                android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, android.view.KeyEvent.KEYCODE_VOLUME_UP, android.view.KeyEvent.KEYCODE_WAKEUP})
+            truth(!Ambient.opens(down, other, 0), "any other button only brings Home back: key " + other);
+
+        // the screensaver: only when it started over Vesper's Home
+        truth(Ambient.overHome(true, 0, 100_000), "Home still counts as in front behind it");
+        truth(Ambient.overHome(false, 100_000, 100_300) && Ambient.overHome(false, 100_300, 100_000), "Home paused as it started, just before or just after");
+        truth(!Ambient.overHome(false, 100_000, 100_000 + Ambient.LEFT_MS + 1), "another app was in front: OK only wakes the TV");
+        truth(!Ambient.overHome(false, 0, 1_000), "Home was never in front (just after a start): the same");
+
+        // handed over once, and only for a moment
+        Ambient.Pick<String> pick = new Ambient.Pick<>();
+        equal(null, pick.take(0), "nothing asked: nothing opens");
+        pick.offer("Heat", 1_000);
+        equal("Heat", pick.take(1_900), "Home is back: it opens");
+        equal(null, pick.take(1_950), "once");
+        pick.offer("Heat", 1_000);
+        equal(null, pick.take(1_000 + Ambient.Pick.KEEP_MS + 1), "Home came back much later: it doesn't open by surprise");
+        equal(null, pick.take(1_001), "and it's gone then");
+        pick.offer("Heat", 1_000);
+        pick.offer("Dune", 1_500);
+        equal("Dune", pick.take(2_000), "the last one asked for");
+
+        // wired in (source: Android's own classes)
+        String home = readSource("HomeActivity.java"), dream = readSource("AmbientDream.java"), settings = readSource("SettingsActivity.java");
+        String keys = cut(home, "@Override public boolean dispatchKeyEvent(KeyEvent e) {", "if (U.isNetflixButton(e)) return true;");
+        truth(ordered(keys, "KEYCODE_VOLUME_MUTE) return super.dispatchKeyEvent(e);", "Ambient.opens(e.getAction(), k, e.getRepeatCount()) ? wallTitle : null;",
+                "exitAmbient(true);", "swallowUp = true;", "if (open != null) openFromAmbient(open);", "return true;"),
+                "the title is kept before Ambient ends, then opens; volume stays volume");
+        truth(ordered(keys, "if (swallowUp && e.getAction() == KeyEvent.ACTION_DOWN) {", "if (e.getRepeatCount() > 0) return true;", "swallowUp = false;"),
+                "the button still held does nothing more; a new press counts");
+        // the name in the corner and the title OK opens are the picture's, also when the next picture doesn't load
+        Nuvio.Item spot = item("movie", 1, "Spotlight"), a = item("movie", 2, "Film A"), b = item("movie", 3, "Film B");
+        a.poster = "a.jpg"; b.poster = "b.jpg"; spot.poster = "s.jpg";
+        HomeActivity at = state(Arrays.asList(spot), 0, null, true);
+        WallDouble wall = bare(WallDouble.class);
+        set(at, "wall", wall);
+        java.util.Set<String> loads = new java.util.HashSet<>(Arrays.asList("a.jpg", "s.jpg", "b-poster.jpg"));
+        String spotKey = HomeActivity.trendKey(spot);
+        equal(spot, at.titleOf(spotKey), "the spotlight's key names the spotlight's title");
+        for (Object none : new Object[] {null, "greet", "svc:live", "svc:netflix", "trend:gone"}) equal(null, at.titleOf(none), "no title's picture: " + none);
+        picture(at, loads, spotKey, null, "s.jpg", null);
+        equal(spot, get(at, "wallTitle"), "the spotlight's picture is up: its title");
+        picture(at, loads, "card:a", a, "a.jpg", null);
+        equal(a, get(at, "wallTitle"), "a card's picture is up: the card's title");
+        android.graphics.Bitmap ofA = wall.up;
+        picture(at, loads, "card:b", b, "b.jpg", null);
+        truth(wall.up == ofA, "B's picture doesn't load: A's stays up");
+        equal(a, get(at, "wallTitle"), "and OK and the name stay A's (1.7.1-beta.4 named and opened B)");
+        picture(at, loads, "card:b", b, "b.jpg", "b-poster.jpg");
+        truth(wall.up != ofA, "B's poster is shown instead");
+        equal(b, get(at, "wallTitle"), "then it's B");
+        picture(at, loads, "svc:netflix", null, "s.jpg", null);
+        equal(null, get(at, "wallTitle"), "a service's own picture has no title");
+        at.showOnWall(bare(android.graphics.Bitmap.class), 2500, spot);
+        equal(spot, get(at, "wallTitle"), "Ambient's next picture: its own title");
+        // and on Home itself every picture takes that road
+        equal(1, count(home, "wall.show("), "one place puts a picture behind Home");
+        equal(1, count(home, "wallTitle = title;"), "and names its title there");
+        equal(2, count(home, "wallTitle = null;"), "forgotten only with the picture: let go, or Home drawn anew");
+        equal(3, count(home, "wallTitle = "), "and nowhere else");
+        truth(cut(home, "private void releasePictures() {", "\n    }").contains("wall.release();\n        wallTitle = null;"), "pictures let go: no title either");
+        String back = cut(home, "private void showBackdrop(final Object key, final String art, final int token) {", "\n    }");
+        truth(ordered(back, "final Nuvio.Item title = titleOf(key);", "lastArtTitle = title;", "postBackdrop(bm, title, token,"), "a backdrop travels with the title it was asked for");
+        truth(cut(home, "private void postBackdrop(", "\n    }").contains("showOnWall(bm, 0, title);"), "until it's up");
+        equal(2, count(home, "final Nuvio.Item title = lastArtTitle;"), "put back after Ambient or after a film: with its title too");
+        equal(3, count(home, "showOnWall(bm, 0, title)"), "all three of them show it with that title");
+        truth(cut(home, "private void showWallpaperId(final String id) {", "\n    }\n").contains("showOnWall(bm, 0, null);"), "your own wallpapers have none");
+        equal(2, count(cut(home, "private void showLiveBackdrop() {", "\n    }\n"), ", 0, null);"), "nor has Live TV");
+        String enter = cut(home, "private void enterAmbient() {", "\n    }");
+        truth(enter.contains("showCredit(900);") && cut(home, "private void showCredit(int fadeMs) {", "\n    }").contains("formatCredit(wallTitle)"), "Ambient starts with the name of the picture that's up");
+        truth(cut(home, "void showOnWall(", "\n    }").contains("if (ambient) showCredit(600);"), "and follows every next one");
+        String art = cut(home, "private final Runnable ambientArtTick", "private void stopAmbientArt() {");
+        truth(ordered(art, "showOnWall(bm, AMBIENT_FADE_MS, null);", "showOnWall(bm, AMBIENT_FADE_MS, next);"), "your own wallpapers without, the spotlight's with theirs");
+        truth(ordered(cut(home, "private void showItem(Nuvio.Item it, String label) {", "setHero("), "cardItem = it;", "cardKey = k;"), "the card in focus and its key");
+        // the screensaver's OK
+        String dk = cut(dream, "@Override public boolean dispatchKeyEvent(KeyEvent e) {", "\n    }");
+        truth(dk.trim().endsWith("return super.dispatchKeyEvent(e);") && count(dk, "return ") == 1, "Android still ends the screensaver on every button");
+        truth(ordered(dk, "guarded(", "shown != null", "Ambient.opens(", "Ambient.overHome(HomeActivity.inFront, HomeActivity.leftFrontAt, startedAt)", "PICK.offer(shown,"),
+                "OK leaves word of the title on screen, only over Vesper's Home");
+        truth(cut(dream, "private void start() {", "\n    }").contains("shown = null;") && cut(dream, "private void showArt(Bitmap bm, Nuvio.Item item) {", "\n    }").contains("shown = item;"),
+                "what's on screen starts empty and follows the pictures");
+        truth(cut(home, "@Override protected void onPause() {", "\n    }").contains("inFront = false;\n        leftFrontAt = SystemClock.uptimeMillis();")
+                && cut(home, "@Override protected void onResume() {", "\n    }\n").contains("inFront = true;\n        U.MAIN.post(ambientPick);"), "Home notes when it's in front");
+        truth(ordered(cut(home, "private final Runnable ambientPick = () -> {", "\n    };"), "if (!resumed || !hasWindowFocus()", "return;", "AmbientDream.PICK.take(",
+                "it == null || wakeAt != 0 || settingsOver || sheetOpen()) return;", "if (ambient) exitAmbient(true);", "openFromAmbient(it);"),
+                "it opens once Home is really back, and never over something of yours that's open");
+        truth(cut(home, "@Override public void onWindowFocusChanged(boolean has) {", "\n    }").contains("if (has) U.MAIN.post(ambientPick);"), "the focus coming back is the other sign");
+
+        // the setup checklist
+        String list = cut(settings, "private void buildSetupChecklist() {", "private void openGuidedAccessibility() {");
+        truth(ordered(list, "R.string.check_4", "R.string.sec_customize", "if (screensaverRow(ambientIsScreensaver(), amazonAmbientHere()) != SAVER_FIRE_TV) {",
+                "action(SettingsIndex.SCREENSAVER.title(), Tr.s(R.string.check_saver_help), this::screensaverValue, this::tvScreensaver);", "SettingsIndex.PHONE_SETUP.title()"),
+                "the screensaver comes first under Customize, after the four steps, and not where Amazon's always shows");
+        equal("Film artwork and the time when nobody\u2019s using the TV", Tr.s(R.string.check_saver_help), "it says what you'd see");
+        equal(4, count(cut(settings, "private int setupDoneCount() {", "private void buildSetupChecklist() {"), "n++;"), "still four steps to finish");
+        truth(SettingsIndex.AMBIENT.help().contains("OK opens the title"), "Ambient mode after says what OK does");
     }
 
     private static void v170FreeTestFixChecks() throws Exception {
@@ -8076,7 +8437,7 @@ public final class RefreshRegression {
         truth(ordered(fill, "focusDefault();", "if (!apps.isEmpty()) firstFocusDone = true;"), "the first app list counts as done either way");
     }
 
-    /** 1.6.1-beta.2: a picked spotlight speed is kept in Evening mode (Kristof, 13 Dec; two Reddit reports). */
+    /** 1.6.1-beta.2: a picked spotlight speed is kept in Evening mode (13 Dec; two Reddit reports). */
     private static void v161SpotlightChecks(String home) throws Exception {
         // Untouched: 12 s by day, 20 s in Evening mode (as before)
         equal(12_000L, HomeActivity.spotlightMs(false, 12, false), "untouched by day: 12 s");

@@ -1,6 +1,6 @@
 # Vesper Home · Help, setup and privacy
 
-Device setup, troubleshooting, privacy details and acknowledgements for Vesper Home 1.7.0. Return to the [README](../README.md), or see [Features and Live TV](features.md) and [Build and tools](build-and-tools.md).
+Device setup, troubleshooting, privacy details and acknowledgements for Vesper Home 1.7.1. Return to the [README](../README.md), or see [Features and Live TV](features.md) and [Build and tools](build-and-tools.md).
 
 ## Install from a computer
 
@@ -76,7 +76,7 @@ No Vesper account, no analytics, no crash reports. These are the network request
 | GitHub Releases API | At most once a day while **Check for updates** is on (toggleable in **Settings → Backup & updates**), or when you tap **About & updates** | Checking for a newer version (and downloading the verified APK when you tap **Install now**) |
 | Your Live TV worker (and its channel data on GitHub), NextDNS | Only if you set them up | Free channels and guides; DNS ad blocking |
 | Your playlist and guide links | Only if you add a playlist: daily, 30 minutes after a failed download, and on **Reload now**; streams and logos when you watch or preview | Your channels |
-| Your add-ons | Only if you add one: its manifest daily, picked lists every 3 hours, channel lists when you open them in the guide, guides for the channels in focus, streams when you watch | Channels, guides and lists |
+| Your add-ons | Only if you add one: its manifest daily, picked lists about every 30 minutes while Home is open (about every 5 minutes after a failure) and when you reload the add-on, channel lists when you open them in the guide, guides for the channels in focus, streams when you watch | Channels, guides and lists |
 
 - **Vesper Home button** (an accessibility service) watches the remote’s buttons so it can act on Home and on the buttons you gave a job. It can’t read the screen, and nothing it sees leaves the TV.
 - **Continue watching** comes from Android’s TV provider on the TV itself (where Nuvio, Jellyfin apps and other compatible TV apps write it).

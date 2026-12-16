@@ -269,7 +269,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             netShownGen = g;
         }
     }
-    private long aoLoadedAt;
+    private long aoAskedAt;
 
     // state
     private boolean ambient, started, swallowUp, receiversOn, hasStartedOnce;
@@ -349,7 +349,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             if (weatherDue()) loadWeather();
             if (!ambient && needsTrendBatch()) loadTrending();
             if (!ambient && prefs.getBoolean(U.P_FY_ON, true) && fyDayIndex >= 0 && ForYou.currentDayIndex() != fyDayIndex) loadForYou();
-            if (!ambient && !aoLists.isEmpty() && System.currentTimeMillis() - aoLoadedAt > Addons.SHELF_TTL_MS) loadAddonShelf();
+            if (!ambient && !aoLists.isEmpty() && Addons.shelfDue(aoAskedAt, SystemClock.elapsedRealtime())) loadAddonShelf();
             if (!ambient && wallpaperMode() && wallpapers.size() > 1
                     && System.currentTimeMillis() - wpShownAt > Wallpapers.ROTATE_MS) showWallpaper(true);
             U.MAIN.postDelayed(this, 10000);
@@ -578,6 +578,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             refreshProfileChip();
         }
         resumed = true;
+        inFront = true;
+        U.MAIN.post(ambientPick);
         if (settingsOver) { // back from Settings: Home's own things return
             settingsOver = false;
             U.MAIN.removeCallbacks(settingsDidntOpen);
@@ -628,6 +630,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         super.onPause();
         CrashGuard.homeUp(this, false); // from here on only a fault in Home's own code counts as Home's
         resumed = false;
+        inFront = false;
+        leftFrontAt = SystemClock.uptimeMillis();
         U.MAIN.removeCallbacks(wakePicker);
         U.MAIN.removeCallbacks(updateOffer);
         HomeButtonService.noteHomeInFront(this, false);
@@ -686,6 +690,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         picturesReleased = true;
         pictureGen++;
         if (wall != null) wall.release();
+        wallTitle = null;
         wpActive = false;
         wpAsked = false;
         wpToken++; // a wallpaper still loading isn't put up behind the film
@@ -746,8 +751,9 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             showLiveBackdrop();
         } else if (lastArt != null) {
             final int token = heroToken;
+            final Nuvio.Item title = lastArtTitle;
             Img.load(this, lastArt, WALL_W, Img.Lane.HERO, this, null, bm -> {
-                if (token == heroToken && bm != null && wall != null && !wall.hasImage() && !picturesAway()) wall.show(bm);
+                if (token == heroToken && bm != null && wall != null && !wall.hasImage() && !picturesAway()) showOnWall(bm, 0, title);
             });
         }
     }
@@ -839,10 +845,18 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             if (e.getAction() == KeyEvent.ACTION_DOWN) {
                 int k = e.getKeyCode();
                 if (k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN || k == KeyEvent.KEYCODE_VOLUME_MUTE) return super.dispatchKeyEvent(e);
+                // OK opens the title on screen (1.7.1); any other button only brings Home back
+                final Nuvio.Item open = Ambient.opens(e.getAction(), k, e.getRepeatCount()) ? wallTitle : null;
                 exitAmbient(true);
                 swallowUp = true;
+                if (open != null) openFromAmbient(open);
             }
             return true;
+        }
+        // The button that ended Ambient, still held: its repeats aren't Home's, nor the page's it opened
+        if (swallowUp && e.getAction() == KeyEvent.ACTION_DOWN) {
+            if (e.getRepeatCount() > 0) return true;
+            swallowUp = false; // a new press: that button's release never came here
         }
         if (U.isNetflixButton(e)) return true; // see U.isNetflixButton
         if (e.getAction() == KeyEvent.ACTION_DOWN && isDpad(e.getKeyCode())) {
@@ -1253,6 +1267,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             root.removeAllViews();
             root.setBackgroundColor(V.BG);
             wall = null;
+            wallTitle = null;
             shadeLevel = 1f;
             tone = Tone.NONE;
         }
@@ -2279,7 +2294,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
                 U.MAIN.post(() -> {
                     if (token != wpToken || wall == null || !wallpaperMode() || isDestroyed() || picturesAway()) return;
                     if (ambient && ambientArtShown) return; // the Art-Frame has the backdrop
-                    wall.show(bm);
+                    showOnWall(bm, 0, null);
                     wpActive = true;
                     wpAsked = false;
                     if (root.getBackground() != null) root.setBackground(null);
@@ -2327,7 +2342,9 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     /** The backdrop of the title (or service) in focus, once focus has rested on it. */
     private void showBackdrop(final Object key, final String art, final int token) {
+        final Nuvio.Item title = titleOf(key);
         lastArt = art;
+        lastArtTitle = title;
         // Full-screen fades are the heaviest thing this GPU draws, so the backdrop only changes once
         // focus has rested; flicking along a row moves just the text. The colour glow follows after
         // the backdrop has finished fading, never at the same time.
@@ -2351,7 +2368,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
                     });
                 }
                 @Override public void show(Bitmap bm) {
-                    U.ART.execute(() -> postBackdrop(bm, token, useArtColours, brightSvc));
+                    U.ART.execute(() -> postBackdrop(bm, title, token, useArtColours, brightSvc));
                 }
             }, found -> {
                 if (instead != null && (retry || found)) backdropFailures.record(art, now, found);
@@ -2406,14 +2423,14 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     private final BackdropFailures backdropFailures = new BackdropFailures();
 
     /** On U.ART; every UI publication retains the hero and lifecycle guards. */
-    private void postBackdrop(final Bitmap bm, final int token, boolean useArtColours, boolean brightSvc) {
+    private void postBackdrop(final Bitmap bm, final Nuvio.Item title, final int token, boolean useArtColours, boolean brightSvc) {
         final Integer rawColor = useArtColours ? ArtColor.extract(bm) : null;
         final Bitmap glowBm = rawColor == null ? null : Shade.bakeGlow(Shade.GLOW_W, Shade.GLOW_H, ArtColor.asGlow(rawColor));
         final Tone.Levels t = sampleTone(bm);
         U.MAIN.post(() -> {
             if (token != heroToken || wallpaperMode() || picturesAway()) return;
             if (wall != null) {
-                wall.show(bm);
+                showOnWall(bm, 0, title);
                 wpActive = false;
                 wpAsked = false;
                 if (root.getBackground() != null) root.setBackground(null);
@@ -3719,9 +3736,10 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         return sb.toString();
     }
 
-    /** Reads the picked add-on lists again (each from the add-on when its saved copy is a few hours old). */
+    /** Reads the picked add-on lists again (each from the add-on when its saved copy isn't fresh: Addons.shelfFresh). */
     private void loadAddonShelf() {
         if (prefs == null) return;
+        aoAskedAt = SystemClock.elapsedRealtime(); // from the asking: a slow add-on isn't asked again while it answers
         final int gen = aoLoads.begin();
         final Context app = getApplicationContext();
         final int expectedRev = Profiles.revision(app);
@@ -3743,7 +3761,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         loadAddonShelfFromAddons();
     }
 
-    /** The add-on shelf from the add-ons (for lists whose saved copy is a few hours old), one load at a time. */
+    /** The add-on shelf from the add-ons (for lists whose saved copy isn't fresh), one load at a time. */
     private void loadAddonShelfFromAddons() {
         if (!aoLoads.startNet()) return; // asked next, for the newest load
         final int gen = aoLoads.newest();
@@ -3763,7 +3781,6 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
                 if (!aoLoads.netWanted(gen)) return;
                 if (!ForYou.sameProfile(expectedRev, expectedId, Profiles.revision(app), Profiles.activeId(app))) return;
                 aoLoads.netShown(gen);
-                aoLoadedAt = System.currentTimeMillis();
                 showAddonShelf(lists, items);
             });
             // A day-old manifest (or one a restore left out) is read again: new lists, a new name. Each one read
@@ -4012,6 +4029,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             if (!TextUtils.isEmpty(art)) backdropFallback.put(wide, art);
             art = wide;
         }
+        cardItem = it;
+        cardKey = k;
         setHero(k, label, it.title, logo, line, it.progress(), remaining, art);
         if (TextUtils.isEmpty(logo) && it.tmdbId > 0) {
             U.IO.execute(() -> {
@@ -4271,7 +4290,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         final int token = heroToken;
         if (liveWallBitmap != null && !liveWallBitmap.isRecycled()) {
             if (wall != null) {
-                wall.show(liveWallBitmap);
+                showOnWall(liveWallBitmap, 0, null);
                 wpActive = false;
                 if (root.getBackground() != null) root.setBackground(null);
                 setTextShade(Tone.NONE); // Vesper's own dark picture
@@ -4286,7 +4305,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
                 liveWallBitmap = bm;
                 if ((token != heroToken && !"svc:live".equals(heroKey)) || wallpaperMode()) return;
                 if (wall != null) {
-                    wall.show(bm);
+                    showOnWall(bm, 0, null);
                     wpActive = false;
                     if (root.getBackground() != null) root.setBackground(null);
                     setTextShade(Tone.NONE);
@@ -4562,7 +4581,12 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
 
     private void openService(String key) {
         Streaming.Service s = Streaming.find(key);
-        if (!Streaming.canBrowse(this, s)) { Apps.launchPackage(this, U.nuvioPkg(this)); return; }
+        if (!Streaming.canBrowse(this, s)) {
+            if (!Apps.launchPackage(this, U.nuvioPkg(this))) {
+                Toast.makeText(this, Tr.s(R.string.nuvio_missing), Toast.LENGTH_SHORT).show();
+            }
+            return;
+        }
         startActivity(new Intent(this, ServiceActivity.class).putExtra("service", key));
     }
 
@@ -5946,18 +5970,67 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             U.MAIN.removeCallbacks(ambientShiftTick);
             U.MAIN.postDelayed(ambientShiftTick, 60000);
         }
-        if (ambientCredit != null) {
-            String curTitle = !trend.isEmpty() && trendIdx < trend.size() ? formatCredit(trend.get(trendIdx)) : "";
-            ambientCredit.setText(curTitle);
-            ambientCredit.setVisibility(TextUtils.isEmpty(curTitle) ? View.GONE : View.VISIBLE);
-            ambientCredit.animate().cancel();
-            ambientCredit.animate().alpha(TextUtils.isEmpty(curTitle) ? 0f : 0.72f).setDuration(900).start();
-        }
+        showCredit(900);
         if (wall != null && prefs.getBoolean(U.P_AMBIENT_ART, true)) {
             ambientArtToken++;
             U.MAIN.removeCallbacks(ambientArtTick);
             U.MAIN.postDelayed(ambientArtTick, AMBIENT_ART_MS);
         }
+    }
+
+    /**
+     * The title whose picture is up now; null for your own wallpapers, a service or Live TV. Only {@link #showOnWall}
+     * sets it, with the picture: one that doesn't load leaves the picture before it up, and that one's title.
+     * In Ambient its name is in the corner and OK opens it.
+     */
+    private Nuvio.Item wallTitle;
+    /** The shelf card last shown in the hero, and its key there. */
+    private Nuvio.Item cardItem;
+    private String cardKey;
+    /** Home is the screen in front, or when it stopped being that (uptime): for the screensaver's OK. */
+    static volatile boolean inFront;
+    static volatile long leftFrontAt;
+
+    /** The title a hero is about: the spotlight's or a shelf card's. Null for a service, Live TV and the greeting. */
+    Nuvio.Item titleOf(Object key) {
+        if (isTrendKey(key)) return findTrendItem(key);
+        return key != null && key.equals(cardKey) ? cardItem : null;
+    }
+
+    /** Puts a picture up, with the title it belongs to (null: none). Every picture behind Home goes through here. */
+    void showOnWall(Bitmap picture, int fadeMs, Nuvio.Item title) {
+        wall.show(picture, fadeMs);
+        wallTitle = title;
+        if (ambient) showCredit(600);
+    }
+
+    /** Ambient's corner: the name of the title whose picture is up, if it has one. */
+    private void showCredit(int fadeMs) {
+        if (ambientCredit == null) return;
+        String credit = formatCredit(wallTitle);
+        ambientCredit.setText(credit);
+        ambientCredit.setVisibility(TextUtils.isEmpty(credit) ? View.GONE : View.VISIBLE);
+        ambientCredit.animate().cancel();
+        ambientCredit.animate().alpha(TextUtils.isEmpty(credit) ? 0f : 0.72f).setDuration(fadeMs).start();
+    }
+
+    private void openFromAmbient(Nuvio.Item it) {
+        Nuvio.Item cwMatch = findInContinue(it);
+        openDetails(cwMatch != null ? cwMatch : it);
+    }
+
+    /** OK in the TV's screensaver (Vesper's Ambient) over Home: the title it showed opens here, once Home is back. */
+    private final Runnable ambientPick = () -> {
+        if (!resumed || !hasWindowFocus() || isFinishing() || isDestroyed()) return; // not back yet: the focus tells
+        Nuvio.Item it = AmbientDream.PICK.take(SystemClock.uptimeMillis());
+        if (it == null || wakeAt != 0 || settingsOver || sheetOpen()) return; // something of yours is open: it stays
+        if (ambient) exitAmbient(true);
+        openFromAmbient(it);
+    };
+
+    @Override public void onWindowFocusChanged(boolean has) {
+        super.onWindowFocusChanged(has);
+        if (has) U.MAIN.post(ambientPick);
     }
 
     private static String formatCredit(Nuvio.Item it) {
@@ -5969,7 +6042,9 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     // (never blank streaming service banners). Restores the focused item's backdrop on wake.
     private static final long AMBIENT_ART_MS = 60000;
     private static final int AMBIENT_FADE_MS = 2500;
+    /** The backdrop last asked for, and its title: put back when Home returns or Ambient ends. */
     private String lastArt;
+    private Nuvio.Item lastArtTitle;
     /** A backdrop that may not exist (Addons.wideBackdrop), and the picture to show instead: read on picture threads. */
     private final Map<String, String> backdropFallback = java.util.Collections.synchronizedMap(
             new LinkedHashMap<String, String>(16, 0.75f, true) {
@@ -5989,12 +6064,11 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
                     final int token = ambientArtToken;
                     Img.load(HomeActivity.this, Wallpapers.uri(HomeActivity.this, id), WALL_W, Img.Lane.HERO, HomeActivity.this, null, bm -> {
                         if (!ambient || token != ambientArtToken || bm == null || wall == null || !wallpaperMode()) return;
-                        wall.show(bm, AMBIENT_FADE_MS);
+                        showOnWall(bm, AMBIENT_FADE_MS, null);
                         wpShownId = id;
                         wpShownAt = System.currentTimeMillis();
                         wpActive = true;
                         ambientArtShown = true;
-                        if (ambientCredit != null) ambientCredit.setVisibility(View.GONE);
                     });
                 }
                 U.MAIN.postDelayed(this, AMBIENT_ART_MS);
@@ -6010,14 +6084,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             final int token = ambientArtToken;
             Img.load(HomeActivity.this, url, WALL_W, Img.Lane.HERO, HomeActivity.this, null, bm -> {
                 if (!ambient || token != ambientArtToken || bm == null || wall == null) return;
-                wall.show(bm, AMBIENT_FADE_MS);
+                showOnWall(bm, AMBIENT_FADE_MS, next);
                 ambientArtShown = true;
-                if (ambientCredit != null) {
-                    String cr = formatCredit(next);
-                    ambientCredit.setText(cr);
-                    ambientCredit.setVisibility(TextUtils.isEmpty(cr) ? View.GONE : View.VISIBLE);
-                    ambientCredit.animate().alpha(TextUtils.isEmpty(cr) ? 0f : 0.72f).setDuration(600).start();
-                }
             });
             U.MAIN.postDelayed(this, AMBIENT_ART_MS);
         }
@@ -6034,7 +6102,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         }
         if (lastArt == null || wall == null) return;
         final int token = heroToken;
-        Img.load(this, lastArt, WALL_W, Img.Lane.HERO, this, null, bm -> { if (!ambient && token == heroToken && bm != null && wall != null && !picturesAway()) wall.show(bm); });
+        final Nuvio.Item title = lastArtTitle;
+        Img.load(this, lastArt, WALL_W, Img.Lane.HERO, this, null, bm -> { if (!ambient && token == heroToken && bm != null && wall != null && !picturesAway()) showOnWall(bm, 0, title); });
     }
 
     private void exitAmbient(boolean animate) {

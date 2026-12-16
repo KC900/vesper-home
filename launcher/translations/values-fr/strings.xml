@@ -214,8 +214,8 @@
     <!-- en: New titles every -->
     <string name="set_spotlight_refresh">Nouveaux titres toutes les</string>
 
-    <!-- en: How often the spotlight picks a fresh batch of titles -->
-    <string name="set_spotlight_refresh_help">À quelle fréquence la une se renouvelle avec d\'autres titres</string>
+    <!-- en: New titles at fixed times: every 6 hours means at 0:00, 6:00, 12:00 and 18:00 -->
+    <string name="set_spotlight_refresh_help">Nouveaux titres à heures fixes : toutes les 6 heures, c\'est à 0:00, 6:00, 12:00 et 18:00</string>
 
     <!-- en: refresh batch interval hours daily -->
     <string name="set_spotlight_refresh_words">actualiser renouveler intervalle heures quotidien</string>
@@ -700,8 +700,8 @@
     <!-- en: Ambient mode after -->
     <string name="set_device_ambient">Mode Ambient après</string>
 
-    <!-- en: Set to Never to let your TV’s own screensaver start instead -->
-    <string name="set_device_ambient_help">Choisissez Jamais pour laisser démarrer l\'économiseur d\'écran de la TV</string>
+    <!-- en: Film artwork fills Home; OK opens the title you see -->
+    <string name="set_device_ambient_help">Des images de films remplissent l\'accueil ; OK ouvre le titre affiché</string>
 
     <!-- en: screensaver idle timeout -->
     <string name="set_device_ambient_words">économiseur veille délai inactivité</string>
@@ -858,7 +858,6 @@
 
     <!-- en: This tweak uses ADB debugging on the TV itself:\n1. Settings → My Fire TV → Developer options (not there? About → press your Fire TV\'s name 7 times)\n2. Turn on ADB debugging\n3. Try again and pick \"Always allow\" if a prompt appears\n\nNewer Fire TVs only let a computer use it; Vesper then says so. -->
     <string name="firetv_debugging_steps">Ce réglage utilise le débogage ADB sur la TV elle-même :\n1. Paramètres → Ma Fire TV → Options pour les développeurs (absent ? À propos → appuyez 7 fois sur le nom de votre Fire TV)\n2. Activez le débogage ADB\n3. Réessayez et choisissez « Toujours autoriser » si une demande s\'affiche\n\nLes Fire TV récentes ne le permettent qu\'à un ordinateur ; Vesper vous le dira alors.</string>
-
 
     <!-- en: Fire TV shows Amazon\'s Ambient Experience as its screensaver -->
     <string name="screensaver_firetv_help">Fire TV affiche Ambient Experience d\'Amazon comme économiseur d\'écran</string>
@@ -1686,6 +1685,9 @@
         <item quantity="one">✓ Autorisé · %d titre</item>
         <item quantity="other">✓ Autorisé · %d titres</item>
     </plurals>
+
+    <!-- en: Film artwork and the time when nobody’s using the TV -->
+    <string name="check_saver_help">Des images de films et l\'heure quand personne n\'utilise la TV</string>
 
     <!-- en: Upload custom icons for apps, Live TV, All apps & Settings or set your weather city -->
     <string name="check_phone_help">Envoyez des icônes pour les applications, TV en direct, Toutes les applications et Paramètres, ou indiquez votre ville météo</string>
@@ -2796,6 +2798,9 @@
 
     <!-- en: No app on this TV can play YouTube trailers -->
     <string name="st_no_trailer_app">Aucune application de cette TV ne peut lire les bandes-annonces YouTube</string>
+
+    <!-- en: To play this, first install Nuvio or Stremio -->
+    <string name="st_no_player">Pour lire ce titre, installez d\'abord Nuvio ou Stremio</string>
 
     <!-- en: Vesper Home Setup -->
     <string name="ps_page_title">Configuration de Vesper Home</string>

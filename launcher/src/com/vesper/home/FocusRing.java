@@ -113,10 +113,19 @@ final class FocusRing extends View implements ViewTreeObserver.OnPreDrawListener
         super.onDetachedFromWindow();
     }
 
+    /**
+     * The card is gone, refilled or hidden. Not while Home itself is out of sight (an app, a service's page, the
+     * screensaver): Android still asks for a frame then and no card counts as shown, so the ring let go, and as focus
+     * never moved, nothing brought it back (1.6.0 to 1.7.0). Pure.
+     */
+    static boolean lost(boolean homeShown, boolean attached, boolean cardShown) {
+        return homeShown && (!attached || !cardShown);
+    }
+
     /** Each frame: redraw only when the card moved or the glide is still on its way. */
     @Override public boolean onPreDraw() {
         if (!shown || target == null) return true;
-        if (!target.isAttachedToWindow() || !target.isShown()) {
+        if (lost(isShown(), target.isAttachedToWindow(), target.isShown())) {
             target = null; // its row was refilled or hidden: wait a moment for the card that takes its place
             lose(0);
             return true;

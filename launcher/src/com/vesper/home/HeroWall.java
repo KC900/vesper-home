@@ -13,7 +13,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 
 /** Full-screen artwork that slowly drifts (Ken Burns) and cross-fades cleanly without flashes. */
-final class HeroWall extends FrameLayout implements Glass.Source {
+class HeroWall extends FrameLayout implements Glass.Source {
     private final ImageView[] iv = new ImageView[2];
     private int front = -1;
     private int showGen;

@@ -171,4 +171,42 @@ final class Ambient {
     static float[] roam(int step) {
         return ROAM[Math.floorMod(step, ROAM.length)].clone();
     }
+
+    // ------------------------------------------------------------------ OK opens the title on screen (1.7.1)
+
+    /** OK, at its first press: the one button that opens the title on screen. Every other one only ends Ambient. */
+    static boolean opens(int action, int keyCode, int repeat) {
+        return action == android.view.KeyEvent.ACTION_DOWN && repeat == 0
+                && (keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER || keyCode == android.view.KeyEvent.KEYCODE_ENTER
+                || keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER);
+    }
+
+    /** How far apart Home leaving the front and the screensaver starting may be and still be the same moment. */
+    static final long LEFT_MS = 5_000;
+
+    /**
+     * Whether the screensaver started over Vesper's Home. Android may keep Home in front behind it or pause it as it
+     * starts. Over any other app, OK only wakes the TV, as with any screensaver.
+     */
+    static boolean overHome(boolean homeInFront, long homeLeftAt, long startedAt) {
+        return homeInFront || (homeLeftAt > 0 && Math.abs(startedAt - homeLeftAt) <= LEFT_MS);
+    }
+
+    /** What OK asked for in the screensaver, kept for the moment Home needs to be back in front. Given out once. */
+    static final class Pick<T> {
+        static final long KEEP_MS = 8_000;
+        private T item;
+        private long at;
+
+        void offer(T item, long now) {
+            this.item = item;
+            at = now;
+        }
+
+        T take(long now) {
+            T t = now - at <= KEEP_MS ? item : null;
+            item = null;
+            return t;
+        }
+    }
 }

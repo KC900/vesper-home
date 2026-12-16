@@ -86,7 +86,7 @@ Polish declines the names: *Vespera* (genitive), *Vesperowi*, *Vesperem*. Other 
 | season | seizoen | saison | Staffel | stagione | temporada | temporada | sezon |
 | Phone setup & backup (heading) | Telefoon en back-up | Téléphone et sauvegarde | Einrichtung per Handy & Sicherung | Configurazione dal telefono e backup | Móvil y copia de seguridad | Configuração pelo celular e backup | Telefon: konfiguracja i kopia |
 | show the hidden titles (a row) | Verder kijken: alles weer tonen | Continuer à regarder : tout réafficher | Weiterschauen: Ausgeblendete zeigen | Continua a guardare: mostra i nascosti | Seguir viendo: mostrar ocultos | Continuar assistindo: mostrar ocultos | Oglądaj dalej: pokaż ukryte |
-| a title's country (a bare name: no article, no case) | Herkomst: %s | Origine : %s | Herkunft: %s | Paese: %s | De %s | Origem: %s | Produkcja: %s |
+| a title's country (a bare name: no article, no case; Dutch adds its article in the code: Uit België, Uit het Verenigd Koninkrijk) | Uit %s | Origine : %s | Herkunft: %s | Paese: %s | De %s | Origem: %s | Produkcja: %s |
 | films / series from a country | Films · %s | Films · %s | Filme: %s | Film · %s | Películas de %s | Filmes · %s | Filmy: %s |
 | Ask who's watching on wake | Bij aanzetten vragen wie kijkt | Demander qui regarde au réveil | Profilauswahl beim Einschalten | Chiedi chi guarda al risveglio | Elegir perfil al encender | Perguntar quem assiste ao ligar | Po włączeniu pytaj, kto ogląda |
 | time left on a card (%s = 1 min, 1h 25m) | Nog %s | Reste %s | Noch %s | Ancora %s | Termina en %s | Termina em %s | Zostało %s |

@@ -193,7 +193,7 @@ Vesper helps you find the film. You bring your own player, sources and subscript
 <details>
 <summary><b>Tune Spotlight, language and region</b></summary>
 
-In **Settings → Spotlight & For you**, pick films, series or both, set a minimum rating and choose how often titles change. **Change title every** rotates the current selection while **More info** has focus. **New titles every** brings in a fresh selection.
+In **Settings → Spotlight & For you**, pick films, series or both, set a minimum rating and choose how often titles change. **Change title every** rotates the current selection while **More info** has focus. **New titles every** brings in a fresh selection at set times: every 6 hours means 0:00, 6:00, 12:00 and 18:00.
 
 - **Content language** follows your profile and changes TMDB titles and descriptions where available.
 - **Vesper’s own menus** follow the TV’s language: English, Dutch, French, German, Italian, Spanish, Portuguese (Brazil) or Polish. Translated with AI and checked by two independent AI reviews; if something reads wrong, [say so](https://github.com/KC900/vesper-home/issues).
@@ -226,7 +226,7 @@ Nuvio and its forks, including Arc, KE, One and Enhanced, and Stremio can open t
 
 - **At startup**, a star crosses the sky before Home appears. Skip it with **OK** or turn off **Welcome animation** in **Layout & weather**.
 - **After sunset**, Evening mode warms and dims the artwork. In **Look & theme → Atmosphere**, try Cinema Night or let Live Weather bring rain or snow to Home. Set your city under **Layout & weather → Weather location**.
-- **When Home goes quiet**, the controls can fade away. Set **Device & storage → Ambient mode after**. Under **Layout & weather**, choose whether to show the clock and let **Art-Frame backdrop rotation** change film stills or your own wallpapers every minute.
+- **When Home goes quiet**, the controls can fade away. Set **Device & storage → Ambient mode after**. Under **Layout & weather**, choose whether to show the clock and let **Art-Frame backdrop rotation** change film stills or your own wallpapers every minute. Like a film you see? Press **OK** and its page opens.
 - **Over any app,** Ambient can be the TV’s own screensaver: **Settings → Device & storage → TV screensaver**. A Fire TV with Amazon’s Ambient Experience keeps Amazon’s.
 - **Sleep timer** at the bottom of Settings offers 30, 60 or 90 minutes. If Continue watching knows how much is left, you can also set a timer for that estimate plus three minutes. The timer on Home lets you add time or cancel. Putting the device to sleep requires Network debugging.
 

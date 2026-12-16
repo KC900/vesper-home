@@ -8,11 +8,13 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.os.SystemClock;
 import android.service.dreams.DreamService;
 import android.text.TextUtils;
 import android.text.format.DateFormat;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -27,7 +29,8 @@ import java.util.List;
  * front, also on a TV where Vesper isn't the home screen. It shows what Home's Ambient shows: your own wallpapers
  * when Home uses those, otherwise the spotlight's titles (from what Home already saved, with the TMDB key you
  * have), a new one every minute, with the clock and the title's name. With "Art-Frame backdrop rotation" off it's
- * a clock that travels over black. Any button ends it, as with the TV's own.
+ * a clock that travels over black. Any button ends it, as with the TV's own; when it started over Vesper's Home, OK
+ * also opens the title on screen there (1.7.1).
  *
  * It follows the two Ambient switches in Layout & weather. Which screensaver the TV uses is Android's setting:
  * Settings, Device & storage, TV screensaver hands it to Vesper and back.
@@ -49,6 +52,11 @@ public class AmbientDream extends DreamService {
     private TextView clock, date, credit;
     private boolean dreaming, timeRxOn, clock24, artShown;
     private int source = Ambient.NONE, token, step, retries, wallW = 1920, edge = 64;
+    /** The title on screen; null for your own wallpapers, the clock alone, or before the first picture. */
+    private Nuvio.Item shown;
+    private long startedAt;
+    /** The title OK asked for, for Home to open once it's back in front. */
+    static final Ambient.Pick<Nuvio.Item> PICK = new Ambient.Pick<>();
 
     @Override public void onAttachedToWindow() {
         super.onAttachedToWindow();
@@ -132,9 +140,22 @@ public class AmbientDream extends DreamService {
         guarded(this::start);
     }
 
+    /** Any button ends the screensaver (Android does that); OK over Vesper's Home leaves word which title to open. */
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        guarded(() -> {
+            if (dreaming && shown != null && Ambient.opens(e.getAction(), e.getKeyCode(), e.getRepeatCount())
+                    && Ambient.overHome(HomeActivity.inFront, HomeActivity.leftFrontAt, startedAt)) {
+                PICK.offer(shown, SystemClock.uptimeMillis());
+            }
+        });
+        return super.dispatchKeyEvent(e);
+    }
+
     private void start() {
         if (root == null) return;
         dreaming = true;
+        shown = null;
+        startedAt = SystemClock.uptimeMillis();
         final int t = ++token;
         step = 0;
         retries = 0;
@@ -219,6 +240,7 @@ public class AmbientDream extends DreamService {
     }
 
     private void showArt(Bitmap bm, Nuvio.Item item) {
+        shown = item;
         if (!artShown) {
             artShown = true;
             wall.show(bm, 1); // in place at once; the whole picture layer fades in from black

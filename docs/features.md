@@ -1,6 +1,6 @@
 # Vesper Home · Features and Live TV
 
-A full guide to what Vesper Home 1.7.0 includes on your TV. Return to the [README](../README.md), or see [Help and privacy](help-and-privacy.md) and [Build and tools](build-and-tools.md).
+A full guide to what Vesper Home 1.7.1 includes on your TV. Return to the [README](../README.md), or see [Help and privacy](help-and-privacy.md) and [Build and tools](build-and-tools.md).
 
 ## Home
 
@@ -22,7 +22,7 @@ A full guide to what Vesper Home 1.7.0 includes on your TV. Return to the [READM
 ## Look and feel
 
 - **8 glass themes:** Ember, Veil, Aurora, Haze, Glacier, Bloom, Mono and Gilded — optionally tinted by the artwork (**Settings → Layout & weather → Colours from artwork**).
-- **Atmosphere and lighting:** subtle effects (Live Weather, Special Days, Christmas, Storm, Cosy, Cinema Night or Autumn), **Evening mode** after sunset, **Ambient mode** while Vesper Home is open (**Settings → Device & storage → Ambient mode after**) or over any app as the TV’s own screensaver (**Settings → Device & storage → TV screensaver**; a Fire TV with Amazon’s Ambient Experience keeps Amazon’s), and a **Sleep timer** at the bottom of Settings.
+- **Atmosphere and lighting:** subtle effects (Live Weather, Special Days, Christmas, Storm, Cosy, Cinema Night or Autumn), **Evening mode** after sunset, **Ambient mode** while Vesper Home is open (**Settings → Device & storage → Ambient mode after**; **OK** opens the film on screen) or over any app as the TV’s own screensaver (**Settings → Device & storage → TV screensaver**; a Fire TV with Amazon’s Ambient Experience keeps Amazon’s), and a **Sleep timer** at the bottom of Settings.
 - **Your own wallpapers:** upload up to 20 pictures from your phone via **Phone setup (QR)**, then each profile picks **Settings → Look & theme → Backdrop**.
 - **Icon packs:** a compatible Android icon pack app (ADW / Nova format) re-skins your apps on Home and in All apps (**Settings → Apps & sources → Icon pack**). Custom icons uploaded from your phone still come first.
 - **Welcome animation:** a short starry sky with Vesper’s evening star when the TV turns on, fading into Home by itself after about five seconds. Any button except volume and mute skips it. Turn it off in **Settings → Layout & weather → Welcome animation**.

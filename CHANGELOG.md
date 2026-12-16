@@ -7,6 +7,7 @@ What changed in each release of **Vesper Home** (`com.vesper.home`).
 
 | Version | Date | In short |
 |---|---|---|
+| [v1.7.1](#v171) | 16 Dec 2026 | OK in Ambient opens the film you see, a message when no player app is installed, the screensaver in the setup checklist |
 | [v1.7.0](#v170) | 15 Dec 2026 | Seven more languages, Ambient as the TV's own screensaver, remote buttons with a job, Live TV opening the app you choose, a 10-app dock |
 | [v1.6.1](#v161) | 13 Dec 2026 | Your place on the shelf kept while Home refreshes, the spotlight speed you picked kept after dark, a setup checklist you can hide, apps installed from another app ready to pin |
 | [v1.6.0](#v160) | 12 Dec 2026 | A starry welcome when the TV turns on, an update notice on Home, Search settings, a gliding focus ring and Reduced motion, New at home, More from a collection, passphrase-locked backups, add-on health, faster pictures, a safety net if Home keeps stopping |
@@ -24,6 +25,28 @@ What changed in each release of **Vesper Home** (`com.vesper.home`).
 | [v1.1.1](#v111) | 5 Dec 2026 | Custom icons for Vesper's tiles, safe uninstall, setup checklist, update check |
 | [v1.1.0](#v110) | 5 Dec 2026 | Phone setup (QR), °C / °F, Nuvio forks |
 | [v1.0.0](#v100) | 3 Dec 2026 | First release |
+
+---
+
+## v1.7.1
+
+*16 December 2026*
+
+**In short:** when Ambient shows a film you'd like to see, press OK and its page opens. Vesper says so when a title needs Nuvio or Stremio, and the setup checklist now offers Ambient as the TV's screensaver.
+
+- **OK in Ambient opens the film you see:** its page opens over Home, and Back returns to Home. Volume and mute leave Ambient on; any other button brings Home back, as before. It also works in the TV's screensaver (**Vesper Ambient**) when that started over Vesper's Home; over another app, OK only wakes the TV. Your own wallpapers have no page to open.
+- **The screensaver in the setup checklist:** **TV screensaver** is now also under **Customize** there, so a new TV's owner finds Ambient. The checklist keeps its four steps. A Fire TV that always shows Amazon's Ambient Experience doesn't get the row, since Vesper can't change that.
+- **No What's new card:** 1.7.0's notes stay.
+
+### Fixed in 1.7.1
+
+- **Open says why nothing plays.** On a TV without Nuvio or Stremio, **Open** did nothing and said nothing. It now tells you to install one of them first. It also shows a message when the player you picked is gone or won't start. Asked about on Reddit.
+- **Ambient names the film it shows.** When you were on a shelf card, a streaming service or your own wallpapers, Ambient's first minute showed the spotlight's name under the wrong picture. The name, and the page OK opens, now always belong to the picture you see.
+- **Holding a button to leave Ambient** only brings Home back. Before, it could also move the selection.
+- **The ring around your card is there when you come back.** After a streaming service's page or the TV's screensaver, the card was still selected on Home but its ring was gone until you moved.
+- **Add-on lists on Home keep up.** New titles from an add-on could take hours to appear, and **Reload now** didn't bring them. Home now asks about every 30 minutes while it's open, and **Reload now** fetches the titles too. ([#12](https://github.com/KC900/vesper-home/issues/12))
+- **A new Spotlight batch brings other titles.** Some came straight back in the next batch. It now first uses titles that weren't in the last one, so you only see one twice in a row when there aren't enough others. With few titles from your own country, some batches have fewer of those. **New titles every** also says when that is: every 6 hours means at 0:00, 6:00, 12:00 and 18:00. ([#12](https://github.com/KC900/vesper-home/issues/12))
+- **Dutch:** a spotlight title from your own country now says *Uit België* instead of *Herkomst: België*.
 
 ---
 

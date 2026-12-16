@@ -2075,6 +2075,11 @@ public class SettingsActivity extends Activity {
         action(Tr.s(R.string.check_4), Tr.s(R.string.check_4_help),
                 this::watchNextChecklistLabel, this::requestWatchNextAccess);
         section(Tr.s(R.string.sec_customize));
+        // 1.7.1: Ambient is off until someone finds it, so a new TV is asked here what it shows when nobody's using
+        // it. Not one of the four steps: nothing needs it. Not on a Fire TV that always shows Amazon's screensaver.
+        if (screensaverRow(ambientIsScreensaver(), amazonAmbientHere()) != SAVER_FIRE_TV) {
+            action(SettingsIndex.SCREENSAVER.title(), Tr.s(R.string.check_saver_help), this::screensaverValue, this::tvScreensaver);
+        }
         action(SettingsIndex.PHONE_SETUP.title(), Tr.s(R.string.check_phone_help),
                 () -> Tr.s(R.string.value_qr), this::showPhoneSetup);
         // GitHub #5 (1.6.1): done with it, or don't need every step? Off by default; the rail entry stays while you're
@@ -2326,7 +2331,7 @@ public class SettingsActivity extends Activity {
 
     /**
      * What's behind the glass panel. Over Home it's Home's picture, softly blurred and veiled: the panel floats over
-     * one calm backdrop instead of a second, sharp Home around and through it (Kristof, 14 Dec: "it looks like two
+     * one calm backdrop instead of a second, sharp Home around and through it (14 Dec: "it looks like two
      * screens on top of each other"). The blur is the small copy Home's glass already keeps ({@link Glass}), drawn
      * full size: no extra blur work, and it stays in step as the picture drifts. Over another app (a remote button
      * opened Settings), the plain screen, or before Home's first copy, a light dim as before, so that app shows.

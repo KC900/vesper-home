@@ -457,7 +457,7 @@ final class Nuvio {
             return Streaming.open(c, it);
         }
         Profiles.claimCwOnOpen(c, it);
-        return Apps.launchPackage(c, !TextUtils.isEmpty(it.pkg) ? it.pkg : U.playerPkg(c));
+        return Streaming.openApp(c, !TextUtils.isEmpty(it.pkg) ? it.pkg : U.playerPkg(c), it.title);
     }
 
     private static boolean openOwnLink(Context c, Item it) {

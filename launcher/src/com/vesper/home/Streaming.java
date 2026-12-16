@@ -272,9 +272,19 @@ final class Streaming {
             return code;
         }
 
-        /** Spotlight label for titles made in the region, e.g. "From India". */
+        /** Spotlight label for titles made in the region, e.g. "From India" ("Uit Belgi\u00eb" in Dutch). */
         static String fromLabel(String region) {
-            return Tr.s(R.string.st_from_country, countryPhrase(region));
+            String name = countryPhrase(region);
+            return Tr.s(R.string.st_from_country, "nl".equals(Tr.locale().getLanguage()) ? dutchArticle(region) + name : name);
+        }
+
+        /** Countries that read with "de" after the Dutch "Uit": the Emirates, the Philippines, republics and island groups. */
+        private static final String DUTCH_DE = " AE BS CC CF CK DO EH FK FO KM KY MH MP MV PH PN PS SB SC TC TF UM US VG VI ";
+
+        /** The article a country needs after the Dutch "Uit": "het " Verenigd Koninkrijk, "de " Filipijnen, none for Belgi\u00eb. Pure. */
+        static String dutchArticle(String region) {
+            String r = region == null ? "" : region.trim().toUpperCase(java.util.Locale.ROOT);
+            return "GB".equals(r) ? "het " : r.length() == 2 && DUTCH_DE.contains(" " + r + " ") ? "de " : "";
         }
 
         /** A service page shows a made-in-the-region row only with at least this many titles. */
@@ -689,6 +699,9 @@ final class Streaming {
     static final class Spot {
         private Spot() {}
 
+        /** The most titles in one batch; all of them go to the back of the next (only 12 until 1.7.1; GitHub #12). */
+        static final int SIZE = 24;
+
         /** Local-time-aligned batch number: Daily flips at local midnight, 6 hours at 00/06/12/18. */
         static long batch(long nowMs, int tzOffsetMs, int minutes) {
             int m = Math.max(60, minutes);
@@ -875,6 +888,28 @@ final class Streaming {
             }
             return out;
         }
+
+        /**
+         * A batch from the spotlight's lists (trending, new, popular, made in the region): first only titles that
+         * weren't in the last batch, whichever list they're in; its titles fill the places left over. Until
+         * 1.7.1-beta.5 a short list gave its old titles while the others still had new ones (GitHub #12).
+         */
+        static List<Nuvio.Item> batch(List<List<Nuvio.Item>> lists, java.util.Set<String> last, int max) {
+            int[] cycle = lists.get(3).isEmpty() ? CYCLE : CYCLE_LOCAL;
+            List<List<Nuvio.Item>> unseen = new ArrayList<>();
+            for (List<Nuvio.Item> list : lists) {
+                List<Nuvio.Item> keep = new ArrayList<>();
+                for (Nuvio.Item it : list) if (!last.contains(itemKey(it))) keep.add(it);
+                unseen.add(keep);
+            }
+            List<Nuvio.Item> out = mix(unseen, cycle, max);
+            java.util.Set<String> in = new java.util.HashSet<>();
+            for (Nuvio.Item it : out) in.add(itemKey(it));
+            if (out.size() < max) {
+                for (Nuvio.Item it : mix(lists, cycle, Integer.MAX_VALUE)) if (out.size() < max && in.add(itemKey(it))) out.add(it);
+            }
+            return out;
+        }
     }
 
     /**
@@ -882,7 +917,7 @@ final class Streaming {
      * in the last two months and the most popular ones mixed in (trending, new, trending, popular, ...).
      * Outside the US, new and popular follow the content region, and titles made there take turns with
      * trending (see {@link Spot#urls}). Batches follow the user's "New titles every" setting,
-     * deterministically shuffled per batch with the previous batch's opening titles pushed to the back.
+     * deterministically shuffled per batch; the previous batch's titles only fill up what's left.
      */
     static List<Nuvio.Item> trending(Context c) {
         int rev;
@@ -999,7 +1034,7 @@ final class Streaming {
             lists.add(fresh);
             lists.add(popular);
             lists.add(local);
-            out.addAll(Spot.mix(lists, local.isEmpty() ? Spot.CYCLE : Spot.CYCLE_LOCAL, 24));
+            out.addAll(Spot.batch(lists, prevKeys, Spot.SIZE));
 
             if (!out.isEmpty() && !sameBatch) {
                 synchronized (Profiles.class) {
@@ -1008,7 +1043,7 @@ final class Streaming {
                                 .putString("spot_batch_key", batchKey)
                                 .putInt("spot_batch_min", refreshMin)
                                 .putString("spot_prev_keys", effectivePrevCsv)
-                                .putString("spot_cur_keys", Spot.joinKeys(out, 12))
+                                .putString("spot_cur_keys", Spot.joinKeys(out, Spot.SIZE))
                                 .apply();
                     }
                 }
@@ -1841,16 +1876,55 @@ final class Streaming {
         return openIn(c, it, U.playerPkg(c));
     }
 
-    /** Opens a title in a specific player package (Nuvio fork or Stremio). */
+    /** What to say when a title didn't open, so pressing Open never just does nothing. Plain Java. */
+    static final class NotOpened {
+        /**
+         * Null when a player app was needed and the TV has none: then the message says which to install. Otherwise
+         * the name of what couldn't be opened: the app's, or the title's when the app's name isn't known.
+         */
+        static String name(boolean player, boolean anyPlayer, String app, String title) {
+            if (player && !anyPlayer) return null;
+            if (app != null && !app.trim().isEmpty()) return app.trim();
+            return title == null ? "" : title.trim();
+        }
+    }
+
+    /** Nuvio, Stremio, or the app picked as the player: an app a title's page opens in. */
+    private static boolean isPlayer(Context c, String pkg) {
+        return U.isNuvioPkg(pkg) || U.isStremioPkg(pkg) || (pkg != null && pkg.equals(U.playerPkg(c)));
+    }
+
+    /** Opens an app for {@code title}, or says why it didn't open. */
+    static boolean openApp(Context c, String pkg, String title) {
+        if (Apps.launchPackage(c, pkg)) return true;
+        sayNotOpened(c, pkg, title);
+        return false;
+    }
+
+    private static void sayNotOpened(Context c, String pkg, String title) {
+        boolean player = isPlayer(c, pkg);
+        String app = player || U.isInstalled(c.getPackageManager(), pkg) ? U.playerLabel(c, pkg) : null;
+        String name = NotOpened.name(player, !U.installedPlayerPkgs(c).isEmpty(), app, title);
+        android.widget.Toast.makeText(c.getApplicationContext(),
+                name == null ? Tr.s(R.string.st_no_player) : Tr.s(R.string.ap_open_failed, name),
+                android.widget.Toast.LENGTH_LONG).show();
+    }
+
+    /** Opens a title in a specific player package (Nuvio fork or Stremio). Says so when it can't. */
     static boolean openIn(Context c, Nuvio.Item it, String pkg) {
         if (it == null) return false;
-        Profiles.claimCwOnOpen(c, it);
         final String target = TextUtils.isEmpty(pkg) ? U.playerPkg(c) : pkg;
+        // No player on the TV at all: say so now, before looking the title up and "Opening in Nuvio…".
+        if (isPlayer(c, target) && !U.isInstalled(c.getPackageManager(), target) && U.installedPlayerPkgs(c).isEmpty()) {
+            sayNotOpened(c, target, it.title);
+            return false;
+        }
+        Profiles.claimCwOnOpen(c, it);
         // Populate discovered Nuvio/Stremio sets on cold start if a saved custom fork package isn't a known prefix.
         if (!U.isNuvioPkg(target) && !U.isStremioPkg(target)) U.installedPlayerPkgs(c);
         if (U.isStremioPkg(target)) {
             if (!TextUtils.isEmpty(it.imdbId) && it.imdbId.startsWith("tt")) {
-                return launchStremio(c, target, it.type, it.imdbId);
+                return launchStremio(c, target, it.type, it.imdbId, it.title);
             }
             if (stremioLaunching) return true;
             stremioLaunching = true;
@@ -1867,15 +1941,15 @@ final class Streaming {
                     final String resolved = imdb;
                     U.MAIN.post(() -> {
                         stremioLaunching = false;
-                        if (!TextUtils.isEmpty(resolved)) launchStremio(app, target, it.type, resolved);
-                        else Apps.launchPackage(app, target);
+                        if (!TextUtils.isEmpty(resolved)) launchStremio(app, target, it.type, resolved, it.title);
+                        else openApp(app, target, it.title);
                     });
                 }
             });
             return true;
         }
         if (!U.isNuvioPkg(target)) {
-            return Apps.launchPackage(c, target);
+            return openApp(c, target, it.title);
         }
         if (it.tmdbId <= 0 && TextUtils.isEmpty(it.imdbId)) {
             // Known only by name (a title from a Stremio add-on list with the add-on's own id): find it on TMDB first.
@@ -1893,7 +1967,7 @@ final class Streaming {
                     U.MAIN.post(() -> {
                         nuvioLaunching = false;
                         if (it.tmdbId > 0) launchNuvio(app, it, target);
-                        else Apps.launchPackage(app, target);
+                        else openApp(app, target, it.title);
                     });
                 }
             });
@@ -1915,10 +1989,10 @@ final class Streaming {
             Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(l)).setPackage(target);
             if (Apps.start(c, i)) { Apps.noteLaunch(c, target); return true; }
         }
-        return Apps.launchPackage(c, target);
+        return openApp(c, target, it.title);
     }
 
-    private static boolean launchStremio(Context c, String pkg, String type, String imdbId) {
+    private static boolean launchStremio(Context c, String pkg, String type, String imdbId, String title) {
         String uri = LocaleCfg.stremioUri(type, imdbId);
         if (uri != null) {
             Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setPackage(pkg);
@@ -1934,7 +2008,7 @@ final class Streaming {
                 }
             } catch (Throwable ignored) {}
         }
-        return Apps.launchPackage(c, pkg);
+        return openApp(c, pkg, title);
     }
 
     /** Resolves and caches a title's IMDb ID (tt...) via TMDB external_ids for Stremio deep links. */
