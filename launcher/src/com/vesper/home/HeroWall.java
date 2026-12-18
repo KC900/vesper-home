@@ -4,8 +4,12 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
 import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
+import android.graphics.Matrix;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.view.View;
 import android.view.animation.LinearInterpolator;
@@ -179,6 +183,29 @@ class HeroWall extends FrameLayout implements Glass.Source {
             postDelayed(this, 33);
         }
     };
+
+    /**
+     * The pictures on screen now, back to front, while one fades into the next: each with its place on the screen, its
+     * strength and its evening tone. Crystal draws them in its bent edges. Returns how many.
+     */
+    int pictures(Bitmap[] b, Matrix[] place, float[] strength, ColorFilter[] tone) {
+        int n = 0;
+        for (int i = 0; i < getChildCount() && n < b.length; i++) {
+            View v = getChildAt(i);
+            float a = v.getAlpha() * getAlpha(); // the whole backdrop steps aside for a live channel
+            if (!(v instanceof ImageView) || a < 0.01f) continue;
+            Drawable d = ((ImageView) v).getDrawable();
+            Bitmap bm = d instanceof BitmapDrawable ? ((BitmapDrawable) d).getBitmap() : null;
+            if (bm == null || bm.isRecycled()) continue;
+            b[n] = bm;
+            place[n].set(((ImageView) v).getImageMatrix());
+            place[n].preScale(d.getIntrinsicWidth() / (float) bm.getWidth(), d.getIntrinsicHeight() / (float) bm.getHeight());
+            place[n].postConcat(v.getMatrix());
+            strength[n] = Math.min(1f, a);
+            tone[n++] = ((ImageView) v).getColorFilter();
+        }
+        return n;
+    }
 
     private long pausedAt;
 

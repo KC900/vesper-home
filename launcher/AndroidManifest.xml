@@ -3,8 +3,8 @@
      Test builds for the TV are 1.7.0-beta.N; the release is 1.7.0. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.vesper.home"
-    android:versionCode="107020"
-    android:versionName="1.7.2">
+    android:versionCode="108000"
+    android:versionName="1.8.0">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
 
@@ -101,7 +101,13 @@
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|fontScale|locale|layoutDirection" />
         <receiver
             android:name=".SleepReceiver"
-            android:exported="false" />
+            android:exported="false">
+            <!-- Bedtime follows the TV's clock, also while another app is in front. -->
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
 
         <receiver
             android:name=".ConfigReceiver"

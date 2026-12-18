@@ -90,15 +90,15 @@ final class SearchSheet {
         GradientDrawable cardBg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 new int[] {0xE6141926, 0xE60B0E16});
         cardBg.setCornerRadius(V.dpf(22));
-        card.setBackground(cardBg);
+        card.setBackground(Finish.panel(card, V.dpf(22), cardBg));
 
         cardArt = new ImageView(a);
         cardArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        cardArt.setAlpha(0.20f);
+        cardArt.setAlpha(Finish.art(0.20f));
         card.addView(cardArt, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
 
         View veil = new View(a);
-        veil.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+        veil.setBackground(Finish.veil(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[] {0x780A0D14, 0xC20A0D14, 0xE6080A10}));
         card.addView(veil, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
 
@@ -107,7 +107,7 @@ final class SearchSheet {
                 new int[] {0x1AFFFFFF, 0x00FFFFFF, 0x08FFFFFF});
         rimBg.setCornerRadius(V.dpf(22));
         rimBg.setStroke(Math.max(1, V.dp(1)), 0x45FFFFFF);
-        rim.setBackground(rimBg);
+        rim.setBackground(Finish.rim(rim, V.dpf(22), rimBg));
         card.addView(rim, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
 
         LinearLayout content = U.col(a);
@@ -167,6 +167,8 @@ final class SearchSheet {
         input.setTypeface(U.MED);
         input.setSingleLine(true);
         input.setBackground(null);
+        input.setPadding(input.getPaddingLeft(), 0, input.getPaddingRight(), 0); // Android's own don't shrink: they cut the text at Compact
+        input.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         input.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         input.setOnFocusChangeListener((v, has) -> {
             if (has) {
@@ -289,7 +291,7 @@ final class SearchSheet {
         content.addView(sv, new LinearLayout.LayoutParams(U.MATCH, 0, 1f));
         card.addView(content, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
 
-        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(Math.round(U.W * 0.82f), V.dp(426), Gravity.CENTER);
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(V.panel(960 * 0.82f), V.panelTall(426), Gravity.CENTER);
         overlay.addView(card, cp);
         V.unclip(content);
     }
@@ -305,8 +307,7 @@ final class SearchSheet {
         };
         hs.setSmoothScrollingEnabled(true);
         hs.setHorizontalScrollBarEnabled(false);
-        hs.setHorizontalFadingEdgeEnabled(true);
-        hs.setFadingEdgeLength(V.dp(20));
+        hs.setHorizontalFadingEdgeEnabled(false); // it ended before the panel does: a hard strip after the fade
         hs.setClipChildren(false);
         hs.setClipToPadding(false);
         LinearLayout row = U.row(a);

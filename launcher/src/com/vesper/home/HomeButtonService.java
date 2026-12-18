@@ -31,7 +31,7 @@ import android.view.accessibility.AccessibilityEvent;
  * with the wake (a cast from a phone). See Profiles.Wake.
  *
  * Netflix button: NVIDIA's system handles it before any app sees it. It starts Netflix, or, when Netflix
- * is switched off (Settings > Device & storage > Disable Netflix button, or mac/netflix-off.command), opens
+ * is switched off (Settings > Device & remote > Remote buttons > Disable Netflix button, or mac/netflix-off.command), opens
  * Netflix's Play Store page. In that second case this sends you straight back to the app you were in.
  */
 public class HomeButtonService extends AccessibilityService {
@@ -150,8 +150,41 @@ public class HomeButtonService extends AccessibilityService {
         return selfUpdateAtMs > 0 && asked >= 0 && asked < SELF_UPDATE_WINDOW_MS;
     }
 
+    /** This service while Android runs it; null while it's switched off. */
+    private static volatile HomeButtonService live;
+
+    /** Whether {@link #turnOff} can work here: Android 9 and later let the service do it. */
+    static boolean canTurnOff() { return live != null && Build.VERSION.SDK_INT >= 28; }
+
+    /** Puts the device to sleep (Android calls it locking the screen), and the TV with it. Only when you asked for it. */
+    static boolean turnOff() {
+        HomeButtonService s = live;
+        return s != null && Build.VERSION.SDK_INT >= 28 && s.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
+    }
+
+    /**
+     * Whether {@link #recents} has something to open: Android TV's own recent apps screen, as on a Shield (seen there,
+     * 3 Dec). Google's Android TV 14 image has none, and then nothing happens (seen in the emulator, 16 Dec).
+     */
+    static boolean hasRecents(Context c) {
+        if (live == null) return false;
+        try {
+            c.getPackageManager().getActivityInfo(new ComponentName("com.android.systemui", "com.android.systemui.recents.tv.RecentsTvActivity"), 0);
+            return true;
+        } catch (PackageManager.NameNotFoundException none) {
+            return false;
+        }
+    }
+
+    /** Recent apps, as two quick presses of Home open them. */
+    static boolean recents() {
+        HomeButtonService s = live;
+        return s != null && s.performGlobalAction(GLOBAL_ACTION_RECENTS);
+    }
+
     @Override protected void onServiceConnected() {
         android.util.Log.i(TAG, "connected");
+        live = this;
         loadRemap();
         try {
             U.prefs(this).registerOnSharedPreferenceChangeListener(remapChanged);
@@ -194,9 +227,11 @@ public class HomeButtonService extends AccessibilityService {
         } catch (Throwable ignored) {
             // Never take the service down over this; the next Home press still brings Vesper.
         }
+        Sleep.arm(this); // after a restart of a TV where Vesper isn't the home app
     }
 
     @Override public void onDestroy() {
+        if (live == this) live = null;
         try {
             U.prefs(this).unregisterOnSharedPreferenceChangeListener(remapChanged);
         } catch (Throwable ignored) {}

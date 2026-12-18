@@ -16,6 +16,7 @@ import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.provider.Settings;
 import android.widget.Toast;
 
 import java.io.ByteArrayOutputStream;
@@ -363,10 +364,35 @@ final class Apps {
     /** Apps that open their group, in this order, ahead of the alphabetical rest (Analiti sits beside the Play Store). */
     private static final String[] LEAD = {"com.android.vending", "com.analiti.fastest.android"};
 
-    static List<App> inCategory(List<App> all, String cat) {
+    /** A group's apps: first those in your own {@code order}, then {@link #LEAD}, then the rest as in {@code all} (A-Z). */
+    static List<App> inCategory(List<App> all, String cat, List<String> order) {
         List<App> out = new ArrayList<>();
-        for (String pkg : LEAD) for (App a : all) if (a.pkg.equals(pkg) && cat.equals(a.category)) out.add(a);
+        for (String pkg : order) for (App a : all) if (a.pkg.equals(pkg) && cat.equals(a.category)) out.add(a);
+        for (String pkg : LEAD) for (App a : all) if (a.pkg.equals(pkg) && cat.equals(a.category) && !out.contains(a)) out.add(a);
         for (App a : all) if (cat.equals(a.category) && !out.contains(a)) out.add(a);
+        return out;
+    }
+
+    /** Your own order in All apps, each package once; empty until you change one. */
+    static List<String> order(SharedPreferences p) {
+        List<String> out = new ArrayList<>();
+        for (String raw : p.getString(U.P_APPS_ORDER, "").split(",")) {
+            String pkg = raw.trim();
+            if (!pkg.isEmpty() && !out.contains(pkg)) out.add(pkg);
+        }
+        return out;
+    }
+
+    /**
+     * {@code order} once the apps of one group are in the order {@code group}. They share out the places they had, and
+     * those that had none come last; every other app keeps its place (other groups, and apps that are hidden or
+     * uninstalled now, so they're back where they were when they return).
+     */
+    static List<String> reordered(List<String> order, List<String> group) {
+        List<String> out = new ArrayList<>();
+        int next = 0;
+        for (String pkg : order) out.add(group.contains(pkg) ? group.get(next++) : pkg);
+        while (next < group.size()) out.add(group.get(next++));
         return out;
     }
 
@@ -486,13 +512,30 @@ final class Apps {
     }
 
     static boolean start(Context c, Intent i) {
+        // Fire OS (seen on 8) opens its settings through Amazon's home screen, and Back ended there. Asked for by name, Back
+        // is Vesper again. Other TVs don't have this page and go on with the ordinary request.
+        if (Settings.ACTION_SETTINGS.equals(i.getAction()) && start(c, new Intent().setClassName("com.amazon.tv.launcher",
+                "com.amazon.tv.launcher.ui.MainSettingsActivity").addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK))) return true;
         try {
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | (ownPage(i.getAction()) ? Intent.FLAG_ACTIVITY_CLEAR_TASK : 0));
             c.startActivity(i);
             return true;
         } catch (Throwable t) {
             return false;
         }
+    }
+
+    /** A page of Android's own settings: it starts fresh, or Back would go to the page left open there, not to Vesper. */
+    static boolean ownPage(String action) {
+        return action != null && action.startsWith("android.settings.");
+    }
+
+    /** Whether this TV has a page for {@code action} that Vesper may open: a Fire TV keeps its sound page for Amazon's own apps. */
+    static boolean mayOpen(Context c, String action) {
+        ResolveInfo r = c.getPackageManager().resolveActivity(new Intent(action), PackageManager.MATCH_DEFAULT_ONLY);
+        if (r == null || r.activityInfo == null) return false;
+        String needs = r.activityInfo.permission;
+        return needs == null || c.checkSelfPermission(needs) == PackageManager.PERMISSION_GRANTED;
     }
 
     static final String ICON_LIVETV = "vesper.tile.livetv";

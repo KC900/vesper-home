@@ -39,6 +39,9 @@ final class Screens implements Application.ActivityLifecycleCallbacks {
         if (onNoneShown == r) onNoneShown = null;
     }
 
+    /** The scale and finish each screen was built with. */
+    private final java.util.Map<Activity, String> builtAt = new java.util.WeakHashMap<>();
+
     @Override public void onActivityStarted(Activity a) {
         COUNT.started();
     }
@@ -48,7 +51,18 @@ final class Screens implements Application.ActivityLifecycleCallbacks {
     }
 
     @Override public void onActivityCreated(Activity a, Bundle b) {}
-    @Override public void onActivityResumed(Activity a) {}
+
+    /**
+     * Settings can open over All apps, the TV guide or a service's page (a remote button): back there after a new
+     * interface size or finish, that screen is built again (1.8.0). On resume, not on start: Settings is see-through,
+     * so the screen under it was only paused. Home and Settings do it themselves.
+     */
+    @Override public void onActivityResumed(Activity a) {
+        if (a instanceof HomeActivity || a instanceof SettingsActivity) return;
+        String now = V.scale + "/" + Finish.kind, was = builtAt.put(a, now);
+        if (was != null && !was.equals(now)) a.recreate();
+    }
+
     @Override public void onActivityPaused(Activity a) {}
     @Override public void onActivitySaveInstanceState(Activity a, Bundle b) {}
     @Override public void onActivityDestroyed(Activity a) {}

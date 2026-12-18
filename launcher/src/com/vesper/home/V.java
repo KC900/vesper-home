@@ -129,17 +129,61 @@ final class V {
     }
 
     static void loadTheme(Context c) {
+        Finish.load(c);
         String id = U.prefs(c).getString("theme", "ember");
         for (String[] t : THEMES) if (t[0].equals(id)) { BG = Color.parseColor(t[2]); themeAccent = Color.parseColor(t[3]); return; }
     }
 
-    static float scale = 1f;
+    /** Px per dp: at the interface size chosen in Settings, and at Normal. */
+    static float scale = 1f, base = 1f;
 
     static void init(Context c) {
         int w = Math.max(c.getResources().getDisplayMetrics().widthPixels, c.getResources().getDisplayMetrics().heightPixels);
-        scale = w / 960f; // 960 dp across the screen, like Veil
+        base = w / 960f; // 960 dp across the screen, like Veil
+        scale = base * size(c) / 100f;
         loadTheme(c);
     }
+
+    // ------------------------------------------------------------------ interface size (1.8.0)
+
+    /** Settings › Home & ambient › Interface size, in percent. Each step is one card more or less on a shelf (8, 7, 6). */
+    static final String P_SIZE = "ui_size";
+    static final int COMPACT = 87, NORMAL = 100, LARGE = 117;
+
+    static int size(Context c) {
+        android.content.SharedPreferences p = U.prefs(c);
+        return size(p.getInt(P_SIZE, NORMAL), p.getBoolean(U.P_CINEMA_DOCK, true));
+    }
+
+    /** The size in use. Large needs the Cinema Dock: Classic's four rows would leave no room for the film's title. */
+    static int size(int saved, boolean dock) {
+        return saved == COMPACT || (saved == LARGE && dock) ? saved : NORMAL;
+    }
+
+    /** The sizes on offer, small to large, as the picker lists them. */
+    static int[] sizes(boolean dock) {
+        return dock ? new int[] {COMPACT, NORMAL, LARGE} : new int[] {COMPACT, NORMAL};
+    }
+
+    /** Whole cards or tiles across: {@code normal} of them at Normal, one fewer at Large, one more at Compact. */
+    static int across(int normal) {
+        return scale > base ? normal - 1 : scale < base ? normal + 1 : normal;
+    }
+
+    /** The same on screen at every size: the margins along the screen's edges. */
+    static int px(float v) { return Math.round(v * base); }
+    static float pxf(float v) { return v * base; }
+
+    /** Width of a panel over Home (Settings, Details, Search), with a strip of Home left beside it at every size. */
+    static int panel(float dp) { return panel(dp, U.W); }
+    static int panel(float dp, int screenW) { return Math.min(dp(dp), screenW - px(72)); }
+
+    /** And its height: at Large it stays as far from the top and bottom as Settings does (a TV can cut off the very edge). */
+    static int panelTall(float dp) { return panelTall(dp, U.H); }
+    static int panelTall(float dp, int screenH) { return Math.min(dp(dp), screenH - px(48)); }
+
+    /** A dp size that's big enough at Normal (a film's title or logo): it shrinks at Compact but doesn't grow at Large. */
+    static float still(float v) { return scale > base ? v * base / scale : v; }
 
     static int dp(float v) { return Math.round(v * scale); }
     static float dpf(float v) { return v * scale; }
@@ -181,8 +225,13 @@ final class V {
     }
 
     static GradientDrawable shape(int fill, float radiusDp, int stroke) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(fill);
+        GradientDrawable g;
+        if (Finish.kind != Finish.FROST && Finish.isFilm(fill, radiusDp)) {
+            g = new Finish.Film(fill); // a row, chip or button on a panel
+        } else {
+            g = new GradientDrawable();
+            g.setColor(fill);
+        }
         g.setCornerRadius(dpf(radiusDp));
         if (stroke != 0) g.setStroke(Math.max(1, dp(1)), stroke);
         return g;

@@ -31,25 +31,38 @@ import java.security.spec.X509EncodedKeySpec;
  */
 final class AdbLocal {
     private static final int CNXN = 0x4e584e43, AUTH = 0x48545541, OPEN = 0x4e45504f,
-            OKAY = 0x59414b4f, CLSE = 0x45534c43, WRTE = 0x45545257;
+            OKAY = 0x59414b4f, STLS = 0x534c5453, CLSE = 0x45534c43, WRTE = 0x45545257;
     private static final byte[] SHA1_PREFIX = {0x30, 0x21, 0x30, 0x09, 0x06, 0x05, 0x2b, 0x0e, 0x03, 0x02, 0x1a, 0x05, 0x00, 0x04, 0x14};
 
     /** Result of the last attempt, for the UI. */
     static volatile String state = "idle"; // idle, waiting (approval on screen), ok, off (port closed), denied
 
-    static synchronized String exec(Context c, String cmd) {
+    static String exec(Context c, String cmd) { return exec(c, cmd, true); }
+
+    /** {@code ask} false: where debugging hasn't been allowed for Vesper yet, give up instead of asking on screen (1.8.0). */
+    static String exec(Context c, String cmd, boolean ask) { return exec(c, 5555, null, cmd, ask); }
+
+    /** {@code own}: the key to show (null: Vesper's saved one). {@code port}: Wireless debugging has its own, over TLS. */
+    static synchronized String exec(Context c, int port, KeyPair own, String cmd, boolean ask) {
         Socket s = new Socket();
         try {
-            s.connect(new InetSocketAddress("127.0.0.1", 5555), 1500);
+            s.connect(new InetSocketAddress("127.0.0.1", port), 1500);
             s.setSoTimeout(10000);
             DataInputStream in = new DataInputStream(s.getInputStream());
             OutputStream out = s.getOutputStream();
-            KeyPair kp = keys(c);
+            KeyPair kp = own != null ? own : keys(c);
             send(out, CNXN, 0x01000001, 256 * 1024, "host::\0".getBytes(StandardCharsets.US_ASCII));
             boolean sentSig = false, sentKey = false;
             while (true) {
                 Msg m = read(in);
                 if (m.cmd == CNXN) break;
+                if (m.cmd == STLS) { // Wireless debugging: the rest goes over TLS, and the certificate says who we are
+                    send(out, STLS, 0x01000000, 0, new byte[0]);
+                    Socket t = AdbPair.tls(s, port, kp);
+                    in = new DataInputStream(t.getInputStream());
+                    out = t.getOutputStream();
+                    continue;
+                }
                 if (m.cmd != AUTH || m.arg0 != 1) continue;
                 if (!sentSig) {
                     Signature sig = Signature.getInstance("NONEwithRSA");
@@ -58,7 +71,7 @@ final class AdbLocal {
                     sig.update(m.data);
                     send(out, AUTH, 2, 0, sig.sign());
                     sentSig = true;
-                } else if (!sentKey) {
+                } else if (!sentKey && ask) {
                     state = "waiting";
                     send(out, AUTH, 3, 0, (pubKey((RSAPublicKey) kp.getPublic()) + " vesper@home\0").getBytes(StandardCharsets.US_ASCII));
                     sentKey = true;
@@ -144,7 +157,7 @@ final class AdbLocal {
     }
 
     /** Android's adb public key format: words, n0inv, modulus (LE), rr (LE), exponent; base64. */
-    private static String pubKey(RSAPublicKey k) {
+    static String pubKey(RSAPublicKey k) {
         BigInteger n = k.getModulus();
         int words = 64;
         BigInteger r32 = BigInteger.ONE.shiftLeft(32);

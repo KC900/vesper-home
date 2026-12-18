@@ -40,30 +40,31 @@ final class WhatsNew {
     }
 
     /** The release these notes are for: Home shows them once per TV for this name. */
-    static final String RELEASE = "1.7.0";
+    static final String RELEASE = "1.8.0";
 
     /**
      * At most {@link #MAX_ITEMS}, so the card fits a TV screen as it is (it scrolls on a smaller one). The badges
      * take the profile colours ({@link Profiles#PALETTE}).
      */
     static final Item[] ITEMS = {
-            new Item(Icon.MOON, Profiles.PALETTE[4], R.string.wn_screensaver_title, R.string.wn_screensaver),
-            new Item(Icon.BOLT, Profiles.PALETTE[0], R.string.wn_remote_title, R.string.wn_remote),
-            new Item(Icon.VESPER_STAR, Profiles.PALETTE[6], R.string.wn_language_title, R.string.wn_language),
-            new Item(Icon.PLAY, Profiles.PALETTE[3], R.string.wn_continue_title, R.string.wn_continue_order),
+            new Item(Icon.CHEVRON_DOWN, Profiles.PALETTE[0], R.string.wn_shelf_title, R.string.wn_shelf),
+            new Item(Icon.SLIDERS, Profiles.PALETTE[6], R.string.wn_size_title, R.string.wn_size),
+            new Item(Icon.MOON, Profiles.PALETTE[4], R.string.wn_off_title, R.string.wn_off),
+            new Item(Icon.LIST, Profiles.PALETTE[3], R.string.wn_lists_title, R.string.wn_lists),
+            new Item(Icon.WALL, Profiles.PALETTE[1], R.string.wn_finish_title, R.string.wn_finish),
+            new Item(Icon.APPS, Profiles.PALETTE[2], R.string.wn_order_title, R.string.wn_order),
     };
 
     static final int MAX_ITEMS = 6, MAX_TITLE = 30, MAX_TEXT = 120;
 
     /**
-     * The highlights this TV gets. A Fire TV can't use the TV-screensaver hand-over (Amazon's Ambient Experience
-     * always shows) or Remote buttons (its Accessibility page doesn't list Vesper's service), so it isn't promised
-     * them (Fire TV test 14 Dec; Codex's last 1.7.0 review, F4). Pure.
+     * The highlights this TV gets. A Fire TV can't turn itself off from Vesper (its Accessibility page doesn't list
+     * Vesper's service), so it isn't promised that. Pure.
      */
     static Item[] items(boolean fireTv) {
         if (!fireTv) return ITEMS;
         java.util.List<Item> out = new java.util.ArrayList<>();
-        for (Item it : ITEMS) if (it.title != R.string.wn_screensaver_title && it.title != R.string.wn_remote_title) out.add(it);
+        for (Item it : ITEMS) if (it.title != R.string.wn_off_title) out.add(it);
         return out.toArray(new Item[0]);
     }
 
@@ -172,7 +173,7 @@ final class WhatsNew {
             // Sized to fit a 16:9 TV (540 dp high) whole: the highlights scroll only on a smaller screen
             final LinearLayout card = U.col(act);
             card.setPadding(V.dp(32), V.dp(22), V.dp(32), V.dp(inSettings ? 22 : 14));
-            card.setBackground(new Glass.Panel(card, 22f, U.alpha(U.mix(0xFF0B0F18, accent, 0.08f), 0.82f), 235));
+            card.setBackground(Finish.panel(card, U.f(22f), new Glass.Panel(card, 22f, U.alpha(U.mix(0xFF0B0F18, accent, 0.08f), 0.82f), 235)));
             card.setElevation(U.f(16));
             card.setClipChildren(false);
             card.setClipToPadding(false);
@@ -219,6 +220,7 @@ final class WhatsNew {
             for (int i = 0; i < shown.length; i += 2) {
                 LinearLayout row = U.row(act);
                 row.setBaselineAligned(false);
+                row.setGravity(Gravity.TOP); // two titles side by side start on one line, however long their texts are
                 row.addView(item(shown[i]), new LinearLayout.LayoutParams(0, U.WRAP, 1f));
                 LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(0, U.WRAP, 1f);
                 rp.leftMargin = V.dp(30);
@@ -308,7 +310,13 @@ final class WhatsNew {
             // give it to the first view on screen (in Settings the top category, which switches the page and drops
             // the row the focus should go back to)
             if (onClosed != null) onClosed.run();
-            removeCard();
+            // Home takes its focus back in a post: the card goes right after that, or Search would flash first
+            final FrameLayout gone = scrim;
+            scrim = null;
+            scroll = null;
+            host.post(() -> {
+                if (gone != null) host.removeView(gone);
+            });
         }
 
         /** Takes the card away without onClosed: the screen behind is being rebuilt, so there's nothing to focus. */

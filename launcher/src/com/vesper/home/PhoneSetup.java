@@ -83,6 +83,8 @@ final class PhoneSetup {
     private volatile ThreadPoolExecutor pool;
     private volatile boolean running;
     private volatile boolean phoneConnected;
+    /** Vesper is on the TV, not gone behind another app: from there Android lets it open the TV's own settings, else it quietly doesn't. */
+    volatile boolean onTv = true;
     private String token = "";
     private String url = "";
 
@@ -208,6 +210,19 @@ final class PhoneSetup {
                     emitStatus(Tr.s(R.string.ps_phone_connected));
                 }
                 sendText(out, 200, "text/html; charset=utf-8", buildPage());
+            } else if ("POST".equals(method) && "/developer-options".equals(sub)) {
+                if (!HomeUnlock.offered(app)) {
+                    sendJson(out, 409, error(Tr.s(R.string.ps_failed)));
+                } else if (!onTv) {
+                    sendJson(out, 409, error(Tr.s(R.string.ps_home_away, path(R.string.search_rail_page, R.string.page_backup, R.string.set_backup_phone))));
+                } else if (Apps.start(app, HomeUnlock.developerOptions())) {
+                    homeStarted = true;
+                    sendJson(out, 200, "{\"ok\":true}");
+                } else {
+                    sendJson(out, 500, error(Tr.s(R.string.ps_failed)));
+                }
+            } else if ("POST".equals(method) && "/home-button".equals(sub)) {
+                handleHomeButton(sock, out, new String(readBody(in, contentLen), StandardCharsets.UTF_8));
             } else if ("GET".equals(method) && "/apps".equals(sub)) {
                 sendJson(out, 200, buildAppsJson());
             } else if ("GET".equals(method) && "/icon".equals(sub)) {
@@ -439,7 +454,7 @@ final class PhoneSetup {
                 + ".card{max-width:420px;margin:0 auto;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:24px}"
                 + "h1{font-size:20px;margin:0 0 10px;color:#ffb36b}p{font-size:14px;color:#c9d1e0;line-height:1.5;margin:0}"
                 + "</style></head><body><div class=card><h1>" + html(Tr.s(R.string.ps_expired_title)) + "</h1>"
-                + "<p>" + html(Tr.s(R.string.ps_expired_text, MARK1), bold(path(R.string.search_rail_page, R.string.set_sources_phone_setup)))
+                + "<p>" + html(Tr.s(R.string.ps_expired_text, MARK1), bold(path(R.string.search_rail_page, R.string.page_backup, R.string.set_backup_phone)))
                 + "</p></div></body></html>";
     }
 
@@ -466,6 +481,33 @@ final class PhoneSetup {
         if (!v.contains(".")) return null;
         return "https://" + v;
     }
+
+    private void handleHomeButton(Socket sock, OutputStream out, String jsonText) throws Exception {
+        String code = HomeUnlock.digits(new JSONObject(jsonText).optString("digits", ""));
+        if (code == null || !HomeUnlock.offered(app)) {
+            sendJson(out, 409, error(code == null ? Tr.s(R.string.ps_home_digits) : Tr.s(R.string.ps_failed)));
+            return;
+        }
+        homeStarted = true;
+        // Once it works Vesper's Home comes up, and that closes this page: the phone still gets its answer (Chromecast, 17 Dec).
+        synchronized (activeSockets) { activeSockets.remove(sock); }
+        int r = HomeUnlock.run(app, code);
+        if (r == HomeUnlock.DONE) {
+            String on = HomeUnlock.leftOn(app);
+            sendJson(out, 200, "{\"ok\":true,\"note\":" + JSONObject.quote(on) + "}");
+            emit(Tr.s(R.string.ps_home_done_tv));
+        } else if (r == HomeUnlock.FAILED) {
+            sendJson(out, 409, error((Tr.s(R.string.ps_home_failed) + " " + HomeUnlock.leftOn(app)).trim()));
+        } else {
+            sendJson(out, 409, error(r == HomeUnlock.NO_SCREEN ? Tr.s(R.string.ps_home_none) : Tr.s(R.string.ps_home_wrong)));
+        }
+    }
+
+    /** The Home button's steps were started from this page, so Wireless debugging can be on because of them. */
+    private volatile boolean homeStarted;
+
+    /** What the TV says when the page closes: that those steps left Wireless debugging on, else "". */
+    String leftOn() { return homeStarted ? HomeUnlock.leftOn(app) : ""; }
 
     private void handleConfig(OutputStream out, String jsonText) throws Exception {
         JSONObject o = new JSONObject(jsonText);
@@ -573,7 +615,7 @@ final class PhoneSetup {
                     updated.add(use.isEmpty() ? Tr.s(R.string.ps_f_addon, a.name) : Tr.s(R.string.ps_f_addon_use, a.name, use));
                     // the lists are picked on the TV, in another place than where add-ons are: say where
                     if (Addons.homeCount(m) > 0) {
-                        notes.add(Tr.s(R.string.ps_addon_lists_note, path(R.string.search_rail_page, R.string.page_sources, R.string.set_sources_shelf)));
+                        notes.add(Tr.s(R.string.ps_addon_lists_note, path(R.string.search_rail_page, R.string.page_spotlight, R.string.set_spotlight_shelf_lists)));
                     }
                 } catch (Stremio.Failure f) {
                     errors.add(Tr.s(R.string.ps_addon_failed, f.getMessage())); // never contains the link
@@ -825,6 +867,28 @@ final class PhoneSetup {
         return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;");
     }
 
+    /**
+     * The Home button's steps ({@link HomeUnlock}). The names are rows of the TV's own settings; {@code developer}: the
+     * row to switch on first, null where developer options are on already.
+     */
+    static String homeCard(String wireless, String enabled, String pair, String developer, boolean wifi) {
+        return "<div class=card id=homecard><h2>" + html(Tr.s(R.string.ps_home_title)) + "</h2>"
+                + "<p class=sub style='margin-bottom:10px'>" + html(Tr.s(R.string.ps_home_intro)) + "</p>"
+                + (wifi ? "" : "<div class='msg warn' style='margin:0 0 10px'>" + html(Tr.s(R.string.ps_home_wifi, MARK1), bold(wireless)) + "</div>")
+                + "<ol class=steps style='font-size:14px'>"
+                + "<li>" + html(Tr.s(R.string.ps_home_step1))
+                + (developer == null ? "" : " " + html(Tr.s(R.string.ps_home_step1_dev, MARK1), bold(developer)))
+                + "<div style='margin:8px 0 10px'><button type=button class=ghost onclick='homeOpen()'>" + html(Tr.s(R.string.ps_home_open))
+                + "</button></div></li>"
+                + "<li>" + html(Tr.s(R.string.ps_home_step2, MARK1, MARK2), bold(wireless), bold(enabled)) + "</li>"
+                + "<li>" + html(Tr.s(R.string.ps_home_step3, MARK1), bold(pair)) + "</li>"
+                + "<li>" + html(Tr.s(R.string.ps_home_step4)) + "</li></ol>"
+                + "<input id=homedigits type=text inputmode=numeric maxlength=7 autocomplete=off placeholder='123456' "
+                + "style='font-size:22px;letter-spacing:.2em;margin:8px 0 12px'>"
+                + "<button id=homebtn type=button onclick='homeGo()'>" + html(Tr.s(R.string.ps_home_go)) + "</button>"
+                + "<div id=homemsg class=msg></div></div>";
+    }
+
     private String buildPage() {
         SharedPreferences p = U.prefs(app);
         String tmdbHint = maskSecret(p.getString("tmdb_key", ""));
@@ -833,7 +897,7 @@ final class PhoneSetup {
         String weatherCity = p.getBoolean("wx_manual", false) ? escHtml(p.getString("wx_city", "")) : "";
         // Playlist and guide links often hold a login: never put them back into the page, only say they're saved.
         boolean plSet = Playlist.configured(app), guideSet = !Playlist.guideUrl(app).isEmpty();
-        return page(token, tmdbHint, liveTv, nextId, weatherCity, plSet, guideSet, Playlist.label(app), addonListHtml());
+        return page(token, tmdbHint, liveTv, nextId, weatherCity, plSet, guideSet, Playlist.label(app), addonListHtml(), HomeUnlock.card(app));
     }
 
     static final String TMDB_KEYS = "https://www.themoviedb.org/settings/api";
@@ -842,11 +906,11 @@ final class PhoneSetup {
     /**
      * The setup page (1.7.0: in the language of Vesper's texts). Every text is made safe for HTML, or for the script in
      * T; links and bold names go in where a text has a placeholder for them, so no translation carries markup.
-     * {@code liveTv}, {@code nextId} and {@code weatherCity} come escaped; {@code addonsHtml} is markup. Plain Java, so
-     * the checks build it.
+     * {@code liveTv}, {@code nextId} and {@code weatherCity} come escaped; {@code addonsHtml} and {@code homeCard} are
+     * markup. Plain Java, so the checks build it.
      */
     static String page(String token, String tmdbHint, String liveTv, String nextId, String weatherCity, boolean plSet,
-            boolean guideSet, String plLabel, String addonsHtml) {
+            boolean guideSet, String plLabel, String addonsHtml, String homeCard) {
         String plHint = plSet ? Tr.s(R.string.ps_replace) : Tr.s(R.string.ps_pl_example);
         String guideHint = guideSet ? Tr.s(R.string.ps_replace) : plSet ? Tr.s(R.string.ps_guide_example) : Tr.s(R.string.ps_guide_first);
         boolean advOpen = !liveTv.isEmpty() || !nextId.isEmpty() || plSet;
@@ -889,6 +953,7 @@ final class PhoneSetup {
                 + ".wp button{position:absolute;right:6px;top:6px}"
                 + "</style></head><body><div class=wrap>"
                 + "<h1>Vesper Home</h1><p class=sub>" + html(Tr.s(R.string.ps_sub)) + "</p>"
+                + (tmdbHint.isEmpty() ? "" : homeCard) // a new TV: the TMDB key first
                 + "<div class=card><h2>" + html(Tr.s(R.string.ps_card_setup)) + "</h2>"
                 + "<label style='margin-top:0'>" + html(Tr.s(R.string.ps_tmdb_label)) + " \u00b7 " + getKey + "</label>"
                 + "<input id=tmdb type=text autocomplete=off autocapitalize=none autocorrect=off spellcheck=false placeholder='"
@@ -927,17 +992,18 @@ final class PhoneSetup {
                 + "</details>"
                 + "<div style='margin-top:14px'><button id=savebtn onclick='saveCfg()'>" + html(Tr.s(R.string.ps_save)) + "</button></div>"
                 + "<div id=cmsg class=msg></div></div>"
+                + (tmdbHint.isEmpty() ? homeCard : "")
                 + "<div class=card><h2>" + html(Tr.s(R.string.set_sources_addons)) + "</h2>"
                 + "<p class=sub style='margin-bottom:10px'>" + html(Tr.s(R.string.ps_addons_p1, MARK1, MARK2), bold("manifest.json"), bold("Copy link"))
                 + " " + html(Tr.s(R.string.ps_addons_p2))
-                + " " + html(Tr.s(R.string.ps_addons_p3, MARK1), bold(path(R.string.search_rail_page, R.string.page_sources, R.string.set_sources_shelf)))
+                + " " + html(Tr.s(R.string.ps_addons_p3, MARK1), bold(path(R.string.search_rail_page, R.string.page_spotlight, R.string.set_spotlight_shelf_lists)))
                 + " " + html(Tr.s(R.string.ps_addons_p4)) + "</p>"
                 + "<div id=aol class=hint style='margin:0 0 4px'>" + addonsHtml + "</div>"
                 + "<label>" + html(Tr.s(R.string.ps_addon_label)) + "</label>"
                 + "<input id=ao type=text autocomplete=off autocapitalize=none autocorrect=off spellcheck=false placeholder='https://\u2026/manifest.json'>"
                 + "<div style='margin-top:12px'><button id=aobtn type=button onclick='addAddon()'>" + html(Tr.s(R.string.ps_addon_add)) + "</button></div>"
                 + "<div class=hint>" + html(Tr.s(R.string.ps_addon_remove_hint,
-                        path(R.string.search_rail_page, R.string.page_sources, R.string.set_sources_addons))) + "</div>"
+                        path(R.string.search_rail_page, R.string.page_spotlight, R.string.set_sources_addons))) + "</div>"
                 + "<div id=aomsg class=msg></div></div>"
                 + "<div class=card><h2>" + html(Tr.s(R.string.ps_card_wallpapers)) + "</h2>"
                 + "<p class=sub style='margin-bottom:10px'>" + html(Tr.s(R.string.ps_wp_intro, Wallpapers.MAX, MARK1),
@@ -1016,6 +1082,16 @@ final class PhoneSetup {
                 + "if(d.partial){m.className='msg warn';m.textContent=d.warn;return;}"
                 + "m.textContent=d.note||T.savedDone;}catch(e){m.className='msg err';m.textContent=T.noTv;}"
                 + "finally{btn.disabled=false;btn.style.opacity='';}}"
+                // the Home button ({@link HomeUnlock})
+                + "function homeSay(t,bad){const m=document.getElementById('homemsg');m.className=bad?'msg err':'msg';m.textContent=t;}"
+                + "async function homeOpen(){homeSay('');try{const r=await fetch(B+'/developer-options',{method:'POST'});"
+                + "if(r.ok)homeSay(T.homeLook);else homeSay((await r.json()).error||T.failed,1);}catch(e){homeSay(T.noTv,1);}}"
+                + "async function homeGo(){const i=document.getElementById('homedigits'),btn=document.getElementById('homebtn');if(btn.disabled)return;"
+                + "if(i.value.replace(/[^0-9]/g,'').length!==6){homeSay(T.homeDigits,1);return;}"
+                + "btn.disabled=true;btn.style.opacity='.6';homeSay(T.homeBusy);"
+                + "try{const r=await fetch(B+'/home-button',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({digits:i.value})});"
+                + "const d=await r.json();i.value='';if(r.ok)homeSay('\u2713 '+T.homeDone+(d.note?' '+d.note:''));else homeSay(d.error||T.failed,1);}"
+                + "catch(e){homeSay(T.noTv,1);}finally{btn.disabled=false;btn.style.opacity='';}}"
                 + "async function loadApps(){"
                 + "const box=document.getElementById('apps');try{const list=await (await fetch(B+'/apps')).json();box.innerHTML='';"
                 + "list.forEach(a=>{const row=document.createElement('div');row.className='app';"
@@ -1172,7 +1248,7 @@ final class PhoneSetup {
         return "<a href='" + escHtml(href) + "' target=_blank>" + escHtml(text) + "</a>";
     }
 
-    /** Where something is on the TV, as its Settings show it: "Settings \u2192 Look & theme \u2192 Backdrop". */
+    /** Where something is on the TV, as its Settings show it: "Settings \u2192 Look & feel \u2192 Backdrop". */
     static String path(int... names) {
         StringBuilder b = new StringBuilder();
         for (int id : names) b.append(b.length() == 0 ? "" : " \u2192 ").append(Tr.t(id));
@@ -1202,6 +1278,8 @@ final class PhoneSetup {
                 "guideFirst", Tr.s(R.string.ps_guide_first), "guideExample", Tr.s(R.string.ps_guide_example),
                 "saving", Tr.s(R.string.ps_saving), "ownGuide", Tr.s(R.string.ps_own_guide_done),
                 "checkingPl", Tr.s(R.string.ps_checking_pl), "savedDone", Tr.s(R.string.ps_saved_done),
+                "homeLook", Tr.s(R.string.ps_home_look), "homeDigits", Tr.s(R.string.ps_home_digits),
+                "homeBusy", Tr.s(R.string.ps_home_busy), "homeDone", Tr.s(R.string.ps_home_done),
                 "change", Tr.s(R.string.ps_change), "reset", Tr.s(R.string.ps_reset), "appsFailed", Tr.s(R.string.ps_apps_failed),
                 "uploading", Tr.s(R.string.ps_uploading), "uploadFailed", Tr.s(R.string.ps_upload_failed),
                 "updated", Tr.s(R.string.ps_updated), "resetting", Tr.s(R.string.ps_resetting),

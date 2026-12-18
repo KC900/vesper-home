@@ -258,16 +258,15 @@ public final class RefreshRuntimeInstrumentation extends Instrumentation {
     private void settingsPages(Activity settings) throws Exception {
         int helpTop = read(() -> ((View) field(settings, "helpText")).getTop());
         int firstHeight = read(() -> settings.getCurrentFocus().getHeight());
-        main(() -> railSetting(settings, "Layout & weather").requestFocus());
+        main(() -> railSetting(settings, "Home & ambient").requestFocus());
         SystemClock.sleep(220);
         checkMain(() -> {
             require(settings.getCurrentFocus().getHeight() == firstHeight, "settings rail row height stays stable as help changes");
             require(((View) field(settings, "helpText")).getTop() == helpTop, "help stays in its fixed reading area");
         });
         for (String[] destination : new String[][] {
-                {"Look & theme", "look"}, {"Spotlight & For you", "spotlight"}, {"Profiles", "profiles"},
-                {"Layout & weather", "layout"}, {"Apps & sources", "sources"}, {"Live TV", "livetv"},
-                {"Device & storage", "device"}, {"Backup & updates", "backup"}}) {
+                {"Look & feel", "look"}, {"Home & ambient", "layout"}, {"Spotlight & feeds", "spotlight"},
+                {"Apps & Live TV", "sources"}, {"Device & remote", "device"}, {"Backup & updates", "backup"}}) {
             main(() -> railSetting(settings, destination[0]).performClick());
             await("settings detail pane focus", 3500, () -> read(() -> destination[1].equals(field(settings, "page"))
                     && settings.getCurrentFocus() != null

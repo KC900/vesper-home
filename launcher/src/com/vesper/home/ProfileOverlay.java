@@ -87,7 +87,7 @@ final class ProfileOverlay {
         row.setClipToPadding(false);
 
         View focusMe = null;
-        int cardGap = V.dp(18);
+        int cardGap = V.dp(V.still(18));
         View firstCard = null, lastCard = null;
         for (int i = 0; i < list.size(); i++) {
             final Profiles.Profile p = list.get(i);
@@ -186,7 +186,7 @@ final class ProfileOverlay {
 
         final TextView name = V.text(act, p.name, 13.5f, 700, U.alpha(V.TEXT, 0.88f));
         name.setSingleLine(true);
-        name.setMaxWidth(V.dp(CARD_W));
+        name.setMaxWidth(V.dp(V.still(CARD_W))); // six long names still fit side by side at Large
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         name.setGravity(Gravity.CENTER_HORIZONTAL);
         col.addView(name, lp(U.WRAP, U.WRAP, 0, 0, 0, 0)); // wrap, so the column centres it under the avatar

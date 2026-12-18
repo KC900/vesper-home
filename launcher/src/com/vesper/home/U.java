@@ -86,6 +86,8 @@ final class U {
     /** The Watchlist shelf shows For you instead of saved titles (flipped by the switch tile). */
     static final String P_WL_FY = "wl_fy";
     static final String P_SPOT_TYPE = "spot_type";
+    /** Where the spotlight's titles come from (1.8.0, per profile): see {@link SpotSource}. */
+    static final String P_SPOT_SOURCE = "spot_source";
     static final String P_SPOT_MIN_RATING = "spot_min_rating";
     static final String P_SPOT_REFRESH = "spot_refresh_min";
     static final String P_SPOT_MIX_FY = "spot_mix_fy";
@@ -97,6 +99,8 @@ final class U {
     static final String P_TEMP_F = "temp_f";
     static final String P_WX_REV = "wx_rev";
     static final String P_DOCK_ORDER = "dock_order";
+    /** Your own order in All apps (1.8.0, {@link Apps#order}): packages, for the groups you changed. Shared by every profile, like the groups. */
+    static final String P_APPS_ORDER = "apps_order";
     /** Live TV has a tile on Home (the dock, or the services row in Classic layout). Shared by every profile. */
     static final String P_LIVE_HOME = "live_home";
     static final String P_ATMOSPHERE = "atmosphere";
@@ -118,6 +122,8 @@ final class U {
     static final String NUVIO_APP = "com.nuvio.app";
     static final String STREMIO = "com.stremio.one";
     static final String STREMIO_ALT = "com.stremio.android";
+    /** VesperTV, a separate app by another maker that happens to share the name (GitHub #9). */
+    static final String VESPERTV = "com.nox.nox_iptv";
     static final String NUVIO = NUVIO_ARC;
     private static final String[] KNOWN_NUVIO = {NUVIO_ARC, NUVIO_STD, NUVIO_KE, NUVIO_ENHANCED, NUVIO_APP};
     private static final String[] KNOWN_STREMIO = {STREMIO, STREMIO_ALT};
@@ -196,6 +202,7 @@ final class U {
             if ("com.nuvio.tv.ke".equals(pkg)) return "Nuvio KE";
             if ("com.nuvio.enhanced".equals(pkg)) return "Nuvio Enhanced";
             if (isStremio(pkg)) return "Stremio";
+            if (VESPERTV.equals(pkg)) return "VesperTV";
             return "Nuvio";
         }
     }
@@ -280,12 +287,23 @@ final class U {
         return new ArrayList<>(found);
     }
 
-    /** All installed playback apps supported by "Open with…" (Nuvio forks + Stremio). */
+    /** All installed playback apps supported by "Open with…": Nuvio forks, Stremio, then VesperTV. Auto picks the first. */
     static List<String> installedPlayerPkgs(Context c) {
         LinkedHashSet<String> all = new LinkedHashSet<>();
         all.addAll(installedNuvioPkgs(c));
         all.addAll(installedStremioPkgs(c));
+        if (vesperTvTakesTitles(c)) all.add(VESPERTV);
         return new ArrayList<>(all);
+    }
+
+    /** Whether the VesperTV on this TV opens a title from a link. Older versions don't, and aren't offered as a player. */
+    private static boolean vesperTvTakesTitles(Context c) {
+        try {
+            Intent probe = new Intent(Intent.ACTION_VIEW, Uri.parse("vespertv://title?type=movie&tmdb=1")).setPackage(VESPERTV);
+            return !c.getPackageManager().queryIntentActivities(probe, PackageManager.MATCH_DEFAULT_ONLY).isEmpty();
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     static boolean isStremioPkg(String pkg) {
@@ -293,7 +311,7 @@ final class U {
         return Forks.isStremio(pkg) || discoveredStremio.contains(pkg);
     }
 
-    /** Preferred playback app for "Open in …": respects user override, else first installed Nuvio or Stremio. */
+    /** Preferred playback app for "Open in …": respects user override, else the first of {@link #installedPlayerPkgs}. */
     static String playerPkg(Context c) {
         String pref = prefs(c).getString(P_PLAYER_PKG, "");
         if (!TextUtils.isEmpty(pref) && isValidPackageName(pref)) return pref;
@@ -343,20 +361,20 @@ final class U {
 
     static void init(Activity a) {
         Screens.watch(a.getApplication()); // every screen calls this first: counts what's on the TV (see Screens)
-        measure(a.getWindowManager().getDefaultDisplay());
+        measure(a, a.getWindowManager().getDefaultDisplay());
     }
 
     /** The screen's size for something that isn't one of Vesper's screens (the screensaver): no counting. */
     static void initScreen(Context c) {
-        measure(((android.view.WindowManager) c.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay());
+        measure(c, ((android.view.WindowManager) c.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay());
     }
 
-    private static void measure(android.view.Display display) {
+    private static void measure(Context c, android.view.Display display) {
         DisplayMetrics dm = new DisplayMetrics();
         display.getRealMetrics(dm);
         W = Math.max(dm.widthPixels, dm.heightPixels);
         H = Math.min(dm.widthPixels, dm.heightPixels);
-        k = W / 1280f;
+        k = W / 1280f * V.size(c) / 100f;
     }
 
     static int s(float v) { return Math.round(v * k); }

@@ -488,6 +488,7 @@ final class Watchlist {
         x.tmdbId = it.tmdbId;
         x.matchId = it.matchId;
         x.matchType = it.matchType;
+        x.guessed = it.guessed;
         x.type = it.type;
         x.imdbId = it.imdbId;
         x.title = it.title;
@@ -498,7 +499,7 @@ final class Watchlist {
         x.genre = it.genre;
         x.desc = it.desc;
         x.addonArt = it.addonArt;
-        x.poster = keepArt(it, it.poster);
+        x.poster = it.wide != null ? it.wide : keepArt(it, it.poster); // TMDB's large one for a Continue watching title
         x.thumb = keepArt(it, it.thumb);
         x.posterTall = keepArt(it, it.posterTall);
         x.logo = keepArt(it, it.logo);
@@ -520,7 +521,7 @@ final class Watchlist {
             JSONArray a = new JSONArray();
             for (Nuvio.Item it : list) {
                 JSONObject o = new JSONObject();
-                o.put("id", it.tmdbId > 0 ? it.tmdbId : it.matchId);
+                o.put("id", it.doubtful() ? 0 : it.tmdbId > 0 ? it.tmdbId : it.matchId); // a saved id counts as sure later on
                 o.put("type", !TextUtils.isEmpty(it.type) ? it.type : ("tv".equals(it.matchType) ? "series" : "movie"));
                 if (!TextUtils.isEmpty(it.imdbId)) o.put("imdb", it.imdbId);
                 o.put("title", it.title);

@@ -728,7 +728,7 @@ public class GuideActivity extends Activity {
         root.addView(panel, new FrameLayout.LayoutParams(-1, -1));
 
         int pad = V.edge(this);
-        int px = V.dp(pad * 0.75f);
+        int px = V.px(pad * 0.75f);
         root.setFocusable(true);
 
         // top bar: filters as dropdown chips
@@ -751,11 +751,12 @@ public class GuideActivity extends Activity {
         clock.setPadding(V.dp(12), V.dp(5), V.dp(12), V.dp(5));
         GradientDrawable clkBg = V.shape(0x160C1018, 14, 0);
         clkBg.setStroke(Math.max(1, V.dp(0.8f)), 0x38FFFFFF);
-        clock.setBackground(clkBg);
+        clock.setBackground(Finish.onPicture(clock, V.dpf(14), false, clkBg));
         chipBar.addView(clock);
         panel.addView(chipBar, new LinearLayout.LayoutParams(-1, -2));
 
-        // info + big live preview
+        // info + big live preview. At Large the preview gives way, so three channels still fit under it (1.8.0)
+        final boolean large = V.scale > V.base;
         middle = new LinearLayout(this);
         middle.setOrientation(LinearLayout.HORIZONTAL);
         middle.setPadding(px, 0, px, V.dp(4));
@@ -788,7 +789,7 @@ public class GuideActivity extends Activity {
         info.addView(bar, lp(V.dp(180), V.dp(3), 0, 10, 0, 0));
         iDesc = V.text(this, "", 11.5f, 500, 0xA6FFFFFF);
         iDesc.setLineSpacing(V.dpf(3), 1f);
-        iDesc.setMaxLines(6);
+        iDesc.setMaxLines(large ? 2 : 6);
         iDesc.setEllipsize(TextUtils.TruncateAt.END);
         info.addView(iDesc, lp(-1, -2, 0, 12, 0, 0));
         iNext = V.text(this, "", 11, 600, 0x80FFFFFF);
@@ -797,7 +798,7 @@ public class GuideActivity extends Activity {
         info.addView(iNext, lp(-1, -2, 0, 10, 0, 0));
 
         previewHole = new View(this);
-        middle.addView(previewHole, lp(V.dp(528), V.dp(297), 20, 0, 0, 0));
+        middle.addView(previewHole, lp(large ? V.px(464) : V.dp(528), large ? V.px(261) : V.dp(297), 20, 0, 0, 0));
 
         grid = new Grid(this);
         panel.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1f));
@@ -806,7 +807,7 @@ public class GuideActivity extends Activity {
         banner = new LinearLayout(this);
         banner.setOrientation(LinearLayout.HORIZONTAL);
         banner.setGravity(Gravity.CENTER_VERTICAL);
-        banner.setPadding(V.dp(pad * 0.75f), V.dp(20), V.dp(pad * 0.75f), V.dp(26));
+        banner.setPadding(px, V.dp(20), px, V.dp(26));
         banner.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[] {0xF0000000, 0xB0000000, 0x00000000}));
         bLogo = V.image(this, ImageView.ScaleType.FIT_CENTER);
         banner.addView(bLogo, new LinearLayout.LayoutParams(V.dp(70), V.dp(44)));
@@ -841,7 +842,7 @@ public class GuideActivity extends Activity {
         drop.setPadding(V.dp(8), V.dp(8), V.dp(8), V.dp(8));
         dropScroll = new android.widget.ScrollView(this);
         dropScroll.setVerticalScrollBarEnabled(false);
-        dropScroll.setBackground(V.shape(0xF71A1C22, 14, 0));
+        dropScroll.setBackground(Finish.panel(dropScroll, V.dpf(14), V.shape(0xF71A1C22, 14, 0)));
         dropScroll.setElevation(V.dpf(12));
         dropScroll.addView(drop);
         dropScroll.setVisibility(View.GONE);
@@ -851,7 +852,7 @@ public class GuideActivity extends Activity {
         menu = new LinearLayout(this);
         menu.setOrientation(LinearLayout.VERTICAL);
         menu.setPadding(V.dp(10), V.dp(10), V.dp(10), V.dp(10));
-        menu.setBackground(V.shape(0xF2181A20, 16, 0));
+        menu.setBackground(Finish.panel(menu, V.dpf(16), V.shape(0xF2181A20, 16, 0)));
         menu.setVisibility(View.GONE);
         root.addView(menu, new FrameLayout.LayoutParams(V.dp(300), -2, Gravity.CENTER));
 
@@ -1694,6 +1695,7 @@ public class GuideActivity extends Activity {
         FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(V.dp(270), Math.min(V.dp(36) * n + V.dp(16), V.dp(400)));
         p.leftMargin = at[0] - rt[0];
         p.topMargin = at[1] - rt[1] + chip.getHeight() + V.dp(6);
+        p.height = Math.min(p.height, U.H - p.topMargin - V.dp(8)); // a long list ends on the screen at every size
         dropScroll.setLayoutParams(p);
         dropScroll.setVisibility(View.VISIBLE);
         dropScroll.bringToFront();
@@ -2424,7 +2426,7 @@ public class GuideActivity extends Activity {
         private long cursor;          // time the focus follows across rows
         private long t0;              // left edge of the time axis
         private final float rowH = V.dpf(44), headH = V.dpf(28), chanW = V.dpf(196), pxMin = V.dpf(4.2f);
-        private final float padX = V.dpf(V.edge(GuideActivity.this) * 0.75f);
+        private final float padX = V.pxf(V.edge(GuideActivity.this) * 0.75f);
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final TextPaint txt = new TextPaint(Paint.ANTI_ALIAS_FLAG), small = new TextPaint(Paint.ANTI_ALIAS_FLAG), num = new TextPaint(Paint.ANTI_ALIAS_FLAG),
                 mono = new TextPaint(Paint.ANTI_ALIAS_FLAG);

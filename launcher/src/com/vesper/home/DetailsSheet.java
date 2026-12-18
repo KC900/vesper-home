@@ -142,15 +142,15 @@ final class DetailsSheet {
         GradientDrawable cardBg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 new int[] {0xE6141926, 0xE60B0E16});
         cardBg.setCornerRadius(V.dpf(22));
-        card.setBackground(cardBg);
+        card.setBackground(Finish.panel(card, V.dpf(22), cardBg));
 
         cardArt = new ImageView(a);
         cardArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        cardArt.setAlpha(0.24f);
+        cardArt.setAlpha(Finish.art(0.24f));
         card.addView(cardArt, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
 
         View veil = new View(a);
-        veil.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+        veil.setBackground(Finish.veil(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[] {0x700A0D14, 0xB80A0D14, 0xE0080A10}));
         card.addView(veil, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
 
@@ -159,7 +159,7 @@ final class DetailsSheet {
                 new int[] {0x1AFFFFFF, 0x00FFFFFF, 0x08FFFFFF});
         rimBg.setCornerRadius(V.dpf(22));
         rimBg.setStroke(Math.max(1, V.dp(1)), 0x45FFFFFF);
-        rim.setBackground(rimBg);
+        rim.setBackground(Finish.rim(rim, V.dpf(22), rimBg));
         card.addView(rim, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
 
         // ------------------------------------------------------------ TITLE VIEW
@@ -484,8 +484,7 @@ final class DetailsSheet {
         };
         personCreditsScroll.setSmoothScrollingEnabled(true);
         personCreditsScroll.setHorizontalScrollBarEnabled(false);
-        personCreditsScroll.setHorizontalFadingEdgeEnabled(true);
-        personCreditsScroll.setFadingEdgeLength(V.dp(20));
+        personCreditsScroll.setHorizontalFadingEdgeEnabled(false); // it ended before the panel does: a hard strip after the fade
         personCreditsScroll.setClipChildren(false);
         personCreditsScroll.setClipToPadding(false);
         personCreditsRow = U.row(a);
@@ -531,7 +530,7 @@ final class DetailsSheet {
         ((LinearLayout.LayoutParams) tsv.getLayoutParams()).weight = 1f;
         card.addView(textOverlay, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
 
-        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(Math.round(U.W * 0.82f), V.dp(438), Gravity.CENTER);
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(V.panel(960 * 0.82f), V.panelTall(438), Gravity.CENTER);
         overlay.addView(card, cp);
         V.unclip(titlePage);
         V.unclip(personPage);
@@ -798,7 +797,7 @@ final class DetailsSheet {
 
         if (useHomeBlur) {
             Bitmap blurred = Glass.latestBlurred();
-            if (blurred != null) { cardArt.setImageBitmap(blurred); cardArt.setAlpha(0.24f); }
+            if (blurred != null) { cardArt.setImageBitmap(blurred); cardArt.setAlpha(Finish.art(0.24f)); }
         } else {
             cardArt.setImageDrawable(null);
             cardArt.setAlpha(0f);
@@ -808,7 +807,7 @@ final class DetailsSheet {
             Img.load(act, Img.sized(art, "w780"), V.dp(720), Img.Lane.HERO, this, null, bm -> {
                 if (token == loadToken && bm != null) {
                     cardArt.setImageBitmap(bm);
-                    cardArt.animate().alpha(0.24f).setDuration(240).start();
+                    cardArt.animate().alpha(Finish.art(0.24f)).setDuration(240).start();
                 }
             });
         }
@@ -941,7 +940,7 @@ final class DetailsSheet {
         final List<String> pkgs = new ArrayList<>();
         final List<String> labels = new ArrayList<>();
         final java.util.Set<String> seen = new java.util.HashSet<>();
-        // Direct-link players (Nuvio forks + Stremio) first, then other installed Watch / media apps only.
+        // Direct-link players (Nuvio forks, Stremio, VesperTV) first, then other installed Watch / media apps only.
         for (String pkg : U.installedPlayerPkgs(act)) {
             if (seen.add(pkg)) {
                 pkgs.add(pkg);

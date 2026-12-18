@@ -32,8 +32,8 @@ import java.util.List;
  * a clock that travels over black. Any button ends it, as with the TV's own; when it started over Vesper's Home, OK
  * also opens the title on screen there (1.7.1).
  *
- * It follows the two Ambient switches in Layout & weather. Which screensaver the TV uses is Android's setting:
- * Settings, Device & storage, TV screensaver hands it to Vesper and back.
+ * It follows the two Ambient switches in Home & ambient. Which screensaver the TV uses is Android's setting:
+ * Settings, Home & ambient, TV screensaver hands it to Vesper and back.
  *
  * Nothing here may stop Vesper: this runs in Home's process, so every entry point is guarded, and what goes wrong
  * ends the screensaver (or leaves a black screen) instead.
@@ -108,7 +108,7 @@ public class AmbientDream extends DreamService {
             credit.setShadowLayer(V.dpf(10), 0, V.dpf(1.5f), 0xB3000000);
             credit.setAlpha(0f);
             FrameLayout.LayoutParams clp = U.flp(U.WRAP, U.WRAP, Gravity.BOTTOM | Gravity.START);
-            clp.leftMargin = V.dp(edge);
+            clp.leftMargin = V.px(edge);
             clp.bottomMargin = V.dp(40);
             r.addView(credit, clp);
         }
@@ -173,7 +173,8 @@ public class AmbientDream extends DreamService {
         wall.resume();
         final Context app = getApplicationContext();
         final boolean photosMode = Wallpapers.MODE_PHOTOS.equals(prefs.getString(Wallpapers.P_MODE, Wallpapers.MODE_TITLES));
-        final boolean key = !TextUtils.isEmpty(Streaming.tmdbKey(app));
+        // a list of your own (Settings › Titles from) needs no TMDB key
+        final boolean key = !TextUtils.isEmpty(Streaming.tmdbKey(app)) || SpotSource.own(app);
         U.IO.execute(() -> {
             List<String> ids = new ArrayList<>();
             final List<Nuvio.Item> list = new ArrayList<>();
@@ -183,7 +184,7 @@ public class AmbientDream extends DreamService {
                 src = Ambient.source(true, photosMode, ids.size(), key);
                 if (src == Ambient.TITLES) {
                     // The same titles as Home's spotlight; mostly from what Home saved, the network only when that's old
-                    for (Nuvio.Item it : Streaming.trending(app)) if (!TextUtils.isEmpty(it.poster)) list.add(it);
+                    for (Nuvio.Item it : SpotSource.forScreensaver(app)) if (SpotSource.picture(it) != null) list.add(it);
                     if (list.isEmpty()) src = Ambient.withoutTitles(ids.size());
                 }
             } catch (Throwable e) {
@@ -221,7 +222,7 @@ public class AmbientDream extends DreamService {
         if (!dreaming || wall == null || source == Ambient.NONE) return;
         final Nuvio.Item item = source == Ambient.TITLES ? titles.next() : null;
         final String id = source == Ambient.PHOTOS ? photos.next() : null;
-        final String uri = item != null ? Img.sized(item.poster, Ambient.tmdbSize(wallW))
+        final String uri = item != null ? Img.sized(SpotSource.picture(item), Ambient.tmdbSize(wallW))
                 : id != null ? Wallpapers.uri(this, id) : null;
         if (uri == null) return;
         final int t = token;
@@ -261,7 +262,7 @@ public class AmbientDream extends DreamService {
     private void placeClock(boolean animate) {
         if (clockBox == null || root == null || clockBox.getWidth() == 0) return;
         int w = root.getWidth() > 0 ? root.getWidth() : U.W, h = root.getHeight() > 0 ? root.getHeight() : U.H;
-        float padX = V.dp(edge), padY = V.dp(38);
+        float padX = V.px(edge), padY = V.dp(38);
         float roomX = Math.max(0f, w - 2 * padX - clockBox.getWidth()), roomY = Math.max(0f, h - 2 * padY - clockBox.getHeight());
         final boolean alone = !artShown;
         final float x, y;

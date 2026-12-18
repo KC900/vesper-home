@@ -19,7 +19,7 @@ import java.util.Locale;
 
 /**
  * Your own wallpapers, uploaded from a phone (Phone setup). Home shows them as its backdrop instead of the films and
- * series in focus when a profile picks {@link #MODE_PHOTOS} (Look &amp; theme), and Ambient mode's Art-Frame turns
+ * series in focus when a profile picks {@link #MODE_PHOTOS} (Look &amp; feel), and Ambient mode's Art-Frame turns
  * through them. The pictures are shared by every profile on the TV and stay in this app's private storage. Each one
  * is decoded and saved again as a 1920x1080 JPEG, so a phone photo's metadata (where it was taken) isn't kept.
  * They aren't part of a settings backup.

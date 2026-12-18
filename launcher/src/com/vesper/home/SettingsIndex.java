@@ -148,76 +148,53 @@ final class SettingsIndex {
         return add(new Def(id, cat, title, new int[] {title}, help, words, null, 0, null));
     }
 
+    /** A setting that shapes Vesper's picks: shown while the spotlight's Titles from is set to those (1.8.0). */
+    private static Def picks(String id, int title, int help, int words) {
+        return add(new Def(id, "spotlight", title, new int[] {title}, help, words, "spotlight.source", R.string.set_needs_spotlight_source, null));
+    }
+
     private static Def add(Def d) {
         DEFS.add(d);
         return d;
     }
 
-    // ---- Look & theme (personal)
+    // ---- Look & feel (1.8.0: visual look, backdrop, icons and motion together)
     static final Def THEME = add(new Def("look.theme", "look", R.string.set_look_theme, new int[] {},
             R.string.set_look_theme_help, R.string.set_look_theme_words, null, 0, null));
+    static final Def FINISH = add(new Def("look.finish", "look", R.string.set_look_finish, new int[] {R.string.set_look_finish_tag},
+            R.string.set_look_finish_help, R.string.set_look_finish_words, null, 0, null));
     static final Def ATMOSPHERE = add(new Def("look.atmosphere", "look", R.string.set_look_atmosphere, new int[] {R.string.set_look_atmosphere_tag},
             R.string.set_look_atmosphere_help, R.string.set_look_atmosphere_words, null, 0, null));
     static final Def BACKDROP = def("look.backdrop", "look", R.string.set_look_backdrop,
             R.string.set_look_backdrop_help, R.string.set_look_backdrop_words);
     static final Def WALLPAPERS = def("look.wallpapers", "look", R.string.set_look_wallpapers,
             R.string.set_look_wallpapers_help, R.string.set_look_wallpapers_words);
-
+    static final Def ART_COLOURS = def("layout.art_colours", "look", R.string.set_layout_art_colours,
+            R.string.set_layout_art_colours_help, R.string.set_layout_art_colours_words);
+    static final Def EVENING = def("layout.evening", "look", R.string.set_layout_evening,
+            R.string.set_layout_evening_help, R.string.set_layout_evening_words);
+    static final Def BRIGHT = def("layout.bright", "look", R.string.set_layout_bright,
+            R.string.set_layout_bright_help, R.string.set_layout_bright_words);
+    static final Def ICON_PACK = def("sources.icon_pack", "look", R.string.set_sources_icon_pack,
+            R.string.set_sources_icon_pack_help, R.string.set_sources_icon_pack_words);
     static final Def REDUCED_MOTION = def("look.reduced_motion", "look", R.string.set_look_reduced_motion,
             R.string.set_look_reduced_motion_help, R.string.set_look_reduced_motion_words);
+    static final Def INTRO = def("layout.intro", "look", R.string.set_layout_intro,
+            R.string.set_layout_intro_help, R.string.set_layout_intro_words);
 
-    // ---- Spotlight & For you (personal)
-    static final Def SPOT_TYPE = def("spotlight.type", "spotlight", R.string.set_spotlight_type,
-            R.string.set_spotlight_type_help, R.string.set_spotlight_type_words);
-    static final Def SPOT_RATING = def("spotlight.rating", "spotlight", R.string.set_spotlight_rating,
-            R.string.set_spotlight_rating_help, R.string.set_spotlight_rating_words);
-    static final Def SPOT_SPEED = def("spotlight.speed", "spotlight", R.string.set_spotlight_speed,
-            R.string.set_spotlight_speed_help, R.string.set_spotlight_speed_words);
-    static final Def SPOT_REFRESH = def("spotlight.refresh", "spotlight", R.string.set_spotlight_refresh,
-            R.string.set_spotlight_refresh_help, R.string.set_spotlight_refresh_words);
-    static final Def LANGUAGE = def("spotlight.language", "spotlight", R.string.set_spotlight_language,
-            R.string.set_spotlight_language_help, R.string.set_spotlight_language_words);
-    static final Def MIX_FY = def("spotlight.mix_fy", "spotlight", R.string.set_spotlight_mix_fy,
-            R.string.set_spotlight_mix_fy_help, R.string.set_spotlight_mix_fy_words);
-    static final Def FOR_YOU = def("spotlight.for_you", "spotlight", R.string.set_spotlight_for_you,
-            R.string.set_spotlight_for_you_help, R.string.set_spotlight_for_you_words);
-    static final Def SHELF_LISTS = def("spotlight.shelf_lists", "spotlight", R.string.set_spotlight_shelf_lists,
-            R.string.set_spotlight_shelf_lists_help, R.string.set_spotlight_shelf_lists_words);
-
-    // ---- Profiles
-    static final Def ADD_PROFILE = add(new Def("profiles.add", "profiles", R.string.set_profiles_add, new int[] {R.string.set_profiles_add_tag},
-            R.string.set_profiles_add_help, R.string.set_profiles_add_words, null, 0, null));
-    static final Def PROFILE_WAKE = add(new Def("profiles.wake", "profiles", R.string.set_profiles_wake, new int[] {R.string.set_profiles_wake},
-            R.string.set_profiles_wake_help, R.string.set_profiles_wake_words, "profiles.add", R.string.set_needs_profiles_add, null));
-    static final Def PROFILE_BACKUP = def("profiles.backup", "profiles", R.string.set_profiles_backup,
-            R.string.set_profiles_backup_help, R.string.set_profiles_backup_words);
-
-    // ---- Layout & weather
+    // ---- Home & ambient (dock, size, clock, weather and all four Ambient & screensaver settings)
     static final Def DOCK = def("layout.dock", "layout", R.string.set_layout_dock, R.string.set_layout_dock_help, R.string.set_layout_dock_words);
     static final Def APPS_FIRST = add(new Def("layout.apps_first", "layout", R.string.set_layout_apps_first, new int[] {R.string.set_layout_apps_first},
             R.string.set_layout_apps_first_help, R.string.set_layout_apps_first_words, "layout.dock", R.string.set_needs_layout_dock, null));
+    static final Def UI_SIZE = def("layout.ui_size", "layout", R.string.set_layout_ui_size,
+            R.string.set_layout_ui_size_help, R.string.set_layout_ui_size_words);
     static final Def POSTER_LABELS = def("layout.poster_labels", "layout", R.string.set_layout_poster_labels,
             R.string.set_layout_poster_labels_help, R.string.set_layout_poster_labels_words);
     static final Def EDGE = def("layout.edge", "layout", R.string.set_layout_edge, 0, R.string.set_layout_edge_words);
-    static final Def CLOCK_24H = def("layout.clock_24h", "layout", R.string.set_layout_clock_24h,
-            R.string.set_layout_clock_24h_help, R.string.set_layout_clock_24h_words);
     static final Def HDMI = add(new Def("layout.hdmi", "layout", R.string.set_layout_hdmi, new int[] {R.string.set_layout_hdmi},
             R.string.set_layout_hdmi_help, R.string.set_layout_hdmi_words, null, 0, "hdmi"));
-    static final Def INTRO = def("layout.intro", "layout", R.string.set_layout_intro,
-            R.string.set_layout_intro_help, R.string.set_layout_intro_words);
-    static final Def ART_COLOURS = def("layout.art_colours", "layout", R.string.set_layout_art_colours,
-            R.string.set_layout_art_colours_help, R.string.set_layout_art_colours_words);
-    static final Def BRIGHT = def("layout.bright", "layout", R.string.set_layout_bright,
-            R.string.set_layout_bright_help, R.string.set_layout_bright_words);
-    static final Def EVENING = def("layout.evening", "layout", R.string.set_layout_evening,
-            R.string.set_layout_evening_help, R.string.set_layout_evening_words);
-    static final Def AMBIENT_ART = add(new Def("layout.ambient_art", "layout", R.string.set_layout_ambient_art, new int[] {R.string.set_layout_ambient_art},
-            R.string.set_layout_ambient_art_help, R.string.set_layout_ambient_art_words, "device.ambient", R.string.set_needs_device_ambient, null));
-    static final Def AMBIENT_CLOCK = add(new Def("layout.ambient_clock", "layout", R.string.set_layout_ambient_clock,
-            new int[] {R.string.set_layout_ambient_clock},
-            R.string.set_layout_ambient_clock_help, R.string.set_layout_ambient_clock_words, "device.ambient", R.string.set_needs_device_ambient, null));
-    static final Def REGION = def("layout.region", "layout", R.string.set_layout_region,
-            R.string.set_layout_region_help, R.string.set_layout_region_words);
+    static final Def CLOCK_24H = def("layout.clock_24h", "layout", R.string.set_layout_clock_24h,
+            R.string.set_layout_clock_24h_help, R.string.set_layout_clock_24h_words);
     static final Def WEATHER = def("layout.weather", "layout", R.string.set_layout_weather,
             R.string.set_layout_weather_help, R.string.set_layout_weather_words);
     static final Def TEMP_UNIT = add(new Def("layout.temp_unit", "layout", R.string.set_layout_temp_unit, new int[] {R.string.set_layout_temp_unit},
@@ -225,90 +202,111 @@ final class SettingsIndex {
     static final Def WEATHER_PLACE = add(new Def("layout.weather_place", "layout", R.string.set_layout_weather_place,
             new int[] {R.string.set_layout_weather_place},
             R.string.set_layout_weather_place_help, R.string.set_layout_weather_place_words, "layout.weather", R.string.set_needs_layout_weather, null));
+    static final Def AMBIENT = def("device.ambient", "layout", R.string.set_device_ambient,
+            R.string.set_device_ambient_help, R.string.set_device_ambient_words);
+    static final Def SCREENSAVER = def("device.screensaver", "layout", R.string.screensaver_title,
+            R.string.set_device_screensaver_help, R.string.set_device_screensaver_words);
+    static final Def AMBIENT_ART = add(new Def("layout.ambient_art", "layout", R.string.set_layout_ambient_art, new int[] {R.string.set_layout_ambient_art},
+            R.string.set_layout_ambient_art_help, R.string.set_layout_ambient_art_words, "device.ambient", R.string.set_needs_device_ambient, null));
+    static final Def AMBIENT_CLOCK = add(new Def("layout.ambient_clock", "layout", R.string.set_layout_ambient_clock,
+            new int[] {R.string.set_layout_ambient_clock},
+            R.string.set_layout_ambient_clock_help, R.string.set_layout_ambient_clock_words, "device.ambient", R.string.set_needs_device_ambient, null));
 
-    // ---- Apps & sources
-    static final Def CHECKLIST = def("sources.checklist", "sources", R.string.set_sources_checklist,
-            R.string.set_sources_checklist_help, R.string.set_sources_checklist_words);
-    static final Def PHONE_SETUP = def("sources.phone_setup", "sources", R.string.set_sources_phone_setup,
-            R.string.set_sources_phone_setup_help, R.string.set_sources_phone_setup_words);
-    static final Def ICON_PACK = def("sources.icon_pack", "sources", R.string.set_sources_icon_pack,
-            R.string.set_sources_icon_pack_help, R.string.set_sources_icon_pack_words);
-    static final Def TMDB_KEY = def("sources.tmdb_key", "sources", R.string.set_sources_tmdb_key,
-            R.string.set_sources_tmdb_key_help, R.string.set_sources_tmdb_key_words);
+    // ---- Spotlight & feeds (Spotlight, For you, language & region side by side, add-ons and Watchlist lists)
+    static final Def SPOT_SOURCE = def("spotlight.source", "spotlight", R.string.set_spotlight_source,
+            R.string.set_spotlight_source_help, R.string.set_spotlight_source_words);
+    /** The four that shape Vesper's picks; a list of your own shows as it is. */
+    static final Def SPOT_TYPE = picks("spotlight.type", R.string.set_spotlight_type,
+            R.string.set_spotlight_type_help, R.string.set_spotlight_type_words);
+    static final Def SPOT_RATING = picks("spotlight.rating", R.string.set_spotlight_rating,
+            R.string.set_spotlight_rating_help, R.string.set_spotlight_rating_words);
+    static final Def SPOT_SPEED = def("spotlight.speed", "spotlight", R.string.set_spotlight_speed,
+            R.string.set_spotlight_speed_help, R.string.set_spotlight_speed_words);
+    static final Def SPOT_REFRESH = picks("spotlight.refresh", R.string.set_spotlight_refresh,
+            R.string.set_spotlight_refresh_help, R.string.set_spotlight_refresh_words);
+    static final Def MIX_FY = picks("spotlight.mix_fy", R.string.set_spotlight_mix_fy,
+            R.string.set_spotlight_mix_fy_help, R.string.set_spotlight_mix_fy_words);
+    static final Def FOR_YOU = def("spotlight.for_you", "spotlight", R.string.set_spotlight_for_you,
+            R.string.set_spotlight_for_you_help, R.string.set_spotlight_for_you_words);
+    static final Def LANGUAGE = def("spotlight.language", "spotlight", R.string.set_spotlight_language,
+            R.string.set_spotlight_language_help, R.string.set_spotlight_language_words);
+    static final Def REGION = def("layout.region", "spotlight", R.string.set_layout_region,
+            R.string.set_layout_region_help, R.string.set_layout_region_words);
+    static final Def ADDONS = def("sources.addons", "spotlight", R.string.set_sources_addons,
+            R.string.set_sources_addons_help, R.string.set_sources_addons_words);
+    static final Def SHELF_LISTS = def("spotlight.shelf_lists", "spotlight", R.string.set_spotlight_shelf_lists,
+            R.string.set_spotlight_shelf_lists_help, R.string.set_spotlight_shelf_lists_words);
+
+    // ---- Apps & Live TV (player, Continue watching, Live TV and one collapsed Hidden items row)
     static final Def PLAYER = def("sources.player", "sources", R.string.set_sources_player,
             R.string.set_sources_player_help, R.string.set_sources_player_words);
     static final Def FILL = def("sources.fill", "sources", R.string.set_sources_fill,
             R.string.set_sources_fill_help, R.string.set_sources_fill_words);
-    static final Def FILL_APPS = def("sources.fill_apps", "sources", R.string.set_sources_fill_apps,
-            R.string.set_sources_fill_apps_help, R.string.set_sources_fill_apps_words); // 1.7.0
-    static final Def HIDDEN_CW = def("sources.hidden_cw", "sources", R.string.set_sources_hidden_cw,
-            R.string.set_sources_hidden_cw_help, R.string.set_sources_hidden_cw_words);
-    static final Def HIDDEN_FY = def("sources.hidden_fy", "sources", R.string.set_sources_hidden_fy,
-            R.string.set_sources_hidden_fy_help, R.string.set_sources_hidden_fy_words);
+    static final Def FILL_APPS = add(new Def("sources.fill_apps", "sources", R.string.set_sources_fill_apps,
+            new int[] {R.string.set_sources_fill_apps},
+            R.string.set_sources_fill_apps_help, R.string.set_sources_fill_apps_words, "sources.fill", R.string.set_needs_sources_fill, null));
     static final Def CW_ACCESS = def("sources.cw_access", "sources", R.string.set_sources_cw_access,
             R.string.set_sources_cw_access_help, R.string.set_sources_cw_access_words);
-    static final Def ADDONS = def("sources.addons", "sources", R.string.set_sources_addons,
-            R.string.set_sources_addons_help, R.string.set_sources_addons_words);
-    static final Def SHELF = def("sources.shelf", "sources", R.string.set_sources_shelf,
-            R.string.set_sources_shelf_help, R.string.set_sources_shelf_words);
-    static final Def HIDDEN_APPS = def("sources.hidden_apps", "sources", R.string.set_sources_hidden_apps, 0, R.string.set_sources_hidden_apps_words);
-    static final Def HIDDEN_SERVICES = def("sources.hidden_services", "sources", R.string.set_sources_hidden_services,
-            0, R.string.set_sources_hidden_services_words);
-
-    // ---- Live TV
-    static final Def GUIDE = def("livetv.guide", "livetv", R.string.set_livetv_guide,
-            R.string.set_livetv_guide_help, R.string.set_livetv_guide_words);
-    static final Def LIVE_HOME = def("livetv.home", "livetv", R.string.set_livetv_home,
+    static final Def LIVE_HOME = def("livetv.home", "sources", R.string.set_livetv_home,
             R.string.set_livetv_home_help, R.string.set_livetv_home_words);
-    static final Def LIVE_OPENS = def("livetv.opens", "livetv", R.string.set_livetv_opens,
-            R.string.set_livetv_opens_help, R.string.set_livetv_opens_words); // 1.7.0
-    static final Def PLAYLIST = def("livetv.playlist", "livetv", R.string.set_livetv_playlist,
+    static final Def LIVE_OPENS = add(new Def("livetv.opens", "sources", R.string.set_livetv_opens,
+            new int[] {R.string.set_livetv_opens},
+            R.string.set_livetv_opens_help, R.string.set_livetv_opens_words, "livetv.home", R.string.set_needs_livetv_home, null));
+    static final Def GUIDE = def("livetv.guide", "sources", R.string.set_livetv_guide,
+            R.string.set_livetv_guide_help, R.string.set_livetv_guide_words);
+    static final Def PLAYLIST = def("livetv.playlist", "sources", R.string.set_livetv_playlist,
             R.string.set_livetv_playlist_help, R.string.set_livetv_playlist_words);
-    static final Def TV_ADDONS = def("livetv.addons", "livetv", R.string.set_livetv_addons,
+    static final Def TV_ADDONS = def("livetv.addons", "sources", R.string.set_livetv_addons,
             R.string.set_livetv_addons_help, R.string.set_livetv_addons_words);
-    static final Def NUVIO_LIVE = def("livetv.nuvio", "livetv", R.string.set_livetv_nuvio,
+    static final Def NUVIO_LIVE = def("livetv.nuvio", "sources", R.string.set_livetv_nuvio,
             R.string.set_livetv_nuvio_help, R.string.set_livetv_nuvio_words);
+    static final Def HIDDEN_ITEMS = def("sources.hidden_items", "sources", R.string.set_sources_hidden_items,
+            R.string.set_sources_hidden_items_help, R.string.set_sources_hidden_items_words);
 
-    // ---- Device & storage
+    // ---- Device & remote (launcher, remote, storage and TV tweaks)
+    static final Def HOME_SCREEN = def("device.home_screen", "device", R.string.set_device_home_screen,
+            R.string.set_device_home_screen_help, R.string.set_device_home_screen_words);
+    static final Def REMOTE = def("device.remote", "device", R.string.remote_title,
+            R.string.set_device_remote_help, R.string.set_device_remote_words);
     static final Def CACHES = def("device.caches", "device", R.string.set_device_caches,
             R.string.set_device_caches_help, R.string.set_device_caches_words);
-    static final Def BIGGEST = def("device.biggest", "device", R.string.set_device_biggest, 0, R.string.set_device_biggest_words);
-    static final Def HOME_SCREEN = def("device.home_screen", "device", R.string.set_device_home_screen, 0, R.string.set_device_home_screen_words);
+    static final Def BIGGEST = def("device.biggest", "device", R.string.set_device_biggest,
+            R.string.set_device_biggest_help, R.string.set_device_biggest_words);
+    static final Def BEDTIME = def("device.bedtime", "device", R.string.set_device_bedtime,
+            R.string.set_device_bedtime_help, R.string.set_device_bedtime_words);
     static final Def DNS = def("device.dns", "device", R.string.set_device_dns, 0, R.string.set_device_dns_words);
     static final Def POWER = add(new Def("device.power", "device", R.string.set_device_power, new int[] {R.string.set_device_power},
             0, R.string.set_device_power_words, null, 0, "xgimi"));
-    static final Def NETFLIX = add(new Def("device.netflix", "device", R.string.set_device_netflix, new int[] {R.string.set_device_netflix},
-            R.string.set_device_netflix_help, R.string.set_device_netflix_words, null, 0, "shield"));
     static final Def ANIMATION = def("device.animation", "device", R.string.set_device_animation, 0, R.string.set_device_animation_words);
     static final Def TV_RECS = def("device.tv_recs", "device", R.string.set_device_tv_recs, 0, R.string.set_device_tv_recs_words);
-    static final Def DEFAULT_HOME = def("device.default_home", "device", R.string.set_device_default_home,
-            R.string.set_device_default_home_help, R.string.set_device_default_home_words);
-    static final Def HOME_BUTTON = def("device.home_button", "device", R.string.set_device_home_button,
-            R.string.set_device_home_button_help, R.string.set_device_home_button_words);
-    static final Def REMOTE = def("device.remote", "device", R.string.remote_title,
-            R.string.set_device_remote_help, R.string.set_device_remote_words);
-    static final Def AMBIENT = def("device.ambient", "device", R.string.set_device_ambient,
-            R.string.set_device_ambient_help, R.string.set_device_ambient_words);
-    static final Def SCREENSAVER = def("device.screensaver", "device", R.string.screensaver_title,
-            R.string.set_device_screensaver_help, R.string.set_device_screensaver_words);
     static final Def NETWORK = def("device.network", "device", R.string.set_device_network,
             R.string.set_device_network_help, R.string.set_device_network_words);
-    static final Def SYSTEM = add(new Def("device.system", "device", R.string.set_device_system,
-            new int[] {R.string.set_device_system_shield, R.string.set_device_system_projector, R.string.set_device_system},
-            R.string.set_device_system_help, R.string.set_device_system_words, null, 0, null));
     static final Def UNINSTALL = def("device.uninstall", "device", R.string.set_device_uninstall,
             R.string.set_device_uninstall_help, R.string.set_device_uninstall_words);
 
-    // ---- Backup & updates
+    // ---- Backup & updates (single home for Phone setup QR, TMDB key, Setup checklist and updates)
     static final Def BACKUP_CARD = def("backup.phone", "backup", R.string.set_backup_phone,
             R.string.set_backup_phone_help, R.string.set_backup_phone_words);
+    static final Def TMDB_KEY = def("sources.tmdb_key", "backup", R.string.set_sources_tmdb_key,
+            R.string.set_sources_tmdb_key_help, R.string.set_sources_tmdb_key_words);
+    static final Def CHECKLIST = def("sources.checklist", "backup", R.string.set_sources_checklist,
+            R.string.set_sources_checklist_help, R.string.set_sources_checklist_words);
     static final Def AUTO_UPDATE = def("backup.auto_update", "backup", R.string.set_backup_auto_update,
             R.string.set_backup_auto_update_help, R.string.set_backup_auto_update_words);
     static final Def WHATS_NEW = def("backup.whats_new", "backup", R.string.set_backup_whats_new,
             R.string.set_backup_whats_new_help, R.string.set_backup_whats_new_words);
     static final Def ABOUT = def("backup.about", "backup", R.string.set_backup_about, 0, R.string.set_backup_about_words);
 
-    // ---- the rail's footer
+    // ---- Profiles (opened from the Profile card at the top of the rail)
+    static final Def ADD_PROFILE = add(new Def("profiles.add", "profiles", R.string.set_profiles_add, new int[] {R.string.set_profiles_add_tag},
+            R.string.set_profiles_add_help, R.string.set_profiles_add_words, null, 0, null));
+    static final Def PROFILE_WAKE = add(new Def("profiles.wake", "profiles", R.string.set_profiles_wake, new int[] {R.string.set_profiles_wake},
+            R.string.set_profiles_wake_help, R.string.set_profiles_wake_words, "profiles.add", R.string.set_needs_profiles_add, null));
+
+    // ---- the rail's footer (pinned at the bottom of the left column)
+    static final Def SYSTEM = add(new Def("device.system", "rail", R.string.set_device_system,
+            new int[] {R.string.set_device_system_shield, R.string.set_device_system_projector, R.string.set_device_system},
+            R.string.set_device_system_help, R.string.set_device_system_words, null, 0, null));
     static final Def SLEEP = def("rail.sleep", "rail", R.string.set_rail_sleep, R.string.set_rail_sleep_help, R.string.set_rail_sleep_words);
 
     /** The settings, in Settings' own order. */
@@ -493,7 +491,7 @@ final class SettingsIndex {
             if (!d.id.matches("[a-z]+\\.[a-z0-9_]+")) bad.add(d.id + ": id");
             if (!ids.add(d.id)) bad.add(d.id + ": id twice");
             if (!titles.add(d.cat + "/" + d.title())) bad.add(d.id + ": title twice on its page");
-            if (!cats.contains(d.cat) && !"rail".equals(d.cat)) bad.add(d.id + ": no page " + d.cat);
+            if (!cats.contains(d.cat) && !"rail".equals(d.cat) && !"profiles".equals(d.cat)) bad.add(d.id + ": no page " + d.cat);
             if (d.title() == null || d.title().trim().isEmpty()) bad.add(d.id + ": no title");
             if (d.moved() && d.tags().size() != d.tagIds.length) bad.add(d.id + ": tags");
             if ((d.parent == null) != (d.needs() == null)) bad.add(d.id + ": parent and needs go together");

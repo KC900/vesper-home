@@ -50,12 +50,14 @@ final class Nuvio {
         boolean mixedIn;       // a For you pick woven into the spotlight (HomeActivity.mixForYouIntoTrend)
         long matchId;          // TMDB id found by title
         String matchType;      // "movie" or "tv"
+        boolean guessed;       // matchId was found by name only, so it may be a namesake's (set by Streaming.classify and resolveTmdb)
         boolean addonArt;      // its pictures came from an add-on or another app, so their links may hold a key: see Watchlist.save
         boolean shareOnly;     // only the share watched is known, not minutes: see Resume.shareOnly (set by read)
+        String wide;           // TMDB's large backdrop, for a title its app named exactly: full screen before the app's own picture (set by Streaming.classify)
 
-        String art() { return !TextUtils.isEmpty(poster) ? poster : thumb; }
+        String art() { return filled(poster) ? poster : filled(thumb) ? thumb : wide; }
 
-        String cardArt() { return !TextUtils.isEmpty(thumb) ? thumb : poster; }
+        String cardArt() { return filled(thumb) ? thumb : filled(poster) ? poster : wide; }
 
         /** The picture a poster tile in Details shows: the tall poster, else the card's (plain Java, for host checks). */
         String tileArt() { return filled(posterTall) ? posterTall : filled(thumb) ? thumb : poster; }
@@ -74,6 +76,26 @@ final class Nuvio {
             if (!TextUtils.isEmpty(rating)) parts.add(rating);
             return TextUtils.join("  ·  ", parts);
         }
+
+        /** The title as TMDB names it ("tv/42"); null without an id, or with one that's only a guess by name: no namesake's logo. */
+        String tmdbPath() {
+            if (guess()) return null;
+            if (tmdbId != 0) return ("series".equals(type) ? "tv/" : "movie/") + tmdbId;
+            if (matchId == 0 || matchType == null) return null;
+            return ("tv".equals(matchType) ? "tv/" : "movie/") + matchId;
+        }
+
+        /** Its TMDB id was only found by name, also when {@link Streaming#resolveTmdb} made it the one Details uses. */
+        boolean guess() { return guessed && (tmdbId == 0 || tmdbId == matchId); }
+
+        /**
+         * Its app or add-on said exactly which title this is (an IMDb id), but the TMDB id next to it is a guess by name.
+         * That guess is good enough to show Details with, never to open, save or illustrate the title by (1.8.0).
+         */
+        boolean doubtful() { return guess() && imdbId != null && imdbId.startsWith("tt"); }
+
+        /** The TMDB id to open the title by; 0 when there's none, or only a {@link #doubtful} one. */
+        long linkId() { return doubtful() ? 0 : tmdbId; }
 
         float progress() {
             if (durationMs <= 0 || positionMs <= 0) return 0f;
@@ -161,6 +183,22 @@ final class Nuvio {
             return Tr.s(R.string.open_in, appLabel.trim());
         }
 
+        /**
+         * On the app's own watch list, not started: VesperTV shares up to ten of these next to what you're watching.
+         * They aren't Continue watching, and pushed what you are watching off the end of the row (1.8.0).
+         */
+        static boolean onlySaved(int type, long positionMs) {
+            return type == WATCHLIST && positionMs <= 0;
+        }
+
+        /**
+         * "series" when the row itself says it's an episode, a season or a series; else null. Without a season and an
+         * episode number (VesperTV's playlist episodes) it was looked up as a film, and Details opened a film's page.
+         */
+        static String kindOf(int programType) {
+            return programType == PROGRAM_SERIES || programType == PROGRAM_SEASON || programType == PROGRAM_EPISODE ? "series" : null;
+        }
+
         static boolean useOwnLink(boolean watchNext, long positionMs, String intentUri) {
             return intentUri != null && !intentUri.isEmpty() && (watchNext || positionMs > 0);
         }
@@ -179,8 +217,7 @@ final class Nuvio {
             String kind = "movie".equals(contentType) ? "movie"
                     : "series".equals(contentType) || "tv".equals(contentType) ? "series"
                     : programType == PROGRAM_MOVIE ? "movie"
-                    : programType == PROGRAM_SERIES || programType == PROGRAM_SEASON || programType == PROGRAM_EPISODE ? "series"
-                    : null;
+                    : kindOf(programType);
             if (kind != null) it.type = kind;
             if (contentId == null) return;
             String id = contentId.trim();
@@ -373,10 +410,12 @@ final class Nuvio {
         it.addonArt = true;
         it.durationMs = getLong(c, "duration_millis");
         it.positionMs = getLong(c, "last_playback_position_millis");
+        if (watchNext && Resume.onlySaved(it.watchNextType, it.positionMs)) return null; // for Home, Settings and the screensaver alike
         // package_name is filled in by the TV provider with the app that published the row (apps can't set it)
         it.shareOnly = Resume.shareOnly(U.isNuvioPkg(it.pkg), it.durationMs);
         int programType = getInt(c, "type", -1);
         if (watchNext) {
+            it.type = Resume.kindOf(programType);
             boolean episode = (!TextUtils.isEmpty(sn) && !TextUtils.isEmpty(en)) || programType == Resume.PROGRAM_EPISODE;
             it.watchNextType = Resume.typeOf(it.watchNextType, episode, it.positionMs, it.durationMs);
         }

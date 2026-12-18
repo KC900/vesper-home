@@ -19,7 +19,8 @@ language's `strings.xml` (and say so in the commit). Add a row before using a ne
 
 ## Names that stay as they are
 
-Vesper, Vesper Home, Ambient (Vesper's screensaver and ambient mode), Cinema Dock, Art-Frame, Fire TV, Google TV,
+Vesper, Vesper Home, Ambient (Vesper's screensaver and ambient mode), Cinema Dock, Art-Frame, Frost, Crystal and
+Basalt (the finishes), Fire TV, Google TV,
 Android TV, Android, Shield, NVIDIA, Amazon, Amazon's Ambient Experience, Netflix, Nuvio, Stremio, TMDB, IMDb,
 ADB, QR, OK, m3u. Buttons Android names itself ("Media play pause") stay English.
 
@@ -48,6 +49,8 @@ Polish declines the names: *Vespera* (genitive), *Vesperowi*, *Vesperem*. Other 
 | Ambient mode | Ambient-modus | mode Ambient | Ambient-Modus | modalità Ambient | modo Ambient | modo Ambient | tryb Ambient |
 | Spotlight (Home's big title) | spotlight | À la une | Spotlight | In evidenza | Destacados | Destaques | Wyróżnione |
 | the spotlight's titles | de titels van de spotlight | les titres à la une | die Spotlight-Titel | i titoli in evidenza | los títulos destacados | os títulos em destaque | wyróżnione tytuły |
+| Titles from (Settings row) | Bron van de titels | Source des titres | Quelle der Titel | Origine dei titoli | Origen de los títulos | Origem dos títulos | Źródło tytułów |
+| Vesper’s picks (trending, new, popular and For you) | Keuzes van Vesper | Sélection de Vesper | Auswahl von Vesper | Scelte di Vesper | Selección de Vesper | Escolhas do Vesper | Wybór Vespera |
 | For you | Voor jou | Pour vous | Für dich | Per te | Para ti | Para você | Dla ciebie |
 | Continue watching | Verder kijken | Continuer à regarder | Weiterschauen | Continua a guardare | Seguir viendo | Continuar assistindo | Oglądaj dalej |
 | Watchlist | Kijklijst | Ma liste | Merkliste | La mia lista | Mi lista | Minha lista | Moja lista |
@@ -55,6 +58,7 @@ Polish declines the names: *Vespera* (genitive), *Vesperowi*, *Vesperem*. Other 
 | Backdrop (art behind Home) | Achtergrond | Arrière-plan | Hintergrund | Fondale | Fondo | Plano de fundo | Tło |
 | Your wallpapers | Je wallpapers | Vos fonds d'écran | Deine Hintergrundbilder | I tuoi sfondi | Tus fondos de pantalla | Seus papéis de parede | Twoje tapety |
 | Atmosphere | Sfeer | Ambiance | Stimmung | Atmosfera | Atmósfera | Atmosfera | Nastrój |
+| Bedtime (Settings row: the TV goes to sleep at that time every day) | Bedtijd | Heure du coucher | Schlafenszeit | Ora di dormire | Hora de dormir | Hora de dormir | Pora snu |
 | Evening mode | Avondmodus | Mode soir | Abendmodus | Modalità sera | Modo noche | Modo noturno | Tryb wieczorny |
 | Theme | Thema | Thème | Design | Tema | Tema | Tema | Motyw |
 | Welcome (animation) | Welkom | Bienvenue | Willkommen | Benvenuto | Bienvenida | Boas-vindas | Powitanie |
@@ -92,6 +96,13 @@ Polish declines the names: *Vespera* (genitive), *Vesperowi*, *Vesperem*. Other 
 | time left on a card (%s = 1 min, 1h 25m) | Nog %s | Reste %s | Noch %s | Ancora %s | Termina en %s | Termina em %s | Zostało %s |
 | Live TV opens (row) | Live tv opent | TV en direct ouvre | Live-TV öffnet | TV in diretta apre | TV en directo se abre en | TV ao vivo abre | Telewizja na żywo otwiera |
 | Apps that fill in (row) | Apps die aanvullen | Applications autorisées | Apps zum Ergänzen | App che completano | Apps que añaden títulos | Apps que completam | Aplikacje uzupełniające |
+| Look & feel (Settings page or row) | Uiterlijk | Apparence | Aussehen | Aspetto | Aspecto | Aparência | Wygląd |
+| Home & ambient (Settings page or row) | Startscherm en Ambient | Accueil et Ambient | Startbildschirm & Ambient | Home e Ambient | Inicio y Ambient | Tela inicial e Ambient | Ekran główny i Ambient |
+| Spotlight & feeds (Settings page or row) | Spotlight en aanbod | À la une et flux | Spotlight & Inhalte | In evidenza e liste | Destacados y listas | Destaques e listas | Wyróżnione i listy |
+| Apps & Live TV (Settings page or row) | Apps en Live tv | Applis et TV en direct | Apps & Live-TV | App e TV in diretta | Apps y TV en directo | Apps e TV ao vivo | Aplikacje i TV na żywo |
+| Device & remote (Settings page or row) | Apparaat en afstandsbediening | Appareil et télécommande | Gerät & Fernbedienung | Dispositivo e telecomando | Dispositivo y mando | Dispositivo e controle | Urządzenie i pilot |
+| Backup & updates (Settings page or row) | Back-up en updates | Sauvegarde et mises à jour | Sicherung & Updates | Backup e aggiornamenti | Copias y actualizaciones | Backup e atualizações | Kopia zapasowa i aktualizacje |
+| Home screen & button (Settings page or row) | Startscherm en knop | Écran d'accueil et bouton | Startbildschirm & Taste | Home e tasto | Inicio y botón | Tela inicial e botão | Ekran główny i przycisk |
 
 ## The TV's own menu names
 

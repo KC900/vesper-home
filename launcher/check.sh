@@ -20,3 +20,8 @@ JAR="$SDK/platforms/android-30/android.jar"
 rm -rf launcher/build/test-classes && mkdir -p launcher/build/test-classes
 javac -nowarn -encoding UTF-8 -cp "launcher/build/classes:$JAR" -d launcher/build/test-classes launcher/tests/RefreshRegression.java
 java -Dfile.encoding=UTF-8 -cp "launcher/build/test-classes:launcher/build/classes:$JAR" com.vesper.home.RefreshRegression
+python3 launcher/tests/settings_navigation_probe.py
+python3 launcher/tests/sleep_timer_probe.py
+python3 launcher/tests/title_ids_probe.py
+python3 launcher/tests/settings_pages_probe.py
+python3 launcher/tests/shelf_stage_probe.py

@@ -23,7 +23,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Android icon packs (the ADW / Nova / GO format most packs ship): pick one in Settings › Apps &amp; sources and its
+ * Android icon packs (the ADW / Nova / GO format most packs ship): pick one in Settings › Look &amp; feel and its
  * icons replace the apps' own on Home and in All apps. An icon you uploaded for an app with Phone setup still comes
  * first; an app the pack has no icon for keeps its own. A wide picture in a pack (some TV packs draw banners) is used
  * as the app's banner, a square one as its icon. TV-wide, like the apps.

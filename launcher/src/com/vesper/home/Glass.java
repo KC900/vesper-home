@@ -35,6 +35,8 @@ final class Glass {
 
     private static Source source;
     private static Bitmap work, blurred, spare;
+    /** Crystal only: the same copy, only softened (its panels show the picture behind them). */
+    private static Bitmap soft, softSpare;
     private static Canvas workCanvas;
     private static int[] px, tmp;
     private static boolean running;
@@ -47,6 +49,7 @@ final class Glass {
     private static final Runnable loop = new Runnable() {
         @Override public void run() {
             if (!running) return;
+            if (Finish.readShading()) invalidateAll();
             update();
             U.MAIN.postDelayed(this, periodMs);
         }
@@ -57,6 +60,12 @@ final class Glass {
     static void markDirty() { dirty = true; }
 
     static Bitmap latestBlurred() { return blurred; }
+
+    /** The softened copy (Crystal); the blurred one until there is one. */
+    static Bitmap soft() { return soft != null ? soft : blurred; }
+
+    /** The backdrop the copies come from, when it's artwork. */
+    static HeroWall wall() { return source instanceof HeroWall ? (HeroWall) source : null; }
 
     static void setEnabled(boolean e) {
         enabled = e;
@@ -98,7 +107,12 @@ final class Glass {
         inFlight = true;
         work.getPixels(px, 0, BW, 0, 0, BW, BH);
         final int[] p = px, t = tmp;
+        final int[] clear = Finish.kind == Finish.CRYSTAL ? px.clone() : null;
         U.BLUR.execute(() -> {
+            if (clear != null) {
+                boxBlur(clear, t, BW, BH, 1);
+                boxBlur(clear, t, BW, BH, 1);
+            }
             boxBlur(p, t, BW, BH, 7);
             boxBlur(p, t, BW, BH, 7);
             boxBlur(p, t, BW, BH, 6);
@@ -110,6 +124,13 @@ final class Glass {
                 out.setPixels(p, 0, BW, 0, 0, BW, BH);
                 spare = blurred;
                 blurred = out;
+                if (clear != null) {
+                    Bitmap s = softSpare != null ? softSpare : Bitmap.createBitmap(BW, BH, Bitmap.Config.ARGB_8888);
+                    s.setPixels(clear, 0, BW, 0, 0, BW, BH);
+                    softSpare = soft;
+                    soft = s;
+                }
+                Finish.newCopy();
                 invalidateAll();
             });
         });
@@ -117,6 +138,12 @@ final class Glass {
 
     static void register(View v) {
         hosts.add(new WeakReference<>(v));
+    }
+
+    /** As {@link #register}, for a view that may get a new surface with every focus. */
+    static void registerOnce(View v) {
+        for (WeakReference<View> w : hosts) if (w.get() == v) return;
+        register(v);
     }
 
     static void invalidateAll() {

@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -45,7 +46,10 @@ public class AllAppsActivity extends Activity {
     private List<Apps.App> allApps = new ArrayList<>();
     private List<Apps.App> dockApps = new ArrayList<>();
     private String movingPkg;
-    /** An app changed while one was being moved in the dock: the list is read again once the move ends. */
+    /** The tile being moved within its group (Change order, 1.8.0), and the line at the bottom that says how. */
+    private View movingTile;
+    private TextView moveHint;
+    /** An app changed while one was being moved, in the dock or in its group: the list is read again once the move ends. */
     private boolean readAfterMove;
     /** A dock chip's tag: this before its app, so the focus can go back to the chip rather than the app's tile. */
     static final String DOCK_TAG = "dock:";
@@ -88,11 +92,20 @@ public class AllAppsActivity extends Activity {
         sv.setClipChildren(false);
         list = U.col(this);
         int edge = V.edge(this);
-        list.setPadding(V.dp(edge), V.dp(30), V.dp(edge), V.dp(42));
+        list.setPadding(V.px(edge), V.dp(30), V.px(edge), V.dp(42));
         list.setClipChildren(false);
         list.setClipToPadding(false);
         sv.addView(list, new FrameLayout.LayoutParams(U.MATCH, U.WRAP));
         root.addView(sv, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+        moveHint = V.text(this, Tr.s(R.string.aa_order_hint) + "  \u00b7  " + Tr.s(R.string.aa_ok_drop), 10.5f, 600, V.TEXT);
+        moveHint.setPadding(V.dp(14), V.dp(6), V.dp(14), V.dp(6));
+        GradientDrawable mh = V.shape(0xF0141822, 14, 0);
+        mh.setStroke(Math.max(1, V.dp(1)), V.accent());
+        moveHint.setBackground(mh);
+        moveHint.setVisibility(View.GONE);
+        FrameLayout.LayoutParams mhp = new FrameLayout.LayoutParams(U.WRAP, U.WRAP, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        mhp.bottomMargin = V.dp(12);
+        root.addView(moveHint, mhp);
         glassMenu = new GlassMenu(this, root);
         setContentView(root);
         V.unclipAll(root);
@@ -102,16 +115,16 @@ public class AllAppsActivity extends Activity {
 
     /**
      * Back from another app (the Play Store, say): an app installed or removed meanwhile shows here at once, so it
-     * can be pinned without leaving (Codex's beta.6 review, F3). Not while an app is being moved in the dock.
+     * can be pinned without leaving (Codex's beta.6 review, F3). Not while an app is being moved.
      * On resume, not restart: Android TV's Settings and App info open as a see-through side panel, so All apps
      * stays visible behind them and is never stopped; an app uninstalled there would keep its tile (beta.7 on the
      * Shield). The check is one cheap call; right after onCreate it finds nothing new. While an app is being moved
-     * in the dock, a change waits until the move ends (Codex's final review, F3).
+     * (in the dock, or in its group), a change waits until the move ends (Codex's final review, F3).
      */
     @Override protected void onResume() {
         super.onResume();
         if (!Apps.changedSince(this, appsSeen)) return;
-        if (movingPkg != null) readAfterMove = true; // never rebuilt under a move
+        if (moving()) readAfterMove = true; // never rebuilt under a move
         else load(focusKey());
     }
 
@@ -121,11 +134,16 @@ public class AllAppsActivity extends Activity {
         return f != null && f.getTag() instanceof String ? (String) f.getTag() : null;
     }
 
-    /** A move in the dock ended (OK or Back), focus on {@code pkg}'s chip: a change held back meanwhile is read now. */
-    private void moveEnded(String pkg) {
+    /** Whether an app is being moved, in the dock or in its group. */
+    private boolean moving() {
+        return movingPkg != null || movingTile != null;
+    }
+
+    /** A move ended (OK or Back), the focus on {@code key} ({@link #focusKey}): a change held back meanwhile is read now. */
+    private void moveEnded(String key) {
         if (!readAfterMove) return;
         readAfterMove = false;
-        load(DOCK_TAG + pkg);
+        load(key);
     }
 
     /**
@@ -140,7 +158,7 @@ public class AllAppsActivity extends Activity {
             U.MAIN.post(() -> {
                 if (gen != loadGen || isDestroyed()) return;
                 // A move started while it read: not rebuilt under it; read again once it ends (counted already)
-                if (movingPkg != null) { readAfterMove = true; return; }
+                if (moving()) { readAfterMove = true; return; }
                 allApps = apps;
                 String now = focusKey();
                 build(apps, now != null ? now : refocusKey);
@@ -154,7 +172,11 @@ public class AllAppsActivity extends Activity {
             String was = movingPkg;
             movingPkg = null;
             rebuildDockStrip(was); // the focus stays on the app just moved
-            moveEnded(was);
+            moveEnded(DOCK_TAG + was);
+            return;
+        }
+        if (movingTile != null) {
+            endTileMove();
             return;
         }
         super.onBackPressed();
@@ -190,7 +212,8 @@ public class AllAppsActivity extends Activity {
                     new int[] {0x1AFFFFFF, 0x0EFFFFFF});
             stripBg.setCornerRadius(V.dpf(16));
             stripBg.setStroke(Math.max(1, V.dp(0.9f)), 0x38FFFFFF);
-            strip.setBackground(stripBg);
+            strip.setBackground(Finish.panel(strip, V.dpf(16), stripBg));
+            V.round(strip, 16); // its apps slide under the box's own edge, and one in focus still has room to grow
 
             LinearLayout sh = U.row(this);
             sh.setGravity(Gravity.CENTER_VERTICAL);
@@ -232,35 +255,33 @@ public class AllAppsActivity extends Activity {
         List<String> tilePkgs = new ArrayList<>();
         int pad = V.dp(3);
         int edge = V.edge(this);
+        List<String> order = Apps.order(prefs);
         for (int c = 0; c < cats.length; c++) {
-            List<Apps.App> in = Apps.inCategory(apps, cats[c]);
+            List<Apps.App> in = Apps.inCategory(apps, cats[c], order);
             if (in.isEmpty()) continue;
             TextView h = V.caps(this, names[c], 9.5f, V.accent());
             LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(U.WRAP, U.WRAP);
             hp.setMargins(0, V.dp(20), 0, V.dp(8));
             list.addView(h, hp);
-            int per = 5, gap = V.dp(10);
-            int cellW = (U.W - V.dp(edge * 2) - gap * (per - 1)) / per;
+            int per = V.across(5), gap = V.dp(10);
+            int cellW = (U.W - V.px(edge * 2) - gap * (per - 1)) / per;
             int w = cellW - pad * 2;
             int ht = Math.round(w * 9f / 16f);
-            LinearLayout row = null;
+            final Group group = new Group(this, per, w + pad * 2, ht + pad * 2, gap);
+            LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(U.MATCH, U.WRAP);
+            gp.bottomMargin = gap;
+            list.addView(group, gp);
             for (int i = 0; i < in.size(); i++) {
-                if (i % per == 0) {
-                    row = U.row(this);
-                    row.setClipChildren(false);
-                    LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(U.MATCH, U.WRAP);
-                    rp.bottomMargin = gap;
-                    list.addView(row, rp);
-                }
                 Apps.App appItem = in.get(i);
                 View t = tile(appItem, w, ht, pad);
-                // Left/Right stop at the ends of a row instead of jumping to a tile in another section.
-                final boolean rowStart = i % per == 0, rowEnd = i % per == per - 1 || i == in.size() - 1;
-                t.setOnKeyListener((v, code, ev) -> (rowStart && code == KeyEvent.KEYCODE_DPAD_LEFT)
-                        || (rowEnd && code == KeyEvent.KEYCODE_DPAD_RIGHT));
-                LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(w + pad * 2, ht + pad * 2);
-                tp.rightMargin = i % per == per - 1 ? 0 : gap;
-                row.addView(t, tp);
+                t.setOnKeyListener((v, code, ev) -> {
+                    int at = group.tiles.indexOf(v);
+                    if (v == movingTile) return moveKey(group, at, code, ev);
+                    // Left/Right stop at the ends of a row instead of jumping to a tile in another section.
+                    return (code == KeyEvent.KEYCODE_DPAD_LEFT && at % per == 0)
+                            || (code == KeyEvent.KEYCODE_DPAD_RIGHT && (at % per == per - 1 || at == group.tiles.size() - 1));
+                });
+                group.add(t);
                 tiles.add(t);
                 tilePkgs.add(appItem.pkg);
             }
@@ -281,6 +302,106 @@ public class AllAppsActivity extends Activity {
         if (laidOut.isEmpty()) return -1;
         int at = pkg == null ? -1 : laidOut.indexOf(pkg);
         return at >= 0 ? at : 0;
+    }
+
+    /**
+     * One group's tiles (Watch, say), {@code per} across. They share one box, each placed by its margins, so a tile
+     * can change places (Change order, 1.8.0) without being taken off the screen: the focus stays on it.
+     */
+    private static final class Group extends FrameLayout {
+        final List<View> tiles = new ArrayList<>(); // in reading order
+        final int per, tileW, tileH, gap;
+
+        Group(Activity a, int per, int tileW, int tileH, int gap) {
+            super(a);
+            this.per = per;
+            this.tileW = tileW;
+            this.tileH = tileH;
+            this.gap = gap;
+            setClipChildren(false);
+        }
+
+        int x(int at) { return at % per * (tileW + gap); }
+        int y(int at) { return at / per * (tileH + gap); }
+
+        void add(View t) {
+            int at = tiles.size();
+            tiles.add(t);
+            FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(tileW, tileH);
+            p.leftMargin = x(at);
+            p.topMargin = y(at);
+            addView(t, p);
+        }
+
+        /** Puts a tile in another place; those in between make room, sliding there from where they're seen now. */
+        void move(int from, int to, boolean slide) {
+            tiles.add(to, tiles.remove(from));
+            for (int at = Math.min(from, to); at <= Math.max(from, to); at++) {
+                View t = tiles.get(at);
+                FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) t.getLayoutParams();
+                float dx = p.leftMargin + t.getTranslationX() - x(at), dy = p.topMargin + t.getTranslationY() - y(at);
+                p.leftMargin = x(at);
+                p.topMargin = y(at);
+                t.setLayoutParams(p);
+                if (!slide) continue;
+                t.setTranslationX(dx);
+                t.setTranslationY(dy);
+                t.animate().translationX(0).translationY(0).setDuration(V.FOCUS_MS).setInterpolator(new DecelerateInterpolator()).start();
+            }
+        }
+    }
+
+    /**
+     * Where an arrow takes the tile at {@code at} of {@code size}, {@code per} across: Left and Right go on over the
+     * ends of a row, Up and Down keep the column (Down to a shorter last row: its last place). It stays in its group.
+     */
+    static int moveTo(int code, int at, int per, int size) {
+        switch (code) {
+            case KeyEvent.KEYCODE_DPAD_LEFT: return Math.max(0, at - 1);
+            case KeyEvent.KEYCODE_DPAD_RIGHT: return Math.min(size - 1, at + 1);
+            case KeyEvent.KEYCODE_DPAD_UP: return at >= per ? at - per : at;
+            case KeyEvent.KEYCODE_DPAD_DOWN: return at / per < (size - 1) / per ? Math.min(size - 1, at + per) : at;
+            default: return at;
+        }
+    }
+
+    /** Change order: from now on the arrows move this tile within its group, until OK or Back. */
+    private void startTileMove(View t) {
+        if (!t.isAttachedToWindow() || !t.requestFocus()) return; // the list was built again behind the menu
+        movingTile = t;
+        t.setActivated(true); // its ring in the accent colour
+        moveHint.setVisibility(View.VISIBLE);
+        Group group = (Group) t.getParent();
+        follow(group, group.tiles.indexOf(t));
+    }
+
+    /** A key on the tile being moved: the arrows are its own, and each step is saved. */
+    private boolean moveKey(Group group, int at, int code, KeyEvent ev) {
+        if (code != KeyEvent.KEYCODE_DPAD_LEFT && code != KeyEvent.KEYCODE_DPAD_RIGHT
+                && code != KeyEvent.KEYCODE_DPAD_UP && code != KeyEvent.KEYCODE_DPAD_DOWN) return false;
+        int to = moveTo(code, at, group.per, group.tiles.size());
+        if (ev.getAction() != KeyEvent.ACTION_DOWN || to == at) return true;
+        group.move(at, to, !prefs.getBoolean(U.P_REDUCED_MOTION, false));
+        List<String> pkgs = new ArrayList<>();
+        for (View t : group.tiles) pkgs.add((String) t.getTag());
+        prefs.edit().putString(U.P_APPS_ORDER, TextUtils.join(",", Apps.reordered(Apps.order(prefs), pkgs))).apply();
+        follow(group, to);
+        return true;
+    }
+
+    /** Keeps the tile being moved in the middle of the screen, as far as the page goes: the focus doesn't change, so nothing else does. */
+    private void follow(Group group, int at) {
+        int y = group.getTop() + group.y(at) - (scroll.getHeight() - group.tileH) / 2;
+        if (prefs.getBoolean(U.P_REDUCED_MOTION, false)) scroll.scrollTo(0, y);
+        else scroll.smoothScrollTo(0, y);
+    }
+
+    private void endTileMove() {
+        View t = movingTile;
+        movingTile = null;
+        t.setActivated(false);
+        moveHint.setVisibility(View.GONE);
+        moveEnded((String) t.getTag());
     }
 
     private List<Apps.App> resolveDockApps(List<Apps.App> apps) {
@@ -348,7 +469,7 @@ public class AllAppsActivity extends Activity {
             chip.setOnClickListener(v -> {
                 movingPkg = isMoving ? null : a.pkg;
                 rebuildDockStrip(a.pkg);
-                if (isMoving) moveEnded(a.pkg);
+                if (isMoving) moveEnded(DOCK_TAG + a.pkg);
             });
 
             chip.setOnKeyListener((v, code, ev) -> {
@@ -419,7 +540,7 @@ public class AllAppsActivity extends Activity {
                 new int[] {0x22FFFFFF, 0x04FFFFFF, 0x00FFFFFF, 0x0DFFFFFF});
         sg.setCornerRadius(V.dpf(12));
         sg.setStroke(Math.max(1, V.dp(0.8f)), 0x33FFFFFF);
-        sheen.setBackground(sg);
+        sheen.setBackground(Finish.cap(sheen, V.dpf(12), sg));
         wrap.addView(sheen, new FrameLayout.LayoutParams(w, h, Gravity.CENTER));
 
         // Subtle accent dot in top-right corner when pinned in the Cinema Dock
@@ -438,9 +559,13 @@ public class AllAppsActivity extends Activity {
 
         // Concentric outer neutral focus ring (zero clipping)
         final View ring = new View(this);
-        GradientDrawable rg = V.shape(0, 15, 0);
+        GradientDrawable rg = V.shape(0, 15, 0), mg = V.shape(0, 15, 0);
         rg.setStroke(V.dp(1.5f), V.FOCUS);
-        ring.setBackground(rg);
+        mg.setStroke(V.dp(2.5f), V.accent()); // while it's being moved
+        StateListDrawable rings = new StateListDrawable();
+        rings.addState(new int[] {android.R.attr.state_activated}, mg);
+        rings.addState(new int[0], rg);
+        ring.setBackground(rings);
         ring.setAlpha(0f);
         wrap.addView(ring, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
 
@@ -449,15 +574,21 @@ public class AllAppsActivity extends Activity {
                     .setDuration(V.FOCUS_MS).setInterpolator(new DecelerateInterpolator()).start();
             t.animate().alpha(has ? 1f : 0.80f).setDuration(V.FOCUS_MS).start();
             ring.animate().alpha(has ? 1f : 0f).setDuration(V.FOCUS_MS).start();
+            if (!has && v == movingTile) endTileMove();
         });
-        wrap.setOnClickListener(v -> Apps.launch(this, a));
+        wrap.setOnClickListener(v -> {
+            if (v == movingTile) endTileMove();
+            else Apps.launch(this, a);
+        });
         wrap.setOnLongClickListener(v -> {
+            if (v == movingTile) { endTileMove(); return true; }
             final boolean pinnedNow = isInDock(a.pkg);
-            // Menu labels and what each one does (0 dock, 1-4 move to a group, 5 hide, 6 app info).
+            // Menu labels and what each one does (0 dock, 1-4 move to a group, 5 hide, 6 app info, 7 change order).
             // "Move to" leaves out the group the app is already in.
             final List<String> labels = new ArrayList<>();
             final List<Integer> actions = new ArrayList<>();
             labels.add(pinnedNow ? Tr.s(R.string.aa_unpin) : Tr.s(R.string.aa_pin)); actions.add(0);
+            if (((Group) wrap.getParent()).tiles.size() > 1) { labels.add(Tr.s(R.string.aa_change_order)); actions.add(7); }
             String[][] groups = {{Apps.WATCH, Tr.s(R.string.aa_watch)}, {Apps.PLAY, Tr.s(R.string.aa_play)}, {Apps.LISTEN, Tr.s(R.string.aa_listen)}, {Apps.TOOLS, Tr.s(R.string.aa_tools)}};
             for (int g = 0; g < groups.length; g++) {
                 if (!groups[g][0].equals(a.category)) { labels.add(Tr.s(R.string.aa_move_to, groups[g][1])); actions.add(g + 1); }
@@ -496,7 +627,12 @@ public class AllAppsActivity extends Activity {
                         }
                         break;
                     }
+                    case 7: startTileMove(wrap); return;
                     case 6: Apps.start(this, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + a.pkg))); return;
+                }
+                if (which >= 1 && which <= 4) { // in its new group it has no place of its own yet
+                    List<String> order = Apps.order(prefs);
+                    if (order.remove(a.pkg)) e.putString(U.P_APPS_ORDER, TextUtils.join(",", order));
                 }
                 e.apply();
                 load(refocus);

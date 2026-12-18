@@ -39,6 +39,7 @@ final class Profiles {
             "spot_prev_keys",
             Addons.P_SHELF,      // add-on lists picked as sides of the Watchlist shelf (1.5.0)
             Addons.P_SHELF_SIDE,
+            U.P_SPOT_SOURCE,     // where the spotlight's titles come from (1.8.0)
             Wallpapers.P_MODE    // the backdrop: films & series, or your wallpapers (1.5.0)
     };
     static final String[] PERSONAL_BOOLEANS = {
@@ -49,6 +50,7 @@ final class Profiles {
     };
     static final String[] PERSONAL_INTS = {
             U.P_ATMOSPHERE,
+            Finish.P_KIND,     // 1.8.0
             U.P_SPOT_TYPE,
             U.P_SPOT_MIN_RATING,
             U.P_HERO_SECS,     // Change title every (1.4.0-beta.11: all spotlight settings follow the profile)

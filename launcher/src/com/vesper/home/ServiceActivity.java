@@ -85,7 +85,7 @@ public class ServiceActivity extends Activity {
                 new int[] {0x1CFFFFFF, 0x0CFFFFFF});
         badgeBg.setCornerRadius(V.dpf(15));
         badgeBg.setStroke(Math.max(1, V.dp(0.9f)), 0x3AFFFFFF);
-        badge.setBackground(badgeBg);
+        badge.setBackground(Finish.onPicture(badge, V.dpf(15), false, badgeBg));
 
         final ImageView cover = new ImageView(this);
         cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -106,9 +106,10 @@ public class ServiceActivity extends Activity {
         badge.addView(badgeSub);
 
         FrameLayout.LayoutParams bp = U.flp(U.WRAP, V.dp(28), Gravity.TOP | Gravity.START);
-        bp.leftMargin = V.dp(EDGE);
-        bp.topMargin = V.dp(26);
+        bp.leftMargin = V.px(EDGE);
+        bp.topMargin = V.px(26);
         root.addView(badge, bp);
+        root.setClipChildren(false); // the badge's shadow (Crystal, Basalt)
 
         // Pure Cinema Hero block (official TMDB logo / 2-line title + meta — full synopsis in Details)
         info = U.col(this);
@@ -118,17 +119,17 @@ public class ServiceActivity extends Activity {
 
         titleLogo = V.image(this, ImageView.ScaleType.FIT_START);
         titleLogo.setAdjustViewBounds(true);
-        titleLogo.setMaxHeight(V.dp(80));
-        titleLogo.setMaxWidth(V.dp(400));
+        titleLogo.setMaxHeight(V.dp(V.still(80)));
+        titleLogo.setMaxWidth(V.dp(V.still(400)));
         titleLogo.setVisibility(View.GONE);
         info.addView(titleLogo, lpm(U.WRAP, U.WRAP, 0, 7, 0, 0));
 
-        titleText = V.text(this, "", 38, 800, V.TEXT);
+        titleText = V.text(this, "", V.still(38), 800, V.TEXT);
         titleText.setLetterSpacing(-0.025f);
         titleText.setMaxLines(2);
         titleText.setEllipsize(TextUtils.TruncateAt.END);
         titleText.setLineSpacing(0, 0.94f);
-        titleText.setMaxWidth(V.dp(500));
+        titleText.setMaxWidth(V.dp(V.still(500)));
         titleText.setShadowLayer(V.dpf(12), 0, V.dpf(2.5f), 0xBF000000);
         info.addView(titleText, lpm(U.WRAP, U.WRAP, 0, 6, 0, 0));
 
@@ -136,27 +137,28 @@ public class ServiceActivity extends Activity {
         meta.setShadowLayer(V.dpf(8), 0, V.dpf(1.5f), 0xB3000000);
         info.addView(meta, lpm(U.WRAP, U.WRAP, 0, 8, 0, 0));
 
-        FrameLayout.LayoutParams ip = U.flp(U.WRAP, V.dp(TOP_H - 72), Gravity.TOP | Gravity.START);
-        ip.leftMargin = V.dp(EDGE);
-        ip.topMargin = V.dp(62);
+        FrameLayout.LayoutParams ip = U.flp(U.WRAP, V.dp(V.still(TOP_H - 72)), Gravity.TOP | Gravity.START);
+        ip.leftMargin = V.px(EDGE);
+        ip.topMargin = V.dp(V.still(62));
         info.setGravity(Gravity.BOTTOM);
         root.addView(info, ip);
 
         // Rows: their own fixed area below the spotlight
         scroll = new AnchoredScroll(this);
+        scroll.setFocusable(false); // only its posters: a menu over it blocks those, and Down went to the list itself
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setVerticalFadingEdgeEnabled(false);
         grid = U.col(this);
         grid.setPadding(0, V.dp(6), 0, V.dp(160));
         scroll.addView(grid, new FrameLayout.LayoutParams(U.MATCH, U.WRAP));
         FrameLayout.LayoutParams sp = U.flp(U.MATCH, U.MATCH, Gravity.TOP);
-        sp.topMargin = V.dp(TOP_H);
+        sp.topMargin = V.dp(V.still(TOP_H)); // at Large the rows get the room, with their captions
         root.addView(scroll, sp);
 
         status = V.dim(V.text(this, Tr.s(R.string.sv_loading, svc.name), 11, 500, V.TEXT), 0.7f);
         FrameLayout.LayoutParams stp = U.flp(U.WRAP, U.WRAP, Gravity.TOP | Gravity.START);
-        stp.leftMargin = V.dp(EDGE);
-        stp.topMargin = V.dp(TOP_H + 20);
+        stp.leftMargin = V.px(EDGE);
+        stp.topMargin = V.dp(V.still(TOP_H + 20));
         root.addView(status, stp);
 
         details = new DetailsSheet(this, root, false, () -> {
@@ -244,7 +246,7 @@ public class ServiceActivity extends Activity {
         TextView h = V.text(this, title, 12, 700, V.TEXT);
         h.setShadowLayer(V.dpf(8), 0, V.dpf(1.5f), 0xB3000000);
         LinearLayout.LayoutParams hp = lpm(U.WRAP, U.WRAP, 0, grid.getChildCount() == 0 ? 0 : 12, 0, 0);
-        hp.leftMargin = V.dp(EDGE);
+        hp.leftMargin = V.px(EDGE);
         grid.addView(h, hp);
 
         HorizontalScrollView hs = new HomeActivity.AnchoredRow(this);
@@ -254,7 +256,7 @@ public class ServiceActivity extends Activity {
         hs.setFocusable(false);
         hs.setClipToPadding(false);
         LinearLayout row = U.row(this);
-        row.setPadding(V.dp(EDGE), V.dp(14), V.dp(EDGE), V.dp(14));
+        row.setPadding(V.px(EDGE), V.dp(14), V.px(EDGE), V.dp(14));
         row.setClipChildren(false);
         row.setClipToPadding(false);
         hs.addView(row);
@@ -397,7 +399,7 @@ public class ServiceActivity extends Activity {
         final Nuvio.Item it = items.get(i);
         kicker.setText("series".equals(it.type) ? Tr.s(R.string.one_series) : Tr.s(R.string.film));
         int tLen = it.title == null ? 0 : it.title.length();
-        titleText.setTextSize(TypedValue.COMPLEX_UNIT_PX, V.dpf(tLen > 28 ? 30f : 38f));
+        titleText.setTextSize(TypedValue.COMPLEX_UNIT_PX, V.dpf(V.still(tLen > 28 ? 30f : 38f)));
         titleText.setText(it.title);
         titleText.setVisibility(View.VISIBLE);
         titleLogo.setVisibility(View.GONE);

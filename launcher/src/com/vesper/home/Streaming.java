@@ -90,8 +90,8 @@ final class Streaming {
     private static final Map<String, String> memFallbackRegion = new HashMap<>();
     private static int memGen;
     private static volatile boolean stremioLaunching;
-    /** A title known only by name is being looked up before Nuvio opens it: a second OK meanwhile is ignored. */
-    private static volatile boolean nuvioLaunching;
+    /** A title known only by name is being looked up before Nuvio or VesperTV opens it: a second OK meanwhile is ignored. */
+    private static volatile boolean titleLaunching;
 
     private Streaming() {}
 
@@ -209,6 +209,23 @@ final class Streaming {
         static String stremioUri(String type, String imdbId) {
             if (imdbId == null || !imdbId.startsWith("tt")) return null;
             return "stremio:///detail/" + ("series".equals(type) ? "series" : "movie") + "/" + imdbId;
+        }
+
+        /**
+         * The link that opens a title's page in VesperTV, as agreed on GitHub #9: both ids when known (the best match),
+         * and only real ones. Vesper keeps "tmdb:603" where a title has no IMDb id. Null without any id.
+         */
+        static String vesperTvUri(String type, String imdbId, long tmdbId) {
+            String imdb = Addons.imdbOf(imdbId);
+            long tmdb = tmdbId > 0 ? tmdbId : Addons.tmdbOf(imdbId);
+            if (imdb == null && tmdb <= 0) return null;
+            return "vespertv://title?type=" + ("series".equals(type) ? "series" : "movie")
+                    + (imdb == null ? "" : "&imdb=" + imdb) + (tmdb <= 0 ? "" : "&tmdb=" + tmdb);
+        }
+
+        /** Whether one of the two ids {@link #vesperTvUri} sends is still unknown. */
+        static boolean missesAnId(String imdbId, long tmdbId) {
+            return tmdbId <= 0 || Addons.imdbOf(imdbId) == null;
         }
 
         /** True for every valid region except the US: the US lists are the default, so only other regions get local picks. */
@@ -560,10 +577,10 @@ final class Streaming {
 
     /** Title logo (the film's own wordmark) from TMDB, preferring the user's content language, then English. */
     static String tmdbLogo(Context c, Nuvio.Item it) {
-        String k = tmdbKey(c);
-        if (TextUtils.isEmpty(k) || it.tmdbId == 0) return null;
+        String k = tmdbKey(c), title = it.tmdbPath();
+        if (TextUtils.isEmpty(k) || title == null) return null;
         String prefLang = LocaleCfg.langCode(contentLanguage(c));
-        JSONArray logos = cachedGet(c, "https://api.themoviedb.org/3/" + ("series".equals(it.type) ? "tv" : "movie") + "/" + it.tmdbId
+        JSONArray logos = cachedGet(c, "https://api.themoviedb.org/3/" + title
                 + "/images?api_key=" + k + "&include_image_language=" + LocaleCfg.logoLanguages(prefLang), "logos");
         if (logos == null || logos.length() == 0) return null;
         String bestRaster = null, bestSvg = null;
@@ -601,7 +618,8 @@ final class Streaming {
     /**
      * Finds each Continue-watching title on TMDB (cached) and marks kids' titles: Kids or Animation, or Family first,
      * never with Drama, Crime, Horror or Thriller. A title its app named exactly (see Nuvio.Resume.exactIds) is
-     * found by its TMDB id, or its IMDb id; others by name.
+     * found by its TMDB id, or its IMDb id, and gets TMDB's large backdrop from that same answer: the app's own can be
+     * a small still, or a portrait poster (1.8.0). Others are found by name.
      */
     static void classify(Context c, List<Nuvio.Item> list) {
         String k = tmdbKey(c);
@@ -617,6 +635,7 @@ final class Streaming {
                         JSONObject x = g.optJSONObject(i);
                         if (x != null) genres.add(x.optInt("id"));
                     }
+                    if (d != null) it.wide = Art.backdrop(d.optString("backdrop_path", null));
                 } else {
                     boolean series = it.numbered || (!TextUtils.isEmpty(it.episode) && it.episode.matches("^S\\d+ E\\d+.*")) || "series".equals(it.type);
                     JSONObject o = null;
@@ -631,8 +650,10 @@ final class Streaming {
                             series = !series;
                         }
                         if (o != null && o.optLong("id", 0) <= 0) o = null;
+                        if (o != null) it.wide = Art.backdrop(o.optString("backdrop_path", null));
                     }
-                    if (o == null) {
+                    final boolean byName = o == null;
+                    if (byName) { // good enough to sort by, but a namesake's picture or logo would be the wrong film's
                         JSONArray r = cachedGet(c, base + (series ? "tv" : "movie") + "?api_key=" + k + "&query=" + Uri.encode(it.title)
                                 + (!series && !TextUtils.isEmpty(it.year) ? "&year=" + it.year : ""), "results");
                         if ((r == null || r.length() == 0) && !series) {
@@ -643,6 +664,7 @@ final class Streaming {
                     }
                     if (o == null) continue;
                     it.matched(o.optLong("id"), series); // the kind it was found as, also when its row said the other
+                    it.guessed = byName;
                     JSONArray g = o.optJSONArray("genre_ids");
                     if (g != null) for (int i = 0; i < g.length(); i++) genres.add(g.optInt(i));
                 }
@@ -1382,13 +1404,9 @@ final class Streaming {
         d.tagline = o.optString("tagline", "");
         JSONObject ext = o.optJSONObject("external_ids");
         String extImdb = ext == null ? "" : ext.optString("imdb_id", "");
-        if (extImdb.startsWith("tt")) {
-            d.imdbId = extImdb;
-            it.imdbId = extImdb;
-        } else if (o.optString("imdb_id", "").startsWith("tt")) {
-            d.imdbId = o.optString("imdb_id", "");
-            it.imdbId = d.imdbId;
-        }
+        if (extImdb.startsWith("tt")) d.imdbId = extImdb;
+        else if (o.optString("imdb_id", "").startsWith("tt")) d.imdbId = o.optString("imdb_id", "");
+        if (d.imdbId != null && !it.guess()) it.imdbId = d.imdbId; // a namesake's never replaces the title's own
         String date = o.optString(series ? "first_air_date" : "release_date", "");
         d.year = date.length() >= 4 ? date.substring(0, 4) : it.year;
         double v = o.optDouble("vote_average", it.vote);
@@ -1705,14 +1723,14 @@ final class Streaming {
         return o.optDouble("popularity", 0) >= 0.3; // TMDB: stars score 5-15, known local actors ~0.5, namesakes ~0.1
     }
 
-    /** Ensures a Continue Watching item has a resolved TMDB ID & type before opening DetailsSheet. */
+    /**
+     * Ensures a title has a TMDB id and type before Details opens or a player gets it. An id that's only found by name
+     * stays marked as a guess ({@link Nuvio.Item#guessed}).
+     */
     static void resolveTmdb(Context c, Nuvio.Item it) {
         if (it == null || it.tmdbId > 0) return;
-        if (it.matchId > 0) {
-            it.tmdbId = it.matchId;
-            // the kind TMDB knows that id as, whatever its row said: an id of one kind looked up as the other is another title
-            if ("tv".equals(it.matchType) || "movie".equals(it.matchType)) it.type = "tv".equals(it.matchType) ? "series" : "movie";
-            else if (TextUtils.isEmpty(it.type)) it.type = "movie";
+        if (it.matchId > 0 && !it.doubtful()) { // a guess next to an exact id: that id gets another try first
+            useMatch(it);
             return;
         }
         String k = tmdbKey(c);
@@ -1736,7 +1754,12 @@ final class Streaming {
             }
             if (o != null && o.optLong("id", 0) <= 0) o = null;
         }
-        if (o == null) {
+        final boolean byName = o == null;
+        if (byName && it.matchId > 0) {
+            useMatch(it);
+            return;
+        }
+        if (byName) {
             String base = "https://api.themoviedb.org/3/search/";
             JSONArray r = cachedGet(c, base + (series ? "tv" : "movie") + "?api_key=" + k + "&query=" + Uri.encode(it.title), "results");
             if ((r == null || r.length() == 0) && !episode) {
@@ -1754,8 +1777,16 @@ final class Streaming {
         it.matchId = it.tmdbId;
         it.matchType = series ? "tv" : "movie";
         it.type = series ? "series" : "movie";
+        it.guessed = byName;
         if (TextUtils.isEmpty(it.imdbId) && it.tmdbId > 0) it.imdbId = "tmdb:" + it.tmdbId;
-        Art.fill(it, o.optString("backdrop_path", null), o.optString("poster_path", null));
+        if (!it.doubtful()) Art.fill(it, o.optString("backdrop_path", null), o.optString("poster_path", null));
+    }
+
+    /** Takes the TMDB id found earlier, with the kind TMDB knows it as, whatever its row said: an id of one kind looked up as the other is another title. */
+    private static void useMatch(Nuvio.Item it) {
+        it.tmdbId = it.matchId;
+        if ("tv".equals(it.matchType) || "movie".equals(it.matchType)) it.type = "tv".equals(it.matchType) ? "series" : "movie";
+        else if (TextUtils.isEmpty(it.type)) it.type = "movie";
     }
 
     /**
@@ -1764,7 +1795,7 @@ final class Streaming {
      * on a background thread.
      */
     static void fillTmdbArt(Context c, Nuvio.Item it) {
-        if (it == null || it.tmdbId <= 0 || !Art.missing(it)) return;
+        if (it == null || it.linkId() <= 0 || !Art.missing(it)) return;
         String k = tmdbKey(c);
         if (TextUtils.isEmpty(k)) return;
         boolean tv = !TextUtils.isEmpty(it.type) ? "series".equals(it.type) : "tv".equals(it.matchType);
@@ -1775,6 +1806,11 @@ final class Streaming {
     /** Filling in TMDB's pictures; plain Java, so it's checked on the host JVM without Streaming's own setup. */
     static final class Art {
         static final String BACKDROP = "https://image.tmdb.org/t/p/original", POSTER = "https://image.tmdb.org/t/p/w342";
+
+        /** TMDB's backdrop at its full size (Img.sized asks for what the TV needs); null when there's none. */
+        static String backdrop(String path) {
+            return usable(path) ? BACKDROP + path : null;
+        }
 
         /** Puts TMDB's backdrop and poster in where the title has none; true when it added any. */
         static boolean fill(Nuvio.Item it, String backdropPath, String posterPath) {
@@ -1870,7 +1906,7 @@ final class Streaming {
         }
     }
 
-    // ---------------------------------------------------------------- open in player (Nuvio forks + Stremio)
+    // ---------------------------------------------------------------- open in player (Nuvio forks, Stremio, VesperTV)
 
     static boolean open(Context c, Nuvio.Item it) {
         return openIn(c, it, U.playerPkg(c));
@@ -1889,9 +1925,9 @@ final class Streaming {
         }
     }
 
-    /** Nuvio, Stremio, or the app picked as the player: an app a title's page opens in. */
+    /** Nuvio, Stremio, VesperTV, or the app picked as the player: an app a title's page opens in. */
     private static boolean isPlayer(Context c, String pkg) {
-        return U.isNuvioPkg(pkg) || U.isStremioPkg(pkg) || (pkg != null && pkg.equals(U.playerPkg(c)));
+        return U.isNuvioPkg(pkg) || U.isStremioPkg(pkg) || U.VESPERTV.equals(pkg) || (pkg != null && pkg.equals(U.playerPkg(c)));
     }
 
     /** Opens an app for {@code title}, or says why it didn't open. */
@@ -1910,7 +1946,7 @@ final class Streaming {
                 android.widget.Toast.LENGTH_LONG).show();
     }
 
-    /** Opens a title in a specific player package (Nuvio fork or Stremio). Says so when it can't. */
+    /** Opens a title in a specific player package (Nuvio fork, Stremio or VesperTV). Says so when it can't. */
     static boolean openIn(Context c, Nuvio.Item it, String pkg) {
         if (it == null) return false;
         final String target = TextUtils.isEmpty(pkg) ? U.playerPkg(c) : pkg;
@@ -1948,38 +1984,51 @@ final class Streaming {
             });
             return true;
         }
-        if (!U.isNuvioPkg(target)) {
+        if (!U.isNuvioPkg(target) && !U.VESPERTV.equals(target)) {
             return openApp(c, target, it.title);
         }
-        if (it.tmdbId <= 0 && TextUtils.isEmpty(it.imdbId)) {
+        final boolean vesperTv = U.VESPERTV.equals(target);
+        if (vesperTv ? LocaleCfg.missesAnId(it.imdbId, it.linkId()) : it.tmdbId <= 0 && TextUtils.isEmpty(it.imdbId)) {
             // Known only by name (a title from a Stremio add-on list with the add-on's own id): find it on TMDB first.
-            if (nuvioLaunching) return true;
-            nuvioLaunching = true;
+            // VesperTV finds a title by its IMDb id in add-ons and by its TMDB id in playlists, so it gets both.
+            if (titleLaunching) return true;
+            titleLaunching = true;
             final Context app = c.getApplicationContext();
             U.MAIN.post(() -> android.widget.Toast.makeText(app, Tr.s(R.string.st_opening_in, U.playerLabel(app, target)),
                     android.widget.Toast.LENGTH_SHORT).show());
             U.IO.execute(() -> {
+                String imdb = null;
                 try {
+                    if (vesperTv && it.tmdbId <= 0) it.tmdbId = Addons.tmdbOf(it.imdbId);
                     resolveTmdb(app, it);
+                    if (vesperTv) imdb = resolveImdbId(app, it);
                 } catch (Throwable ignored) {
-                    // opened by name in the app below
+                    // opened with what is known, or by name in the app below
                 } finally {
+                    final String found = imdb;
                     U.MAIN.post(() -> {
-                        nuvioLaunching = false;
-                        if (it.tmdbId > 0) launchNuvio(app, it, target);
+                        titleLaunching = false;
+                        if (vesperTv || it.tmdbId > 0) launchTitle(app, it, target, found);
                         else openApp(app, target, it.title);
                     });
                 }
             });
             return true;
         }
-        return launchNuvio(c, it, target);
+        return launchTitle(c, it, target, null);
     }
 
-    /** Opens a title in a Nuvio app by its TMDB id, else its IMDb id; the app itself when neither link works. */
-    private static boolean launchNuvio(Context c, Nuvio.Item it, String target) {
+    /**
+     * Opens a title in a Nuvio app by its TMDB id, else its IMDb id, or in VesperTV by both; the app itself when no
+     * link works. Never by a TMDB id that's only a guess next to the title's own IMDb id: the two could be two titles.
+     * {@code imdb}: the IMDb id just looked up, or null.
+     */
+    private static boolean launchTitle(Context c, Nuvio.Item it, String target, String imdb) {
         List<String> links = new ArrayList<>();
-        if (it.tmdbId > 0) {
+        if (U.VESPERTV.equals(target)) {
+            String link = LocaleCfg.vesperTvUri(it.type, imdb != null ? imdb : it.imdbId, it.linkId());
+            if (link != null) links.add(link);
+        } else if (it.linkId() > 0) {
             links.add("nuvio://tmdb/" + it.type + "/" + it.tmdbId);
         } else {
             links.add("nuvio://" + it.type + "/" + it.imdbId);
@@ -2023,7 +2072,7 @@ final class Streaming {
         if (o == null) return null;
         String imdb = o.optString("imdb_id", "");
         if (imdb.startsWith("tt")) {
-            it.imdbId = imdb;
+            if (!it.guess()) it.imdbId = imdb; // a guess's stays out of the title: it would pass for its own
             return imdb;
         }
         return null;

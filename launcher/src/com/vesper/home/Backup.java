@@ -116,17 +116,17 @@ final class Backup {
                 case "hdmi_button": case "home_in_front": case "intro_on": case "live_home": case "profile_wake": case "quiet_netflix":
                 case "spot_mix_fy": case "temp_f": case "v41_artframe": case "v4_ambient_off":
                 case "weather": case "wl_fy": case "wx_day": case "wx_manual": return "b";
-                case "addons_rev": case "ambient_min": case "atmosphere": case "edge":
+                case "addons_rev": case "ambient_min": case "atmosphere": case "bedtime": case "edge": case "ui_size":
                 case "hero_secs": case "icon_rev": case "pl_count": case "pl_guide_n":
                 case "poster_labels": case "profile_rev": case "sleep_boots": case "sleep_mode":
                 case "spot_batch_min": case "spot_min_rating": case "spot_refresh_min": case "spot_type":
                 case "sun_rise_min": case "sun_set_min": case "wp_rev": case "wx_code":
                 case "wx_rev": case "wx_temp": return "i";
                 case "pl_at": case "pl_guide_at": case "pl_guide_try": case "self_update_at":
-                case "sleep_at": case "sleep_boot": case "sleep_up": case "upd_checked_at":
+                case "sleep_at": case "sleep_boot": case "sleep_end": case "sleep_skip": case "sleep_up": case "upd_checked_at":
                 case "wx_lat": case "wx_loc_at": case "wx_lon": return "l";
                 case "addon_shelf_side": case "addon_shelf_v1": case "addons_v1": case "cw_hidden_v1":
-                case "cw_owners_v1": case "dock_order": case "fy_cache_v1": case "fy_hidden_v1":
+                case "cw_owners_v1": case "apps_order": case "dock_order": case "fy_cache_v1": case "fy_hidden_v1":
                 case "guide_cc": case "guide_last": case "guide_src": case "guide_srcf":
                 case "fill_off": case "icon_pack": case "last_seen_ver": case "live_opens": case "name": case "nextdns_id":
                 case "nextdns_key": case "nuvio_pkg": case "pl_err": case "pl_fp":
@@ -639,6 +639,7 @@ final class Backup {
             aed.commit();
         }
         restores++;
+        Sleep.arm(c); // a Bedtime from the backup counts from now, not from the next time Home opens
         return Profiles.list(c).size();
     }
 

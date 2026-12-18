@@ -38,6 +38,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -68,14 +69,12 @@ public class SettingsActivity extends Activity {
     static final class Cat {
         final String id, label, subtitle;
         final int labelId, subtitleId, icon;
-        final boolean personal;
-        Cat(String id, int label, int icon, boolean personal, int subtitle) {
+        Cat(String id, int label, int icon, int subtitle) {
             this.id = id;
             this.labelId = label;
             this.subtitleId = subtitle;
             this.label = Tr.t(label);
             this.icon = icon;
-            this.personal = personal;
             this.subtitle = Tr.t(subtitle);
         }
     }
@@ -83,32 +82,36 @@ public class SettingsActivity extends Activity {
     static List<Cat> categories(boolean includeSetup) {
         List<Cat> out = new ArrayList<>();
         if (includeSetup) {
-            out.add(new Cat("setup", R.string.page_setup, Icon.CHECK, false, R.string.page_setup_about));
+            out.add(new Cat("setup", R.string.page_setup, Icon.CHECK, R.string.page_setup_about));
         }
-        out.add(new Cat("look", R.string.page_look, Icon.WALL, true, R.string.page_look_about));
-        out.add(new Cat("spotlight", R.string.page_spotlight, Icon.SUN, true, R.string.page_spotlight_about));
-        out.add(new Cat("profiles", R.string.page_profiles, Icon.USER, false, R.string.page_profiles_about));
-        out.add(new Cat("layout", R.string.page_layout, Icon.SLIDERS, false, R.string.page_layout_about));
-        out.add(new Cat("sources", R.string.page_sources, Icon.APPS, false, R.string.page_sources_about));
-        out.add(new Cat("livetv", R.string.page_livetv, Icon.TV, false, R.string.page_livetv_about));
-        out.add(new Cat("device", R.string.page_device, Icon.STORAGE, false, R.string.page_device_about));
-        out.add(new Cat("backup", R.string.page_backup, Icon.BACKUP, false, R.string.page_backup_about));
+        out.add(new Cat("look", R.string.page_look, Icon.WALL, R.string.page_look_about));
+        out.add(new Cat("layout", R.string.page_layout, Icon.SLIDERS, R.string.page_layout_about));
+        out.add(new Cat("spotlight", R.string.page_spotlight, Icon.SUN, R.string.page_spotlight_about));
+        out.add(new Cat("sources", R.string.page_sources, Icon.APPS, R.string.page_sources_about));
+        out.add(new Cat("device", R.string.page_device, Icon.STORAGE, R.string.page_device_about));
+        out.add(new Cat("backup", R.string.page_backup, Icon.BACKUP, R.string.page_backup_about));
         return out;
     }
 
+    /** Profiles lives on the clickable card at the top of the rail, not as a second rail row (1.8.0). */
+    static Cat profilesCategory() {
+        return new Cat("profiles", R.string.page_profiles, Icon.USER, R.string.page_profiles_about);
+    }
+
     static Cat findCategory(String id) {
+        if ("profiles".equals(id)) return profilesCategory();
         for (Cat c : categories(true)) if (c.id.equals(id)) return c;
         return categories(false).get(0);
     }
 
     /** The category Settings showed last (this TV), so it opens there again. */
     static final String P_LAST_PAGE = "settings_page";
-    /** Where Settings opens the first time: dock, posters and weather, not the theme and atmosphere picker. */
+    /** Where Settings opens the first time: Home & ambient, not the theme and atmosphere picker. */
     static final String FIRST_PAGE = "layout";
 
     /**
      * This TV hides the setup checklist (GitHub #5, 1.6.1): it leaves the rail and Settings never opens on it by
-     * itself, however many steps are done. Apps & sources → Setup checklist, Search settings and Home's own setup
+     * itself, however many steps are done. Backup & updates → Setup checklist, Search settings and Home's own setup
      * request still open it. Only the switch at the bottom of the checklist sets it. This TV's, like
      * {@link #P_LAST_PAGE}: shared by every profile, never in a backup, and a restore leaves it as it is.
      */
@@ -137,12 +140,15 @@ public class SettingsActivity extends Activity {
             if (setupDoneCount < 3) return "setup";
             if ("setup".equals(lastPage)) return setupDoneCount < 4 ? "setup" : FIRST_PAGE; // a finished checklist leaves the rail
         }
+        // 1.8.0: Live TV merged into Apps & Live TV ("sources"); Profiles stays reachable via the top card
+        if ("livetv".equals(lastPage)) return "sources";
+        if ("profiles".equals(lastPage)) return "profiles";
         // categories(false) has no checklist: hidden, a checklist left open last time opens the first page
         if (lastPage != null) for (Cat c : categories(false)) if (c.id.equals(lastPage)) return lastPage;
         return FIRST_PAGE; // the first time, or a category that's gone
     }
 
-    /** Whether the rail shows Get started and the checklist when Settings opens. */
+    /** Whether the rail shows the checklist when Settings opens. */
     static boolean setupInRail(boolean setupChecklistExtra, int setupDoneCount, boolean setupHidden) {
         return setupChecklistExtra || (!setupHidden && setupDoneCount < 4);
     }
@@ -151,28 +157,32 @@ public class SettingsActivity extends Activity {
         return "look".equals(catId);
     }
 
-    static String scopeBadgeText(String catId, boolean multiProfile, String profileName) {
-        if (!multiProfile || "profiles".equals(catId)) return "";
-        Cat c = findCategory(catId);
-        if (c.personal) return profileName == null || profileName.isEmpty() ? Tr.s(R.string.scope_personal) : Tr.s(R.string.scope_personal_to, profileName);
-        return Tr.s(R.string.scope_shared);
+    /** True when this setting is stored per profile (shown with the profile's name pill on multi-profile TVs). Pure. */
+    static boolean isPersonalRow(String defId) {
+        return "look.theme".equals(defId) || "look.finish".equals(defId) || "look.atmosphere".equals(defId)
+                || "look.backdrop".equals(defId) || "look.reduced_motion".equals(defId)
+                || "spotlight.source".equals(defId)
+                || "spotlight.type".equals(defId) || "spotlight.rating".equals(defId)
+                || "spotlight.speed".equals(defId) || "spotlight.refresh".equals(defId)
+                || "spotlight.mix_fy".equals(defId) || "spotlight.for_you".equals(defId)
+                || "spotlight.language".equals(defId) || "spotlight.shelf_lists".equals(defId);
     }
 
-    static String detailSubtitleText(String catId, boolean multiProfile, String profileName) {
-        Cat c = findCategory(catId);
-        if (multiProfile && c.personal && profileName != null && !profileName.isEmpty()) {
-            return Tr.s(R.string.scope_only_affects, profileName);
-        }
-        if (multiProfile && !"profiles".equals(catId) && !"setup".equals(catId)) {
-            return Tr.s(R.string.scope_applies_all, c.subtitle);
-        }
-        return c.subtitle;
+    /** Total hidden items across Continue watching, For you, apps and streaming services. Pure. */
+    static int totalHidden(int cw, int fy, int apps, int services) {
+        return Math.max(0, cw) + Math.max(0, fy) + Math.max(0, apps) + Math.max(0, services);
+    }
+
+    /** Right-hand summary on the Remote buttons row, including Shield's Netflix toggle when quieted. Pure. */
+    static String remoteSummary(int count, boolean shield, boolean netflixOff) {
+        String base = count <= 0 ? Tr.s(R.string.remote_none) : Tr.n(R.plurals.remote_count, count);
+        return (shield && netflixOff ? dot(base, Tr.s(R.string.remote_netflix_off)) : base) + " \u203a";
     }
 
     private FrameLayout rootView, phoneOverlay, avatarOverlay, railProfileHost;
     private LinearLayout sheet, railCol, railList, detailCol, list;
     private ScrollView railScroll, scroll;
-    private View phoneReturnFocus, avatarReturnFocus, statusRow, railProfileBtn, railSleepBtn, railSystemBtn;
+    private View phoneReturnFocus, avatarReturnFocus, statusRow, railSleepBtn, railSystemBtn;
     // Settings views behind the avatar picker, focus-blocked while it's open so the D-pad can't leave it.
     private final List<ViewGroup> avatarBlocked = new ArrayList<>();
     private final List<Integer> avatarSavedFocus = new ArrayList<>();
@@ -181,7 +191,6 @@ public class SettingsActivity extends Activity {
     private final List<Runnable> refreshers = new ArrayList<>();
     private final List<Runnable> railRefreshers = new ArrayList<>();
     private final List<TextView> sectionHeaders = new ArrayList<>();
-    private final List<TextView> railPersonalHeaders = new ArrayList<>();
     private final Map<String, View> railCatViews = new HashMap<>();
     private final Map<String, Icon> railCatIcons = new HashMap<>();
     private final Map<String, TextView> railCatLabels = new HashMap<>();
@@ -193,7 +202,7 @@ public class SettingsActivity extends Activity {
     private boolean peekActive;
     // True while the rail or the detail pane is being rebuilt: focus that lands on a rail row then is only parked.
     private boolean rebuilding;
-    private TextView drawerTitle, detailSubtitle, scopeBadge, peekBadge, helpText, paneHint, connectionLabel, statusValue, railSleepVal;
+    private TextView drawerTitle, detailSubtitle, peekBadge, helpText, paneHint, connectionLabel, statusValue, railSleepVal;
     private View closeButton;
     private Glass.Panel drawerGlass;
     private final Map<View, String> rowHelp = new HashMap<>();
@@ -206,6 +215,8 @@ public class SettingsActivity extends Activity {
         U.init(this);
         V.init(this);
         prefs = U.prefs(this);
+        builtSize = V.size(this);
+        builtFinish = Finish.kind;
         accent = V.cinemaAccent();
         registerValueGlyphs();
 
@@ -218,11 +229,11 @@ public class SettingsActivity extends Activity {
         // Floating two-panel Liquid Glass sheet: leaves live Home artwork & dock softly breathing around the edges.
         sheet = U.row(this);
         drawerGlass = new Glass.Panel(sheet, 22f, glassTint(false), 235);
-        sheet.setBackground(drawerGlass);
+        sheet.setBackground(Finish.panel(sheet, U.f(22f), drawerGlass));
         sheet.setElevation(U.f(16));
         sheet.setClipChildren(false);
         sheet.setClipToPadding(false);
-        root.addView(sheet, U.flp(V.dp(824), U.MATCH, Gravity.CENTER, 0, 28, 0, 28));
+        root.addView(sheet, U.flp(V.panel(824), U.MATCH, Gravity.CENTER, 0, 28, 0, 28));
 
         // -------- Left Navigation Rail --------
         railCol = U.col(this);
@@ -235,7 +246,9 @@ public class SettingsActivity extends Activity {
         railCol.setClipToPadding(false);
 
         LinearLayout railHeader = U.col(this);
-        railHeader.setPadding(V.dp(16), V.dp(16), V.dp(14), V.dp(12));
+        // Keep the rail's vertical spacing at Normal so the checklist and six pages fit at Large too.
+        // Text and horizontal dimensions still follow the chosen interface size.
+        railHeader.setPadding(V.dp(16), V.dp(V.still(16)), V.dp(14), V.dp(V.still(12)));
         railHeader.setClipChildren(false);
         railHeader.setClipToPadding(false);
 
@@ -268,7 +281,7 @@ public class SettingsActivity extends Activity {
         railScroll.setFadingEdgeLength(U.s(26));
         railScroll.setClipToPadding(false);
         railList = U.col(this);
-        railList.setPadding(V.dp(10), V.dp(8), V.dp(10), V.dp(10));
+        railList.setPadding(V.dp(10), V.dp(V.still(8)), V.dp(10), V.dp(V.still(10)));
         railList.setClipChildren(false);
         railList.setClipToPadding(false);
         railScroll.addView(railList, new FrameLayout.LayoutParams(U.MATCH, U.WRAP));
@@ -280,13 +293,13 @@ public class SettingsActivity extends Activity {
 
         // Pinned quick footer: Sleep timer + Watch Next connection status
         LinearLayout railFooter = U.col(this);
-        railFooter.setPadding(V.dp(10), V.dp(8), V.dp(10), V.dp(11));
+        railFooter.setPadding(V.dp(10), V.dp(V.still(8)), V.dp(10), V.dp(V.still(11)));
         railFooter.setClipChildren(false);
         railFooter.setClipToPadding(false);
         railSystemBtn = buildRailSystemButton(); // 1.7.0: the TV's own settings, one press from anywhere in Settings
-        railFooter.addView(railSystemBtn, U.llp(U.MATCH, V.dp(30), 0, 0, 0, 2));
+        railFooter.addView(railSystemBtn, U.llp(U.MATCH, V.dp(V.still(30)), 0, 0, 0, 2));
         railSleepBtn = buildRailSleepButton();
-        railFooter.addView(railSleepBtn, U.llp(U.MATCH, V.dp(30), 0, 0, 0, 6));
+        railFooter.addView(railSleepBtn, U.llp(U.MATCH, V.dp(V.still(30)), 0, 0, 0, 6));
         connectionLabel = V.text(this, Tr.s(R.string.rail_checking_nuvio), 8f, 400, U.alpha(V.TEXT, 0.56f));
         connectionLabel.setSingleLine(true);
         connectionLabel.setEllipsize(TextUtils.TruncateAt.END);
@@ -312,11 +325,6 @@ public class SettingsActivity extends Activity {
         drawerTitle.setSingleLine(true);
         drawerTitle.setEllipsize(TextUtils.TruncateAt.END);
         titleLine.addView(drawerTitle);
-        scopeBadge = V.text(this, "", 8.5f, 600, V.TEXT);
-        scopeBadge.setSingleLine(true);
-        scopeBadge.setPadding(V.dp(8), V.dp(2), V.dp(8), V.dp(2));
-        scopeBadge.setVisibility(View.GONE);
-        titleLine.addView(scopeBadge, U.llp(U.WRAP, U.WRAP, 10, 0, 0, 0));
         titleStack.addView(titleLine);
 
         detailSubtitle = V.text(this, "", 9.2f, 400, U.alpha(V.TEXT, 0.60f));
@@ -340,7 +348,8 @@ public class SettingsActivity extends Activity {
 
         ScrollView sv = new ScrollView(this);
         sv.setFocusable(false);
-        sv.setVerticalScrollBarEnabled(false);
+        sv.setVerticalScrollBarEnabled(true);
+        sv.setScrollbarFadingEnabled(false);
         sv.setVerticalFadingEdgeEnabled(true);
         sv.setFadingEdgeLength(U.s(32));
         sv.setClipToPadding(false);
@@ -396,12 +405,20 @@ public class SettingsActivity extends Activity {
         boolean focusDetailOnEntry = openSetupExtra || "profiles".equals(ep) || autoAddProfile;
         boolean setupHidden = prefs.getBoolean(P_HIDE_SETUP, false);
         showSetupCat = setupInRail(openSetupExtra, setupDoneCount(), setupHidden);
+        final String back = reopenOn;
+        reopenOn = null;
         page = initialCategory(openSetupExtra, ep, setupDoneCount(), prefs.getString(P_LAST_PAGE, null), setupHidden);
+        if (back != null) page = prefs.getString(P_LAST_PAGE, FIRST_PAGE); // built again at another size: the same page
 
         buildRail();
         selectCategory(page, false);
         V.unclip(sheet);
-        if (focusDetailOnEntry) {
+        // Now, not only in the next frame: Android gives a new screen's first focus to its topmost button. That's the
+        // Profiles card, so Settings opened on Profiles every time and forgot the page you left (1.8.0).
+        focusRailCategory(page);
+        if (back != null) {
+            postFocus(list, () -> focusRow(back));
+        } else if (focusDetailOnEntry) {
             postFocus(list, () -> focusRow(null));
         } else {
             postFocus(railList, () -> focusRailCategory(page));
@@ -524,6 +541,16 @@ public class SettingsActivity extends Activity {
         super.onDestroy();
     }
 
+    @Override protected void onStart() {
+        super.onStart();
+        if (phoneSetup != null) phoneSetup.onTv = true;
+    }
+
+    @Override protected void onStop() {
+        super.onStop();
+        if (phoneSetup != null) phoneSetup.onTv = false;
+    }
+
     @Override protected void onResume() {
         super.onResume();
         if (behind != null) behind.invalidate(); // Home may have come back behind it (back from the TV's settings)
@@ -571,7 +598,31 @@ public class SettingsActivity extends Activity {
         U.MAIN.post(updaterRefresh);
     };
 
+    /** The interface size and finish this screen was built with (1.8.0), and the row to come back to once it's built again. */
+    private int builtSize, builtFinish;
+    private static String reopenOn;
+
+    /** Builds Settings again when it's no longer at the chosen size or finish; true when it does. Not under the phone setup card. */
+    private boolean rebuilt() {
+        if ((builtSize == V.size(this) && builtFinish == Finish.of(this)) || phoneOverlay != null || isFinishing() || isDestroyed()) return false;
+        builtSize = V.size(this);
+        builtFinish = Finish.of(this);
+        View f = getCurrentFocus();
+        if (isInDetail(f) && f.getTag() instanceof String) reopenOn = (String) f.getTag();
+        Intent i = getIntent();
+        if (i != null) { // asked for once, when Settings first opened
+            i.removeExtra(EXTRA_PAGE);
+            i.removeExtra(EXTRA_SETUP_CHECKLIST);
+            i.removeExtra(EXTRA_PHONE_SETUP);
+        }
+        // what was just said ("Switched to…") would go with this screen: say it over the new one
+        if (sayPill != null && sayPill.getVisibility() == View.VISIBLE) Toast.makeText(getApplicationContext(), sayPill.getText(), Toast.LENGTH_SHORT).show();
+        recreate();
+        return true;
+    }
+
     private void refreshAll() {
+        if (rebuilt()) return;
         for (Runnable r : railRefreshers) r.run();
         for (Runnable r : refreshers) r.run();
     }
@@ -611,6 +662,7 @@ public class SettingsActivity extends Activity {
         row.addView(moon, U.llp(V.dp(13), V.dp(13), 0, 0, 8, 0));
 
         TextView lab = V.text(this, SettingsIndex.SLEEP.title(), 10.5f, 500, U.alpha(V.TEXT, 0.90f));
+        V.ellipsize(lab);
         row.addView(lab, new LinearLayout.LayoutParams(0, U.WRAP, 1));
 
         railSleepVal = V.text(this, Tr.s(R.string.off), 9.5f, 500, U.alpha(V.TEXT, 0.65f));
@@ -709,12 +761,10 @@ public class SettingsActivity extends Activity {
         railList.removeAllViews();
         railProfileHost.removeAllViews();
         railRefreshers.clear();
-        railPersonalHeaders.clear();
         railCatViews.clear();
         railCatIcons.clear();
         railCatLabels.clear();
         railFocusOrder.clear();
-        railProfileBtn = null;
 
         final List<Profiles.Profile> people = Profiles.list(this);
         final Profiles.Profile me = Profiles.active(this);
@@ -743,7 +793,7 @@ public class SettingsActivity extends Activity {
             meta.addView(sub);
             card.addView(meta, new LinearLayout.LayoutParams(0, U.WRAP, 1));
 
-            final TextView pill = V.text(this, Tr.s(R.string.rail_switch), 8.5f, 600, accent);
+            final TextView pill = V.text(this, Tr.s(R.string.page_profiles), 8.5f, 600, accent);
             pill.setPadding(V.dp(7), V.dp(3), V.dp(7), V.dp(3));
             pill.setBackground(V.shape(0x1AFFFFFF, 99, 0));
             card.addView(pill, U.llp(U.WRAP, U.WRAP, 6, 0, 0, 0));
@@ -752,51 +802,39 @@ public class SettingsActivity extends Activity {
                 sub.setText(Tr.s(R.string.rail_active_theme, themeName()));
                 pill.setTextColor(accent);
             });
-            card.setOnFocusChangeListener((v, has) -> {
-                v.setBackground(has ? V.cinemaSurface(true, 11) : V.shape(0x14FFFFFF, 11, 0x22FFFFFF));
-                if (has) {
-                    helpText.setText(Tr.s(R.string.rail_switch_help));
-                    paneHint.setText(dot(Tr.s(R.string.hint_ok_switch), Tr.s(R.string.hint_down_categories)));
-                }
-            });
-            card.setOnClickListener(v -> openQuickProfileSwitch());
-            card.setOnKeyListener((v, code, e) -> {
-                if (e.getAction() != KeyEvent.ACTION_DOWN) return false;
-                if (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_UP) return true;
-                if (code == KeyEvent.KEYCODE_DPAD_RIGHT) { focusRow(null); return true; }
-                if (code == KeyEvent.KEYCODE_DPAD_DOWN) return stepRailFocus(card, 1);
-                return false;
-            });
+            wireRailCategory(card, profilesCategory());
             railProfileHost.addView(card, new FrameLayout.LayoutParams(U.MATCH, U.WRAP));
-            railProfileBtn = card;
-            railFocusOrder.add(card);
         } else {
-            LinearLayout solo = U.row(this);
+            final LinearLayout solo = U.row(this);
             solo.setGravity(Gravity.CENTER_VERTICAL);
-            solo.setPadding(V.dp(4), V.dp(2), V.dp(4), V.dp(2));
-            TextView t = V.text(this, Tr.s(R.string.rail_single), 9.5f, 500, U.alpha(V.TEXT, 0.72f));
+            solo.setPadding(V.dp(9), V.dp(6), V.dp(9), V.dp(6));
+            solo.setFocusable(true);
+            solo.setFocusableInTouchMode(true);
+            solo.setTag(Tr.s(R.string.page_profiles));
+            solo.setBackground(V.shape(0x0DFFFFFF, 10, 0x1AFFFFFF));
+
+            final Icon ic = new Icon(this, Icon.USER);
+            ic.setColor(U.alpha(V.TEXT, 0.62f));
+            solo.addView(ic, U.llp(V.dp(14), V.dp(14), 0, 0, 9, 0));
+
+            final TextView t = V.text(this, Tr.s(R.string.page_profiles), 11f, 500, U.alpha(V.TEXT, 0.85f));
+            V.ellipsize(t);
             solo.addView(t, new LinearLayout.LayoutParams(0, U.WRAP, 1));
-            final TextView hint = V.text(this, Tr.s(R.string.rail_add_in_profiles), 8.5f, 500, accent);
+
+            final TextView hint = V.text(this, Tr.s(R.string.rail_badge_add) + " \u203a", 8.5f, 600, accent);
             railRefreshers.add(() -> hint.setTextColor(accent));
-            solo.addView(hint);
+            solo.addView(hint, U.llp(U.WRAP, U.WRAP, 6, 0, 0, 0));
+
+            wireRailCategory(solo, profilesCategory());
             railProfileHost.addView(solo, new FrameLayout.LayoutParams(U.MATCH, U.WRAP));
+            railCatIcons.put("profiles", ic);
+            railCatLabels.put("profiles", t);
         }
 
         addRailSearchRow();
 
-        List<Cat> cats = categories(showSetupCat);
-        boolean addedPersonalHdr = false;
-        boolean addedSharedHdr = false;
-        for (final Cat c : cats) {
-            if ("setup".equals(c.id)) {
-                railSection(Tr.s(R.string.rail_get_started), true);
-            } else if (c.personal && !addedPersonalHdr) {
-                addedPersonalHdr = true;
-                railSection(several ? Tr.s(R.string.rail_for, me.name) : Tr.s(R.string.rail_look_home), true);
-            } else if (!c.personal && !addedSharedHdr) {
-                addedSharedHdr = true;
-                railSection(Tr.s(R.string.rail_this_tv), false);
-            }
+        // 1.8.0: six clear pages with no rail section headers so the whole rail fits without scrolling
+        for (final Cat c : categories(showSetupCat)) {
             addRailCategoryRow(c);
         }
 
@@ -841,7 +879,7 @@ public class SettingsActivity extends Activity {
             return false;
         });
         railFocusOrder.add(row);
-        railList.addView(row, U.llp(U.MATCH, V.dp(30), 0, 0, 0, 2));
+        railList.addView(row, U.llp(U.MATCH, V.dp(V.still(30)), 0, 0, 0, 2));
     }
 
     // ------------------------------------------------------------------ Search settings (1.6.0)
@@ -859,11 +897,13 @@ public class SettingsActivity extends Activity {
                 || (whatsNew != null && whatsNew.isOpen());
     }
 
-    /** Everything Search settings looks through: the settings, then the pages of the rail. */
+    /** Everything Search settings looks through: the settings, then the pages of the rail (plus Profiles). */
     private List<SettingsIndex.Def> searchable() {
         List<SettingsIndex.Def> all = new ArrayList<>(SettingsIndex.defs());
         if (!withRecommendations(googleHomeHere(), installed(TVREC))) all.remove(SettingsIndex.TV_RECS); // no row for it on this TV (Google TV)
         for (Cat c : categories(showSetupCat)) all.add(SettingsIndex.page(c.id, c.labelId, c.subtitleId));
+        Cat prof = profilesCategory();
+        all.add(SettingsIndex.page(prof.id, prof.labelId, prof.subtitleId));
         return all;
     }
 
@@ -896,7 +936,7 @@ public class SettingsActivity extends Activity {
     private CharSequence resultText(SettingsIndex.Def d) {
         String detail;
         if (d.id.startsWith("page.")) detail = dot(Tr.s(R.string.search_page), d.help());
-        else if (d == SettingsIndex.SYSTEM) detail = dot(findCategory(d.cat).label, systemSettingsHelp()); // as on screen
+        else if (d == SettingsIndex.SYSTEM) detail = dot(Tr.s(R.string.search_rail_page), systemSettingsHelp()); // pinned in rail footer
         else if (deviceHelp(d) != null) detail = dot(findCategory(d.cat).label, deviceHelp(d)); // a Fire TV's own, as on screen
         else detail = d.detail("rail".equals(d.cat) ? Tr.s(R.string.search_rail_page) : findCategory(d.cat).label);
         android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(SettingsIndex.shownTitle(d, device()));
@@ -937,7 +977,8 @@ public class SettingsActivity extends Activity {
     private void jumpTo(SettingsIndex.Def d) {
         cancelPendingFocus();
         if ("rail".equals(d.cat)) {
-            if (railSleepBtn != null) railSleepBtn.requestFocus();
+            View target = d == SettingsIndex.SYSTEM ? railSystemBtn : railSleepBtn;
+            if (target != null) target.requestFocus();
             return;
         }
         if (!d.cat.equals(page)) selectCategory(d.cat, false); // builds the page now: its rows can be looked up
@@ -1007,12 +1048,6 @@ public class SettingsActivity extends Activity {
         pendingFocusHost = null;
     }
 
-    private void railSection(String title, boolean accentTinted) {
-        TextView t = V.caps(this, title, 8f, accentTinted ? accent : U.alpha(V.TEXT, 0.48f));
-        t.setLetterSpacing(0.15f);
-        if (accentTinted) railPersonalHeaders.add(t);
-        railList.addView(t, U.llp(U.WRAP, U.WRAP, 10, railList.getChildCount() == 0 ? 2 : 10, 0, 5));
-    }
 
     private void addRailCategoryRow(final Cat c) {
         final LinearLayout row = U.row(this);
@@ -1039,10 +1074,6 @@ public class SettingsActivity extends Activity {
             if ("setup".equals(c.id)) {
                 badge.setText(setupDoneCount() + "/4");
                 badge.setTextColor(setupDoneCount() >= 4 ? accent : U.alpha(V.TEXT, 0.62f));
-            } else if ("profiles".equals(c.id)) {
-                int n = Profiles.list(this).size();
-                badge.setText(n > 1 ? String.valueOf(n) : Tr.s(R.string.rail_badge_add));
-                badge.setTextColor(U.alpha(V.TEXT, 0.55f));
             } else if ("backup".equals(c.id)) {
                 badge.setText(hasUpdate() ? "\u25cf" : "");
                 badge.setTextColor(accent);
@@ -1051,6 +1082,14 @@ public class SettingsActivity extends Activity {
             }
         });
 
+        wireRailCategory(row, c);
+        railCatIcons.put(c.id, ic);
+        railCatLabels.put(c.id, lab);
+        railList.addView(row, U.llp(U.MATCH, V.dp(V.still(32)), 0, 1, 0, 1));
+    }
+
+    /** A page's button in the rail (its row, or the Profiles card on top): focus shows the page, OK or Right goes into it. */
+    private void wireRailCategory(final View row, final Cat c) {
         row.setOnFocusChangeListener((v, has) -> {
             if (has && rebuilding) { // only parked here while the panes are rebuilt: don't switch category
                 updateRailSelectionStyle();
@@ -1084,12 +1123,8 @@ public class SettingsActivity extends Activity {
             if (code == KeyEvent.KEYCODE_DPAD_DOWN) return stepRailFocus(row, 1);
             return false;
         });
-
         railCatViews.put(c.id, row);
-        railCatIcons.put(c.id, ic);
-        railCatLabels.put(c.id, lab);
         railFocusOrder.add(row);
-        railList.addView(row, U.llp(U.MATCH, V.dp(32), 0, 1, 0, 1));
     }
 
     private boolean stepRailFocus(View current, int delta) {
@@ -1107,9 +1142,10 @@ public class SettingsActivity extends Activity {
             View v = e.getValue();
             boolean selected = id.equals(page);
             boolean focused = v.hasFocus();
-            if (focused) v.setBackground(V.cinemaSurface(true, 10));
-            else if (selected) v.setBackground(V.shape(0x18FFFFFF, 10, 0x26FFFFFF));
-            else v.setBackground(V.shape(0, 10, 0));
+            boolean isProfileCard = "profiles".equals(id);
+            if (focused) v.setBackground(V.cinemaSurface(true, isProfileCard ? 11 : 10));
+            else if (selected) v.setBackground(V.shape(0x18FFFFFF, isProfileCard ? 11 : 10, 0x26FFFFFF));
+            else v.setBackground(isProfileCard ? V.shape(0x14FFFFFF, 11, 0x22FFFFFF) : V.shape(0, 10, 0));
 
             Icon ic = railCatIcons.get(id);
             if (ic != null) ic.setColor(selected || focused ? accent : U.alpha(V.TEXT, 0.58f));
@@ -1124,34 +1160,6 @@ public class SettingsActivity extends Activity {
         if (target != null) target.requestFocus();
     }
 
-    private void openQuickProfileSwitch() {
-        final List<Profiles.Profile> all = Profiles.list(this);
-        final String curId = Profiles.activeId(this);
-        String[] labels = new String[all.size() + 1];
-        int sel = 0;
-        for (int i = 0; i < all.size(); i++) {
-            Profiles.Profile pr = all.get(i);
-            boolean cur = pr.id.equals(curId);
-            if (cur) sel = i;
-            labels[i] = (cur ? "\u2713  " : "") + pr.name;
-        }
-        labels[all.size()] = Tr.s(R.string.prof_manage);
-        glassMenu.show(Tr.s(R.string.prof_switch_title), labels, sel, which -> {
-            if (which == all.size()) {
-                selectCategory("profiles", true);
-                return;
-            }
-            Profiles.Profile picked = all.get(which);
-            if (!picked.id.equals(curId) && Profiles.switchTo(this, picked.id)) {
-                V.loadTheme(this);
-                V.artAccent = null;
-                accent = V.cinemaAccent();
-                drawerGlass.setGlassTint(glassTint(peekActive));
-                say(Tr.s(R.string.prof_switched, picked.name), Toast.LENGTH_SHORT);
-                build(false);
-            }
-        });
-    }
 
     // ------------------------------------------------------------------ Right Detail Pane
 
@@ -1167,27 +1175,8 @@ public class SettingsActivity extends Activity {
         updatePeekMode();
 
         Cat cat = findCategory(catId);
-        List<Profiles.Profile> people = Profiles.list(this);
-        Profiles.Profile me = Profiles.active(this);
-        boolean several = people.size() > 1 && me != null;
-        String myName = me == null ? "" : me.name;
-
         drawerTitle.setText(cat.label);
-        detailSubtitle.setText(detailSubtitleText(catId, several, myName));
-        String badge = scopeBadgeText(catId, several, myName);
-        if (badge.isEmpty()) {
-            scopeBadge.setVisibility(View.GONE);
-        } else {
-            scopeBadge.setVisibility(View.VISIBLE);
-            scopeBadge.setText(badge);
-            if (cat.personal) {
-                scopeBadge.setTextColor(accent);
-                scopeBadge.setBackground(V.shape(U.alpha(accent, 0.16f), 99, U.alpha(accent, 0.42f)));
-            } else {
-                scopeBadge.setTextColor(U.alpha(V.TEXT, 0.78f));
-                scopeBadge.setBackground(V.shape(0x14FFFFFF, 99, 0x24FFFFFF));
-            }
-        }
+        detailSubtitle.setText(cat.subtitle);
 
         buildDetail();
         if (focusDetail) {
@@ -1243,8 +1232,6 @@ public class SettingsActivity extends Activity {
             buildLayoutWeather();
         } else if ("sources".equals(page)) {
             buildSources();
-        } else if ("livetv".equals(page)) {
-            buildLiveTv();
         } else if ("device".equals(page)) {
             buildDevice();
         } else {
@@ -1255,22 +1242,87 @@ public class SettingsActivity extends Activity {
         scroll.scrollTo(0, 0);
     }
 
-    /** Look & theme: visual 4x2 Theme swatch grid + visual 4x2 Atmosphere pill grid (100% per-profile). */
+    /** Look & feel: visual 4x2 Theme swatch grid + visual 4x2 Atmosphere pill grid (100% per-profile). */
     private void buildLook() {
         Profiles.Profile me = Profiles.active(this);
         final boolean several = Profiles.list(this).size() > 1 && me != null;
         final String who = several ? me.name : Tr.s(R.string.look_who_tv);
 
-        // Section header with live current theme label
-        final TextView themeVal = sectionWithValue(Tr.s(R.string.sec_theme), themeName());
         final View[] themeTiles = new View[V.THEMES.length];
         final View[] atmoTiles = new View[8];
+        final int[] gridCol = {0}; // the theme column Up last left for Finish; Down from that pill goes back to it
         final int[] atmoDownFrom = {-1}; // the bottom-row tile Down last left for Backdrop; Up goes back to it
+        final int cols = 4;
+        for (int i = 0; i < V.THEMES.length; i++) if (V.THEMES[i][0].equals(prefs.getString("theme", "ember"))) gridCol[0] = i % cols;
+
+        // What the glass is made of (1.8.0): first on the page, a heading and three pills like the themes and
+        // atmospheres below. As one plain row between the two grids it was easy to miss
+        final int[] finVals = {Finish.FROST, Finish.CRYSTAL, Finish.BASALT};
+        final View[] finPills = new View[finVals.length];
+        final int[] finUp = {0, 1, 1, 2}; // the pill above each theme column
+        final int[] finDown = {0, 1, 3};  // the theme column below each pill
+        final TextView finVal = sectionWithValue(several ? dot(SettingsIndex.FINISH.title(), me.name) : SettingsIndex.FINISH.title(), "");
+        LinearLayout finRow = U.row(this);
+        finRow.setClipChildren(false);
+        finRow.setClipToPadding(false);
+        for (int i = 0; i < finVals.length; i++) {
+            final int kind = finVals[i], at = i;
+            final TextView pill = V.text(this, Finish.NAMES[kind], 10f, 600, V.TEXT);
+            pill.setGravity(Gravity.CENTER);
+            pill.setSingleLine(true);
+            pill.setEllipsize(TextUtils.TruncateAt.END);
+            pill.setPadding(V.dp(6), 0, V.dp(6), 0);
+            pill.setFocusable(true);
+            pill.setFocusableInTouchMode(true);
+            pill.setTag(SettingsIndex.FINISH.tag() + Finish.NAMES[kind]); // "Finish:Crystal"
+            final Runnable stylePill = () -> paintPill(pill, Finish.of(prefs.getInt(Finish.P_KIND, Finish.FROST)) == kind);
+            refreshers.add(stylePill);
+            pill.setOnFocusChangeListener((v, has) -> {
+                stylePill.run();
+                if (has) {
+                    helpText.setText(SettingsIndex.FINISH.help());
+                    paneHint.setText(dot(Tr.s(R.string.hint_ok_select),
+                            at == 0 ? Tr.s(R.string.hint_left_categories) : Tr.s(R.string.hint_back_categories)));
+                }
+            });
+            pill.setOnClickListener(v -> {
+                prefs.edit().putInt(Finish.P_KIND, kind).apply();
+                refreshAll(); // another finish builds Settings again, back on this pill
+            });
+            pill.setOnKeyListener((v, code, e) -> {
+                if (e.getAction() != KeyEvent.ACTION_DOWN) return false;
+                if (code == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    if (at == 0) focusRailCategory(page);
+                    else finPills[at - 1].requestFocus();
+                    return true;
+                }
+                if (code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    if (at < finPills.length - 1) finPills[at + 1].requestFocus();
+                    return true;
+                }
+                if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    themeTiles[finUp[gridCol[0]] == at ? gridCol[0] : finDown[at]].requestFocus();
+                    return true;
+                }
+                return code == KeyEvent.KEYCODE_DPAD_UP; // the top of the page
+            });
+            finPills[i] = pill;
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, V.dp(32), 1);
+            if (i > 0) tp.leftMargin = V.dp(7);
+            finRow.addView(pill, tp);
+        }
+        list.addView(finRow, U.llp(U.MATCH, U.WRAP, 0, 0, 0, 6));
+        refreshers.add(() -> {
+            finVal.setText(Finish.NAMES[Finish.of(prefs.getInt(Finish.P_KIND, Finish.FROST))]);
+            finVal.setTextColor(accent);
+        });
+
+        // Section header with live current theme label
+        final TextView themeVal = sectionWithValue(several ? dot(Tr.s(R.string.sec_theme), me.name) : Tr.s(R.string.sec_theme), themeName());
 
         LinearLayout themeGrid = U.col(this);
         themeGrid.setClipChildren(false);
         themeGrid.setClipToPadding(false);
-        int cols = 4;
         for (int r = 0; r < 2; r++) {
             LinearLayout row = U.row(this);
             row.setClipChildren(false);
@@ -1337,6 +1389,7 @@ public class SettingsActivity extends Activity {
                     }
                     if (code == KeyEvent.KEYCODE_DPAD_UP) {
                         if (rowIdx == 1) themeTiles[idx - cols].requestFocus();
+                        else { gridCol[0] = col; finPills[finUp[col]].requestFocus(); }
                         return true;
                     }
                     if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
@@ -1365,7 +1418,7 @@ public class SettingsActivity extends Activity {
                 AtmosphereView.MODE_CINEMA, AtmosphereView.MODE_AUTUMN};
         final String[] atmoLabels = {Tr.s(R.string.off), Tr.s(R.string.atmo_live_weather), Tr.s(R.string.atmo_special_days), Tr.s(R.string.atmo_christmas),
                 Tr.s(R.string.atmo_storm), Tr.s(R.string.atmo_cosy), Tr.s(R.string.atmo_cinema), Tr.s(R.string.atmo_autumn)};
-        final TextView atmoVal = sectionWithValue(Tr.s(R.string.sec_atmosphere), "");
+        final TextView atmoVal = sectionWithValue(several ? dot(Tr.s(R.string.sec_atmosphere), me.name) : Tr.s(R.string.sec_atmosphere), "");
 
         LinearLayout atmoGrid = U.col(this);
         atmoGrid.setClipChildren(false);
@@ -1389,26 +1442,7 @@ public class SettingsActivity extends Activity {
                 pill.setFocusableInTouchMode(true);
                 pill.setTag(SettingsIndex.ATMOSPHERE.tag() + lab); // "Atmosphere:Storm"
 
-                final Runnable stylePill = () -> {
-                    boolean sel = prefs.getInt(U.P_ATMOSPHERE, AtmosphereView.MODE_OFF) == mode;
-                    boolean foc = pill.hasFocus();
-                    pill.setSelected(sel); // Search settings jumps to the one in use
-                    if (sel && foc) {
-                        GradientDrawable g = V.shape(accent, 10, 0xFFFFFFFF);
-                        g.setStroke(Math.max(2, V.dp(1.8f)), 0xFFFFFFFF);
-                        pill.setBackground(g);
-                        pill.setTextColor(V.INK);
-                    } else if (sel) {
-                        pill.setBackground(V.shape(accent, 10, accent));
-                        pill.setTextColor(V.INK);
-                    } else if (foc) {
-                        pill.setBackground(V.cinemaSurface(true, 10));
-                        pill.setTextColor(0xFFFFFFFF);
-                    } else {
-                        pill.setBackground(V.shape(0x0EFFFFFF, 10, 0x1AFFFFFF));
-                        pill.setTextColor(U.alpha(V.TEXT, 0.80f));
-                    }
-                };
+                final Runnable stylePill = () -> paintPill(pill, prefs.getInt(U.P_ATMOSPHERE, AtmosphereView.MODE_OFF) == mode);
                 refreshers.add(stylePill);
 
                 pill.setOnFocusChangeListener((v, has) -> {
@@ -1473,22 +1507,38 @@ public class SettingsActivity extends Activity {
             atmoVal.setTextColor(accent);
         });
 
-        section(Tr.s(R.string.sec_backdrop));
+        section(Tr.s(R.string.sec_backdrop_mood));
         LinearLayout backdropRow = action(SettingsIndex.BACKDROP.title(), Tr.s(R.string.look_backdrop_help_for, who),
-                this::backdropLabel, this::pickBackdrop);
+                this::backdropLabel, this::pickBackdrop, true);
         // Up goes back to the tile you came down from (left to Android, it picked the row's far end); before any,
-        // to the one under the atmosphere in use
+        // to the one under the atmosphere in use. Left still returns cleanly to the rail.
         backdropRow.setOnKeyListener((v, code, e) -> {
-            if (code != KeyEvent.KEYCODE_DPAD_UP || e.getAction() != KeyEvent.ACTION_DOWN) return false;
-            int col = atmoDownFrom[0] >= 0 ? atmoDownFrom[0]
-                    : indexOf(atmoVals, prefs.getInt(U.P_ATMOSPHERE, AtmosphereView.MODE_OFF)) % cols;
-            View tile = atmoTiles[atmoTiles.length - cols + col];
-            return tile != null && tile.requestFocus();
+            if (e.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (code == KeyEvent.KEYCODE_DPAD_UP) {
+                int col = atmoDownFrom[0] >= 0 ? atmoDownFrom[0]
+                        : indexOf(atmoVals, prefs.getInt(U.P_ATMOSPHERE, AtmosphereView.MODE_OFF)) % cols;
+                View tile = atmoTiles[atmoTiles.length - cols + col];
+                return tile != null && tile.requestFocus();
+            }
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT) { focusRailCategory(page); return true; }
+            if (code == KeyEvent.KEYCODE_DPAD_RIGHT) return true;
+            if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                List<View> all = new ArrayList<>();
+                collectFocusables(list, all);
+                int idx = all.indexOf(backdropRow);
+                if (idx >= 0 && idx + 1 < all.size()) { all.get(idx + 1).requestFocus(); return true; }
+            }
+            return false;
         });
         action(SettingsIndex.WALLPAPERS.title(), Tr.s(R.string.wall_help, Wallpapers.MAX),
                 this::wallpapersLabel, this::wallpapersMenu);
-        section(Tr.s(R.string.sec_motion));
+        toggle(SettingsIndex.ART_COLOURS, "art_colours", true);
+        toggle(SettingsIndex.EVENING, "evening", true);
+        toggle(SettingsIndex.BRIGHT, U.P_BRIGHT_SVC, false);
+        section(Tr.s(R.string.sec_icons_motion));
+        action(SettingsIndex.ICON_PACK, this::iconPackLabel, this::pickIconPack);
         toggle(SettingsIndex.REDUCED_MOTION, U.P_REDUCED_MOTION, false);
+        toggle(SettingsIndex.INTRO, U.P_INTRO, true);
     }
 
     // ------------------------------------------------------------------ backdrop & wallpapers
@@ -1543,6 +1593,27 @@ public class SettingsActivity extends Activity {
                 });
     }
 
+    /** A pill on Look & feel (Finish, Atmosphere): filled with the accent when it's the one in use, lit while focused. */
+    private void paintPill(TextView pill, boolean sel) {
+        boolean foc = pill.hasFocus();
+        pill.setSelected(sel); // Search settings jumps to the one in use
+        if (sel && foc) {
+            GradientDrawable g = V.shape(accent, 10, 0xFFFFFFFF);
+            g.setStroke(Math.max(2, V.dp(1.8f)), 0xFFFFFFFF);
+            pill.setBackground(g);
+            pill.setTextColor(V.INK);
+        } else if (sel) {
+            pill.setBackground(V.shape(accent, 10, accent));
+            pill.setTextColor(V.INK);
+        } else if (foc) {
+            pill.setBackground(V.cinemaSurface(true, 10));
+            pill.setTextColor(0xFFFFFFFF);
+        } else {
+            pill.setBackground(V.shape(0x0EFFFFFF, 10, 0x1AFFFFFF));
+            pill.setTextColor(U.alpha(V.TEXT, 0.80f));
+        }
+    }
+
     private TextView sectionWithValue(String title, String initialValue) {
         LinearLayout row = U.row(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -1557,52 +1628,70 @@ public class SettingsActivity extends Activity {
         return val;
     }
 
-    /** Spotlight & For you: all of it follows the profile. */
+    /** Spotlight & feeds: Spotlight, For you, language & region side by side, and add-ons (1.8.0). */
     private void buildSpotlight() {
-        section(Tr.s(R.string.sec_spotlight));
-        choice(SettingsIndex.SPOT_TYPE, U.P_SPOT_TYPE, 0,
+        section(Tr.s(R.string.sec_spotlight_fy));
+        action(SettingsIndex.SPOT_SOURCE, () -> SpotSource.name(this) + "  \u203a", this::pickSpotSource);
+        final View type = choice(SettingsIndex.SPOT_TYPE, U.P_SPOT_TYPE, 0,
                 new int[] {0, 1, 2}, new String[] {Tr.s(R.string.films_series), Tr.s(R.string.films), Tr.s(R.string.series)});
-        choice(SettingsIndex.SPOT_RATING, U.P_SPOT_MIN_RATING, 65,
+        final View rating = choice(SettingsIndex.SPOT_RATING, U.P_SPOT_MIN_RATING, 65,
                 new int[] {0, 60, 65, 70, 75}, new String[] {Tr.s(R.string.rating_any), "6.0+ \u2605", "6.5+ \u2605", "7.0+ \u2605", "7.5+ \u2605"});
         choice(SettingsIndex.SPOT_SPEED, U.P_HERO_SECS, 12,
                 new int[] {8, 12, 20, 30, 60}, new String[] {Tr.s(R.string.unit_seconds, 8), Tr.s(R.string.unit_seconds, 12),
                         Tr.s(R.string.unit_seconds, 20), Tr.s(R.string.unit_seconds, 30), Tr.s(R.string.unit_minutes, 1)});
-        choice(SettingsIndex.SPOT_REFRESH, U.P_SPOT_REFRESH, 360,
+        final View refresh = choice(SettingsIndex.SPOT_REFRESH, U.P_SPOT_REFRESH, 360,
                 new int[] {60, 180, 360, 720, 1440}, new String[] {Tr.n(R.plurals.hours, 1), Tr.n(R.plurals.hours, 3), Tr.n(R.plurals.hours, 6),
                         Tr.n(R.plurals.hours, 12), Tr.n(R.plurals.hours, 24)});
-        action(SettingsIndex.LANGUAGE, this::contentLangLabel, this::pickContentLang);
-        toggle(SettingsIndex.MIX_FY, U.P_SPOT_MIX_FY, true);
-        section(Tr.s(R.string.sec_for_you));
+        final View mix = toggle(SettingsIndex.MIX_FY, U.P_SPOT_MIX_FY, true);
+        refreshers.add(() -> { // these shape Vesper's picks; a list of your own shows as it is
+            int vis = SpotSource.own(this) ? View.GONE : View.VISIBLE;
+            for (View v : new View[] {type, rating, refresh, mix}) v.setVisibility(vis);
+        });
         toggle(SettingsIndex.FOR_YOU, U.P_FY_ON, true);
-        section(Tr.s(R.string.sec_watchlist_shelf));
+        section(Tr.s(R.string.sec_lang_region));
+        action(SettingsIndex.LANGUAGE, this::contentLangLabel, this::pickContentLang);
+        action(SettingsIndex.REGION, this::contentRegionLabel, this::pickContentRegion);
+        section(Tr.s(R.string.sec_addons_shelf));
+        // the same links Stremio and Nuvio use, read by Vesper itself: no Stremio app needed, so they aren't called
+        // "Stremio add-ons" on screen
+        action(SettingsIndex.ADDONS, this::addonsLabel, this::addonsMenu);
         action(SettingsIndex.SHELF_LISTS, this::shelfListsLabel, this::pickShelfLists);
     }
 
-    /** Layout, artwork mood, content region and weather (shared across profiles). */
+    /** Home & ambient: dock layout, size, clock, weather and all four Ambient & screensaver settings (1.8.0). */
     private void buildLayoutWeather() {
         section(Tr.s(R.string.sec_layout));
+        final boolean dock = prefs.getBoolean(U.P_CINEMA_DOCK, true);
         toggle(SettingsIndex.DOCK, U.P_CINEMA_DOCK, true);
         final View appsFirst = toggle(SettingsIndex.APPS_FIRST, U.P_APPS_FIRST, true);
+        choice(SettingsIndex.UI_SIZE, V.P_SIZE, V.NORMAL, V.sizes(dock), dock
+                ? new String[] {Tr.s(R.string.size_compact), Tr.s(R.string.size_normal), Tr.s(R.string.size_large)}
+                : new String[] {Tr.s(R.string.size_compact), Tr.s(R.string.size_normal)});
         choice(SettingsIndex.POSTER_LABELS, U.P_POSTER_LABELS, 1,
                 new int[] {0, 1, 2}, new String[] {Tr.s(R.string.off), Tr.s(R.string.labels_focused), Tr.s(R.string.labels_always)});
         choice(SettingsIndex.EDGE, "edge", 64, new int[] {48, 64, 80, 96},
                 new String[] {Tr.s(R.string.size_small), Tr.s(R.string.size_medium), Tr.s(R.string.size_large), Tr.s(R.string.size_extra_large)});
-        toggle(SettingsIndex.CLOCK_24H, U.P_CLOCK_24H, true);
         if (HomeActivity.hasHdmiInput(this)) toggle(SettingsIndex.HDMI, U.P_HDMI_BUTTON, true); // 1.7.0
-        toggle(SettingsIndex.INTRO, U.P_INTRO, true);
-        section(Tr.s(R.string.sec_artwork));
-        toggle(SettingsIndex.ART_COLOURS, "art_colours", true);
-        toggle(SettingsIndex.BRIGHT, U.P_BRIGHT_SVC, false);
-        toggle(SettingsIndex.EVENING, "evening", true);
-        final View ambientArt = toggle(SettingsIndex.AMBIENT_ART, U.P_AMBIENT_ART, true);
-        final View ambientClock = toggle(SettingsIndex.AMBIENT_CLOCK, U.P_AMBIENT_CLOCK, true);
-        section(Tr.s(R.string.sec_region_weather));
-        action(SettingsIndex.REGION, this::contentRegionLabel, this::pickContentRegion);
+        section(Tr.s(R.string.sec_clock_weather));
+        toggle(SettingsIndex.CLOCK_24H, U.P_CLOCK_24H, true);
         toggle(SettingsIndex.WEATHER, "weather", true);
         final View tempUnit = boolChoice(SettingsIndex.TEMP_UNIT, U.P_TEMP_F, false, "\u00b0C", "\u00b0F");
         final View weatherLoc = action(SettingsIndex.WEATHER_PLACE, () -> Weather.locationValue(prefs), this::chooseWeatherLocation);
+        section(Tr.s(R.string.sec_ambient_saver));
+        choice(SettingsIndex.AMBIENT, U.P_AMBIENT_MIN, 0,
+                new int[] {0, 5, 10, 20, 30}, new String[] {Tr.s(R.string.never), Tr.s(R.string.unit_minutes, 5), Tr.s(R.string.unit_minutes, 10),
+                        Tr.s(R.string.unit_minutes, 20), Tr.s(R.string.unit_minutes, 30)});
+        // 1.7.0: a Fire TV's own answers (seen 13 Dec): Amazon's screensaver always shows, and Amazon's home always stays
+        action(SettingsIndex.SCREENSAVER.title(), rowHelp(SettingsIndex.SCREENSAVER), this::screensaverValue, this::tvScreensaver);
+        final View ambientArt = toggle(SettingsIndex.AMBIENT_ART, U.P_AMBIENT_ART, true);
+        final View ambientClock = toggle(SettingsIndex.AMBIENT_CLOCK, U.P_AMBIENT_CLOCK, true);
         refreshers.add(() -> {
-            appsFirst.setVisibility(prefs.getBoolean(U.P_CINEMA_DOCK, true) ? View.GONE : View.VISIBLE);
+            boolean dockNow = prefs.getBoolean(U.P_CINEMA_DOCK, true);
+            appsFirst.setVisibility(dockNow ? View.GONE : View.VISIBLE);
+            if (dockNow != dock) U.MAIN.post(() -> { // Large comes or goes
+                // another size first, while the switch still has the focus to come back to
+                if (page.equals("layout") && !isFinishing() && !isDestroyed() && !rebuilt()) build(false);
+            });
             // the TV's screensaver follows these two as well, also with Ambient mode after at Never
             boolean ambient = prefs.getInt(U.P_AMBIENT_MIN, 0) > 0 || ambientIsScreensaver();
             ambientArt.setVisibility(ambient ? View.VISIBLE : View.GONE);
@@ -1613,47 +1702,64 @@ public class SettingsActivity extends Activity {
         });
     }
 
+    /** Apps & Live TV: player, Continue watching, Live TV and one collapsed Hidden items row (1.8.0). */
     private void buildSources() {
-        section(Tr.s(R.string.sec_setup_icons));
-        action(SettingsIndex.CHECKLIST, () -> Tr.s(R.string.check_done, setupDoneCount(), 4), () -> selectCategory("setup", true));
-        action(SettingsIndex.PHONE_SETUP, () -> Tr.s(R.string.value_qr), this::showPhoneSetup);
-        action(SettingsIndex.ICON_PACK, this::iconPackLabel, this::pickIconPack);
-        action(SettingsIndex.TMDB_KEY, () -> {
-                    String m = PhoneSetup.maskSecret(prefs.getString("tmdb_key", ""));
-                    return m.isEmpty() ? Tr.s(R.string.value_not_set) : m;
-                }, this::editTmdbOnTv);
         section(Tr.s(R.string.sec_players));
         action(SettingsIndex.PLAYER, () -> Glyphs.with(Glyphs.appIcon(this, U.playerPkg(this), U.s(15)), playerChoiceLabel()), this::pickPlayerChoice);
         toggle(SettingsIndex.FILL, U.P_HERO_FILL, true);
-        action(SettingsIndex.FILL_APPS, this::fillAppsLabel, this::pickFillApps); // 1.7.0
-        action(SettingsIndex.HIDDEN_CW, () -> Tr.n(R.plurals.hidden_count, hiddenCwCount()), this::unhideAllContinue);
-        action(SettingsIndex.HIDDEN_FY, () -> Tr.n(R.plurals.hidden_count, ForYou.hiddenCount(this)), this::unhideAllForYou);
+        final View fillApps = action(SettingsIndex.FILL_APPS, this::fillAppsLabel, this::pickFillApps); // 1.7.0
         buildNuvioStatus();
-        section(Tr.s(R.string.sec_addons));
-        // the same links Stremio and Nuvio use, read by Vesper itself: no Stremio app needed, so they aren't called
-        // "Stremio add-ons" on screen
-        action(SettingsIndex.ADDONS, this::addonsLabel, this::addonsMenu);
-        // the lists are picked per profile, like under Spotlight & For you: the same row, next to the add-ons
-        action(SettingsIndex.SHELF, this::shelfListsLabel, this::pickShelfLists);
-        section(Tr.s(R.string.sec_apps_services));
-        action(SettingsIndex.HIDDEN_APPS, () -> Tr.n(R.plurals.hidden_count, hiddenCount()), this::unhideAll);
-        action(SettingsIndex.HIDDEN_SERVICES, () -> Tr.n(R.plurals.hidden_count, hiddenServicesCount()), this::unhideAllServices);
-    }
-
-    private void buildLiveTv() {
         section(Tr.s(R.string.sec_livetv));
-        action(SettingsIndex.GUIDE, () -> "\u203a", () -> startActivity(new Intent(this, GuideActivity.class)));
         toggle(SettingsIndex.LIVE_HOME, U.P_LIVE_HOME, true);
-        action(SettingsIndex.LIVE_OPENS, this::liveOpensLabel, this::pickLiveOpens); // 1.7.0
+        final View liveOpens = action(SettingsIndex.LIVE_OPENS, this::liveOpensLabel, this::pickLiveOpens); // 1.7.0
+        action(SettingsIndex.GUIDE, () -> "\u203a", () -> startActivity(new Intent(this, GuideActivity.class)));
         // never shows the link itself: playlist links usually contain a login
         final LinearLayout plRow = action(SettingsIndex.PLAYLIST.title(), playlistHelp(), this::playlistValue, this::playlistMenu);
+        action(SettingsIndex.TV_ADDONS, this::tvAddonsLabel, this::addonsMenu);
+        action(SettingsIndex.NUVIO_LIVE, () -> "\u203a", this::installLiveTv);
+        section(Tr.s(R.string.sec_hidden));
+        action(SettingsIndex.HIDDEN_ITEMS, this::hiddenItemsLabel, this::openHiddenItemsMenu);
         refreshers.add(() -> {
+            fillApps.setVisibility(prefs.getBoolean(U.P_HERO_FILL, true) ? View.VISIBLE : View.GONE);
+            liveOpens.setVisibility(prefs.getBoolean(U.P_LIVE_HOME, true) ? View.VISIBLE : View.GONE);
             String h = playlistHelp();
             rowHelp.put(plRow, h);
             if (plRow.hasFocus()) helpText.setText(h);
         });
-        action(SettingsIndex.TV_ADDONS, this::tvAddonsLabel, this::addonsMenu);
-        action(SettingsIndex.NUVIO_LIVE, () -> "\u203a", this::installLiveTv);
+    }
+
+    private CharSequence hiddenItemsLabel() {
+        int n = totalHidden(hiddenCwCount(), ForYou.hiddenCount(this), hiddenCount(), hiddenServicesCount());
+        return n == 0 ? Tr.s(R.string.none) : Tr.n(R.plurals.hidden_count, n) + " \u203a";
+    }
+
+    private void openHiddenItemsMenu() {
+        final int cw = hiddenCwCount();
+        final int fy = ForYou.hiddenCount(this);
+        final int apps = hiddenCount();
+        final int svcs = hiddenServicesCount();
+        String[] opts = {
+                dot(Tr.s(R.string.hidden_cw_item), Tr.n(R.plurals.hidden_count, cw)),
+                dot(Tr.s(R.string.hidden_fy_item), Tr.n(R.plurals.hidden_count, fy)),
+                dot(Tr.s(R.string.hidden_apps_item), Tr.n(R.plurals.hidden_count, apps)),
+                dot(Tr.s(R.string.hidden_services_item), Tr.n(R.plurals.hidden_count, svcs)),
+        };
+        glassMenu.show(SettingsIndex.HIDDEN_ITEMS.title(), SettingsIndex.HIDDEN_ITEMS.help(), opts, -1, which -> {
+            if (which == 0) {
+                if (cw == 0) say(Tr.s(R.string.hidden_none_here), Toast.LENGTH_SHORT);
+                else unhideAllContinue();
+            } else if (which == 1) {
+                if (fy == 0) say(Tr.s(R.string.hidden_none_here), Toast.LENGTH_SHORT);
+                else unhideAllForYou();
+            } else if (which == 2) {
+                if (apps == 0) say(Tr.s(R.string.hidden_none_here), Toast.LENGTH_SHORT);
+                else unhideAll();
+            } else if (which == 3) {
+                if (svcs == 0) say(Tr.s(R.string.hidden_none_here), Toast.LENGTH_SHORT);
+                else unhideAllServices();
+            }
+            for (Runnable r : refreshers) r.run();
+        });
     }
 
     // ------------------------------------------------------------------ icon packs
@@ -1746,7 +1852,7 @@ public class SettingsActivity extends Activity {
         String use = m != null ? Addons.uses(m) : Addons.warmed(this) ? Tr.s(R.string.addon_not_loaded) : Tr.s(R.string.addon_reading);
         // 1.6.0: how it has been doing, from the requests Vesper made anyway (never a check of its own)
         use = Addons.Health.describe(Addons.health(a), System.currentTimeMillis()) + (use.isEmpty() ? "" : "\n" + use);
-        // its film and series lists are picked for the Watchlist shelf right here, not only under Spotlight & For you
+        // its film and series lists are picked for the Watchlist shelf right here, not only under Lists from add-ons
         final boolean lists = m != null && Addons.homeCount(m) > 0;
         String[] opts = lists ? new String[] {Tr.s(R.string.addon_pick_lists), Tr.s(R.string.reload_now), Tr.s(R.string.remove_from_tv)}
                 : new String[] {Tr.s(R.string.reload_now), Tr.s(R.string.remove_from_tv)};
@@ -1799,9 +1905,39 @@ public class SettingsActivity extends Activity {
         });
     }
 
+    /** Where the spotlight's titles come from: Vesper's picks, or one list of your own (this profile; 1.8.0). */
+    private void pickSpotSource() {
+        if (afterAddonsRead(this::pickSpotSource)) return;
+        final List<String> keys = new ArrayList<>(Arrays.asList(SpotSource.PICKS, SpotSource.CW, SpotSource.WL));
+        final List<String> names = new ArrayList<>(Arrays.asList(Tr.s(R.string.spot_source_picks), Tr.s(R.string.hm_cw), Tr.s(R.string.hm_watchlist)));
+        for (Addons.HomeList h : Addons.homeLists(this)) {
+            keys.add(h.key);
+            names.add(h.name + "  \u00b7  " + h.addonName);
+        }
+        // a list whose add-on isn't read can't be shown here, so nothing is ticked; one that's gone means Vesper's picks
+        final int now = SpotSource.own(this) ? keys.indexOf(SpotSource.of(prefs)) : 0;
+        if (now >= 0) names.set(now, "\u2713  " + names.get(now));
+        glassMenu.show(SettingsIndex.SPOT_SOURCE.title(), names.toArray(new String[0]), Math.max(0, now), which -> {
+            prefs.edit().putString(U.P_SPOT_SOURCE, keys.get(which)).apply();
+            refreshAll();
+        });
+    }
+
     /** Film and series lists of your add-ons: tick up to three as sides of the Watchlist shelf (this profile). */
-    /** The shelf picker waits for the add-ons to be read (a cold start); one press opens it once. */
-    private boolean shelfPickerWaiting;
+    /** A picker waits for the add-ons to be read (a cold start); one press opens it once. */
+    private boolean pickerWaiting;
+
+    /** True when the add-ons aren't all read yet: {@code open} runs once they are. */
+    private boolean afterAddonsRead(final Runnable open) {
+        if (Addons.warmed(this)) return false;
+        if (pickerWaiting) return true;
+        pickerWaiting = true;
+        Addons.warmThen(this, () -> {
+            pickerWaiting = false;
+            if (!isFinishing() && !isDestroyed()) open.run();
+        });
+        return true;
+    }
 
     private void pickShelfLists() {
         pickShelfLists(null);
@@ -1809,15 +1945,7 @@ public class SettingsActivity extends Activity {
 
     /** Opens the picker on every add-on's lists (never on part of them), focused on {@code focusKey} if it's there. */
     private void pickShelfLists(final String focusKey) {
-        if (!Addons.warmed(this)) {
-            if (shelfPickerWaiting) return;
-            shelfPickerWaiting = true;
-            Addons.warmThen(this, () -> {
-                shelfPickerWaiting = false;
-                if (!isFinishing() && !isDestroyed()) pickShelfLists(focusKey);
-            });
-            return;
-        }
+        if (afterAddonsRead(() -> pickShelfLists(focusKey))) return;
         final List<Addons.HomeList> all = Addons.homeLists(this);
         if (all.isEmpty()) {
             if (!Addons.any(this)) showPhoneSetup();
@@ -1844,7 +1972,7 @@ public class SettingsActivity extends Activity {
             opts[i] = (at >= 0 ? "\u2713 " + (at + 1) + "   " : "") + h.name + "  \u00b7  " + h.addonName;
         }
         opts[all.size()] = Tr.s(R.string.done);
-        glassMenu.show(SettingsIndex.SHELF.title(), opts, Math.max(0, Math.min(focus, opts.length - 1)), which -> {
+        glassMenu.show(SettingsIndex.SHELF_LISTS.title(), opts, Math.max(0, Math.min(focus, opts.length - 1)), which -> {
             if (which >= all.size()) return;
             String k = all.get(which).key;
             List<String> now = Addons.parseShelf(prefs.getString(Addons.P_SHELF, ""));
@@ -1871,45 +1999,18 @@ public class SettingsActivity extends Activity {
         });
     }
 
+    /** Device & remote: Home screen & button, Remote buttons, Storage, and TV tweaks (1.8.0). */
     private void buildDevice() {
+        final boolean fireTv = fireTv();
+        section(Tr.s(R.string.sec_home_remote));
+        action(SettingsIndex.HOME_SCREEN.title(), rowHelp(SettingsIndex.HOME_SCREEN),
+                () -> homeScreenLabel(vesperIsHome(), vesperA11yOn(), fireTv) + " \u203a", this::homeScreenMenu);
+        action(SettingsIndex.REMOTE.title(), rowHelp(SettingsIndex.REMOTE), this::remoteButtonsValue, this::remoteButtons);
+
         buildStorageSection();
-        section(U.isXgimi() ? Tr.s(R.string.sec_projector_changes) : Tr.s(R.string.sec_device_changes));
-        action(SettingsIndex.HOME_SCREEN, () -> homeScreenLabel(vesperIsHome(), vesperA11yOn(), fireTv()), () -> {
-            final String pkg = getPackageName();
-            final String cls = pkg + ".HomeButtonService";
-            if (offersGoBack(vesperIsHome(), vesperA11yOn())) {
-                final String home = googleHomeHere();
-                if (home == null) {
-                    say(fireTv() ? getString(R.string.homebtn_firetv_text)
-                            : Tr.s(R.string.home_no_google),
-                            Toast.LENGTH_LONG);
-                    return;
-                }
-                final boolean recs = withRecommendations(home, installed(TVREC));
-                confirmRun(Tr.s(R.string.home_go_back_title),
-                        recs ? Tr.s(R.string.home_go_back_recs) : Tr.s(R.string.home_go_back_text),
-                        () -> googleHomeCommand(home, !homeTv.homeOn(home), recs,
-                                removeAccessibilityService(currentA11y(), pkg, cls))
-                                + "; am start -a android.intent.action.MAIN -c android.intent.category.HOME",
-                        // Home really opens Google's screen now (not Vesper, Android's chooser or a fallback screen),
-                        // and Google's is the home app again
-                        () -> wentBackToGoogle(defaultHomeHere(), home, vesperChosenHome(),
-                                hasAccessibilityService(currentA11y(), pkg, cls)),
-                        null);
-            } else {
-                confirmRun(Tr.s(R.string.home_make_title),
-                        Tr.s(R.string.home_make_text),
-                        () -> {
-                            String home = googleHomeHere();
-                            return makeHomeCommand(pkg, pkgOf(home), Build.VERSION.SDK_INT >= 33,
-                                    addAccessibilityService(currentA11y(), pkg, cls));
-                        },
-                        () -> madeVesperHome(vesperChosenHome(), vesperA11yOn()),
-                        null,
-                        // which half didn't take, so a report from a TV we don't have says where to look
-                        () -> madeHomeFailure(vesperChosenHome()));
-            }
-        });
+
+        section(U.isXgimi() ? Tr.s(R.string.sec_projector_changes) : Tr.s(R.string.sec_tv_tweaks));
+        action(SettingsIndex.BEDTIME, this::bedtimeValue, this::pickBedtime);
         action(SettingsIndex.DNS, () -> dnsOn() ? Tr.s(R.string.dns_on) : Tr.s(R.string.off), () -> {
             final boolean on = dnsOn();
             final String prof = NextDnsStats.profile(this);
@@ -1937,9 +2038,6 @@ public class SettingsActivity extends Activity {
                         null);
             });
         }
-        if (U.isShield()) {
-            switchRow(SettingsIndex.NETFLIX, this::netflixButtonOff, this::toggleNetflixButton);
-        }
         action(SettingsIndex.ANIMATION, () -> fastAnim() ? Tr.s(R.string.anim_fast) : Tr.s(R.string.anim_normal), () -> {
             final boolean fast = fastAnim();
             confirmRun(fast ? Tr.s(R.string.anim_normal_title) : Tr.s(R.string.anim_fast_title),
@@ -1960,31 +2058,76 @@ public class SettingsActivity extends Activity {
                         null);
             });
         }
-
-        section(Tr.s(R.string.sec_general));
-        action(SettingsIndex.DEFAULT_HOME, () -> vesperChosenHome() ? "Vesper" : Tr.s(R.string.value_set), this::requestDefaultHomeRole);
-        // 1.7.0, Fire TV test 14 Dec: Amazon keeps Home, and its Accessibility page doesn't list Vesper's service
-        final boolean fireTv = fireTv();
-        if (fireTv) {
-            action(SettingsIndex.HOME_BUTTON.title(), rowHelp(SettingsIndex.HOME_BUTTON),
-                    () -> getString(R.string.homebtn_firetv_value), this::fireTvHomeButton);
-        } else {
-            action(SettingsIndex.HOME_BUTTON, () -> vesperA11yOn() ? Tr.s(R.string.on) : Tr.s(R.string.value_open), this::openGuidedAccessibility);
-        }
-        action(SettingsIndex.REMOTE.title(), rowHelp(SettingsIndex.REMOTE), this::remoteButtonsValue, this::remoteButtons);
-        choice(SettingsIndex.AMBIENT, U.P_AMBIENT_MIN, 0,
-                new int[] {0, 5, 10, 20, 30}, new String[] {Tr.s(R.string.never), Tr.s(R.string.unit_minutes, 5), Tr.s(R.string.unit_minutes, 10),
-                        Tr.s(R.string.unit_minutes, 20), Tr.s(R.string.unit_minutes, 30)});
-        // 1.7.0: a Fire TV's own answers (seen 13 Dec): Amazon's screensaver always shows, and Amazon's home always stays
-        action(SettingsIndex.SCREENSAVER.title(), rowHelp(SettingsIndex.SCREENSAVER), this::screensaverValue, this::tvScreensaver);
         action(SettingsIndex.NETWORK, () -> "\u203a", () -> {
             if (!Apps.start(this, new Intent(Settings.ACTION_WIFI_SETTINGS))) Apps.start(this, new Intent(Settings.ACTION_SETTINGS));
         });
-        action(systemSettingsName(), systemSettingsHelp(), // its name on a Shield, a projector, others
-                () -> "\u203a",
-                () -> Apps.start(this, new Intent(Settings.ACTION_SETTINGS)));
         action(SettingsIndex.UNINSTALL.title(), rowHelp(SettingsIndex.UNINSTALL),
                 () -> "\u203a", fireTv ? this::uninstallOnFireTv : this::uninstallVesperSafely);
+    }
+
+    /** Combines Default home app, Home button (Accessibility) and ADB Home screen into one clean menu (1.8.0). */
+    private void homeScreenMenu() {
+        final boolean fireTv = fireTv();
+        final boolean goBack = offersGoBack(vesperIsHome(), vesperA11yOn());
+        String defVal = vesperChosenHome() ? "Vesper" : Tr.s(R.string.value_set);
+        String btnVal = fireTv ? getString(R.string.homebtn_firetv_value) : (vesperA11yOn() ? Tr.s(R.string.on) : Tr.s(R.string.value_open));
+        String adbLabel = goBack ? Tr.s(R.string.home_menu_adb_back) : Tr.s(R.string.home_menu_adb_make);
+        String[] opts = {
+                dot(Tr.s(R.string.set_device_default_home), defVal),
+                dot(Tr.s(R.string.set_device_home_button), btnVal),
+                adbLabel,
+        };
+        glassMenu.show(SettingsIndex.HOME_SCREEN.title(), rowHelp(SettingsIndex.HOME_SCREEN), opts, -1, which -> {
+            if (which == 0) {
+                requestDefaultHomeRole();
+            } else if (which == 1) {
+                if (fireTv) fireTvHomeButton();
+                else openGuidedAccessibility();
+            } else if (which == 2) {
+                toggleAdbHomeScreen();
+            }
+        });
+    }
+
+    private void toggleAdbHomeScreen() {
+        final String pkg = getPackageName();
+        final String cls = pkg + ".HomeButtonService";
+        if (offersGoBack(vesperIsHome(), vesperA11yOn())) {
+            final String home = googleHomeHere();
+            if (home == null) {
+                say(fireTv() ? getString(R.string.homebtn_firetv_text)
+                        : Tr.s(R.string.home_no_google),
+                        Toast.LENGTH_LONG);
+                return;
+            }
+            final boolean recs = withRecommendations(home, installed(TVREC));
+            confirmRun(Tr.s(R.string.home_go_back_title),
+                    recs ? Tr.s(R.string.home_go_back_recs) : Tr.s(R.string.home_go_back_text),
+                    () -> googleHomeCommand(home, !homeTv.homeOn(home), recs,
+                            removeAccessibilityService(currentA11y(), pkg, cls))
+                            + "; am start -a android.intent.action.MAIN -c android.intent.category.HOME",
+                    // Home really opens Google's screen now (not Vesper, Android's chooser or a fallback screen),
+                    // and Google's is the home app again
+                    () -> wentBackToGoogle(defaultHomeHere(), home, vesperChosenHome(),
+                            hasAccessibilityService(currentA11y(), pkg, cls)),
+                    // Android 13+: debugging can need a computer there, and without Vesper's service Home opens the TV's own
+                    // home screen anyway (seen on a Chromecast and on Android TV 14)
+                    null, null, fireTv() || Build.VERSION.SDK_INT < 33 ? null : () -> glassMenu.confirm(Tr.s(R.string.home_go_back_title),
+                            Tr.s(R.string.home_go_back_a11y), Tr.s(R.string.a11y_open), this::accessibilityPage));
+        } else {
+            confirmRun(Tr.s(R.string.home_make_title),
+                    Tr.s(R.string.home_make_text),
+                    () -> {
+                        String home = googleHomeHere();
+                        return makeHomeCommand(pkg, pkgOf(home), Build.VERSION.SDK_INT >= 33,
+                                addAccessibilityService(currentA11y(), pkg, cls));
+                    },
+                    () -> madeVesperHome(vesperChosenHome(), vesperA11yOn()),
+                    null,
+                    // which half didn't take, so a report from a TV we don't have says where to look
+                    () -> madeHomeFailure(vesperChosenHome()),
+                    HomeUnlock.offered(Build.VERSION.SDK_INT, fireTv(), vesperA11yOn()) ? this::openGuidedAccessibility : null);
+        }
     }
 
     private void buildBackupUpdates() {
@@ -2033,6 +2176,11 @@ public class SettingsActivity extends Activity {
         card.setOnClickListener(v -> showPhoneSetup());
         wireDetailRowKeys(card, false);
         list.addView(card, U.llp(U.MATCH, U.WRAP, 0, 0, 0, 6));
+        action(SettingsIndex.TMDB_KEY, () -> {
+                    String m = PhoneSetup.maskSecret(prefs.getString("tmdb_key", ""));
+                    return m.isEmpty() ? Tr.s(R.string.value_not_set) : m;
+                }, this::editTmdbOnTv);
+        action(SettingsIndex.CHECKLIST, () -> Tr.s(R.string.check_done, setupDoneCount(), 4), () -> selectCategory("setup", true));
 
         section(Tr.s(R.string.sec_updates_about));
         toggle(SettingsIndex.AUTO_UPDATE, U.P_AUTO_UPD_CHECK, true);
@@ -2074,14 +2222,12 @@ public class SettingsActivity extends Activity {
                 this::openGuidedAccessibility);
         action(Tr.s(R.string.check_4), Tr.s(R.string.check_4_help),
                 this::watchNextChecklistLabel, this::requestWatchNextAccess);
-        section(Tr.s(R.string.sec_customize));
         // 1.7.1: Ambient is off until someone finds it, so a new TV is asked here what it shows when nobody's using
         // it. Not one of the four steps: nothing needs it. Not on a Fire TV that always shows Amazon's screensaver.
         if (screensaverRow(ambientIsScreensaver(), amazonAmbientHere()) != SAVER_FIRE_TV) {
+            section(Tr.s(R.string.sec_customize));
             action(SettingsIndex.SCREENSAVER.title(), Tr.s(R.string.check_saver_help), this::screensaverValue, this::tvScreensaver);
         }
-        action(SettingsIndex.PHONE_SETUP.title(), Tr.s(R.string.check_phone_help),
-                () -> Tr.s(R.string.value_qr), this::showPhoneSetup);
         // GitHub #5 (1.6.1): done with it, or don't need every step? Off by default; the rail entry stays while you're
         // here, and the steps keep their real count.
         section(Tr.s(R.string.sec_when_done));
@@ -2098,18 +2244,26 @@ public class SettingsActivity extends Activity {
             return;
         }
         // Android 13+: installed outside the Play Store, the switch is a "restricted setting" (greyed out, or it
-        // turns straight back off), and Google TV's App info has no way to allow it. Local ADB can (makeHomeCommand).
-        String restricted = Build.VERSION.SDK_INT >= 33
-                ? "\n\n" + Tr.s(R.string.a11y_restricted)
-                : "";
-        glassMenu.confirm(Tr.s(R.string.a11y_title),
-                Tr.s(R.string.a11y_text)
-                        + restricted,
-                Tr.s(R.string.a11y_open), () -> {
-                    if (!Apps.start(this, new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))) {
-                        Apps.start(this, new Intent(Settings.ACTION_SETTINGS));
-                    }
-                });
+        // turns straight back off), and Google TV's App info has no way to allow it. The phone page can (HomeUnlock).
+        if (HomeUnlock.offered(Build.VERSION.SDK_INT, false, vesperA11yOn())) {
+            glassMenu.show(Tr.s(R.string.a11y_title), Tr.s(R.string.a11y_restricted),
+                    new String[] {Tr.s(R.string.a11y_phone), Tr.s(R.string.a11y_open)}, -1, which -> {
+                        if (which == 0) showPhoneSetup(Tr.s(R.string.phone_sub_home));
+                        else if (which == 1) openAccessibility();
+                    });
+        } else {
+            openAccessibility();
+        }
+    }
+
+    private void openAccessibility() {
+        glassMenu.confirm(Tr.s(R.string.a11y_title), Tr.s(R.string.a11y_text), Tr.s(R.string.a11y_open), this::accessibilityPage);
+    }
+
+    private void accessibilityPage() {
+        if (!Apps.start(this, new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))) {
+            Apps.start(this, new Intent(Settings.ACTION_SETTINGS));
+        }
     }
 
     // ------------------------------------------------------------------ Remote buttons (1.7.0)
@@ -2119,8 +2273,7 @@ public class SettingsActivity extends Activity {
     }
 
     private CharSequence remoteButtonsValue() {
-        int n = remoteJobs().size();
-        return (n == 0 ? getString(R.string.remote_none) : Tr.n(R.plurals.remote_count, n)) + " \u203a";
+        return remoteSummary(remoteJobs().size(), U.isShield(), U.isShield() && netflixButtonOff());
     }
 
     private String buttonName(int keyCode) {
@@ -2153,7 +2306,7 @@ public class SettingsActivity extends Activity {
      */
     private String deviceHelp(SettingsIndex.Def d) {
         boolean fire = fireTv();
-        if (d == SettingsIndex.HOME_BUTTON && fire) return getString(R.string.homebtn_firetv_help);
+        if (d == SettingsIndex.HOME_SCREEN && fire) return getString(R.string.homebtn_firetv_help);
         if (d == SettingsIndex.REMOTE && remoteHelp(fire, vesperA11yOn())) return getString(R.string.remote_firetv_help);
         if (d == SettingsIndex.SCREENSAVER && amazonAmbientHere()) return getString(R.string.screensaver_firetv_help);
         if (d == SettingsIndex.UNINSTALL && fire) return getString(R.string.uninstall_firetv_help);
@@ -2172,29 +2325,48 @@ public class SettingsActivity extends Activity {
                 new String[] {getString(R.string.ok)}, -1, pick -> { });
     }
 
-    /** The list: each button with a job, and "Add a button". The Home-button service is what sees the presses. */
+    /** Giving a button a job needs Vesper's Home button service: says so, and offers to turn it on. */
+    private void remoteNeedsService() {
+        glassMenu.confirm(getString(R.string.remote_needs_service_title),
+                getString(R.string.remote_needs_service_text),
+                getString(R.string.remote_needs_service_action), this::openGuidedAccessibility);
+    }
+
+    /** The list: on Shield the Netflix toggle sits right at the top, followed by mapped buttons and "Add a button". */
     private void remoteButtons() {
         if (remoteHelp(fireTv(), vesperA11yOn())) {
             glassMenu.show(getString(R.string.remote_firetv_title), getString(R.string.remote_firetv_text),
                     new String[] {getString(R.string.ok)}, -1, pick -> { });
             return;
         }
-        if (!vesperA11yOn()) {
-            glassMenu.confirm(getString(R.string.remote_needs_service_title),
-                    getString(R.string.remote_needs_service_text),
-                    getString(R.string.remote_needs_service_action), this::openGuidedAccessibility);
+        final boolean shield = U.isShield();
+        final boolean a11yOn = vesperA11yOn();
+        if (!shield && !a11yOn) {
+            remoteNeedsService();
             return;
         }
-        final Map<Integer, String> jobs = remoteJobs();
+        final Map<Integer, String> jobs = a11yOn ? remoteJobs() : Collections.emptyMap();
         final List<Integer> keys = new ArrayList<>(jobs.keySet());
-        String[] rows = new String[keys.size() + 1];
-        for (int i = 0; i < keys.size(); i++) rows[i] = buttonName(keys.get(i)) + "  \u2192  " + jobName(jobs.get(keys.get(i)));
-        rows[keys.size()] = getString(R.string.remote_add);
+        final List<String> rows = new ArrayList<>();
+        if (shield) {
+            rows.add(dot(Tr.s(R.string.set_device_netflix), netflixButtonOff() ? Tr.s(R.string.on) : Tr.s(R.string.off)));
+        }
+        for (int key : keys) rows.add(buttonName(key) + "  \u2192  " + jobName(jobs.get(key)));
+        rows.add(getString(R.string.remote_add));
         glassMenu.show(getString(R.string.remote_title),
                 getString(R.string.remote_help),
-                rows, -1, pick -> {
-                    if (pick == keys.size()) askForButton();
-                    else editButton(keys.get(pick));
+                rows.toArray(new String[0]), -1, pick -> {
+                    int idx = pick;
+                    if (shield) {
+                        if (idx == 0) { toggleNetflixButton(); return; }
+                        idx--;
+                    }
+                    if (idx == keys.size()) {
+                        if (a11yOn) askForButton();
+                        else remoteNeedsService(); // a Shield gets here for its Netflix switch, without the service
+                    } else if (idx >= 0 && idx < keys.size()) {
+                        editButton(keys.get(idx));
+                    }
                 });
     }
 
@@ -2335,7 +2507,7 @@ public class SettingsActivity extends Activity {
      * screens on top of each other"). The blur is the small copy Home's glass already keeps ({@link Glass}), drawn
      * full size: no extra blur work, and it stays in step as the picture drifts. Over another app (a remote button
      * opened Settings), the plain screen, or before Home's first copy, a light dim as before, so that app shows.
-     * On Look & theme, the page that says "Live preview", the blur steps aside after a short pause so the real Home
+     * On Look & feel, the page that says "Live preview", the blur steps aside after a short pause so the real Home
      * shows through as you change it (Gemini's final 1.7.0 review, P3-6); passing over that page on the way to
      * another one doesn't flash it.
      */
@@ -2347,7 +2519,7 @@ public class SettingsActivity extends Activity {
         private final GradientDrawable light = new GradientDrawable(GradientDrawable.Orientation.RIGHT_LEFT,
                 new int[] {0x4204060B, 0x2604060B, 0x1604060B});
 
-        /** How long Look & theme stays chosen before the blur steps aside, and how long that takes. */
+        /** How long Look & feel stays chosen before the blur steps aside, and how long that takes. */
         static final long PEEK_WAIT_MS = 350, FADE_MS = 220;
         /** 1: blurred and veiled; 0: Home shows through with the light dim (the live preview). */
         private float level = 1f;
@@ -2848,8 +3020,8 @@ public class SettingsActivity extends Activity {
     static boolean isNewerVersion(String current, String latest) { return Updater.Meta.isNewerVersion(current, latest); }
 
     private void focusRow(String title) {
-        // Look & theme opens on the theme in use rather than on the first tile.
-        if (title == null && "look".equals(page)) title = "Theme:" + prefs.getString("theme", "ember");
+        // Look & feel opens on its first row, the finish in use (1.8.0; before, on the theme in use further down)
+        if (title == null && "look".equals(page)) title = SettingsIndex.FINISH.tag() + Finish.NAMES[Finish.of(prefs.getInt(Finish.P_KIND, Finish.FROST))];
         View target = findFocusable(list, title);
         if (target == null) target = findFocusable(list, null);
         if (target != null) target.requestFocus();
@@ -3047,6 +3219,7 @@ public class SettingsActivity extends Activity {
             choices.add(U.NUVIO_ARC);
             choices.add(U.NUVIO_STD);
             choices.add(U.STREMIO);
+            choices.add(U.VESPERTV);
         }
         String autoPkg = installed.isEmpty() ? U.NUVIO_ARC : installed.get(0);
         String cur = prefs.getString(U.P_PLAYER_PKG, "");
@@ -3154,7 +3327,10 @@ public class SettingsActivity extends Activity {
 
     // ------------------------------------------------------------------ phone QR setup & on-TV TMDB entry
 
-    private void showPhoneSetup() {
+    private void showPhoneSetup() { showPhoneSetup(Tr.s(R.string.phone_sub)); }
+
+    /** {@code what}: what to do on the phone. */
+    private void showPhoneSetup(String what) {
         closePhoneSetup();
         phoneHadConnect = false;
         phoneHadSave = false;
@@ -3210,11 +3386,11 @@ public class SettingsActivity extends Activity {
                 new int[] {0xF2161B28, 0xF20C0F18});
         cardBg.setCornerRadius(V.dpf(22));
         cardBg.setStroke(Math.max(1, V.dp(1)), 0x45FFFFFF);
-        card.setBackground(cardBg);
+        card.setBackground(Finish.panel(card, V.dpf(22), cardBg));
 
-        TextView title = V.text(this, SettingsIndex.PHONE_SETUP.title(), 15f, 700, V.TEXT);
+        TextView title = V.text(this, SettingsIndex.BACKUP_CARD.title(), 15f, 700, V.TEXT);
         card.addView(title, U.llp(U.WRAP, U.WRAP, 0, 0, 0, 4));
-        TextView sub = V.text(this, Tr.s(R.string.phone_sub),
+        TextView sub = V.text(this, what,
                 10.5f, 400, U.alpha(V.TEXT, 0.75f));
         sub.setGravity(Gravity.CENTER);
         card.addView(sub, U.llp(U.MATCH, U.WRAP, 0, 0, 0, 14));
@@ -3294,6 +3470,7 @@ public class SettingsActivity extends Activity {
     private void closePhoneSetup() {
         final boolean savedSomething = phoneHadSave;
         if (phoneHintTick != null) { U.MAIN.removeCallbacks(phoneHintTick); phoneHintTick = null; }
+        final String leftOn = phoneSetup == null ? "" : phoneSetup.leftOn();
         if (phoneSetup != null) { phoneSetup.stop(); phoneSetup = null; }
         phoneStatusText = null;
         phoneHadConnect = false;
@@ -3306,6 +3483,8 @@ public class SettingsActivity extends Activity {
                 if (ch instanceof ViewGroup) ((ViewGroup) ch).setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
             }
         }
+        say(leftOn, Toast.LENGTH_LONG); // after the window, so it can use the help bar; nothing when it's empty
+        if (savedSomething && rebuilt()) return; // a restored backup can bring another interface size or finish
         if (savedSomething && !isFinishing() && !isDestroyed()) {
             V.loadTheme(this);
             V.artAccent = null;
@@ -3464,6 +3643,10 @@ public class SettingsActivity extends Activity {
     }
 
     private LinearLayout rowBase(String title, String subtitle) {
+        return rowBase(title, subtitle, false);
+    }
+
+    private LinearLayout rowBase(String title, String subtitle, boolean personal) {
         final LinearLayout row = U.row(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(V.dp(10), 0, V.dp(10), 0);
@@ -3471,10 +3654,26 @@ public class SettingsActivity extends Activity {
         row.setFocusableInTouchMode(true);
         row.setTag(title);
         row.setBackground(V.shape(0, 10, 0));
-        LinearLayout texts = U.col(this);
+        LinearLayout texts = U.row(this);
+        texts.setGravity(Gravity.CENTER_VERTICAL);
         TextView tt = V.text(this, title, 11.5f, 500, V.TEXT);
         V.ellipsize(tt);
-        texts.addView(tt);
+        texts.addView(tt, new LinearLayout.LayoutParams(0, U.WRAP, 1));
+        if (personal) {
+            Profiles.Profile me = Profiles.active(this);
+            if (Profiles.list(this).size() > 1 && me != null && !me.name.isEmpty()) {
+                final TextView pill = V.text(this, me.name, 7.8f, 600, accent);
+                V.ellipsize(pill);
+                pill.setMaxWidth(V.dp(90));
+                pill.setPadding(V.dp(6), V.dp(1), V.dp(6), V.dp(1));
+                pill.setBackground(V.shape(U.alpha(accent, 0.14f), 99, U.alpha(accent, 0.36f)));
+                refreshers.add(() -> {
+                    pill.setTextColor(accent);
+                    pill.setBackground(V.shape(U.alpha(accent, 0.14f), 99, U.alpha(accent, 0.36f)));
+                });
+                texts.addView(pill, U.llp(U.WRAP, U.WRAP, 7, 0, 0, 0));
+            }
+        }
         String help = subtitle;
         if (TextUtils.isEmpty(help)) {
             if (SettingsIndex.THEME.title().equals(title)) help = SettingsIndex.THEME.help();
@@ -3500,150 +3699,117 @@ public class SettingsActivity extends Activity {
     }
 
     private LinearLayout choice(String title, final String key, final int def, final int[] values, final String[] labels) {
-        return choice(title, null, key, def, values, labels);
+        return choice(title, null, key, def, values, labels, false);
     }
 
     // Rows that Search settings can find: title and help come from their SettingsIndex definition.
     private LinearLayout choice(SettingsIndex.Def d, String key, int def, int[] values, String[] labels) {
-        return choice(d.title(), d.help(), key, def, values, labels);
+        return choice(d.title(), d.help(), key, def, values, labels, isPersonalRow(d.id));
     }
 
     private View boolChoice(SettingsIndex.Def d, String key, boolean def, String offLabel, String onLabel) {
-        return boolChoice(d.title(), d.help(), key, def, offLabel, onLabel);
+        return boolChoice(d.title(), d.help(), key, def, offLabel, onLabel, isPersonalRow(d.id));
     }
 
     private View toggle(SettingsIndex.Def d, String key, boolean def) {
-        return toggle(d.title(), d.help(), key, def);
+        return toggle(d.title(), d.help(), key, def, isPersonalRow(d.id));
     }
 
     private View switchRow(SettingsIndex.Def d, On isOn, Runnable onClick) {
-        return switchRow(d.title(), d.help(), isOn, onClick);
+        return switchRow(d.title(), d.help(), isOn, onClick, isPersonalRow(d.id));
     }
 
     private LinearLayout action(SettingsIndex.Def d, Text value, Runnable onClick) {
-        return action(d.title(), d.help(), value, onClick);
+        return action(d.title(), d.help(), value, onClick, isPersonalRow(d.id));
     }
 
-    private LinearLayout choice(String title, String subtitle, final String key, final int def, final int[] values, final String[] labels) {
-        final LinearLayout row = rowBase(title, subtitle);
+    /** Multi-option row: OK opens a Liquid Glass picker; Left always returns to the left rail (1.8.0). */
+    private LinearLayout choice(final String title, final String subtitle, final String key, final int def,
+                                final int[] values, final String[] labels, boolean personal) {
+        final LinearLayout row = rowBase(title, subtitle, personal);
         final TextView val = settingsText(this, "", 13.5f, 0xCCFFFFFF, U.MED);
         val.setSingleLine(true);
         val.setEllipsize(TextUtils.TruncateAt.END);
-        val.setGravity(Gravity.CENTER);
+        val.setGravity(Gravity.END);
         val.setPadding(U.s(6), 0, 0, 0);
         val.setMaxWidth(U.s(220));
         row.addView(val, U.llp(U.WRAP, U.WRAP, 14, 0, 0, 0));
         final Runnable refresh = () -> {
             int v = prefs.getInt(key, def);
-            int idx = indexOf(values, v);
+            int idx = indexOf(values, v, def);
             boolean focused = row.hasFocus();
             Label fn = labelFns.get(key);
             SpannableStringBuilder sb = new SpannableStringBuilder();
-            if (focused) sb.append("\u2039  ");
             sb.append(fn != null ? fn.of(v, labels[idx]) : labels[idx]);
-            if (focused) sb.append("  \u203a");
+            sb.append("  \u203a");
             val.setText(sb);
             val.setBackground(null);
             val.setTextColor(focused ? 0xFFFFFFFF : 0xCCFFFFFF);
         };
         refreshers.add(refresh);
         focusStyle(row, val);
-        View.OnFocusChangeListener base = row.getOnFocusChangeListener();
-        row.setOnFocusChangeListener((v, has) -> {
-            base.onFocusChange(v, has);
-            if (has) paneHint.setText(dot(Tr.s(R.string.hint_change), Tr.s(R.string.hint_back_categories)));
-            refresh.run();
-        });
-        row.setOnKeyListener((v, code, e) -> {
-            if (e.getAction() != KeyEvent.ACTION_DOWN) return false;
-            if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) {
-                List<View> all = new ArrayList<>();
-                collectFocusables(list, all);
-                int idx = all.indexOf(row);
-                if (idx >= 0) {
-                    int next = idx + (code == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : -1);
-                    if (next < 0 || next >= all.size()) return true;
-                    all.get(next).requestFocus();
-                    return true;
-                }
-            }
-            int dir = 0;
-            if (code == KeyEvent.KEYCODE_DPAD_RIGHT) dir = 1;
-            else if (code == KeyEvent.KEYCODE_DPAD_LEFT) dir = -1;
-            else if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) dir = 1;
-            if (dir == 0) return false;
-            int idx = indexOf(values, prefs.getInt(key, def));
-            int n = (idx + dir + values.length) % values.length;
-            prefs.edit().putInt(key, values[n]).apply();
-            refreshAll();
-            return true;
+        row.setOnClickListener(v -> {
+            int curIdx = indexOf(values, prefs.getInt(key, def), def);
+            String[] opts = new String[labels.length];
+            for (int i = 0; i < labels.length; i++) opts[i] = (i == curIdx ? "\u2713  " : "") + labels[i];
+            glassMenu.show(title, opts, curIdx, which -> {
+                prefs.edit().putInt(key, values[which]).apply();
+                refreshAll();
+            });
         });
         refresh.run();
         return row;
     }
 
-    private View boolChoice(String title, String subtitle, final String key, final boolean def, final String offLabel, final String onLabel) {
-        final LinearLayout row = rowBase(title, subtitle);
+    /** Two-option row (e.g. °C / °F): OK flips the value; Left always returns to the left rail (1.8.0). */
+    private View boolChoice(String title, String subtitle, final String key, final boolean def,
+                            final String offLabel, final String onLabel, boolean personal) {
+        final LinearLayout row = rowBase(title, subtitle, personal);
         final TextView val = settingsText(this, "", 13.5f, 0xCCFFFFFF, U.MED);
         val.setSingleLine(true);
-        val.setGravity(Gravity.CENTER);
+        val.setGravity(Gravity.END);
         val.setPadding(U.s(6), 0, 0, 0);
         row.addView(val, U.llp(U.WRAP, U.WRAP, 14, 0, 0, 0));
         final Runnable refresh = () -> {
             boolean on = prefs.getBoolean(key, def);
             boolean focused = row.hasFocus();
-            String lab = on ? onLabel : offLabel;
-            val.setText(focused ? "\u2039  " + lab + "  \u203a" : lab);
+            val.setText((on ? onLabel : offLabel) + "  \u203a");
             val.setTextColor(focused ? 0xFFFFFFFF : 0xCCFFFFFF);
         };
         refreshers.add(refresh);
         focusStyle(row, val);
-        View.OnFocusChangeListener base = row.getOnFocusChangeListener();
-        row.setOnFocusChangeListener((v, has) -> {
-            base.onFocusChange(v, has);
-            if (has) paneHint.setText(dot(Tr.s(R.string.hint_change), Tr.s(R.string.hint_back_categories)));
-            refresh.run();
-        });
-        row.setOnKeyListener((v, code, e) -> {
-            if (e.getAction() != KeyEvent.ACTION_DOWN) return false;
-            if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) {
-                List<View> all = new ArrayList<>();
-                collectFocusables(list, all);
-                int idx = all.indexOf(row);
-                if (idx >= 0) {
-                    int next = idx + (code == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : -1);
-                    if (next < 0 || next >= all.size()) return true;
-                    all.get(next).requestFocus();
-                    return true;
-                }
-            }
-            if (code != KeyEvent.KEYCODE_DPAD_RIGHT && code != KeyEvent.KEYCODE_DPAD_LEFT
-                    && code != KeyEvent.KEYCODE_DPAD_CENTER && code != KeyEvent.KEYCODE_ENTER) return false;
+        row.setOnClickListener(v -> {
             prefs.edit().putBoolean(key, !prefs.getBoolean(key, def)).apply();
             refreshAll();
-            return true;
         });
         refresh.run();
         return row;
     }
 
     private View toggle(String title, String subtitle, final String key, final boolean def) {
+        return toggle(title, subtitle, key, def, false);
+    }
+
+    private View toggle(String title, String subtitle, final String key, final boolean def, boolean personal) {
         return switchRow(title, subtitle, () -> prefs.getBoolean(key, def), () -> {
             prefs.edit().putBoolean(key, !prefs.getBoolean(key, def)).apply();
-            for (Runnable r : refreshers) r.run();
-        });
+            if ("art_colours".equals(key)) takeAccent();
+            else for (Runnable r : refreshers) r.run();
+        }, personal);
     }
 
     interface On { boolean get(); }
 
-    /** Read the live accent on each refresh: Home can update it while Settings stays open. */
-    private int switchFill() {
-        return V.switchOn(prefs.getBoolean("art_colours", true) ? V.cinemaAccent() : V.themeAccent, V.themeAccent);
-    }
+    /** The colour the rest of Settings has. Home's can change behind it: {@link #takeAccent} is for all of it at once. */
+    private int switchFill() { return V.switchOn(accent, V.themeAccent); }
 
     /** A row with an on/off switch. The switch shows isOn; pressing OK runs onClick, which changes it. */
     private View switchRow(String title, String subtitle, final On isOn, final Runnable onClick) {
-        final LinearLayout row = rowBase(title, subtitle);
+        return switchRow(title, subtitle, isOn, onClick, false);
+    }
+
+    private View switchRow(String title, String subtitle, final On isOn, final Runnable onClick, boolean personal) {
+        final LinearLayout row = rowBase(title, subtitle, personal);
         final View sw = new View(this);
         final View knob = new View(this);
         FrameLayout track = new FrameLayout(this);
@@ -3734,9 +3900,15 @@ public class SettingsActivity extends Activity {
     static String makeHomeCommand(String pkg, String googleHomePkg, boolean restrictedSettings, String a11yServices) {
         StringBuilder c = new StringBuilder();
         if (googleHomePkg != null) c.append("pm enable ").append(googleHomePkg).append("; ");
-        c.append("cmd package set-home-activity ").append(pkg).append("/.HomeActivity");
-        if (restrictedSettings) c.append("; appops set ").append(pkg).append(" ACCESS_RESTRICTED_SETTINGS allow");
-        c.append("; settings put secure enabled_accessibility_services ").append(shellQuote(a11yServices));
+        c.append("cmd package set-home-activity ").append(pkg).append("/.HomeActivity; ");
+        return c.append(homeButtonCommand(pkg, restrictedSettings, a11yServices)).toString();
+    }
+
+    /** The Home button's half of it: Vesper's service on ({@code a11yServices}: all that stay on), and Vesper on screen. */
+    static String homeButtonCommand(String pkg, boolean restrictedSettings, String a11yServices) {
+        StringBuilder c = new StringBuilder();
+        if (restrictedSettings) c.append("appops set ").append(pkg).append(" ACCESS_RESTRICTED_SETTINGS allow; ");
+        c.append("settings put secure enabled_accessibility_services ").append(shellQuote(a11yServices));
         c.append("; settings put secure accessibility_enabled 1");
         c.append("; am start -a android.intent.action.MAIN -c android.intent.category.HOME -p ").append(pkg);
         return c.toString();
@@ -4035,12 +4207,15 @@ public class SettingsActivity extends Activity {
 
     /** Asks first via Liquid Glass modal, runs the command through local ADB, and verifies the resulting state before reporting success. */
     private void confirmRun(String title, String message, final Cmd cmdSupplier, final On verified, final Runnable onDone) {
-        confirmRun(title, message, cmdSupplier, verified, onDone, null);
+        confirmRun(title, message, cmdSupplier, verified, onDone, null, null);
     }
 
-    /** {@code whyFailed}: what to say when the change didn't take (null: that it couldn't be applied). */
+    /**
+     * {@code whyFailed}: what to say when the change didn't take (null: that it couldn't be applied).
+     * {@code instead}: another way, where nothing answers (null: explains how to switch debugging on).
+     */
     private void confirmRun(String title, String message, final Cmd cmdSupplier, final On verified, final Runnable onDone,
-                            final Text whyFailed) {
+                            final Text whyFailed, final Runnable instead) {
         glassMenu.confirm(title, message, Tr.s(R.string.yes_apply), () -> {
             say(Tr.s(R.string.working), Toast.LENGTH_SHORT);
             U.ADB.execute(() -> {
@@ -4068,6 +4243,8 @@ public class SettingsActivity extends Activity {
                         } else if (why == ADB_FIRE_TV) {
                             glassMenu.show(getString(R.string.firetv_no_tweaks_title), getString(R.string.firetv_no_tweaks_text),
                                     new String[] {getString(R.string.ok)}, -1, pick -> { });
+                        } else if (instead != null) {
+                            instead.run();
                         } else {
                             glassMenu.confirm(Tr.s(R.string.adb_needed_title),
                                     fireTv ? getString(R.string.firetv_debugging_steps)
@@ -4140,7 +4317,11 @@ public class SettingsActivity extends Activity {
     }
 
     private LinearLayout action(String title, String subtitle, final Text value, final Runnable onClick) {
-        final LinearLayout row = rowBase(title, subtitle);
+        return action(title, subtitle, value, onClick, false);
+    }
+
+    private LinearLayout action(String title, String subtitle, final Text value, final Runnable onClick, boolean personal) {
+        final LinearLayout row = rowBase(title, subtitle, personal);
         final TextView val = settingsText(this, "", 13, 0xB3FFFFFF, U.REG);
         val.setSingleLine(true);
         val.setEllipsize(TextUtils.TruncateAt.END);
@@ -4308,24 +4489,55 @@ public class SettingsActivity extends Activity {
         return Glyphs.with(Glyphs.moon(U.s(12), 0xE6FFFFFF), Sleep.label(this));
     }
 
-    /** OK steps Off, 30, 60, 90 minutes, after the film in Continue watching, then Off again. */
-    private void nextSleep() {
+    /** The sleep timer's steps in Settings: Off, 30, 60, 90 minutes, after the film in Continue watching, then Off again; from Bedtime or a set time to Off. */
+    static int nextSleep(int mode, boolean film) {
         int[] order = {0, 30, 60, 90, -1};
-        int mode = Sleep.mode(this), idx = 0;
+        int idx = order.length - 1;
         for (int i = 0; i < order.length; i++) if (order[i] == mode) idx = i;
         int next = order[(idx + 1) % order.length];
-        if (next == -1 && afterTitle == null) next = 0;
+        return next == -1 && !film ? 0 : next;
+    }
+
+    private void nextSleep() {
+        int next = nextSleep(Sleep.mode(this), afterTitle != null);
         long now = System.currentTimeMillis();
         if (next == 0) {
-            Sleep.cancel(this);
+            Sleep.stop(this);
         } else if (next > 0) {
-            long at = now + next * 60_000L;
-            Sleep.set(this, next, at, dot(Tr.s(R.string.unit_minutes, next), Sleep.clock(this, at)));
+            Sleep.start(this, next);
+            if (next == 30 && !Sleep.possible(this)) say(Tr.s(R.string.sl_cant), Toast.LENGTH_LONG); // now, not when the time is up
         } else {
             long at = now + afterRemaining + 3 * 60_000L; // a few minutes for the credits
             String t = afterTitle.length() > 22 ? afterTitle.substring(0, 21).trim() + "\u2026" : afterTitle;
-            Sleep.set(this, -1, at, dot(Tr.s(R.string.sleep_after, t), Sleep.clock(this, at)));
+            Sleep.set(this, -1, at, dot(Tr.s(R.string.sleep_after, t), Sleep.END));
         }
+    }
+
+    private String bedtimeValue() {
+        int at = Sleep.bedtime(this);
+        return at < 0 ? Tr.s(R.string.off) : timeOfDay(at);
+    }
+
+    private String timeOfDay(int minute) {
+        return Sleep.clock(this, Sleep.next(System.currentTimeMillis(), minute, 0, java.util.TimeZone.getDefault()));
+    }
+
+    /** Off, then every half hour of the day, from six in the evening on (GitHub #8). */
+    private void pickBedtime() {
+        final int[] at = new int[49];
+        final String[] opts = new String[at.length];
+        int now = Sleep.bedtime(this), cur = 0;
+        for (int i = 0; i < at.length; i++) {
+            at[i] = i == 0 ? -1 : (18 * 60 + (i - 1) * 30) % (24 * 60);
+            if (at[i] == now) cur = i;
+            opts[i] = (at[i] == now ? "\u2713  " : "") + (i == 0 ? Tr.s(R.string.off) : timeOfDay(at[i]));
+        }
+        glassMenu.show(SettingsIndex.BEDTIME.title(), opts, cur, which -> {
+            Sleep.setBedtime(this, at[which]);
+            if (at[which] >= 0 && !Sleep.possible(this)) say(Tr.s(R.string.sl_cant), Toast.LENGTH_LONG);
+            refreshAll();
+            refreshRailSleep(); // within the hour before, tonight's timer is set at once
+        });
     }
 
     private String themeName() {
@@ -4338,15 +4550,16 @@ public class SettingsActivity extends Activity {
         prefs.edit().putString("theme", id).apply();
         V.loadTheme(this);
         V.artAccent = null;
+        takeAccent();
+    }
+
+    /** Gives all of Settings the colour of now: the artwork's, or the theme's. */
+    private void takeAccent() {
+        if (!prefs.getBoolean("art_colours", true)) V.artAccent = null; // Home does this too, unless Android has closed it
         accent = V.cinemaAccent();
         drawerGlass.setGlassTint(glassTint(peekActive));
         for (TextView sh : sectionHeaders) sh.setTextColor(accent);
-        for (TextView sh : railPersonalHeaders) sh.setTextColor(accent);
         if (brandMark != null) brandMark.setColor(accent);
-        if (scopeBadge != null && scopeBadge.getVisibility() == View.VISIBLE && findCategory(page).personal) {
-            scopeBadge.setTextColor(accent);
-            scopeBadge.setBackground(V.shape(U.alpha(accent, 0.16f), 99, U.alpha(accent, 0.42f)));
-        }
         updateRailSelectionStyle();
         refreshAll();
     }
@@ -4441,23 +4654,38 @@ public class SettingsActivity extends Activity {
             return;
         }
         if (bigApps == null) {
-            action(Tr.s(R.string.biggest_measuring), Tr.s(R.string.biggest_measuring_help), () -> "", null);
+            action(SettingsIndex.BIGGEST.title(), Tr.s(R.string.biggest_measuring_help), () -> Tr.s(R.string.biggest_measuring), null);
             measureStorage();
             return;
         }
+        // 1.8.0: one compact row opens a Liquid Glass list instead of pushing six inline app rows down Device & remote
+        action(SettingsIndex.BIGGEST, this::biggestAppsSummary, this::openBiggestAppsMenu);
+    }
+
+    private CharSequence biggestAppsSummary() {
+        if (bigApps == null || bigApps.isEmpty()) return Tr.s(R.string.none);
         int shown = Math.min(6, bigApps.size());
+        long sum = 0L;
+        for (int i = 0; i < shown; i++) sum += bigApps.get(i).total;
+        return Formatter.formatShortFileSize(this, sum) + " \u203a";
+    }
+
+    private void openBiggestAppsMenu() {
+        if (bigApps == null || bigApps.isEmpty()) return;
+        // A measurement may finish while this menu is open. Its labels and actions must keep the same apps.
+        final List<AppSize> shownApps = new ArrayList<>(bigApps.subList(0, Math.min(6, bigApps.size())));
+        final int shown = shownApps.size();
+        String[] opts = new String[shown];
         for (int i = 0; i < shown; i++) {
-            final AppSize a = bigApps.get(i);
-            String sub = a.app > 0
-                    ? dot(Tr.s(R.string.biggest_app, Formatter.formatShortFileSize(this, a.app)),
-                            Tr.s(R.string.biggest_data_part, Formatter.formatShortFileSize(this, a.data)), Tr.s(R.string.biggest_ok_info))
-                            : dot(Tr.s(R.string.biggest_data, Formatter.formatShortFileSize(this, a.data)), Tr.s(R.string.biggest_ok_info));
-            action(a.label, sub, () -> Formatter.formatShortFileSize(this, a.total), () -> {
-                remeasureOnResume = true;
-                Apps.start(this, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        android.net.Uri.parse("package:" + a.pkg)));
-            });
+            AppSize a = shownApps.get(i);
+            opts[i] = dot(a.label, Formatter.formatShortFileSize(this, a.total));
         }
+        glassMenu.show(SettingsIndex.BIGGEST.title(), SettingsIndex.BIGGEST.help(), opts, -1, which -> {
+            if (which < 0 || which >= shown) return;
+            remeasureOnResume = true;
+            Apps.start(this, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.parse("package:" + shownApps.get(which).pkg)));
+        });
     }
 
     private static long freeBytes() {
@@ -4479,7 +4707,7 @@ public class SettingsActivity extends Activity {
         }
     }
 
-    /** Sizes every installed app in the background, then redraws Device & storage if it's still open. */
+    /** Sizes every installed app in the background, then redraws Device & remote if it's still open. */
     private void measureStorage() {
         final int ticket = ++measureTicket;
         final android.content.Context app = getApplicationContext();
@@ -4531,7 +4759,7 @@ public class SettingsActivity extends Activity {
         measureStorage();
     }
 
-    /** Rebuilds the Device & storage pane without jumping scroll or stealing rail focus; waits while a dialog is open. */
+    /** Rebuilds the Device & remote pane without jumping scroll or stealing rail focus; waits while a dialog is open. */
     private void redrawStorage() {
         if (isFinishing() || isDestroyed() || !"device".equals(page)) return;
         if (glassMenu != null && glassMenu.isOpen()) { U.MAIN.postDelayed(this::redrawStorage, 400); return; }
@@ -4662,6 +4890,12 @@ public class SettingsActivity extends Activity {
         return v.isEmpty() ? "?" : v;
     }
 
+    /** Where {@code v} is in {@code a}; for a saved value the row doesn't offer, where {@code def} is. */
+    static int indexOf(int[] a, int v, int def) {
+        for (int i = 0; i < a.length; i++) if (a[i] == v) return i;
+        return indexOf(a, def);
+    }
+
     private static int indexOf(int[] a, int v) {
         for (int i = 0; i < a.length; i++) if (a[i] == v) return i;
         return 0;
@@ -4712,8 +4946,6 @@ public class SettingsActivity extends Activity {
             section(Tr.s(R.string.sec_switching));
             toggle(SettingsIndex.PROFILE_WAKE, U.P_PROFILE_WAKE, false);
         }
-        section(Tr.s(R.string.sec_backup_restore));
-        action(SettingsIndex.PROFILE_BACKUP, () -> Tr.s(R.string.value_qr), this::showPhoneSetup);
     }
 
     private void openProfileActions(final Profiles.Profile p) {
@@ -4730,6 +4962,7 @@ public class SettingsActivity extends Activity {
                     accent = V.cinemaAccent();
                     drawerGlass.setGlassTint(glassTint(peekActive));
                     say(Tr.s(R.string.prof_switched, p.name), Toast.LENGTH_SHORT);
+                    if (rebuilt()) return; // this profile has another finish
                     build(false);
                     postFocus(list, () -> focusRow(p.name));
                 }
@@ -4769,6 +5002,7 @@ public class SettingsActivity extends Activity {
                         accent = V.cinemaAccent();
                         drawerGlass.setGlassTint(glassTint(peekActive));
                         say(Tr.s(R.string.prof_deleted, p.name), Toast.LENGTH_SHORT);
+                        if (rebuilt()) return; // the profile that's left has another finish
                         build(false);
                         postFocus(list, () -> focusRow(null));
                     }));
@@ -4826,7 +5060,7 @@ public class SettingsActivity extends Activity {
         LinearLayout card = U.col(this);
         card.setPadding(V.dp(26), V.dp(22), V.dp(26), V.dp(22));
         Glass.Panel cardBg = new Glass.Panel(card, 20f, 0xCC111622, 235);
-        card.setBackground(cardBg);
+        card.setBackground(Finish.panel(card, U.f(20f), cardBg));
         card.setClipChildren(false);
         card.setClipToPadding(false);
 

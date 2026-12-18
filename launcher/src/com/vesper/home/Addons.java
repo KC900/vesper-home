@@ -817,6 +817,13 @@ final class Addons {
         return out;
     }
 
+    /** The add-on list with this key, when its add-on has been read and (still) has it; else null. */
+    static HomeList homeList(Context c, String key) {
+        if (key == null || key.isEmpty()) return null;
+        for (HomeList h : homeLists(c)) if (h.key.equals(key)) return h;
+        return null;
+    }
+
     /** The lists picked for the Watchlist shelf that still exist, in the order picked. */
     static List<HomeList> shelfLists(Context c) {
         List<String> keys = parseShelf(U.prefs(c).getString(P_SHELF, ""));
@@ -992,14 +999,18 @@ final class Addons {
     }
 
     /**
-     * A wide backdrop for a title whose only picture is its portrait poster: list add-ons that give no background
+     * A better full-screen picture than the title's own; null when there's none. TMDB's, for a Continue watching title
+     * its app named exactly ({@link Nuvio.Item#wide}).
+     * Else a wide backdrop for a title whose only picture is its portrait poster: list add-ons that give no background
      * (IMDb's are 182 pixels wide, blocky as a full-screen backdrop), and Watchlist titles saved from them.
      * Stremio's public backdrop for its IMDb id, a link that holds nothing but that id. Null when the title has a
      * wide picture already, or no IMDb id. Where metahub has none, Home shows the poster as before
      * (HomeActivity.showBackdrop).
      */
     static String wideBackdrop(Nuvio.Item it) {
-        if (it == null || (it.thumb != null && !it.thumb.isEmpty())) return null;
+        if (it == null) return null;
+        if (it.wide != null) return it.wide;
+        if (it.thumb != null && !it.thumb.isEmpty()) return null;
         if (it.poster != null && !it.poster.isEmpty() && !it.poster.equals(it.posterTall)) return null;
         String imdb = imdbOf(it.imdbId);
         return imdb == null ? null : "https://images.metahub.space/background/medium/" + imdb + "/img";

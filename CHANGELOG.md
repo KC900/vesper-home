@@ -7,6 +7,7 @@ What changed in each release of **Vesper Home** (`com.vesper.home`).
 
 | Version | Date | In short |
 |---|---|---|
+| [v1.8.0](#v180) | 18 Dec 2026 | One shelf at a time, with more room for the film; the Home button on Android 13 and newer without a computer; Interface size: Compact, Normal or Large; a Finish for every button and panel: Frost, Crystal or Basalt; your own order in All apps; a quick menu behind the gear; turning the TV off at a set time; a Spotlight from your own lists; sharper Continue watching pictures; works together with VesperTV; Settings in six clearer pages |
 | [v1.7.2](#v172) | 16 Dec 2026 | The Home button stays on when you update, on Android 13 and later |
 | [v1.7.1](#v171) | 16 Dec 2026 | OK in Ambient opens the film you see, a message when no player app is installed, the screensaver in the setup checklist |
 | [v1.7.0](#v170) | 15 Dec 2026 | Seven more languages, Ambient as the TV's own screensaver, remote buttons with a job, Live TV opening the app you choose, a 10-app dock |
@@ -26,6 +27,68 @@ What changed in each release of **Vesper Home** (`com.vesper.home`).
 | [v1.1.1](#v111) | 5 Dec 2026 | Custom icons for Vesper's tiles, safe uninstall, setup checklist, update check |
 | [v1.1.0](#v110) | 5 Dec 2026 | Phone setup (QR), °C / °F, Nuvio forks |
 | [v1.0.0](#v100) | 3 Dec 2026 | First release |
+
+---
+
+## v1.8.0
+
+*18 December 2026*
+
+**In short:** more room for the film. Press **Down** and one shelf comes up, with the picture above it. Pick a size that suits your sofa, choose what Vesper's buttons are made of, and let the TV switch itself off at bedtime.
+
+- **Interface size:** **Settings › Home & ambient › Interface size** has Compact, Normal and Large. A shelf shows 8, 7 or 6 whole cards, and every screen follows: Home, Details, Search, Settings, Live TV, All apps and Ambient. The film's title and the margins along the screen don't grow, so the picture stays in view. Large needs the Cinema Dock: in the Classic layout four rows would leave no room for the title. Asked for on Reddit and in [#11](https://github.com/KC900/vesper-home/issues/11).
+- **Finish:** under **Settings › Look & feel › Finish**, choose what Vesper's buttons and panels are made of, on every screen: the clock, the dock, menus, Details, Search, Settings and All apps. Each profile has its own choice, and it works with every theme.
+  - **Frost** is the dark glass you know. It's the default, so nothing changes until you choose.
+  - **Crystal** is clear glass: the film shows through, and the edges bend it a little. It darkens itself over a bright picture, so text stays readable. On Android 8 and 9, which includes many Fire TV Sticks, the edges shine but don't bend the picture.
+  - **Basalt** is dark, matte stone. Nothing shines through, so it's the calmest to read.
+- **One shelf at a time:** with the Cinema Dock, press **Down** and you see one shelf at the bottom of the screen, with the film's title at full size above it. Before, Continue watching, your Watchlist and the streaming services were on screen together and the film was squeezed in above them. **Down** goes to the next shelf and **Up** to the one before; from the first shelf, **Up** goes back to the dock. **Back** always does. A small line under the shelf names the next one. Each shelf keeps your place until you're back on the dock. The Classic layout still shows all its rows.
+- **The Home button without a computer:** on Android 13 and newer, such as a Chromecast with Google TV, Android locks Vesper's Home button, and until now only a computer could unlock it. Now your phone can. Choose **With your phone** in the setup checklist, follow four steps on the phone page and type the six digits your TV shows. Vesper does the rest and switches Wireless debugging off again. The steps are in the [guide](docs/help-and-privacy.md#unlock-the-home-button-with-your-phone).
+  - **Tried on:** a Chromecast with Google TV (Android 14) and Google's Android TV 14 emulator. Other brands and Android versions haven't been tried yet.
+  - **Needs:** a TV that offers Wireless debugging, and Wi-Fi on it, also when it has a network cable.
+  - **Not on a Fire TV:** Amazon keeps the Home button there.
+- **Your own order in All apps:** hold **OK** on an app, choose **Change order**, move it with the arrows and press **OK** to drop it. An app stays in its group (Watch, Play, Listen, Tools); **Move to** still takes it to another. Groups you don't touch stay A to Z. In a group you changed, newly installed apps come last. The order is the same for every profile and part of your backup. Asked for on Reddit.
+- **A quick menu behind the gear:** hold **OK** on the gear on Home for **Turn off**, **Sleep timer**, **Wi-Fi**, **Sound**, **Recent apps** and the TV's own settings. Only what your TV can do is in it: for Turn off and the timer, see **Turning the TV off on each TV** below. Recent apps needs Vesper Home button and a TV with Android TV's own recent apps screen, such as the Shield. Wi-Fi and Sound open the TV's own pages: an app can't switch them itself. Sound isn't there on the Shield, nor on a Fire TV with Fire OS 8: an app can't open their sound pages. Asked for on Reddit.
+- **Turn the TV off at a set time:** once, or every day. For tonight, hold **OK** on the gear on Home and choose **Sleep timer › Choose a time…**: a list of half hours, up to twelve hours ahead. For every day, pick a time under **Settings › Device & remote › Bedtime**. From an hour before, Home shows the time with a moon; press **OK** on it to add time or cancel for tonight. A timer you set yourself goes first. It isn't a lock: whoever turns the TV back on can keep watching. Asked for in [#8](https://github.com/KC900/vesper-home/issues/8).
+- **Turning the TV off on each TV** (Turn off, the sleep timer and Bedtime):
+  - **Shield and other Android TV:** with **Vesper Home button** switched on (Android 9 or newer), or with Network debugging.
+  - **Google TV:** with **Vesper Home button** switched on. Google TV on Android 13 or newer has no Network debugging.
+  - **Fire TV:** not from the TV's own settings. They don't list Vesper's service, and Network debugging there doesn't help. A computer can switch the service on (Fire OS 7 or newer): see [What works on each TV](README.md#what-works-on-each-tv).
+- **Spotlight from your own lists:** under **Settings › Spotlight & feeds › Titles from**, fill Home's Spotlight with **Continue watching**, your **Watchlist** or one film or series list from your add-ons, instead of Vesper's picks. Your list shows as it is, in its own order, and Ambient shows the same titles. Titles you're watching come with the episode and how far you are. While your list is empty, Vesper's picks show. Each profile has its own choice. Continue watching can only show apps that share it with the TV: Nuvio does, Stremio doesn't. Asked for in [#4](https://github.com/KC900/vesper-home/issues/4) and on Reddit.
+- **Sharper pictures behind Continue watching:** select a title from Nuvio and Home now shows TMDB's large picture full screen. Before, it could be a small episode picture or a poster blown up to fill the screen. Ambient, the Spotlight and titles you save to your Watchlist from there use it too. The card keeps Nuvio's own picture. It needs your TMDB key. Titles from other apps keep the picture their app gives, because Vesper can only find those by name. Asked for on Reddit.
+- **Vesper Home and VesperTV:** [VesperTV](https://github.com/NoXqc/VesperTV), a free IPTV and media player by another maker that happens to share the name, now works together with Vesper Home. The [guide](README.md#with-vespertv) has the steps.
+  - **Open a title there:** hold **OK** on a title on Home or on a streaming service's page and choose **Open in VesperTV**, or **Open with…** if you have more players. In Details, hold **OK** on the play button. To use it every time, pick it under **Settings › Apps & Live TV › Player app**. It opens the title's page; nothing plays by itself. On Auto, Nuvio still comes first, then Stremio.
+  - **Continue watching:** what you're watching in VesperTV comes up on Home, and **OK** takes you back to it. VesperTV's own watch list stays in VesperTV.
+  - **Live TV:** the Live TV tile can start VesperTV: **Settings › Apps & Live TV › Live TV opens › Another app…**.
+  - **Needs:** VesperTV 1.0.77 or newer to open titles; at the moment a test build, 1.0.77-dev.1331 or newer. VesperTV can only show a title one of your playlists or add-ons there has; if none does, it says so.
+  - Thanks to its maker, who asked for this and added the link, in [#9](https://github.com/KC900/vesper-home/issues/9).
+- **Settings in six pages:** the left column now fits on one screen, with **Profiles** on top. A setting with several choices opens a list, and **Left** always brings you back to the pages. With more than one profile, a small name tag marks the settings that are yours alone. Your settings stay as they are. What moved:
+  - **Look & feel:** colours from artwork, Evening mode, the icon pack and the welcome animation joined themes and backdrops.
+  - **Home & ambient:** the dock, Interface size, the clock, the weather, and everything about Ambient and the screensaver.
+  - **Spotlight & feeds:** content region and add-ons joined the spotlight and For you.
+  - **Apps & Live TV:** your player, Continue watching and Live TV on one page. **Hidden items** brings back anything you hid.
+  - **Device & remote:** the Home button and the default home app are under **Home screen & button**, the Shield's Netflix switch under **Remote buttons**, and app sizes under **Biggest apps**.
+  - **Backup & updates:** phone setup, the TMDB key and the setup checklist.
+
+**Fixed**
+
+- **Sleep timer on Android 12 and newer:** the TV could go off much later than the time you set: a 30-minute timer up to 22 minutes late. It's on time now while Vesper runs. If the TV has closed Vesper, Android may put it off for a while.
+- **Sleep timer and a TV you had already switched off:** on Android 12 and newer, a timer could wait in deep sleep until you switched the TV on again, and then turn it off. A timer that's more than fifteen minutes late now does nothing.
+- **Sleep timer without Network debugging:** it ended in a message instead of turning the TV off. With Vesper Home button switched on it now works without debugging.
+- **Sleep timer on a TV that can't be turned off yet:** Settings set the timer without a word, and you only heard that it couldn't work when the time was up. It now says so right away, with what to switch on.
+- **Sleep timer when the TV's clock is put right:** 30 minutes could become much shorter or longer if the clock jumped while the timer ran, for example just after the TV started. The length you chose now stays the same. A set time and **Bedtime** follow the TV's clock, also when it goes back a few hours.
+- **Sleep timer changed at the last second:** the old timer could still turn the TV off. Only the timer you see counts now.
+- **The menu on a streaming service's page:** hold **OK** on a title there and press **Down**, and the highlight left the menu after a step or two, so you couldn't reach the choices below. Now it stays in the menu.
+- **The wrong title from an add-on:** when TMDB doesn't know a title's IMDb ID, Vesper Home looks it up by name and can find another film with the same name. Opening **Details** could then give your title that film's ID. Nuvio, VesperTV and your Watchlist now only get the title's own ID.
+- **Saved titles in Continue watching:** some apps, VesperTV among them, also tell the TV what's on your watch list there. Home showed those as Continue watching, with "Because you watched" for a film you hadn't started, and they could push what you were really watching off the row. Titles you only saved now stay out.
+- **An episode that opened as a film:** when an app shared an episode without its season and episode number, as VesperTV does for a playlist, **Details** could show a film with the same name. Now it looks for the series.
+- **"Nuvio isn't installed" when you use another player:** with VesperTV or Stremio and no TMDB key, some streaming services on Home (AMC+, for example) said Nuvio was missing. What they need is your TMDB key, and that's what it says now. In the Classic layout, Home also said "Streaming on Nuvio" above every service; now it names your player.
+- **Back from the TV's own settings:** open Wi-Fi or another of the TV's settings pages from Vesper Home, and **Back** could take you to a settings page you had left open earlier. Now it brings you back to Vesper Home.
+- **Back from a Fire TV's settings:** open **System settings** from Vesper Home on a Fire TV, and **Back** took you to Amazon's home screen. Now it brings you back to Vesper Home.
+- **One colour in Settings:** if the film on Home changed while Settings opened, the switches could get the new film's colour while the headings kept the old one.
+- **The Cinema Dock order box in All apps:** with eight or more apps in the dock, or long names, the apps ran past both edges of the box. Now they stay inside it and slide under its edge as you move along. Thanks to the photo in [#13](https://github.com/KC900/vesper-home/issues/13).
+- **Back on Home in the Classic layout:** without a TMDB key, **Back** could do nothing, and after closing What's new the highlight jumped to the top right corner. Home now always finds its first card again.
+- **The year on a Watchlist card:** with a longer title it was cut in half, as in "Dune: Part Two · 20…". Now the year is left out when it doesn't fit.
+- **Search and a person's page:** the last poster in a row faded out, then came back as a hard strip at the edge of the panel. Posters now slide under the edge.
 
 ---
 

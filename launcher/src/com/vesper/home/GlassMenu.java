@@ -265,7 +265,7 @@ final class GlassMenu {
             sv.setClipChildren(false);
             sv.setClipToPadding(false);
             sv.addView(listBox, new FrameLayout.LayoutParams(U.MATCH, U.WRAP));
-            card.addView(sv, new LinearLayout.LayoutParams(U.MATCH, V.dp(360)));
+            card.addView(sv, new LinearLayout.LayoutParams(U.MATCH, Math.min(V.dp(360), U.H - V.dp(150))));
         }
 
         int widthDp = TextUtils.isEmpty(message) ? 340 : 410;
@@ -531,6 +531,7 @@ final class GlassMenu {
         final FrameLayout ov = new Overlay(act);
         ov.setBackgroundColor(0xD605070C); // dark enough that video, subtitles and rows behind don't compete
         ov.setClickable(true);
+        ov.setClipChildren(false); // the card's shadow (Crystal, Basalt)
         ov.setOnClickListener(v -> dismiss(true));
         return ov;
     }
@@ -544,7 +545,7 @@ final class GlassMenu {
                 new int[] {0xF8161B28, 0xF80C0F18});
         cardBg.setCornerRadius(V.dpf(20));
         cardBg.setStroke(Math.max(1, V.dp(1)), 0x45FFFFFF);
-        card.setBackground(cardBg);
+        card.setBackground(Finish.panel(card, V.dpf(20), cardBg));
         return card;
     }
 
