@@ -6,25 +6,24 @@
 
 # Vesper Home
 
-A calm, cinematic home screen for Android TV.<br>
-Full-screen film art, a small dock for your own apps, and nothing sponsored.<br>
-No Vesper account, no ads, no tracking.
+**An Android TV home screen you might leave on just for the pictures.**<br>
+No ads, no tracking, no Vesper account.
 
 <br>
 
 [**Download Vesper Home**](https://github.com/KC900/vesper-home/releases/latest) &nbsp;·&nbsp; Downloader&nbsp;**4975548**
 
-<sub>[Watch a minute of Vesper](https://raw.githubusercontent.com/KC900/vesper-home/main/screenshots/vesper-1.6.0.mp4) (15 MB) &nbsp;·&nbsp; [Set up your TV](#install) &nbsp;·&nbsp; [What’s new](CHANGELOG.md)</sub>
+<sub>[Watch a minute of Vesper Home](https://raw.githubusercontent.com/KC900/vesper-home/main/screenshots/vesper-1.6.0.mp4) (15 MB) &nbsp;·&nbsp; [Set up your TV](#install) &nbsp;·&nbsp; [What’s new](CHANGELOG.md)</sub>
 
 </div>
 
 <br>
 
-Vesper is an independent launcher for Android TV 8+, Google TV and NVIDIA Shield. Pin the apps you already use. Browse films here and open them in [Nuvio](https://nuvio.tv), Stremio or [VesperTV](https://github.com/NoXqc/VesperTV) with your own sources.
+Vesper Home is a launcher for Android TV 8+, Google TV and NVIDIA Shield. Film artwork fills the screen, with your own apps in a small dock along the bottom.
 
-Vesper follows your TV’s language: English, Dutch, French, German, Italian, Spanish, Portuguese or Polish.
+Press **OK** on a film to see its page. From there you can open it in [Nuvio](https://nuvio.tv), Stremio or [VesperTV](https://github.com/NoXqc/VesperTV) with your own sources. Vesper Home doesn’t play films itself.
 
-You’ll need a free [TMDB API key](https://www.themoviedb.org/settings/api) for the film artwork and details.
+You can try Vesper Home as an ordinary app before changing what the Home button does. You’ll need a free [TMDB API key](https://www.themoviedb.org/settings/api) for the artwork and film details.
 
 [Live TV & lists](#make-it-yours) &nbsp;·&nbsp; [With VesperTV](#with-vespertv) &nbsp;·&nbsp; [Movie night](#movie-night) &nbsp;·&nbsp; [TV controls](#apps-and-tv-controls) &nbsp;·&nbsp; [Privacy](docs/help-and-privacy.md#privacy)
 
@@ -33,8 +32,8 @@ You’ll need a free [TMDB API key](https://www.themoviedb.org/settings/api) for
 <p align="center">
   <img src="screenshots/v8-browse.jpg" alt="The Watchlist at the bottom of Home, with the focus ring on Dune: Part Two. The film fills the screen above it." width="100%">
   <br>
-  <b>Browse, and the whole screen follows.</b><br>
-  <sub>Press Down from the dock for one shelf at a time. Pause on Dune: Part Two and its artwork fills the screen.</sub>
+  <b>One shelf at a time.</b><br>
+  <sub>Pause on <i>Dune: Part Two</i> and its artwork fills the screen.</sub>
 </p>
 
 <br>
@@ -42,8 +41,8 @@ You’ll need a free [TMDB API key](https://www.themoviedb.org/settings/api) for
 <p align="center">
   <img src="screenshots/v6-details.jpg" alt="Details for Dune: Part Two, with its cast, More from Dune and More like this" width="100%">
   <br>
-  <b>From one film to the next.</b><br>
-  <sub>Watch the trailer, follow an actor into another film or find the rest of the collection.</sub>
+  <b>What else has Denis Villeneuve made?</b><br>
+  <sub>Select his name above the title to see his other films.</sub>
 </p>
 
 <br>
@@ -51,13 +50,14 @@ You’ll need a free [TMDB API key](https://www.themoviedb.org/settings/api) for
 <a id="install"></a>
 ## Set up your TV
 
-For Android TV 8 or later, including Google TV and NVIDIA Shield. You can try Vesper as an app before changing what the Home button does.
+Vesper follows your TV’s language. Menus are available in English, Dutch, French, German, Italian, Spanish, Portuguese (Brazil) and Polish.
 
 <a id="on-the-tv-recommended"></a>
 
 1. On your TV, enter **`4975548`** in **Downloader by AFTVnews** and install (or download `VesperHome.apk` from [the latest release](https://github.com/KC900/vesper-home/releases/latest)).
 2. Open **Vesper Home** and choose **Open setup checklist**. Add a free [TMDB API key](https://www.themoviedb.org/settings/api) by scanning the QR code with a phone on the same Wi-Fi — or press **Type TMDB key on TV**, or [set up from a computer](docs/help-and-privacy.md#install-from-a-computer).
 3. Choose whether to set Vesper as your **Default home app**, switch on **Vesper Home button** in Accessibility, and allow **Continue watching access**. You can return to the checklist any time under **Settings → Backup & updates → Setup checklist**.
+4. Ambient is off by default. To let the controls fade away, pick a delay under **Settings → Home & ambient → Ambient mode after**.
 
 On **Android 13 and newer**, Android locks the Home button for apps from outside a store. If your TV offers **Wireless debugging**, your phone can unlock it, without a computer: choose **With your phone** at that step. [How it works](docs/help-and-privacy.md#unlock-the-home-button-with-your-phone). On **stock Fire TV**, open Vesper as an app from **Your Apps & Channels** — the Home button still opens Amazon’s screen. [Device help and recovery](docs/help-and-privacy.md#troubleshooting)
 
@@ -168,7 +168,7 @@ Each person gets their own Watchlist, For you picks, Continue watching, Live TV 
 
 - **Cinema Dock or Classic.** Turn off **Settings → Home & ambient → Cinema Dock layout** for Classic. The dock shows one shelf at a time, with more room for the film; Classic keeps every row on screen. You can put apps first, show titles and years on posters, or adjust the screen margins if your TV cuts off the edges.
 - **Colour and motion.** Pick one of eight glass themes in **Look & feel**. Let **Look & feel → Colours from artwork** tint the glass as you browse. **Reduced motion** in Look & feel stops the drifting background, zoom and gliding focus ring.
-- **Finish.** Under **Look & feel → Finish**, choose what buttons and panels are made of: **Frost** (dark glass), **Crystal** (clear glass with edges that bend the picture) or **Basalt** (dark stone).
+- **Finish.** At the top of **Settings → Look & feel**, pick what buttons and panels are made of under **Finish**: **Frost** (dark glass), **Crystal** (clear glass) or **Basalt** (dark stone). On Android 10 and newer, Crystal’s edges bend the picture behind them.
 - **Size.** Under **Home & ambient → Interface size**, make text, cards and the dock **Compact**, **Normal** or **Large**. Large needs the Cinema Dock.
 - **Your pictures.** Upload up to 20 wallpapers from your phone. Each profile can choose **Look & feel → Backdrop → Your wallpapers**. The pictures are shared across the TV.
 - **Icons.** Select an **Icon pack** under **Look & feel** or upload individual icons from your phone, even for Live TV, All apps and Settings.
@@ -198,10 +198,10 @@ Vesper helps you find the film. You bring your own player, sources and subscript
 
 In **Settings → Spotlight & feeds**, pick films, series or both, set a minimum rating and choose how often titles change. **Change title every** rotates the current selection while **More info** has focus. **New titles every** brings in a fresh selection at set times: every 6 hours means 0:00, 6:00, 12:00 and 18:00.
 
-**Titles from** decides where those titles come from: **Vesper’s picks**, or a list of your own: **Continue watching**, your **Watchlist**, or one film or series list from your add-ons. Your own list shows as it is, so the filters above and For you don’t apply to it. While it’s empty, Vesper’s picks show.
+**Titles from** decides where those titles come from: **Vesper’s picks**, or a list of your own: **Continue watching**, your **Watchlist**, or one film or series list from your add-ons. Spotlight follows your list in order, skipping duplicates and titles without a picture. The rating and type filters and For you don’t apply. If there’s nothing to show, Spotlight falls back to **Vesper’s picks**.
 
 - **Content language** follows your profile and changes TMDB titles and descriptions where available.
-- **Vesper’s own menus** follow the TV’s language: English, Dutch, French, German, Italian, Spanish, Portuguese (Brazil) or Polish. Translated with AI and checked by two independent AI reviews; if something reads wrong, [say so](https://github.com/KC900/vesper-home/issues).
+- **Vesper’s own menus** follow the TV’s language: English, Dutch, French, German, Italian, Spanish, Portuguese (Brazil) or Polish. If a translation reads wrong, [say so](https://github.com/KC900/vesper-home/issues).
 - **Spotlight & feeds → Content region** is shared by the TV. It shapes local releases and service catalogues. **New at home** highlights films recently released to stream, rent or buy in your region.
 
 </details>
@@ -226,7 +226,7 @@ In **Settings → Spotlight & feeds**, pick films, series or both, set a minimum
 [VesperTV](https://github.com/NoXqc/VesperTV) is a free, open-source IPTV and media player for Android TV. It’s a separate app by another maker that happens to share the name, and the two work together:
 
 - **Open a title in VesperTV:** hold **OK** on a film or series and choose **Open in VesperTV**, or **Open with…** if you have more players. To use it every time, pick it under **Settings → Apps & Live TV → Player app**. VesperTV opens the title’s page, ready to play. If none of your playlists or add-ons has the title, VesperTV says so.
-- **Pick up where you stopped:** what you’re watching in VesperTV comes up under **Continue watching** on Home, and **OK** takes you back to it. VesperTV’s own watch list stays in VesperTV.
+- **Pick up where you stopped:** with **Continue watching access** and **Fill in from other apps** on, VesperTV can share your progress on Home. Press **OK** to resume. Titles you’ve only saved stay in VesperTV.
 - **Live TV:** go to **Settings → Apps & Live TV → Live TV opens → Another app…** and choose VesperTV. The Live TV tile on Home then starts it.
 
 **Opening titles needs VesperTV 1.0.77 or newer.** For now that’s a test build (1.0.77-dev.1331 or newer): in VesperTV’s own settings, open **Backup & devices**, then **Check for Updates**, and set **Update channel** to **Test builds**.
@@ -249,7 +249,7 @@ Nuvio and its forks, including Arc, KE, One and Enhanced, Stremio and [VesperTV]
 - **After sunset**, Evening mode warms and dims the artwork. In **Look & feel → Atmosphere**, try Cinema Night or let Live Weather bring rain or snow to Home. Set your city under **Home & ambient → Weather location**.
 - **When Home goes quiet**, the controls can fade away. Set **Home & ambient → Ambient mode after**. Just below it, choose whether to show the clock and let **Art-Frame backdrop rotation** change film stills or your own wallpapers every minute. Like a film you see? Press **OK** and its page opens.
 - **Over any app,** Ambient can be the TV’s own screensaver: **Settings → Home & ambient → TV screensaver**. A Fire TV with Amazon’s Ambient Experience keeps Amazon’s.
-- **Sleep timer** at the bottom of Settings offers 30, 60 or 90 minutes. If Continue watching knows how much is left, you can also set a timer for that estimate plus three minutes. For a set time, hold **OK** on the gear on Home and choose **Sleep timer → Choose a time…**. The timer on Home lets you add time or cancel.
+- **Sleep timer** at the bottom of Settings offers 30, 60 or 90 minutes. If Continue watching knows how much is left, you can also choose **After** and the title, with three extra minutes for the credits. For a set time, hold **OK** on the gear on Home and choose **Sleep timer → Choose a time…**. The timer on Home lets you add time or cancel.
 - **Bedtime** under **Device & remote** turns the TV off at the same time every day. An hour before, the timer shows on Home, so you can add time or cancel for tonight. It isn’t a lock: the TV can be turned back on.
 - Turning the TV off needs **Vesper Home button** switched on (Android 9 or newer) or Network debugging. On a Fire TV, see [What works on each TV](#what-works-on-each-tv).
 
@@ -338,7 +338,7 @@ The file includes profiles, Watchlists, Live TV favourites and avatar photos. Ke
   <img src="screenshots/v6-ambient-godfather.jpg" alt="In Ambient mode, the controls fade away. The Godfather fills the screen, with the time and weather in the corner." width="100%">
   <br>
   <b>Leave the remote on the sofa.</b><br>
-  <sub>With Ambient on, the controls fade away. The picture stays, with the time and weather.</sub>
+  <sub>With Ambient on, the controls fade and the film stays. On Home, press <b>OK</b> to open its page. Over another app, <b>OK</b> just wakes the TV.</sub>
 </p>
 
 <br>
