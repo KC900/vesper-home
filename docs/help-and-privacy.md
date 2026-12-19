@@ -1,6 +1,6 @@
 # Vesper Home · Help, setup and privacy
 
-Device setup, troubleshooting, privacy details and acknowledgements for Vesper Home 1.8.0. Return to the [README](../README.md), or see [Features and Live TV](features.md) and [Build and tools](build-and-tools.md).
+Device setup, troubleshooting, privacy details and acknowledgements for Vesper Home 1.8.1. Return to the [README](../README.md), or see [Features and Live TV](features.md) and [Build and tools](build-and-tools.md).
 
 ## Install from a computer
 

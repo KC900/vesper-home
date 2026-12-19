@@ -250,7 +250,7 @@ Nuvio and its forks, including Arc, KE, One and Enhanced, Stremio and [VesperTV]
 - **When Home goes quiet**, the controls can fade away. Set **Home & ambient → Ambient mode after**. Just below it, choose whether to show the clock and let **Art-Frame backdrop rotation** change film stills or your own wallpapers every minute. Like a film you see? Press **OK** and its page opens.
 - **Over any app,** Ambient can be the TV’s own screensaver: **Settings → Home & ambient → TV screensaver**. A Fire TV with Amazon’s Ambient Experience keeps Amazon’s.
 - **Sleep timer** at the bottom of Settings offers 30, 60 or 90 minutes. If Continue watching knows how much is left, you can also choose **After** and the title, with three extra minutes for the credits. For a set time, hold **OK** on the gear on Home and choose **Sleep timer → Choose a time…**. The timer on Home lets you add time or cancel.
-- **Bedtime** under **Device & remote** turns the TV off at the same time every day. An hour before, the timer shows on Home, so you can add time or cancel for tonight. It isn’t a lock: the TV can be turned back on.
+- **Bedtime** under **Device & remote** sets the same bedtime every day. On Android 12 and 13 the TV may switch off about ten minutes later. An hour before, the timer shows on Home, so you can add time or cancel for tonight. It isn’t a lock: the TV can be turned back on.
 - Turning the TV off needs **Vesper Home button** switched on (Android 9 or newer) or Network debugging. On a Fire TV, see [What works on each TV](#what-works-on-each-tv).
 
 </details>

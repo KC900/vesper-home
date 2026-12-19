@@ -81,6 +81,21 @@ final class Glide {
     }
 
     /**
+     * Up or Down: the first card (from the left) that lies wholly under the card you're on ({@code fromLeft} to
+     * {@code fromRight}, without its zoom; an eighth of its own width may stick out); -1 when none does, and then the
+     * card under the middle goes ({@link #column}). From a wide Continue watching card that's the poster under its
+     * start: at Compact its middle is past the first poster below it, and Down skipped that poster (GitHub #14,
+     * 1.8.0). Between cards of one width it's always the card under the middle anyway.
+     */
+    static int firstUnder(int[] lefts, int[] rights, int fromLeft, int fromRight) {
+        for (int i = 0; i < lefts.length && i < rights.length; i++) {
+            int width = rights[i] - lefts[i], slack = width / 8;
+            if (width > 0 && lefts[i] >= fromLeft - slack && rights[i] <= fromRight + slack) return i;
+        }
+        return -1;
+    }
+
+    /**
      * Whether a key is a repeat of the held press an Up/Down is already waiting for (the same key, pressed once): it
      * moves once, when the rows are laid out, instead of each repeat starting the wait over and the move never coming
      * while a row keeps asking for layout (Codex's beta.6 review, F2).

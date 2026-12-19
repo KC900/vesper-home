@@ -8838,6 +8838,12 @@ public final class RefreshRegression {
         truth(Sleep.due(bed, bed, true) && Sleep.due(bed, bed + 12 * min, true), "on time, or as late as Android 12 can be: off");
         truth(!Sleep.due(bed, bed + 8 * hour, true), "hours late (the TV slept through it, or its clock was wrong): not off in your face");
         truth(!Sleep.due(bed, bed, false), "off already: nothing to do, and no line about debugging");
+        // 1.8.1 (Codex's review): a timer runs until its alarm came, also just after its time (Android 12 and 13)
+        truth(Sleep.pending(bed, bed - hour) && Sleep.pending(bed, bed) && Sleep.pending(bed, bed + 12 * min), "before its time, at it, and while its alarm can still come");
+        truth(!Sleep.pending(bed, bed + Sleep.LATE_MS) && !Sleep.pending(0, bed), "not once it would do nothing, nor without a timer");
+        for (long late = 0; late < 2 * Sleep.LATE_MS; late += 61_000L) {
+            equal(Sleep.due(bed, bed + late, true), Sleep.pending(bed, bed + late), "runs exactly as long as it would still turn off, " + late / 1000 + " s late");
+        }
 
         // a signal before its time is an older timer's (sleep_timer_probe.py runs whole evenings)
         truth(Sleep.early(bed, bed - 30 * min) && Sleep.early(bed, bed - 6_000), "the timer it belonged to was changed");
@@ -8870,6 +8876,10 @@ public final class RefreshRegression {
                 "boolean due = Sleep.due(at, now, Sleep.screenOn(c));", "Sleep.done(c, at);", "if (!due) return;", "goAsync();"),
                 "over, with the next night ready, before it turns off");
         truth(ordered(cut(sleep, "static void done(Context c, long until) {", "\n    }\n"), "putLong(P_SKIP, until)", "cancel(c);", "arm(c);"), "noted first, then tomorrow's");
+        truth(sleep.contains("static boolean active(Context c) { return pending(at(c), System.currentTimeMillis()); }")
+                && cut(home, "private void updateSleepChip() {", "\n    }\n").contains("boolean on = Sleep.active(this);"),
+                "the menus, Bedtime and the moon all go by the one rule: running until its alarm came (1.8.1)");
+        truth(rx.contains("if (Sleep.early(at - 60_000L, now) || now >= at) return;"), "no \"one minute\" after the time itself (1.8.1)");
         truth(ordered(cut(sleep, "static void setBedtime(Context c, int minute) {", "\n    }\n"), "mode(c) == MODE_BEDTIME", "putInt(P_BEDTIME, minute).remove(P_SKIP)",
                 "if (its) cancel(c);", "arm(c);"), "another time, or off: tonight's timer follows, your own stays");
         truth(cut(home, "@Override protected void onStart() {", "\n    }\n").contains("Sleep.arm(this);")
@@ -11392,6 +11402,22 @@ public final class RefreshRegression {
         equal(-1, Glide.column(new int[0], new int[0], 100), "an empty row");
         int[] wl = {-500, -300, -100, 100, 300}, wr = {-320, -120, 80, 280, 480};
         equal(3, Glide.column(wl, wr, 150), "a scrolled row picks the card on screen under focus");
+        // GitHub #14 (1.8.1): the first card wholly under the one you're on, else the one under its middle
+        int[] pl = {-3, 111, 225, 339}, pr = {106, 220, 334, 448}; // posters at Compact (Classic), frames 3 px wider
+        int cwL = 0, cwR = 217;                                     // the Continue watching card above them, at the row's start
+        equal(1, Glide.column(pl, pr, Glide.centreOf(cwL, cwR - cwL, 1f)), "Compact: its middle is past the first poster");
+        equal(0, Glide.firstUnder(pl, pr, cwL, cwR), "so the first poster, under its start, goes first");
+        equal(0, Glide.firstUnder(new int[] {-3, 127, 257}, new int[] {122, 252, 382}, 0, 216), "Normal: the same poster as before");
+        equal(0, Glide.firstUnder(new int[] {0, 200, 400}, new int[] {180, 380, 580}, 0, 180), "one width, in line: the card the middle rule picks too");
+        equal(-1, Glide.firstUnder(new int[] {30, 230}, new int[] {210, 410}, 0, 180), "one width, out of line: the middle rule");
+        equal(-1, Glide.firstUnder(new int[] {0, 230}, new int[] {217, 447}, -3, 106), "Up from a poster: no wide card fits under it");
+        equal(-1, Glide.firstUnder(new int[] {0, 0}, new int[] {0, 0}, 0, 217), "cards not laid out yet don't count");
+        equal(3, Glide.firstUnder(new int[] {-500, -300, -100, 100}, new int[] {-397, -197, 3, 203}, 0, 217), "a scrolled row: the poster on screen under it");
+        String col = cut(readSource("HomeActivity.java"), "private boolean moveByColumn(final View f, final boolean down, int waited) {",
+                "private static int[] widthsOf(");
+        truth(ordered(col, "int pick = Glide.column(lefts, rights, centre);",
+                "int under = Glide.firstUnder(lefts, rights, fromLeft, fromLeft + f.getWidth());", "if (under >= 0) pick = under;",
+                "return pick >= 0 && cards.get(pick).requestFocus();"), "the card under its start goes before the middle rule (#14)");
         // the next row by height
         int[] tops = {600, 300, 900};
         equal(2, Glide.nextRow(tops, 0, true), "down to the next one below");

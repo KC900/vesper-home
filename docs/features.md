@@ -1,6 +1,6 @@
 # Vesper Home · Features and Live TV
 
-A full guide to what Vesper Home 1.8.0 includes on your TV. Return to the [README](../README.md), or see [Help and privacy](help-and-privacy.md) and [Build and tools](build-and-tools.md).
+A full guide to what Vesper Home 1.8.1 includes on your TV. Return to the [README](../README.md), or see [Help and privacy](help-and-privacy.md) and [Build and tools](build-and-tools.md).
 
 ## Home
 

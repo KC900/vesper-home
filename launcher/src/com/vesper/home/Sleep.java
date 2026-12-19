@@ -90,7 +90,16 @@ final class Sleep {
         return boot > 0 && Math.abs(bootEpochMs() - boot) > 10 * 60_000L;
     }
 
-    static boolean active(Context c) { return at(c) > System.currentTimeMillis(); }
+    /**
+     * Whether a timer runs: until its signal came (that clears it), so also in the minutes after its time while the
+     * signal can still be on its way, up to where it would do nothing ({@link #due}). Android 12 and 13 have only the
+     * alarm within ten minutes (GitHub #8): turning Bedtime off just after its time then still cancels it, Home coming
+     * up doesn't put Bedtime's timer in its place, and the moon stays until it's done (Codex's 1.8.1 review).
+     */
+    static boolean active(Context c) { return pending(at(c), System.currentTimeMillis()); }
+
+    /** A timer for {@code at} that's still to come at {@code now}: before its time, or late but not too late. */
+    static boolean pending(long at, long now) { return at > 0 && now - at < LATE_MS; }
 
     /** 0 = off, 30/60/90 = minutes, -1 = after the film in Continue watching, -2 = Bedtime's, 1 = at a set time. */
     static int mode(Context c) { return active(c) ? U.prefs(c).getInt(P_MODE, 0) : 0; }
@@ -268,8 +277,9 @@ final class Sleep {
     /**
      * An alarm at {@code at}, on time. Android 12 and later don't give an app that without a permission: a timer could
      * go off late by three quarters of its length (42 s became 74 in the emulator, 16 Dec; 30 minutes could become
-     * 52). A listener is still on time there, as long as Vesper runs; behind it, for when it doesn't, an alarm asked
-     * for within ten minutes, which Android can still put off. {@code clock}: what {@code at} counts, the TV's clock or
+     * 52). A listener is still on time on Android 14 and later, as long as Vesper runs; behind it, for when it doesn't,
+     * an alarm asked for within ten minutes, which Android can still put off. Android 12 and 13 refuse the listener too
+     * (1.8.0 crashed there, GitHub #8): then that alarm alone. {@code clock}: what {@code at} counts, the TV's clock or
      * the time that passes.
      */
     private static void exact(Context context, final AlarmManager am, int clock, long at, final String action) {
@@ -277,17 +287,22 @@ final class Sleep {
         drop(c, am, action);
         try {
             am.setExactAndAllowWhileIdle(clock, at, pending(c, action));
+            return;
         } catch (SecurityException noExactAlarms) {
             am.setWindow(clock, at + 10_000L, 10 * 60_000L, pending(c, action)); // not together with the listener
-            AlarmManager.OnAlarmListener onTime = new AlarmManager.OnAlarmListener() {
-                @Override public void onAlarm() {
-                    if (ON_TIME.get(action) != this) return; // an older timer's, on its way when you changed it: the new alarms stay
-                    drop(c, am, action); // the late one isn't needed any more
-                    c.sendBroadcast(new Intent(c, SleepReceiver.class).setAction(action));
-                }
-            };
-            ON_TIME.put(action, onTime);
+        }
+        AlarmManager.OnAlarmListener onTime = new AlarmManager.OnAlarmListener() {
+            @Override public void onAlarm() {
+                if (ON_TIME.get(action) != this) return; // an older timer's, on its way when you changed it: the new alarms stay
+                drop(c, am, action); // the late one isn't needed any more
+                c.sendBroadcast(new Intent(c, SleepReceiver.class).setAction(action));
+            }
+        };
+        ON_TIME.put(action, onTime);
+        try {
             am.setExact(clock, at, action, onTime, U.MAIN);
+        } catch (SecurityException noListenerEither) {
+            ON_TIME.remove(action, onTime); // Android 12 and 13: the alarm within ten minutes is all there is
         }
     }
 

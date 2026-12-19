@@ -1,7 +1,8 @@
 """Runs the sleep timer and Bedtime as they are in the app (Sleep.java and SleepReceiver.java) on a pretend clock.
 
 Android's alarms, settings and messages are small stand-ins that keep to Android's rules: an alarm goes off at its time,
-a signal that's already on its way isn't taken back by a new timer, and Android 12 and later refuse exact alarms.
+a signal that's already on its way isn't taken back by a new timer, and Android 12 and later refuse exact alarms
+(Android 12 and 13 also the on-time listener that 14 lets through: GitHub #8, 1.8.0 crashed there).
 What it can't tell: how late a real TV is, and whether its screen goes off.
 """
 from pathlib import Path
@@ -21,7 +22,10 @@ import java.util.*;
 public class AlarmManager {
     public static final int RTC_WAKEUP = 0, RTC = 1, ELAPSED_REALTIME_WAKEUP = 2;
     public interface OnAlarmListener { void onAlarm(); }
-    public static boolean strict;
+    /** The Android version it acts as: 11 refuses nothing, 12 (and 13) every exact alarm, 14 all but a listener. */
+    public static int android = 11;
+    /** How long after the start of its window an alarm within a window comes (Android may take up to its whole length). */
+    public static long windowDelay;
     public static class One {
         long at; boolean uptime; public PendingIntent pi; public OnAlarmListener l;
         /** Its time on the TV's clock as it is now: one that counts uptime moves along when that clock is put right. */
@@ -30,11 +34,14 @@ public class AlarmManager {
     public final List<One> all = new ArrayList<>();
     private void add(int t, long at, PendingIntent pi, OnAlarmListener l) { One o = new One(); o.uptime = t == ELAPSED_REALTIME_WAKEUP; o.at = at; o.pi = pi; o.l = l; all.add(o); }
     public void setExactAndAllowWhileIdle(int t, long at, PendingIntent pi) {
-        if (strict) throw new SecurityException("no exact alarms");
+        if (android >= 12) throw new SecurityException("no exact alarms");
         cancel(pi); add(t, at, pi, null);
     }
-    public void setWindow(int t, long at, long len, PendingIntent pi) { cancel(pi); add(t, at, pi, null); }
-    public void setExact(int t, long at, String tag, OnAlarmListener l, android.os.Handler h) { cancel(l); add(t, at, null, l); }
+    public void setWindow(int t, long at, long len, PendingIntent pi) { cancel(pi); add(t, at + Math.min(windowDelay, len), pi, null); }
+    public void setExact(int t, long at, String tag, OnAlarmListener l, android.os.Handler h) {
+        if (android == 12) throw new SecurityException("no exact alarms, a listener's neither");
+        cancel(l); add(t, at, null, l);
+    }
     public void cancel(PendingIntent pi) { all.removeIf(o -> o.pi != null && o.pi.action.equals(pi.action)); }
     public void cancel(OnAlarmListener l) { all.removeIf(o -> o.l == l); }
 }""",
@@ -144,7 +151,7 @@ public class Probe {
     static void zone(String id) { TimeZone.setDefault(TimeZone.getTimeZone(id)); }
     static void is(Object want, Object got, String what) {
         checks++;
-        if (!want.equals(got)) throw new AssertionError(what + (AlarmManager.strict ? " (Android 12+)" : "") + ": expected " + want + ", got " + got);
+        if (!want.equals(got)) throw new AssertionError(what + " (Android " + AlarmManager.android + ")" + ": expected " + want + ", got " + got);
     }
 
     /** An evening from here on: a new TV in Brussels, awake. */
@@ -155,6 +162,7 @@ public class Probe {
         offs = new ArrayList<>();
         PowerManager.on = true;
         android.widget.Toast.shown = 0;
+        AlarmManager.windowDelay = 0;
         Now.ms = at(d, h, m);
         Now.started = Now.ms - 5 * HOUR;
     }
@@ -182,14 +190,14 @@ public class Probe {
     static void broadcast(String action) { c.sent.add(action); arrive(); }
 
     public static void main(String[] args) {
-        for (boolean strict : new boolean[] {false, true}) { AlarmManager.strict = strict; all(); }
+        for (int v : new int[] {11, 14, 12}) { AlarmManager.android = v; all(); }
         System.out.println("PASS: sleep timer and Bedtime on a pretend clock (" + checks + " checks)");
     }
 
     static void all() {
         evening(16, 20, 0);
         Sleep.start(c, 30);
-        run(at(16, 20, 29));
+        run(at(16, 20, 29) + 30_000L); // Android 12 and 13: the alarm comes at the start of its window, ten seconds on
         is(1, android.widget.Toast.shown, "a notice one minute before");
         is("[]", offs.toString(), "not off before its time");
         run(at(16, 23, 0));
@@ -280,7 +288,7 @@ public class Probe {
             putRight(Now.ms + min * MIN);
             is(80 * MIN, Sleep.at(c) - Now.ms, "the clock moves " + min + " minutes: eighty minutes left all the same");
             is(Sleep.clock(c, Now.ms + 80 * MIN), Sleep.label(c).substring(Sleep.label(c).length() - 5), "and the end it shows is right");
-            run(Now.ms + 79 * MIN);
+            run(Now.ms + 79 * MIN + 30_000L);
             is(1, android.widget.Toast.shown, "the notice comes a minute before the real end");
             is("[]", offs.toString(), "not off early");
             run(Now.ms + 10 * MIN);
@@ -326,6 +334,53 @@ public class Probe {
         PowerManager.on = true;
         run(at(18, 7, 0));
         is("[17 23:30]", offs.toString(), "a TV that's off stays as it is");
+
+        if (AlarmManager.android == 12) late();
+    }
+
+    /**
+     * Android 12 and 13 (Codex's 1.8.1 review): the timer has only the alarm within ten minutes, so it can come after
+     * its time. Until it does, the timer still runs: what you do in those minutes counts.
+     */
+    static void late() {
+        for (long late : new long[] {0, 5 * MIN}) {
+            String how = " (the alarm " + (late == 0 ? "at the start of its window" : "five minutes into it") + ")";
+            long after = at(16, 20, 30) + (late == 0 ? 5_000L : MIN); // just after the time, before the alarm comes
+
+            evening(16, 19, 0);
+            AlarmManager.windowDelay = late;
+            Sleep.setBedtime(c, 20 * 60 + 30);
+            run(after);
+            is(true, Sleep.active(c), "Bedtime's timer still runs just after its time" + how);
+            Sleep.setBedtime(c, -1);
+            run(at(16, 23, 0));
+            is("[]", offs.toString(), "Bedtime turned off then: the TV stays on" + how);
+
+            evening(16, 20, 0);
+            AlarmManager.windowDelay = late;
+            Sleep.setBedtime(c, 21 * 60);
+            Sleep.startAt(c, at(16, 20, 30));
+            run(after);
+            Sleep.arm(c); // Home comes up
+            is(1, Sleep.mode(c), "Home coming up doesn't put Bedtime's timer in the place of yours" + how);
+            run(at(16, 23, 0));
+            is(late == 0 ? "[16 20:30]" : "[16 20:35]", offs.toString(), "yours still turns the TV off, when its alarm comes" + how);
+        }
+
+        evening(16, 20, 0);
+        AlarmManager.windowDelay = 5 * MIN;
+        Sleep.start(c, 30);
+        run(at(16, 21, 0));
+        is(0, android.widget.Toast.shown, "a one-minute notice that comes after the time says nothing");
+        is("[16 20:35]", offs.toString(), "and the TV goes off when the alarm comes");
+
+        evening(16, 20, 0);
+        Sleep.start(c, 30);
+        c.alarms.all.clear(); // an alarm that never comes (Vesper was stopped)
+        Now.ms = at(16, 20, 44);
+        is(true, Sleep.active(c), "a timer whose alarm is gone shows for the quarter of an hour it could still come");
+        Now.ms = at(16, 20, 46);
+        is(false, Sleep.active(c), "and then it's over, as a signal that late would do nothing");
     }
 }""",
 }

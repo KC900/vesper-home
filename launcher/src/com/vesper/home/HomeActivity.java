@@ -1020,6 +1020,9 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         f.getLocationInWindow(locB);
         int centre = Glide.centreOf(locB[0], f.getWidth(), f.getScaleX());
         int pick = Glide.column(lefts, rights, centre);
+        int fromLeft = Math.round(locB[0] + (f.getScaleX() - 1f) * f.getPivotX()); // without its zoom, as the cards above
+        int under = Glide.firstUnder(lefts, rights, fromLeft, fromLeft + f.getWidth()); // GitHub #14
+        if (under >= 0) pick = under;
         return pick >= 0 && cards.get(pick).requestFocus();
     }
 
@@ -4736,7 +4739,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     private void updateSleepChip() {
         if (sleepChip == null) return;
         long at = Sleep.at(this);
-        boolean on = at > System.currentTimeMillis();
+        boolean on = Sleep.active(this); // also just after its time, while the alarm is on its way (Android 12 and 13)
         if (on) sleepChipText.setText(Sleep.clock(this, at));
         boolean wasFocused = sleepChip.hasFocus();
         U.gone(sleepChip, !on);

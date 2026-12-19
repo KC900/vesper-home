@@ -7,6 +7,7 @@ What changed in each release of **Vesper Home** (`com.vesper.home`).
 
 | Version | Date | In short |
 |---|---|---|
+| [v1.8.1](#v181) | 19 Dec 2026 | The sleep timer works again on Android 12 and 13; Down from Continue watching at Compact size |
 | [v1.8.0](#v180) | 18 Dec 2026 | One shelf at a time, with more room for the film; the Home button on Android 13 and newer without a computer; Interface size: Compact, Normal or Large; a Finish for every button and panel: Frost, Crystal or Basalt; your own order in All apps; a quick menu behind the gear; turning the TV off at a set time; a Spotlight from your own lists; sharper Continue watching pictures; works together with VesperTV; Settings in six clearer pages |
 | [v1.7.2](#v172) | 16 Dec 2026 | The Home button stays on when you update, on Android 13 and later |
 | [v1.7.1](#v171) | 16 Dec 2026 | OK in Ambient opens the film you see, a message when no player app is installed, the screensaver in the setup checklist |
@@ -27,6 +28,27 @@ What changed in each release of **Vesper Home** (`com.vesper.home`).
 | [v1.1.1](#v111) | 5 Dec 2026 | Custom icons for Vesper's tiles, safe uninstall, setup checklist, update check |
 | [v1.1.0](#v110) | 5 Dec 2026 | Phone setup (QR), °C / °F, Nuvio forks |
 | [v1.0.0](#v100) | 3 Dec 2026 | First release |
+
+---
+
+## v1.8.1
+
+*19 December 2026*
+
+**In short:** the sleep timer works again on Android 12 and 13, and **Down** lands on the card you're looking at.
+
+### Fixed in 1.8.1
+
+- **Sleep timer on Android 12 and 13:** choosing a timer closed Vesper and brought you back to Home, as if it had restarted. Bedtime could do the same in its last hour. Seen on a Hisense TV with Android 12 ([#8](https://github.com/KC900/vesper-home/issues/8)). It works again with **Vesper Home button** or working Network debugging. The timer stays on Home until the TV goes off, so you can still add time or cancel, and switching **Bedtime** off stops it.
+- **Down from Continue watching at Compact size:** in Classic, **Down** landed on the second card of the row below. It now lands on the card under the one you're on ([#14](https://github.com/KC900/vesper-home/issues/14)). Normal and Large, and the Cinema Dock, work as before.
+
+### What changes on each TV
+
+- **Android 12 and 13** (many Google TV and Android TV sets): the sleep timer and Bedtime work again, but Android lets Vesper turn the TV off only within about ten minutes after the time you set, not on the minute. The one-minute notice can come late too, or not at all.
+- **Android 14 and newer, and Android 11 or older, such as the Shield:** the sleep timer was fine there and doesn't change.
+- **Fire TV:** nothing changes. Turning the TV off from Vesper still isn't possible from the TV's own settings.
+
+Tried in the Android TV 14 emulator, and in checks on a computer that copy how Android 12 and 13 refuse the timer. Not tried on a real TV with Android 12 or 13.
 
 ---
 

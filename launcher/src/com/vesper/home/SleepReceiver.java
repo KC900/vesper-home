@@ -24,7 +24,7 @@ public final class SleepReceiver extends BroadcastReceiver {
         long at = Sleep.at(c), now = System.currentTimeMillis();
         if (at == 0) return; // timer was cancelled
         if (Sleep.WARN.equals(action)) {
-            if (Sleep.early(at - 60_000L, now)) return;
+            if (Sleep.early(at - 60_000L, now) || now >= at) return; // late, with the time itself already past: no "one minute"
             Toast.makeText(c, Tr.s(R.string.sl_one_minute), Toast.LENGTH_LONG).show();
             return;
         }
