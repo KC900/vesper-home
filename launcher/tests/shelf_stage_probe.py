@@ -1,6 +1,10 @@
 """One shelf at a time over the Cinema Dock (1.8.0): Home's own navigation code, taken from HomeActivity.java as it is,
 run against a small stand-in for Android's views and focus. Fixed walks first, then random keys, refreshes, menus and
-profile switches in any order, with the next key coming before posted work and animations as often as after them."""
+profile switches in any order, with the next key coming before posted work and animations as often as after them.
+
+1.8.2: the same for One shelf at a time switched off, all the shelves together over the dock. Between rows Home uses
+Classic's columns (moveByColumn), which need real sizes: here a stand-in goes to the row below or above, on the card
+at the same place. Which card that is on a TV is for the emulator and RefreshRegression (Glide)."""
 from pathlib import Path
 import os
 import shutil
@@ -30,7 +34,7 @@ def part(a, b):
 
 
 methods = "\n\n".join(method(s) for s in [
-    "    private boolean[] filledShelves()", "    private List<LinearLayout> visibleShelves()",
+    "    private boolean[] filledShelves()", "    private boolean stackKey(int code, View f)", "    private boolean heroCompact()", "    private void startRowsOver()", "    private List<LinearLayout> visibleShelves()",
     "    private LinearLayout shelfRow(int shelf)", "    private LinearLayout shelfBlock(int shelf)",
     "    private View firstShelfItem()", "    private boolean shelfKey(int code, View f)",
     "    private void moveShelf(boolean down)", "    private void showShelf(boolean down, boolean focus)",
@@ -63,6 +67,9 @@ public class HomeActivity {
     static ViewGroup window;
     static boolean sheet;      // a menu or Details is open: nothing behind it can take focus
     static int refuse;         // the next so many requests for focus fail, as for a card that isn't laid out yet
+    static long clock;         // ms: each frame is 16
+    static final List<HorizontalScrollView> scrollers = new ArrayList<>();
+    static final int CARD = 200, WIDE = 600; // px: a card, and a row on screen
 
     static class View {
         static final int VISIBLE = 0, INVISIBLE = 4, GONE = 8, NO_ID = -1;
@@ -72,6 +79,7 @@ public class HomeActivity {
         Object getTag() { return tag; }
         int getId() { return id; }
         int getScrollX() { return scrollX; }
+        void scrollTo(int x, int y) { scrollX = x; }
         boolean isFocusable() { return focusable; }
         void setFocusable(boolean f) { focusable = f; if (!f && focused == this) fallback(); }
         int getVisibility() { return vis; }
@@ -86,6 +94,8 @@ public class HomeActivity {
             if (refuse > 0 && tag != null) { refuse--; return false; }
             View was = focused;
             focused = this;
+            // Android's requestChildFocus: the row brings the card on screen at once (scrollBy, which leaves its scroller alone)
+            if (parent != null && parent.parent instanceof HorizontalScrollView) ((HorizontalScrollView) parent.parent).toChild(this);
             if (was == park && was != this) was.focusable = false; // the park's own listener
             return true;
         }
@@ -126,9 +136,45 @@ public class HomeActivity {
         }
     }
     static class LinearLayout extends ViewGroup {}
-    static class HorizontalScrollView extends ViewGroup { void smoothScrollTo(int x, int y) {} }
+    /**
+     * Android 14's HorizontalScrollView, as far as scrolling goes: smoothScrollBy starts a 250 ms slide (or, within
+     * 250 ms of the last one, ends any slide and jumps); scrollTo and scrollBy move the row and leave a slide running;
+     * each frame the row is drawn, a running slide puts it where the slide has got to (computeScroll).
+     */
+    static class HorizontalScrollView extends ViewGroup {
+        boolean smooth = true, finished = true; long lastScroll = -100000, t0; int fromX, toX;
+        boolean isSmoothScrollingEnabled() { return smooth; }
+        void setSmoothScrollingEnabled(boolean b) { smooth = b; }
+        int max() { View c = getChildAt(0); return c instanceof ViewGroup ? Math.max(0, ((ViewGroup) c).getChildCount() * CARD - WIDE) : 0; }
+        int clamp(int x) { return Math.max(0, Math.min(max(), x)); }
+        void scrollBy(int dx, int dy) { scrollTo(clamp(scrollX + dx), 0); }
+        final void smoothScrollBy(int dx, int dy) {
+            if (getChildCount() == 0) return;
+            if (clock - lastScroll > 250) { fromX = scrollX; toX = clamp(scrollX + dx); t0 = clock; finished = false; }
+            else { finished = true; scrollBy(dx, dy); }
+            lastScroll = clock;
+        }
+        void smoothScrollTo(int x, int y) { smoothScrollBy(x - scrollX, y); }
+        void computeScroll() {
+            if (finished) return;
+            long t = clock - t0;
+            if (t < 250) scrollX = fromX + (int) ((toX - fromX) * t / 250f); else { scrollX = toX; finished = true; }
+        }
+        /** AnchoredRow: the card on the left margin; the Watchlist / For you switch stays whole while the first title has focus. */
+        int target(View card) {
+            ViewGroup cards = (ViewGroup) getChildAt(0);
+            int i = cards.indexOfChild(card);
+            if (cards.getChildCount() > 1 && WL_SWITCH.equals(cards.getChildAt(0).getTag()) && i <= 1) i = 0;
+            return clamp(i * CARD);
+        }
+        void toChild(View card) { int d = target(card) - scrollX; if (d != 0) scrollBy(d, 0); }
+        /** Android's arrowScroll: slide to the next card (doScrollX), then focus it. */
+        void arrow(View to) { int d = target(to) - scrollX; if (d != 0) { if (smooth) smoothScrollBy(d, 0); else scrollBy(d, 0); } }
+        /** Whether a card is wholly on screen. */
+        boolean shows(View card) { int left = ((ViewGroup) getChildAt(0)).indexOfChild(card) * CARD - scrollX; return left >= 0 && left + CARD <= WIDE; }
+    }
     static class AnchoredRow extends HorizontalScrollView {
-        AnchoredRow() { focusable = false; }
+        AnchoredRow() { focusable = false; scrollers.add(this); }
         void restoreFocusAfterRefresh(View t, int x, BooleanSupplier ok) { posted.add(() -> { if (t.isAttachedToWindow() && ok.getAsBoolean()) t.requestFocus(); }); }
     }
     static class TextView extends View { CharSequence text = ""; void setText(CharSequence s) { text = s; } }
@@ -153,7 +199,8 @@ public class HomeActivity {
     LinearLayout cwBlock, cwRow, wlBlock, wlRow, svcBlock, svcRow, appsRow, dockRow, dockArea, shelvesBox, spotRow;
     View focusPark, searchBtn, spotBtn, shelvesScrim;
     TextView shelfCue;
-    boolean cinemaDock = true, shelvesOpen, cwHas, wlHas, ambient, reducedMotion;
+    boolean cinemaDock = true, shelvesOpen, cwHas, wlHas, ambient, reducedMotion, allShelves, classicFull;
+    int heroSyncs; // syncDockHero needs real sizes: here it only counts
     int defaultFocusId, inputVersion, menuTurn, focusAsk;
     String wlSide = "wl", movingPkg;
     Object displayedHeroKey, pendingHeroKey, heroKey;
@@ -167,6 +214,7 @@ public class HomeActivity {
     void nudge(View v, boolean right) {}
     void updateAtmospherePause() {}
     void syncHeroEyebrow(Object key) {}
+    void syncDockHero() { heroSyncs++; }
     void restoreSpotlightIfNeeded() {}
 
 //METHODS
@@ -181,11 +229,23 @@ public class HomeActivity {
         inputVersion++;
         if (sheet || ownKey(code)) return;
         View f = focused;
+        if ((code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) && isShelfCard(f) && column(f, code == KeyEvent.KEYCODE_DPAD_DOWN)) return;
         int step = code == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : code == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 0;
         if (step != 0 && f != null && f.parent instanceof LinearLayout) {
             View to = f.parent.getChildAt(f.parent.indexOfChild(f) + step);
+            if (to != null && f.parent.parent instanceof HorizontalScrollView) ((HorizontalScrollView) f.parent.parent).arrow(to);
             if (to != null) to.requestFocus();
         }
+    }
+
+    /** Stand-in for moveByColumn: the row on screen below or above, the card at the same place (or the row's last). */
+    boolean column(View f, boolean down) {
+        List<LinearLayout> rows = new ArrayList<>();
+        for (LinearLayout r : new LinearLayout[] {cwRow, wlRow, svcRow}) if (r.getChildCount() > 0 && r.isShown()) rows.add(r);
+        int at = rows.indexOf(f.parent), to = at + (down ? 1 : -1);
+        if (at < 0 || to < 0 || to >= rows.size()) return false;
+        LinearLayout row = rows.get(to);
+        return row.getChildAt(Math.min(f.parent.indexOfChild(f), row.getChildCount() - 1)).requestFocus();
     }
 
     /** A menu over what has focus, as GlassMenu does it. */
@@ -219,7 +279,7 @@ public class HomeActivity {
         stage.close();
         cwHas = false; wlHas = false;
         window = new ViewGroup();
-        posted.clear(); ends.clear(); focused = null;
+        posted.clear(); ends.clear(); scrollers.clear(); focused = null;
         LinearLayout bar = box(window);
         topBarBtns.clear();
         searchBtn = search = bar.add(new View());
@@ -235,7 +295,8 @@ public class HomeActivity {
         cwBlock = box(shelvesBox); cwRow = rowIn(cwBlock);
         wlBlock = box(shelvesBox); wlRow = rowIn(wlBlock);
         svcBlock = box(shelvesBox); svcRow = rowIn(svcBlock);
-        shelfCue = shelvesBox.add(new TextView()); shelfCue.focusable = false;
+        for (HorizontalScrollView s : scrollers) s.setSmoothScrollingEnabled(!reducedMotion); // as row() does
+        if (allShelves) shelfCue = null; else { shelfCue = shelvesBox.add(new TextView()); shelfCue.focusable = false; }
         shelvesBox.setVisibility(View.GONE);
         focusPark = park = window.add(new View()); park.focusable = false;
         menu = window.add(new View()); menu.vis = View.GONE;
@@ -270,7 +331,13 @@ public class HomeActivity {
     /** The Home button, as onNewIntent does it: at once, without the animation. */
     void homeButton() { if (cinemaDock && shelvesOpen) setShelvesOpen(false, false); focusDefault(); }
 
-    static void frame() { List<Runnable> now = new ArrayList<>(posted); posted.clear(); for (Runnable r : now) r.run(); }
+    static void frame() {
+        clock += 16;
+        for (HorizontalScrollView s : new ArrayList<>(scrollers)) if (s.isShown()) s.computeScroll(); // only rows that are drawn
+        List<Runnable> now = new ArrayList<>(posted); posted.clear(); for (Runnable r : now) r.run();
+    }
+    /** Time passes, frame by frame: a pause between key presses. */
+    static void pause(int ms) { for (long end = clock + ms; clock < end; ) { frame(); animations(); } }
     static void animations() { List<Runnable> now = new ArrayList<>(ends); for (Runnable r : now) if (ends.remove(r)) r.run(); }
     static void rest() { for (int i = 0; i < 5; i++) { frame(); animations(); } refuse = 0; }
 
@@ -290,7 +357,12 @@ public class HomeActivity {
         int shown = 0;
         LinearLayout[] blocks = {cwBlock, wlBlock, svcBlock}, rows = {cwRow, wlRow, svcRow};
         boolean[] has = {!cw.isEmpty(), !wl.isEmpty(), !svc.isEmpty()};
-        if (shelvesOpen) {
+        is(heroCompact() == (allShelves && shelvesOpen), "the title is compact exactly while all the shelves are on screen");
+        if (shelvesOpen && allShelves) {
+            for (int i = 0; i < 3; i++) is(blocks[i].vis == (has[i] ? View.VISIBLE : View.GONE), "every shelf with titles on screen, an empty one takes no room");
+            is(has[0] || has[1] || has[2], "never open with nothing on any shelf");
+            is(shelfCue == null && stage.open() != ShelfStage.DOCK, "no line for a next shelf; open");
+        } else if (shelvesOpen) {
             for (int i = 0; i < 3; i++) {
                 if (blocks[i].vis == View.VISIBLE) { shown++; is(i == stage.open(), "the shelf on screen is the open one"); }
                 is((blocks[i].vis == View.GONE) == !has[i], "an empty shelf takes no room, a full one keeps its own");
@@ -305,11 +377,13 @@ public class HomeActivity {
         is((shelvesBox.vis == View.VISIBLE) == shelvesOpen && (dockArea.vis == View.VISIBLE) != shelvesOpen, "the shelves or the dock, never both or neither");
         View top = shelvesOpen ? shelvesBox : dockArea;
         is(top.alpha == 1f && top.ty == 0f, "and fully there, in their place");
-        if (shelvesOpen) is(blocks[stage.open()].alpha == 1f && blocks[stage.open()].ty == 0f, "the open shelf too");
+        if (shelvesOpen && !allShelves) is(blocks[stage.open()].alpha == 1f && blocks[stage.open()].ty == 0f, "the open shelf too");
+        if (shelvesOpen && allShelves) for (LinearLayout b : blocks) is(b.alpha == 1f && b.ty == 0f, "every shelf, in its place");
         if (sheet) return;
         is(focused != null && focused.isShown(), "focus is on something you can see: " + where());
         is(focused != park, "and not parked");
-        if (shelvesOpen) is(focused.parent == rows[stage.open()] || topBarBtns.contains(focused), "on the open shelf (or the bar): " + where());
+        if (shelvesOpen && allShelves) is(visibleShelves().contains(focused.parent) || topBarBtns.contains(focused), "on a shelf (or the bar): " + where());
+        else if (shelvesOpen) is(focused.parent == rows[stage.open()] || topBarBtns.contains(focused), "on the open shelf (or the bar): " + where());
     }
 
     static List<String> list(String p, int... n) { List<String> l = new ArrayList<>(); for (int i : n) l.add(p + i); return l; }
@@ -317,8 +391,14 @@ public class HomeActivity {
     void press(int... codes) { for (int c : codes) { key(c); trail += " " + c; sane(false); rest(); sane(true); } }
     void quick(int... codes) { for (int c : codes) { key(c); trail += " " + c; sane(false); } }
 
-    static HomeActivity home() {
+    static HomeActivity home() { return home(false); }
+
+    static HomeActivity home(boolean all) { return home(all, false); }
+
+    static HomeActivity home(boolean all, boolean still) {
         HomeActivity h = new HomeActivity();
+        h.allShelves = all;
+        h.reducedMotion = still;
         h.cw = list("c", 1, 2, 3, 4, 5, 6); h.wl = list("w", 1, 2, 3, 4, 5, 6, 7, 8); h.svc = list("s", 1, 2, 3, 4);
         h.build(); rest(); trail = "start"; h.sane(true);
         return h;
@@ -376,6 +456,106 @@ public class HomeActivity {
         rest(); h.sane(true);
     }
 
+    String row() { String w = where(); return w.contains(" ") ? w.substring(0, w.indexOf(' ')) : w; }
+    void onRow(String want, String what) { is(want.equals(row()), what + ": on " + where() + ", not " + want); }
+
+    /** One shelf at a time off (1.8.2): all of them together, Up and Down from row to row. */
+    static void stackWalks() {
+        HomeActivity h = home(true);
+        h.press(DOWN); h.at("CW c1", "Down from the dock: the top row's first card");
+        h.press(UP); h.at("DOCK", "Up from the top row: the dock"); is(h.heroSyncs >= 2, "the title follows, open and closed");
+        h.press(DOWN, RIGHT, DOWN); h.onRow("WL", "Down: the row below, not the next shelf alone");
+        h.press(DOWN); h.onRow("SVC", "and the one below that");
+        String last = h.where(); h.press(DOWN); h.at(last, "Down on the bottom row stays");
+        h.press(UP); h.onRow("WL", "Up: the row above"); h.press(UP); h.onRow("CW", "and the top row"); h.press(UP); h.at("DOCK", "then the dock");
+        h.press(DOWN, RIGHT); h.back(); rest(); h.sane(true); h.at("DOCK", "Back"); h.press(UP); h.at("INFO", "More info over the dock");
+        h.press(DOWN, DOWN); h.homeButton(); rest(); h.sane(true); h.at("INFO", "the Home button");
+        h.press(DOWN); for (LinearLayout r : new LinearLayout[] {h.cwRow, h.wlRow, h.svcRow}) r.parent.scrollX = 480; // rows left scrolled
+        h.press(DOWN); h.at("CW c1", "open again: the top row's first card");
+        for (LinearLayout r : new LinearLayout[] {h.cwRow, h.wlRow, h.svcRow}) is(r.parent.scrollX == 0, "and every row from its start, as with one shelf");
+
+        h = home(true); h.quick(DOWN, DOWN, DOWN, DOWN, DOWN, DOWN); rest(); h.sane(true); h.onRow("SVC", "Down held: to the bottom row, no further");
+        h.quick(UP, UP, UP, DOWN); rest(); h.sane(true); h.at("CW c1", "quickly up to the dock and down again");
+        h.quick(DOWN); h.back(); h.quick(DOWN, RIGHT, DOWN, UP); rest(); h.sane(true); h.onRow("CW", "Back in between");
+        h.quick(UP); animations(); h.quick(DOWN); animations(); rest(); h.sane(true); h.at("CW c1", "the old ending doesn't hide the shelves");
+
+        h = home(true); h.cw = new ArrayList<>(); h.fillRows(); rest();
+        h.press(DOWN); h.at("WL w1", "no Continue watching: the Watchlist's first title, not the list switch");
+        h.press(UP); h.at("DOCK", "and Up from there is the dock");
+        h.wl = new ArrayList<>(); h.fillRows(); rest(); h.press(DOWN); h.at("SVC s1", "only services"); h.press(UP); h.at("DOCK", "Up: the dock");
+        h.svc = new ArrayList<>(); h.fillRows(); rest(); h.sane(true); h.at("DOCK", "none at all: the dock");
+        h.press(DOWN); h.at("DOCK", "nothing to open"); h.press(RIGHT, UP, DOWN); h.at("DOCK", "the dock still works");
+
+        h = home(true); h.press(DOWN, DOWN, RIGHT, RIGHT); // refreshes while on the middle row
+        String on = h.where();
+        h.cw = list("c", 9, 3); h.refreshCw(); h.at(on, "another row refills: you stay");
+        h.wl = list("w", 3, 1, 2, 9); h.fillWatchlist(); rest(); h.sane(true); h.at(on, "your row reorders: the same card");
+        h.wl = new ArrayList<>(); h.fillWatchlist(); rest(); h.sane(true); h.onRow("CW", "your row empties: the top row");
+        h.wl = list("w", 1, 2); h.fillWatchlist(); rest(); h.sane(true); h.onRow("CW", "it comes back under you: you stay");
+        is(h.wlBlock.vis == View.VISIBLE, "and it's on screen at once");
+        h.cw = new ArrayList<>(); h.refreshCw(); h.at("WL w1", "the top row empties: the next one's first title");
+        h.wl = new ArrayList<>(); h.svc = new ArrayList<>(); h.fillRows(); rest(); h.sane(true); h.at("DOCK", "all of them empty: the dock");
+
+        h = home(true); h.press(DOWN, DOWN, RIGHT); // a menu over a card
+        h.openMenu(); h.closeMenu(); rest(); h.sane(true); h.onRow("WL", "closed: the same row");
+        h.openMenu(); h.wl = new ArrayList<>(); h.fillWatchlist(); rest(); h.sane(true); h.closeMenu(); rest(); h.sane(true); h.onRow("CW", "its row is gone: the top row");
+        h.openMenu(); h.cw = new ArrayList<>(); h.svc = new ArrayList<>(); h.fillRows(); rest(); h.sane(true); h.closeMenu(); rest(); h.sane(true); h.at("DOCK", "every row gone: the dock");
+
+        h = home(true); h.press(DOWN, DOWN, RIGHT); h.focusPark.setFocusable(true); h.focusPark.requestFocus(); // a refill's hold, not let go yet
+        h.quick(RIGHT); rest(); h.sane(true); h.at("CW c1", "a key while focus waits on the park: back on the rows");
+        h.focusPark.setFocusable(true); h.focusPark.requestFocus(); h.quick(DOWN); rest(); h.sane(true); h.onRow("CW", "Down too");
+
+        h = home(true); h.press(DOWN, DOWN); h.topBarBtns.get(1).requestFocus(); h.press(DOWN); h.at("CW c1", "Down from the bar: the top row");
+        h.build(); rest(); h.sane(true); h.at("DOCK", "built again (a profile, a size): the dock");
+        h.allShelves = false; h.build(); rest(); h.sane(true); h.press(DOWN, DOWN); h.at("WL w1", "switched to one shelf at a time while Home runs");
+        is(h.cwBlock.vis == View.INVISIBLE && h.shelfCue.vis == View.VISIBLE, "one shelf, with its line");
+        h.allShelves = true; h.build(); rest(); h.sane(true); h.press(DOWN, DOWN); h.onRow("WL", "and back to all of them");
+        is(h.cwBlock.vis == View.VISIBLE && h.svcBlock.vis == View.VISIBLE, "all three on screen");
+    }
+
+    /**
+     * 1.8.2 (Codex's review): a row still sliding when the shelves close (Right just before Back) mustn't carry it off
+     * once they open again, from where focus starts over. One shelf at a time and all at once, every row, Reduced
+     * motion off and on, Down at once or after a while with the shelves out of sight (the slide is due but never
+     * drawn). Then sliding as usual still slides.
+     */
+    static void scrollWalks() {
+        String[] names = {"CW", "WL", "SVC"}, first = {"CW c1", "WL w1", "SVC s1"};
+        for (boolean all : new boolean[] {true, false}) for (boolean still : new boolean[] {false, true}) for (int row = 0; row < 3; row++) for (boolean later : new boolean[] {false, true}) {
+            String what = (all ? "all shelves, " : "one shelf, ") + names[row] + (still ? ", Reduced motion" : "") + (later ? ", Down a while later" : ", Down at once");
+            HomeActivity h = home(all, still);
+            h.press(DOWN); for (int i = 0; i < row; i++) h.press(DOWN);
+            if (row == 1 && all) h.press(RIGHT); // off the list switch: the first title, the switch still whole (one shelf starts there)
+            h.at(first[row], what + ": on the first title");
+            pause(400);
+            HorizontalScrollView hs = (HorizontalScrollView) focused.parent.parent;
+            h.quick(RIGHT);
+            is(still ? hs.finished && hs.scrollX > 0 : !hs.finished, what + ": Right slides (Reduced motion: jumps)");
+            frame(); // a frame of it is drawn
+            h.back();
+            if (later) { animations(); pause(400); is(!h.shelvesOpen && h.shelvesBox.vis == View.GONE, what + ": closed, out of sight"); }
+            h.quick(DOWN);
+            if (!all) for (int i = 0; i < row; i++) { frame(); animations(); h.quick(DOWN); } // one shelf: on to that shelf again
+            for (int f = 0; f < 30; f++) {
+                frame(); animations();
+                for (LinearLayout r : new LinearLayout[] {h.cwRow, h.wlRow, h.svcRow}) is(r.parent.scrollX == 0, what + ": every row stays at its start, frame " + f + ": " + r.parent.scrollX);
+                is(((HorizontalScrollView) focused.parent.parent).shows(focused), what + ": the card with focus stays on screen");
+            }
+            h.sane(true); h.at(all ? "CW c1" : first[row], what + ": open again on the first card");
+        }
+        for (boolean all : new boolean[] {true, false}) for (boolean still : new boolean[] {false, true}) { // sliding as usual: a Right after the shelves have opened
+            HomeActivity h = home(all, still);
+            h.press(DOWN); pause(400);
+            HorizontalScrollView hs = (HorizontalScrollView) focused.parent.parent;
+            h.quick(RIGHT); frame(); frame();
+            if (still) is(hs.scrollX == CARD, "Reduced motion: the row jumps to the next card");
+            else is(hs.scrollX > 0 && hs.scrollX < CARD, "the row slides to the next card: " + hs.scrollX);
+            pause(400); is(hs.scrollX == CARD && hs.shows(focused), "and ends with it on the left margin");
+            h.press(RIGHT, RIGHT); pause(400); h.at("CW c4", "on along the row"); is(hs.shows(focused), "still on screen");
+            h.cw = list("c", 9, 4, 1, 2, 3); h.refreshCw(); pause(400); h.at("CW c4", "a refresh keeps the card"); is(hs.shows(focused), "and on screen");
+        }
+    }
+
     void refreshCw() { // as applyNuvioResult: hold, fill, and the Watchlist's progress lines with it
         HeldFocus held = holdFocus(cwRow);
         try { fillContinue(); if (wlHas && (focused == null || focused.parent != wlRow)) fillWatchlist(); } finally { releaseFocus(held); }
@@ -398,21 +578,32 @@ public class HomeActivity {
         return full.get(Math.max(0, Math.min(full.size() - 1, code == DOWN ? i + 1 : i - 1)));
     }
 
-    static void random(long seed) {
+    static void random(long seed) { random(seed, false); }
+
+    static void random(long seed, boolean all) {
         Random r = new Random(seed);
-        HomeActivity h = home();
+        HomeActivity h = home(all);
         trail = "seed " + seed + ":";
         for (int n = 0; n < 120; n++) {
             int what = r.nextInt(100), was = h.stage.open();
             boolean onDock = focused != null && focused.parent == h.dockRow, onBar = h.topBarBtns.contains(focused), onShelf = h.shelvesOpen && focused != null && focused.parent == h.shelfRow(was);
+            int rowAt = h.shelvesOpen && focused != null ? h.visibleShelves().indexOf(focused.parent) : -1; // all at once: which row
+            if (all) onShelf = rowAt >= 0;
+            LinearLayout myRow = onShelf ? (LinearLayout) focused.parent : null;
             String tag = onShelf ? (String) focused.tag : null;
             refuse = what < 70 && r.nextInt(12) == 0 ? 1 : 0; // a key's own move; a card that was just added always takes it
             if (what < 70) {
                 int code = what < 25 ? DOWN : what < 42 ? UP : what < 60 ? RIGHT : what < 67 ? LEFT : OK;
                 int want = h.expected(code);
                 trail += " " + code;
+                boolean opened = h.shelvesOpen, any = !h.cw.isEmpty() || !h.wl.isEmpty() || !h.svc.isEmpty();
                 h.key(code);
-                if ((code == UP || code == DOWN) && !sheet && (h.shelvesOpen || was >= 0 ? !onBar : onDock && code == DOWN)) is(h.stage.open() == want, "to " + want + " from " + was + ", not " + h.stage.open());
+                if (all) {
+                    if (sheet) { /* the menu has the keys */ }
+                    else if (onDock && code == DOWN) is(h.shelvesOpen == any, "Down from the dock opens them when one has something");
+                    else if (rowAt >= 0 && code == UP) is(h.shelvesOpen == (rowAt > 0), "Up leaves only from the top row");
+                    else if (opened && !onBar) is(h.shelvesOpen, "nothing else leaves them");
+                } else if ((code == UP || code == DOWN) && !sheet && (h.shelvesOpen || was >= 0 ? !onBar : onDock && code == DOWN)) is(h.stage.open() == want, "to " + want + " from " + was + ", not " + h.stage.open());
                 else if (code != UP && code != DOWN) is(h.stage.open() == was, "Left, Right and OK never change the shelf");
             } else if (what < 75 && !sheet) { trail += " back"; h.back(); is(!h.shelvesOpen, "Back leaves the shelves");
             } else if (what < 92) {
@@ -427,7 +618,14 @@ public class HomeActivity {
                 if (which == 2) h.refillKeepingFocus(h.svcRow, h::fillServices);
                 if (which == 3) h.fillRows();
                 List<String> now = was == 0 ? h.cw : was == 1 ? h.wl : h.svc;
-                if (was >= 0 && !now.isEmpty()) {
+                if (all) {
+                    boolean any = !h.cw.isEmpty() || !h.wl.isEmpty() || !h.svc.isEmpty();
+                    if (!any) is(!h.shelvesOpen, "every row empty: the dock");
+                    List<String> mine = myRow == h.cwRow ? h.cw : myRow == h.wlRow ? h.wl : h.svc;
+                    // (rows that only fill again after every one was empty for a moment may leave you on the dock, as with one shelf)
+                    if (onShelf && !mine.isEmpty()) is(h.shelvesOpen, "a refresh never closes them while your row has something");
+                    if (onShelf && !sheet && refuse == 0 && mine.contains(tag)) { rest(); is(tag.equals(focused.tag), "nor moves you off your card: " + tag + " became " + h.where()); }
+                } else if (was >= 0 && !now.isEmpty()) {
                     is(h.stage.open() == was, "a refresh never changes a shelf that still has something");
                     if (onShelf && !sheet && refuse == 0 && now.contains(tag)) { rest(); is(tag.equals(focused.tag), "nor the card you're on: " + tag + " became " + h.where()); }
                 }
@@ -449,7 +647,13 @@ public class HomeActivity {
         sheet = false; refuse = 0;
         int runs = Integer.parseInt(args[0]);
         for (int i = 0; i < runs; i++) { random(i); sheet = false; refuse = 0; }
-        System.out.println("PASS: one shelf at a time, " + checks + " checks (walks, and " + runs + " random runs of 120 steps)");
+        int one = checks;
+        stackWalks();
+        scrollWalks();
+        sheet = false; refuse = 0;
+        for (int i = 0; i < runs; i++) { random(100000 + i, true); sheet = false; refuse = 0; }
+        System.out.println("PASS: one shelf at a time, " + one + " checks; all shelves at once, " + (checks - one)
+                + " (walks, and " + runs + " random runs of 120 steps each)");
     }
 }
 '''

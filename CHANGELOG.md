@@ -7,6 +7,7 @@ What changed in each release of **Vesper Home** (`com.vesper.home`).
 
 | Version | Date | In short |
 |---|---|---|
+| [v1.8.2](#v182) | 20 Dec 2026 | All shelves together again, if you prefer; Bedtime on time on Android 12 and 13 |
 | [v1.8.1](#v181) | 19 Dec 2026 | The sleep timer works again on Android 12 and 13; Down from Continue watching at Compact size |
 | [v1.8.0](#v180) | 18 Dec 2026 | One shelf at a time, with more room for the film; the Home button on Android 13 and newer without a computer; Interface size: Compact, Normal or Large; a Finish for every button and panel: Frost, Crystal or Basalt; your own order in All apps; a quick menu behind the gear; turning the TV off at a set time; a Spotlight from your own lists; sharper Continue watching pictures; works together with VesperTV; Settings in six clearer pages |
 | [v1.7.2](#v172) | 16 Dec 2026 | The Home button stays on when you update, on Android 13 and later |
@@ -28,6 +29,37 @@ What changed in each release of **Vesper Home** (`com.vesper.home`).
 | [v1.1.1](#v111) | 5 Dec 2026 | Custom icons for Vesper's tiles, safe uninstall, setup checklist, update check |
 | [v1.1.0](#v110) | 5 Dec 2026 | Phone setup (QR), °C / °F, Nuvio forks |
 | [v1.0.0](#v100) | 3 Dec 2026 | First release |
+
+---
+
+## v1.8.2
+
+*20 December 2026*
+
+**In short:** the dock stays as calm as ever. If you'd rather see every shelf at once, one switch brings them back. And on Android 12 and 13, Bedtime can now turn the TV off on the minute.
+
+### All shelves together, if you prefer
+
+Turn off **Settings → Home & ambient → One shelf at a time**, and **Down** from the dock brings up Continue watching, your Watchlist or For you, and your streaming services together, as in 1.7.2. The film's title gets smaller to make room. **One shelf at a time** stays on unless you turn it off, and Classic doesn't change. After the update, Home's **What's new** card says where the switch is, once.
+
+### Fixed in 1.8.2
+
+- **A shelf could slide past its first card:** pressing **Right**, **Back** and **Down** in quick succession opened the shelf on its first card while the row kept sliding, so the card you were on ended up off screen. Found in testing; nobody reported it. It could happen on every TV with Reduced motion off.
+- **Bedtime and the sleep timer on Android 12 and 13:** the TV switched off about ten minutes after the time you set. Seen on a Hisense TV with Android 12 ([#8](https://github.com/KC900/vesper-home/issues/8)). Vesper now asks Android for **Alarms & reminders**, which Android 12 and 13 normally give without asking you, and with it the TV goes off on the minute. If it's switched off for Vesper, the TV may switch off around ten minutes late again, or later still while the TV saves power.
+
+### Licence
+
+From this release on, Vesper Home is licensed under GPL-3.0 ([#15](https://github.com/KC900/vesper-home/issues/15)). Parts of it, such as its themes, are based on [Veil](https://github.com/trbrnt/Veil) by trbrnt, which is GPL-3.0 too, by way of Horizon Home Kit. The notices are in [`NOTICE`](NOTICE). Nothing changes in how you use Vesper.
+
+**Earlier versions:** 1.0.0 to 1.8.1 went out labelled MIT, but they hold the same parts based on Veil, so they're GPL-3.0 as well. Their source stays on GitHub: the [tags](https://github.com/KC900/vesper-home/tags) v1.3.3 to v1.8.1, and for the versions before, the commit named after each: [1.0.0](https://github.com/KC900/vesper-home/tree/594190b6e6660c249836d767b53ef94f671299b3) · [1.1.0](https://github.com/KC900/vesper-home/tree/a6dd7ad2408423a81d106187901ea28c80cd4886) · [1.1.1](https://github.com/KC900/vesper-home/tree/fdfce90eb6d0cfa702eba1d31cb3b0b11512b311) · [1.1.2](https://github.com/KC900/vesper-home/tree/cc2e21a016e038121faf7186373965ddd409cb1f) · [1.1.3](https://github.com/KC900/vesper-home/tree/23f3be0c3b05f0ad41b784764b8a0ac758350a7c) · [1.2.0](https://github.com/KC900/vesper-home/tree/722865f7e154dce94195818bdcaf410a7d47060b) · [1.2.1](https://github.com/KC900/vesper-home/tree/195a88c34c7e5de4c95e059f9e58590b6bc9f811) · [1.3.0](https://github.com/KC900/vesper-home/tree/fc20d29d993006f3c2158d58eb7660e744a67ade) · [1.3.1](https://github.com/KC900/vesper-home/tree/319afd106e9b9b7ebe023195779546ec8567d330) · [1.3.2](https://github.com/KC900/vesper-home/tree/5d4114ea956958fcfe4fe023c30b94e1d7c2aabc).
+
+### What changes on each TV
+
+- **Every TV:** the switch sits under **Cinema Dock layout**. It's hidden in Classic, and your choice stays when you switch layouts. At **Large** size with **Extra large** margins, the title gets smaller still while all shelves are open.
+- **Android 12 and 13** (many Google TV and Android TV sets): with **Alarms & reminders**, Bedtime and the sleep timer switch the TV off on the minute. The first timer right after updating may still come around ten minutes late.
+- **Android 14 and newer, and Android 11 or older, such as the Shield:** the sleep timer doesn't change.
+
+The switch and the slide fix were tried on an NVIDIA Shield, a Fire TV Stick 4K and a Chromecast with Google TV, and the switch in the Android TV emulator at every size. Bedtime on Android 12 and 13 only in checks on a computer: none of those TVs runs Android 12 or 13.
 
 ---
 

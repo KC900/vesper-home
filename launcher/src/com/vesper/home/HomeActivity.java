@@ -196,8 +196,15 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     private boolean cinemaDock, shelvesOpen;
     /** Over the Cinema Dock one shelf is on screen at a time (1.8.0), with the name of the next one under it. */
     private final ShelfStage stage = new ShelfStage();
+    /**
+     * One shelf at a time switched off (1.8.2): Down from the dock shows every shelf with titles, one above the other,
+     * as in 1.7.2, and Up and Down go from row to row as in Classic. The stage then only says open or not.
+     */
+    private boolean allShelves;
     private TextView shelfCue;
     private TextView cwCount, cwTonight;
+    /** Continue watching's heading (with cwCount and cwTonight): left out over the dock's stacked rows, as in 1.7.2. */
+    private View cwHead;
     private int defaultFocusId = View.NO_ID;
     private boolean firstFocusDone;
     /** No button pressed yet since Home started: late-loading rows may still move the focus to the spotlight. */
@@ -947,7 +954,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
                             return true;
                         }
                     }
-                } else if (shelfKey(code, f)) {
+                } else if (allShelves ? stackKey(code, f) : shelfKey(code, f)) {
                     return true;
                 }
             } else if (code == KeyEvent.KEYCODE_DPAD_UP && spotReady()) {
@@ -1090,6 +1097,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             return;
         }
         if ("edge".equals(key) || V.P_SIZE.equals(key) || Finish.P_KIND.equals(key) || "theme".equals(key) || "art_colours".equals(key)
+                || U.P_ONE_SHELF.equals(key)
                 || U.P_APPS_FIRST.equals(key) || U.P_CINEMA_DOCK.equals(key) || U.P_HDMI_BUTTON.equals(key)) {
             V.loadTheme(this);
             build(true);
@@ -1381,6 +1389,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         ui.addView(focusPark, U.flp(1, 1, Gravity.TOP | Gravity.START));
         col.setPadding(0, 0, 0, V.px(22 + (EDGE - 48) / 2));
         cinemaDock = prefs.getBoolean(U.P_CINEMA_DOCK, true);
+        allShelves = cinemaDock && !prefs.getBoolean(U.P_ONE_SHELF, true);
         // Classic: the column stops below the clock, and the hero gets what the rows leave (FitHero)
         if (!cinemaDock) ((FrameLayout.LayoutParams) col.getLayoutParams()).topMargin = classicTop();
         classicFull = false;
@@ -2747,6 +2756,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         cwTonight = V.text(this, "", EXTRA_SP, 500, U.alpha(V.TEXT, EXTRA_ALPHA));
         h.addView(cwTonight, lp(U.WRAP, U.WRAP, 7, 0, 0, 0));
         cwBlock.addView(h);
+        cwHead = h;
         cwRow = row(cwBlock, SHELF_GAP, 0);
         cwTail = space(8);
         cwBlock.addView(cwTail);
@@ -2868,6 +2878,28 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         shelvesBox = U.col(this);
         shelvesBox.setClipChildren(false);
         shelvesBox.setClipToPadding(false);
+        if (allShelves) {
+            // One above the other, as in 1.7.2: an empty one takes no room, and there's no line for a next shelf
+            buildContinue(shelvesBox);
+            buildWatchlist(shelvesBox);
+            buildServices(shelvesBox);
+            // Also as in 1.7.2: no heading over Continue watching (its cards say what they are, and the title above
+            // them is the one you're on), and Classic's tighter gaps. That room keeps the title full size at Large.
+            cwHead.setVisibility(View.GONE);
+            setSpace(cwTail, 4);
+            setSpace(wlTail, 3);
+        } else {
+            buildOneShelfPlace();
+        }
+        shelvesBox.setVisibility(View.GONE);
+        shelvesBox.setAlpha(0f);
+        area.addView(shelvesBox, U.flp(U.MATCH, U.WRAP, Gravity.BOTTOM));
+
+        col.addView(area, new LinearLayout.LayoutParams(U.MATCH, U.WRAP));
+    }
+
+    /** One shelf at a time (1.8.0): the three share one place, with the line naming the next one under them. */
+    private void buildOneShelfPlace() {
         // The shelves share one place: as high as the highest, so the film above and the line below never shift.
         FrameLayout place = new FrameLayout(this);
         buildContinue(place);
@@ -2884,11 +2916,6 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         V.ellipsize(shelfCue); // an add-on list's name can be long
         shelfCue.setShadowLayer(V.dpf(8), 0, V.dpf(1.5f), 0xB3000000);
         shelvesBox.addView(shelfCue, lp(U.MATCH, U.WRAP, 120, 6, 120, 0));
-        shelvesBox.setVisibility(View.GONE);
-        shelvesBox.setAlpha(0f);
-        area.addView(shelvesBox, U.flp(U.MATCH, U.WRAP, Gravity.BOTTOM));
-
-        col.addView(area, new LinearLayout.LayoutParams(U.MATCH, U.WRAP));
     }
 
     /** Which shelves have something in them, top to bottom (ShelfStage's order). */
@@ -2912,9 +2939,12 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         return shelf == ShelfStage.CONTINUE ? cwBlock : shelf == ShelfStage.WATCHLIST ? wlBlock : shelf == ShelfStage.SERVICES ? svcBlock : null;
     }
 
-    /** Where focus belongs on the shelves: over the Cinema Dock the open shelf's card (none on the dock), in Classic the top row's. */
+    /**
+     * Where focus belongs on the shelves: over the Cinema Dock the open shelf's card (none on the dock), in Classic and
+     * with all the dock's shelves at once the top row's.
+     */
     private View firstShelfItem() {
-        if (cinemaDock) {
+        if (cinemaDock && !allShelves) {
             LinearLayout row = shelfRow(stage.open());
             if (row == null) return null;
             List<String> tags = new ArrayList<>();
@@ -2950,6 +2980,28 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         return true;
     }
 
+    /**
+     * A key while all the shelves are on screen over the Cinema Dock (1.8.2); true when it's done. Up from the top row
+     * goes back to the dock, Down on the bottom row stays; between rows Classic's columns take over (moveByColumn, with
+     * 1.8.1's Down at Compact). A key from anywhere else (focus parked during a refill) brings focus back to the rows.
+     */
+    private boolean stackKey(int code, View f) {
+        if (topBarBtns.contains(f)) return false;
+        List<LinearLayout> rows = visibleShelves();
+        int at = f == null ? -1 : rows.indexOf(f.getParent());
+        if (at < 0) {
+            if (!isDpad(code) && code != KeyEvent.KEYCODE_DPAD_CENTER && code != KeyEvent.KEYCODE_ENTER) return false;
+            View card = firstShelfItem();
+            if (card != null) card.requestFocus();
+            return true;
+        }
+        if (code == KeyEvent.KEYCODE_DPAD_UP && at == 0) {
+            setShelvesOpen(false, true);
+            return true;
+        }
+        return code == KeyEvent.KEYCODE_DPAD_DOWN && at == rows.size() - 1;
+    }
+
     /** Up or Down on the open shelf: straight to the next one that has something, or back to the dock. */
     private void moveShelf(boolean down) {
         LinearLayout row = shelfRow(stage.open());
@@ -2980,7 +3032,8 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
     /**
      * On screen: in Classic every row with titles; over the Cinema Dock only the open shelf. The others wait behind
      * it, laid out but out of sight (going there is instant, and the place keeps its height); an empty one takes no
-     * room. On the dock nothing changes: opening the shelves comes here again.
+     * room. With all the dock's shelves at once (1.8.2), every one with titles. On the dock nothing changes: opening
+     * the shelves comes here again.
      */
     private void placeShelves() {
         if (cinemaDock && !shelvesOpen) return;
@@ -2988,7 +3041,7 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         for (int i = 0; i < filled.length; i++) {
             View block = shelfBlock(i);
             boolean has = filled[i] || (!cinemaDock && i == ShelfStage.SERVICES); // Classic's services row is always there
-            int want = !has ? View.GONE : !cinemaDock || i == stage.open() ? View.VISIBLE : View.INVISIBLE;
+            int want = !has ? View.GONE : !cinemaDock || allShelves || i == stage.open() ? View.VISIBLE : View.INVISIBLE;
             if (block.getVisibility() != want) block.setVisibility(want);
         }
         if (shelfCue != null) {
@@ -3005,7 +3058,13 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
      * next one, the one before, or the dock. Focus is left to whoever held it for the refill.
      */
     private void shelvesChanged() {
-        if (cinemaDock && shelvesOpen) {
+        if (cinemaDock && shelvesOpen && allShelves) {
+            // all of them at once: the dock only when none has anything left; focus stays with the refill's own hold
+            if (ShelfStage.next(filledShelves(), ShelfStage.DOCK, true) == ShelfStage.DOCK) {
+                setShelvesOpen(false, true);
+                return;
+            }
+        } else if (cinemaDock && shelvesOpen) {
             int was = stage.open(), now = stage.settle(filledShelves());
             if (now == ShelfStage.DOCK) {
                 setShelvesOpen(false, true);
@@ -3042,10 +3101,12 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         });
     }
 
-    /** Focus is where the remote is at work: on the open shelf, or on the dock. */
+    /** Focus is where the remote is at work: on the open shelf (any of them, with all at once), or on the dock. */
     private boolean focusInPlace() {
         View f = getCurrentFocus();
-        return f != null && f.getParent() == (shelvesOpen ? shelfRow(stage.open()) : dockRow);
+        if (f == null) return false;
+        if (shelvesOpen && allShelves) return visibleShelves().contains(f.getParent());
+        return f.getParent() == (shelvesOpen ? shelfRow(stage.open()) : dockRow);
     }
 
     /** The stage's turn when the menu on screen came up: another one by the time it closes means the shelf changed under it. */
@@ -3087,11 +3148,17 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         }
     }
 
-    /** The title's logo: smaller over the Classic layout's four rows. One shelf over the Cinema Dock leaves room enough. */
-    private int heroLogoMax(boolean trend) { return classicFull ? 50 : (trend ? 86 : 92); }
+    /**
+     * The title is compact over the Classic layout's four rows, and over all the Cinema Dock's shelves at once (1.8.2,
+     * as in 1.7.2). One shelf over the Cinema Dock leaves room enough for it at full size.
+     */
+    private boolean heroCompact() { return classicFull || (allShelves && shelvesOpen); }
+
+    /** The title's logo: smaller when the title is compact. */
+    private int heroLogoMax(boolean trend) { return heroCompact() ? 50 : (trend ? 86 : 92); }
 
     private void sizeHeroTitle(CharSequence title) {
-        boolean compact = classicFull;
+        boolean compact = heroCompact();
         int tLen = title == null ? 0 : title.length();
         float tSp = compact ? (tLen > 24 ? 22f : 28f) : (tLen > 30 ? 32f : (tLen > 22 ? 36f : 42f));
         heroTitle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, V.dpf(V.still(tSp)));
@@ -3112,6 +3179,20 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         setSpace(classicMidGap, full ? 8 : 14);
         setSpace(cwTail, full ? 4 : 8);
         setSpace(wlTail, full ? 3 : 6);
+        boolean trend = displayedHeroKey instanceof String && ((String) displayedHeroKey).startsWith("trend:");
+        if (heroLogo != null) heroLogo.setMaxHeight(V.dp(V.still(heroLogoMax(trend))));
+        if (heroTitle != null) sizeHeroTitle(heroTitle.getText());
+    }
+
+    /**
+     * All the dock's shelves at once (1.8.2): the title's box and the gap under it shrink while they're open, as in
+     * 1.7.2, and the logo and title go compact; FitHero shrinks whatever still doesn't fit under the clock.
+     */
+    private void syncDockHero() {
+        if (!allShelves || hero == null) return;
+        boolean compact = heroCompact();
+        setSpace(hero, compact ? 112 : 180);
+        setSpace(heroGap, compact ? 6 : 18);
         boolean trend = displayedHeroKey instanceof String && ((String) displayedHeroKey).startsWith("trend:");
         if (heroLogo != null) heroLogo.setMaxHeight(V.dp(V.still(heroLogoMax(trend))));
         if (heroTitle != null) sizeHeroTitle(heroTitle.getText());
@@ -3138,11 +3219,13 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
         if (open && stage.start(filledShelves()) == ShelfStage.DOCK) return; // nothing on any shelf: the dock stays
         if (!open) stage.close();
         shelvesOpen = open;
+        syncDockHero();
         if (open) {
             placeShelves();
             // Opening hides the eyebrow at once; closing leaves it to the spotlight that fades in next,
             // so the old card's label doesn't flash above it.
             syncHeroEyebrow(displayedHeroKey);
+            startRowsOver();
         }
         final float rise = shelfRise(); // Reduced motion: the shelves and dock fade in place, no slide
         if (shelvesScrim != null) {
@@ -3199,6 +3282,22 @@ public class HomeActivity extends Activity implements SharedPreferences.OnShared
             }
             final View target = dockStart();
             if (target != null) focusNow(target);
+        }
+    }
+
+    /**
+     * The shelves open (1.8.2): every row starts at its first card again, where focus starts too (opening forgets each
+     * shelf's card), with one shelf at a time or all at once. They're out of sight until now, so nothing is seen to
+     * move. A slide still under way (Right just before Back) is stopped too: scrollTo leaves it running, and its next
+     * frame would carry the row off again.
+     */
+    private void startRowsOver() {
+        for (int i = 0; i < ShelfStage.COUNT; i++) {
+            LinearLayout row = shelfRow(i);
+            if (row == null || !(row.getParent() instanceof HorizontalScrollView)) continue;
+            HorizontalScrollView hs = (HorizontalScrollView) row.getParent();
+            hs.scrollTo(0, 0);
+            hs.smoothScrollBy(0, 0); // as after a refresh: ends the slide where the row is now
         }
     }
 

@@ -313,6 +313,18 @@
     <!-- en: classic layout style home -->
     <string name="set_layout_dock_words">classico layout stile home</string>
 
+    <!-- en: One shelf at a time -->
+    <string name="set_layout_one_shelf">Una fila alla volta</string>
+
+    <!-- en: Turn off to show all available shelves together when you press Down from the dock -->
+    <string name="set_layout_one_shelf_help">Disattiva per vedere tutte le file insieme premendo Giù dal dock</string>
+
+    <!-- en: rows all together stacked three shelves continue watchlist services -->
+    <string name="set_layout_one_shelf_words">file tutte insieme tre impilate continua lista servizi</string>
+
+    <!-- en: Turn on Cinema Dock layout first -->
+    <string name="set_needs_layout_dock_on">Prima attiva il layout Cinema Dock</string>
+
     <!-- en: Apps row first -->
     <string name="set_layout_apps_first">Prima la fila delle app</string>
 
@@ -1538,8 +1550,8 @@
     <!-- en: Update v%s is ready. Press OK to download and install it here. Android asks you to confirm the install; your settings stay (or enter 4975548 in Downloader). -->
     <string name="upd_ready">L\'aggiornamento v%s è pronto. Premi OK per scaricarlo e installarlo qui. Android ti chiede di confermare l\'installazione; le impostazioni restano (oppure inserisci 4975548 in Downloader).</string>
 
-    <!-- en: Ad-free home for %s. Open source (MIT). Press OK to check for updates. Film and series data and images come from TMDB: this product uses the TMDB API but is not endorsed or certified by TMDB. -->
-    <string name="about_text">Schermata Home senza pubblicità per %s. Open source (MIT). Premi OK per cercare aggiornamenti. Dati e immagini di film e serie provengono da TMDB: questo prodotto usa l\'API di TMDB ma non è approvato né certificato da TMDB.</string>
+    <!-- en: Ad-free home for %s. Open source (GPL-3.0). Press OK to check for updates. Film and series data and images come from TMDB: this product uses the TMDB API but is not endorsed or certified by TMDB. -->
+    <string name="about_text">Schermata Home senza pubblicità per %s. Open source (GPL-3.0). Premi OK per cercare aggiornamenti. Dati e immagini di film e serie provengono da TMDB: questo prodotto usa l\'API di TMDB ma non è approvato né certificato da TMDB.</string>
 
     <!-- en: Update is already downloading… -->
     <string name="upd_already">L\'aggiornamento è già in download…</string>
@@ -2271,7 +2283,6 @@
     <!-- en: Got it — fewer like this -->
     <string name="hm_fy_fewer">Capito: meno titoli così</string>
 
-
     <!-- en: Top 10 movies · Popular series · New releases -->
     <string name="hm_svc_line">Top 10 film · Serie popolari · Nuove uscite</string>
 
@@ -2981,6 +2992,7 @@
 
     <!-- en: Look at your TV. -->
     <string name="ps_home_look">Guarda la TV.</string>
+
     <!-- en: Vesper isn\'t on the TV screen any more. Open %s there and scan the QR code again. -->
     <string name="ps_home_away">Vesper non è più sullo schermo della TV. Apri lì %s e scansiona di nuovo il codice QR.</string>
 
@@ -3919,41 +3931,11 @@
     <!-- en: Find this again under %s -->
     <string name="wn_find_again">Lo ritrovi in %s</string>
 
-    <!-- en: One shelf at a time -->
-    <string name="wn_shelf_title">Una fila alla volta</string>
+    <!-- en: All shelves together -->
+    <string name="wn_shelves_title">Tutte le file insieme</string>
 
-    <!-- en: Press Down and one shelf comes up, with more room for the film. Down again for the next one. For the Cinema Dock. -->
-    <string name="wn_shelf">Con Cinema Dock, premi Giù per una fila. Premi ancora Giù per la successiva. Più spazio per il film.</string>
-
-    <!-- en: Interface size -->
-    <string name="wn_size_title">Dimensioni dell\'interfaccia</string>
-
-    <!-- en: Text, cards and the dock in Compact, Normal or Large. Settings › Home & ambient. -->
-    <string name="wn_size">Testo, schede e dock in versione compatta, normale o grande. Impostazioni › Home e Ambient.</string>
-
-    <!-- en: Frost, Crystal or Basalt -->
-    <string name="wn_finish_title">Frost, Crystal o Basalt</string>
-
-    <!-- en: Buttons and panels in dark glass, clear glass or dark stone. Settings › Look & feel › Finish. -->
-    <string name="wn_finish">Pulsanti e pannelli in vetro scuro, vetro trasparente o pietra scura. Impostazioni › Aspetto › Finitura.</string>
-
-    <!-- en: Off at a set time -->
-    <string name="wn_off_title">Spegnimento a un\'ora fissa</string>
-
-    <!-- en: For tonight, hold OK on the gear on Home. For every day, set a Bedtime under Settings › Device & remote. -->
-    <string name="wn_off">Stasera: tieni premuto OK sull\'ingranaggio. Ogni giorno: Ora di dormire, Impostazioni › Dispositivo e telecomando.</string>
-
-    <!-- en: Spotlight from your own lists -->
-    <string name="wn_lists_title">In evidenza dalle tue liste</string>
-
-    <!-- en: Continue watching, your Watchlist or a list from an add-on. Settings › Spotlight & feeds › Titles from. -->
-    <string name="wn_lists">Continua a guardare, La mia lista o una lista di un add-on. Impostazioni › In evidenza e liste › Origine dei titoli.</string>
-
-    <!-- en: Your own order in All apps -->
-    <string name="wn_order_title">Il tuo ordine delle app</string>
-
-    <!-- en: Hold OK on an app, choose Change order and move it with the arrows. -->
-    <string name="wn_order">Tieni premuto OK su un\'app, scegli Cambia l\'ordine e spostala con le frecce.</string>
+    <!-- en: Prefer every shelf at once, as before? Turn off One shelf at a time in Settings › Home & ambient. -->
+    <string name="wn_shelves">Preferisci tutte le file insieme, come prima? Disattiva Una fila alla volta in Impostazioni › Home e Ambient.</string>
 
     <!-- en: OK to open -->
     <string name="aa_ok_open">OK per aprire</string>

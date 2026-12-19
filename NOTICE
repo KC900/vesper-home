@@ -1,0 +1,53 @@
+Vesper Home
+Copyright (C) 2026 Vesper Home contributors
+
+Vesper Home is free software: you can redistribute it and/or modify it
+under the terms of the GNU General Public License, version 3 only
+(GPL-3.0-only), as published by the Free Software Foundation. The full
+text is in LICENSE.
+
+Vesper Home is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+more details.
+
+
+Parts of Vesper Home come from other projects, under their own licences.
+
+* Veil (https://github.com/trbrnt/Veil), Copyright trbrnt, GPL-3.0.
+  Based on Veil, by way of Horizon Home Kit: the themes and their colours,
+  and the base text, ink and glass values in V.java; and the first versions
+  of ArtColor.java (the colour taken from artwork) and HomeButtonService.java
+  (the Home button). All three are in launcher/src/com/vesper/home/.
+
+* Horizon Home Kit (https://github.com/jyotiprakash101/horizon-home-kit),
+  which Vesper Home started from, under the MIT licence:
+
+MIT License
+
+Copyright (c) 2026 Horizon Home Kit contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+* The Manrope font (launcher/assets/manrope.ttf), Copyright 2019 The
+  Manrope Project Authors, is licensed under the SIL Open Font License 1.1.
+  Its licence is in launcher/assets/licenses/OFL-Manrope.txt.
+
+The app carries these texts too: LICENSE, NOTICE and OFL-Manrope.txt are
+in its assets/licenses folder.

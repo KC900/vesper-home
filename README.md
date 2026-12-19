@@ -166,7 +166,7 @@ Each person gets their own Watchlist, For you picks, Continue watching, Live TV 
 <details>
 <summary><b>Layouts, themes and wallpapers</b></summary>
 
-- **Cinema Dock or Classic.** Turn off **Settings → Home & ambient → Cinema Dock layout** for Classic. The dock shows one shelf at a time, with more room for the film; Classic keeps every row on screen. You can put apps first, show titles and years on posters, or adjust the screen margins if your TV cuts off the edges.
+- **Cinema Dock or Classic.** Turn off **Settings → Home & ambient → Cinema Dock layout** for Classic. The dock shows one shelf at a time, with more room for the film; turn off **One shelf at a time** to bring them all up together. Classic keeps every row on screen. You can put apps first, show titles and years on posters, or adjust the screen margins if your TV cuts off the edges.
 - **Colour and motion.** Pick one of eight glass themes in **Look & feel**. Let **Look & feel → Colours from artwork** tint the glass as you browse. **Reduced motion** in Look & feel stops the drifting background, zoom and gliding focus ring.
 - **Finish.** At the top of **Settings → Look & feel**, pick what buttons and panels are made of under **Finish**: **Frost** (dark glass), **Crystal** (clear glass) or **Basalt** (dark stone). On Android 10 and newer, Crystal’s edges bend the picture behind them.
 - **Size.** Under **Home & ambient → Interface size**, make text, cards and the dock **Compact**, **Normal** or **Large**. Large needs the Cinema Dock.
@@ -250,7 +250,7 @@ Nuvio and its forks, including Arc, KE, One and Enhanced, Stremio and [VesperTV]
 - **When Home goes quiet**, the controls can fade away. Set **Home & ambient → Ambient mode after**. Just below it, choose whether to show the clock and let **Art-Frame backdrop rotation** change film stills or your own wallpapers every minute. Like a film you see? Press **OK** and its page opens.
 - **Over any app,** Ambient can be the TV’s own screensaver: **Settings → Home & ambient → TV screensaver**. A Fire TV with Amazon’s Ambient Experience keeps Amazon’s.
 - **Sleep timer** at the bottom of Settings offers 30, 60 or 90 minutes. If Continue watching knows how much is left, you can also choose **After** and the title, with three extra minutes for the credits. For a set time, hold **OK** on the gear on Home and choose **Sleep timer → Choose a time…**. The timer on Home lets you add time or cancel.
-- **Bedtime** under **Device & remote** sets the same bedtime every day. On Android 12 and 13 the TV may switch off about ten minutes later. An hour before, the timer shows on Home, so you can add time or cancel for tonight. It isn’t a lock: the TV can be turned back on.
+- **Bedtime** under **Device & remote** sets the same bedtime every day. On Android 12 and 13 that uses Android's **Alarms & reminders** access: if it's switched off for Vesper, the TV may switch off around ten minutes later, or later still while the TV saves power. An hour before, the timer shows on Home, so you can add time or cancel for tonight. It isn’t a lock: the TV can be turned back on.
 - Turning the TV off needs **Vesper Home button** switched on (Android 9 or newer) or Network debugging. On a Fire TV, see [What works on each TV](#what-works-on-each-tv).
 
 </details>
@@ -355,9 +355,9 @@ The file includes profiles, Watchlists, Live TV favourites and avatar photos. Ke
   <a id="build-and-test"></a><a href="docs/build-and-tools.md#build-and-test">Build &amp; test</a> &nbsp;·&nbsp;
   <a href="CHANGELOG.md">Changelog</a> &nbsp;·&nbsp;
   <a id="credits-and-licence"></a><a href="docs/help-and-privacy.md#credits-and-licence">Credits</a> &nbsp;·&nbsp;
-  <a href="LICENSE">MIT licence</a>
+  <a href="LICENSE">GPL-3.0 licence</a>
 </p>
 
 <p align="center">
-  <sub>Vesper started as a fork of <a href="https://github.com/jyotiprakash101/horizon-home-kit">Horizon Home Kit</a>. This product uses the <a href="https://www.themoviedb.org">TMDB</a> API but is not endorsed or certified by TMDB. Vesper hosts no video: it shows metadata from keys you provide and opens apps already on your TV.</sub>
+  <sub>Vesper started as a fork of <a href="https://github.com/jyotiprakash101/horizon-home-kit">Horizon Home Kit</a>, and parts of it, such as its themes, are based on <a href="https://github.com/trbrnt/Veil">Veil</a>. This product uses the <a href="https://www.themoviedb.org">TMDB</a> API but is not endorsed or certified by TMDB. Vesper hosts no video: it shows metadata from keys you provide and opens apps already on your TV.</sub>
 </p>

@@ -123,6 +123,10 @@
     <string name="set_layout_dock">Cinema Dock layout</string>
     <string name="set_layout_dock_help">Floating glass dock; press Down for Continue watching and services</string>
     <string name="set_layout_dock_words">classic layout style home</string>
+    <string name="set_layout_one_shelf">One shelf at a time</string>
+    <string name="set_layout_one_shelf_help">Turn off to show all available shelves together when you press Down from the dock</string>
+    <string name="set_layout_one_shelf_words">rows all together stacked three shelves continue watchlist services</string>
+    <string name="set_needs_layout_dock_on">Turn on Cinema Dock layout first</string>
     <string name="set_layout_apps_first">Apps row first</string>
     <string name="set_layout_apps_first_help">In Classic layout, put apps above streaming services</string>
     <string name="set_layout_apps_first_words">order classic services rows</string>
@@ -570,7 +574,7 @@
     <string name="upd_value">Update v%s</string>
     <string name="upd_status_intact">%s (your settings stay intact)</string>
     <string name="upd_ready">Update v%s is ready. Press OK to download and install it here. Android asks you to confirm the install; your settings stay (or enter 4975548 in Downloader).</string>
-    <string name="about_text">Ad-free home for %s. Open source (MIT). Press OK to check for updates. Film and series data and images come from TMDB: this product uses the TMDB API but is not endorsed or certified by TMDB.</string>
+    <string name="about_text">Ad-free home for %s. Open source (GPL-3.0). Press OK to check for updates. Film and series data and images come from TMDB: this product uses the TMDB API but is not endorsed or certified by TMDB.</string>
     <string name="upd_already">Update is already downloading…</string>
     <string name="upd_install_q">Download and install v%s on this TV? Android will ask you to confirm the install. Your settings stay intact.</string>
     <string name="upd_install_now">Install v%s now</string>
@@ -1573,19 +1577,9 @@
     <!-- The card's button, and the line under it. %s: where the card is in Settings, like Settings › Backup & updates -->
     <string name="wn_continue">Continue</string>
     <string name="wn_find_again">Find this again under %s</string>
-    <!-- 1.8.0's highlights: a title, then a line or two. Settings names as in your Settings -->
-    <string name="wn_shelf_title">One shelf at a time</string>
-    <string name="wn_shelf">Press Down and one shelf comes up, with more room for the film. Down again for the next one. For the Cinema Dock.</string>
-    <string name="wn_size_title">Interface size</string>
-    <string name="wn_size">Text, cards and the dock in Compact, Normal or Large. Settings › Home &amp; ambient.</string>
-    <string name="wn_finish_title">Frost, Crystal or Basalt</string>
-    <string name="wn_finish">Buttons and panels in dark glass, clear glass or dark stone. Settings › Look &amp; feel › Finish.</string>
-    <string name="wn_off_title">Off at a set time</string>
-    <string name="wn_off">For tonight, hold OK on the gear on Home. For every day, set a Bedtime under Settings › Device &amp; remote.</string>
-    <string name="wn_lists_title">Spotlight from your own lists</string>
-    <string name="wn_lists">Continue watching, your Watchlist or a list from an add-on. Settings › Spotlight &amp; feeds › Titles from.</string>
-    <string name="wn_order_title">Your own order in All apps</string>
-    <string name="wn_order">Hold OK on an app, choose Change order and move it with the arrows.</string>
+    <!-- 1.8.2's highlight: One shelf at a time can be switched off. The switch and the page as in your Settings -->
+    <string name="wn_shelves_title">All shelves together</string>
+    <string name="wn_shelves">Prefer every shelf at once, as before? Turn off One shelf at a time in Settings › Home &amp; ambient.</string>
     <!-- All apps (AllAppsActivity), 1.7.0 -->
     <!-- Under the All apps title: two hints, shown side by side -->
     <string name="aa_ok_open">OK to open</string>

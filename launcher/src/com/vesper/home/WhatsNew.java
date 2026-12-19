@@ -40,19 +40,16 @@ final class WhatsNew {
     }
 
     /** The release these notes are for: Home shows them once per TV for this name. */
-    static final String RELEASE = "1.8.0";
+    static final String RELEASE = "1.8.2";
 
     /**
      * At most {@link #MAX_ITEMS}, so the card fits a TV screen as it is (it scrolls on a smaller one). The badges
      * take the profile colours ({@link Profiles#PALETTE}).
      */
     static final Item[] ITEMS = {
-            new Item(Icon.CHEVRON_DOWN, Profiles.PALETTE[0], R.string.wn_shelf_title, R.string.wn_shelf),
-            new Item(Icon.SLIDERS, Profiles.PALETTE[6], R.string.wn_size_title, R.string.wn_size),
-            new Item(Icon.MOON, Profiles.PALETTE[4], R.string.wn_off_title, R.string.wn_off),
-            new Item(Icon.LIST, Profiles.PALETTE[3], R.string.wn_lists_title, R.string.wn_lists),
-            new Item(Icon.WALL, Profiles.PALETTE[1], R.string.wn_finish_title, R.string.wn_finish),
-            new Item(Icon.APPS, Profiles.PALETTE[2], R.string.wn_order_title, R.string.wn_order),
+            // 1.8.2: a small update with one thing people should know (Kristof): the shelves can be all together again.
+            // 1.8.0's six highlights (one shelf, size, Bedtime, own lists, finish, app order) are in git, at v1.8.0.
+            new Item(Icon.LIST, Profiles.PALETTE[0], R.string.wn_shelves_title, R.string.wn_shelves),
     };
 
     static final int MAX_ITEMS = 6, MAX_TITLE = 30, MAX_TEXT = 120;
@@ -64,7 +61,7 @@ final class WhatsNew {
     static Item[] items(boolean fireTv) {
         if (!fireTv) return ITEMS;
         java.util.List<Item> out = new java.util.ArrayList<>();
-        for (Item it : ITEMS) if (it.title != R.string.wn_off_title) out.add(it);
+        for (Item it : ITEMS) if (it.icon != Icon.MOON) out.add(it); // the moon: turning the TV off
         return out.toArray(new Item[0]);
     }
 
@@ -222,9 +219,11 @@ final class WhatsNew {
                 row.setBaselineAligned(false);
                 row.setGravity(Gravity.TOP); // two titles side by side start on one line, however long their texts are
                 row.addView(item(shown[i]), new LinearLayout.LayoutParams(0, U.WRAP, 1f));
-                LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(0, U.WRAP, 1f);
-                rp.leftMargin = V.dp(30);
-                row.addView(i + 1 < shown.length ? item(shown[i + 1]) : new View(act), rp);
+                if (i + 1 < shown.length) { // a highlight on its own takes the whole row (1.8.2 has one)
+                    LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(0, U.WRAP, 1f);
+                    rp.leftMargin = V.dp(30);
+                    row.addView(item(shown[i + 1]), rp);
+                }
                 grid.addView(row, lp(U.MATCH, U.WRAP, 0, i == 0 ? 0 : 14, 0, 0));
             }
             scroll.addView(grid, new FrameLayout.LayoutParams(U.MATCH, U.WRAP));

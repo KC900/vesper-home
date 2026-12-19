@@ -113,7 +113,7 @@ final class Backup {
                 case "ambient_art": case "ambient_clock": case "apps_first": case "art_colours":
                 case "auto_upd_check": case "bright_svc": case "cinema_dock": case "clock_24h":
                 case "evening": case "fy_on": case "guide_home_v1": case "hero_fill":
-                case "hdmi_button": case "home_in_front": case "intro_on": case "live_home": case "profile_wake": case "quiet_netflix":
+                case "hdmi_button": case "home_in_front": case "intro_on": case "live_home": case "one_shelf": case "profile_wake": case "quiet_netflix":
                 case "spot_mix_fy": case "temp_f": case "v41_artframe": case "v4_ambient_off":
                 case "weather": case "wl_fy": case "wx_day": case "wx_manual": return "b";
                 case "addons_rev": case "ambient_min": case "atmosphere": case "bedtime": case "edge": case "ui_size":

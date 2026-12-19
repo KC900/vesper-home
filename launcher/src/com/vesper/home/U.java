@@ -63,6 +63,8 @@ final class U {
     static final String P_GREET = "greet";
     static final String P_APPS_FIRST = "apps_first";
     static final String P_CINEMA_DOCK = "cinema_dock";
+    /** Over the Cinema Dock, Down shows one shelf at a time (1.8.0); off: every shelf together, as in 1.7.2 (1.8.2). TV-wide. */
+    static final String P_ONE_SHELF = "one_shelf";
     static final String P_BRIGHT_SVC = "bright_svc";
     static final String P_AMBIENT_ART = "ambient_art";
     static final String P_AMBIENT_CLOCK = "ambient_clock";

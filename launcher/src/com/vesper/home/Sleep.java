@@ -92,9 +92,10 @@ final class Sleep {
 
     /**
      * Whether a timer runs: until its signal came (that clears it), so also in the minutes after its time while the
-     * signal can still be on its way, up to where it would do nothing ({@link #due}). Android 12 and 13 have only the
-     * alarm within ten minutes (GitHub #8): turning Bedtime off just after its time then still cancels it, Home coming
-     * up doesn't put Bedtime's timer in its place, and the moon stays until it's done (Codex's 1.8.1 review).
+     * signal can still be on its way, up to where it would do nothing ({@link #due}). Android 12 and 13 with Alarms &
+     * reminders switched off have only the alarm within ten minutes (GitHub #8): turning Bedtime off just after its
+     * time then still cancels it, Home coming up doesn't put Bedtime's timer in its place, and the moon stays until
+     * it's done (Codex's 1.8.1 review).
      */
     static boolean active(Context c) { return pending(at(c), System.currentTimeMillis()); }
 
@@ -275,12 +276,14 @@ final class Sleep {
     private static final Map<String, AlarmManager.OnAlarmListener> ON_TIME = new ConcurrentHashMap<>();
 
     /**
-     * An alarm at {@code at}, on time. Android 12 and later don't give an app that without a permission: a timer could
-     * go off late by three quarters of its length (42 s became 74 in the emulator, 16 Dec; 30 minutes could become
-     * 52). A listener is still on time on Android 14 and later, as long as Vesper runs; behind it, for when it doesn't,
-     * an alarm asked for within ten minutes, which Android can still put off. Android 12 and 13 refuse the listener too
-     * (1.8.0 crashed there, GitHub #8): then that alarm alone. {@code clock}: what {@code at} counts, the TV's clock or
-     * the time that passes.
+     * An alarm at {@code at}, on time. Android 12 and later give an app that only with Alarms & reminders; without, a
+     * timer could go off late by three quarters of its length (42 s became 74 in the emulator, 16 Dec; 30 minutes could
+     * become 52). Android 12 and 13 give it when asked, and Vesper asks there (1.8.2, GitHub #8), unless you switch it
+     * off. Android 14 and later keep it off unless you allow it by hand; a listener is still on time there, as long as
+     * Vesper runs, and behind it, for when it doesn't, an alarm asked for within ten minutes, which Android can still
+     * put off. Android 12 and 13 without Alarms & reminders refuse the listener too (1.8.0 crashed there): then that
+     * alarm alone, about ten minutes late, or more while the TV saves power. {@code clock}: what {@code at} counts, the
+     * TV's clock or the time that passes.
      */
     private static void exact(Context context, final AlarmManager am, int clock, long at, final String action) {
         final Context c = context.getApplicationContext();
@@ -302,7 +305,7 @@ final class Sleep {
         try {
             am.setExact(clock, at, action, onTime, U.MAIN);
         } catch (SecurityException noListenerEither) {
-            ON_TIME.remove(action, onTime); // Android 12 and 13: the alarm within ten minutes is all there is
+            ON_TIME.remove(action, onTime); // 12 and 13, Alarms & reminders off: only the alarm within ten minutes
         }
     }
 

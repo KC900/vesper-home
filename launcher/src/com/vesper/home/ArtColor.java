@@ -5,6 +5,7 @@ import android.graphics.Color;
 
 /**
  * Finds the colour that gives a piece of artwork its character, for the accent and the glow behind Home.
+ * It started from Veil's ArtColor (github.com/trbrnt/Veil, Copyright trbrnt, GPL-3.0), by way of Horizon Home Kit.
  *
  * The artwork is shrunk to a few hundred pixels and each pixel goes into one cell of a 6x6x6 colour cube.
  * A pixel's vote is its colourfulness (how far its strongest channel rises above its weakest), squared, times

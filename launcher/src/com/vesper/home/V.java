@@ -20,7 +20,8 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Design tokens and building blocks in the style of Veil (github.com/trbrnt/Veil): calm dark base,
+ * Design tokens and building blocks based on Veil (github.com/trbrnt/Veil, Copyright trbrnt, GPL-3.0), by way of
+ * Horizon Home Kit: calm dark base,
  * artwork-led accent, Manrope type, glass pills that turn solid white when focused.
  * Sizes are in Veil's dp: the UI is drawn for 1920x1080 at 2 px per dp.
  */

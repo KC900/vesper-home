@@ -1,8 +1,9 @@
 """Runs the sleep timer and Bedtime as they are in the app (Sleep.java and SleepReceiver.java) on a pretend clock.
 
 Android's alarms, settings and messages are small stand-ins that keep to Android's rules: an alarm goes off at its time,
-a signal that's already on its way isn't taken back by a new timer, and Android 12 and later refuse exact alarms
-(Android 12 and 13 also the on-time listener that 14 lets through: GitHub #8, 1.8.0 crashed there).
+a signal that's already on its way isn't taken back by a new timer, and Android 12 and later refuse exact alarms without
+Alarms & reminders. Vesper's manifest asks for that on Android 12 and 13, which give it unless you switch it off; switched
+off, those also refuse the on-time listener that 14 lets through (GitHub #8, 1.8.0 crashed there).
 What it can't tell: how late a real TV is, and whether its screen goes off.
 """
 from pathlib import Path
@@ -22,8 +23,12 @@ import java.util.*;
 public class AlarmManager {
     public static final int RTC_WAKEUP = 0, RTC = 1, ELAPSED_REALTIME_WAKEUP = 2;
     public interface OnAlarmListener { void onAlarm(); }
-    /** The Android version it acts as: 11 refuses nothing, 12 (and 13) every exact alarm, 14 all but a listener. */
+    /** The Android version it acts as: 11 refuses nothing, 12 and 13 every exact alarm without Alarms & reminders, 14 all but a listener. */
     public static int android = 11;
+    /** The newest Android Vesper's manifest asks for Alarms & reminders on (0: none). */
+    public static final int ASKS_UP_TO = @@ASKS@@;
+    /** Alarms & reminders: Android 12 and 13 give it when Vesper asks, unless you switch it off; 14 keeps it off. */
+    public static boolean alarmsAndReminders;
     /** How long after the start of its window an alarm within a window comes (Android may take up to its whole length). */
     public static long windowDelay;
     public static class One {
@@ -34,12 +39,12 @@ public class AlarmManager {
     public final List<One> all = new ArrayList<>();
     private void add(int t, long at, PendingIntent pi, OnAlarmListener l) { One o = new One(); o.uptime = t == ELAPSED_REALTIME_WAKEUP; o.at = at; o.pi = pi; o.l = l; all.add(o); }
     public void setExactAndAllowWhileIdle(int t, long at, PendingIntent pi) {
-        if (android >= 12) throw new SecurityException("no exact alarms");
+        if (android >= 12 && !alarmsAndReminders) throw new SecurityException("no exact alarms");
         cancel(pi); add(t, at, pi, null);
     }
     public void setWindow(int t, long at, long len, PendingIntent pi) { cancel(pi); add(t, at + Math.min(windowDelay, len), pi, null); }
     public void setExact(int t, long at, String tag, OnAlarmListener l, android.os.Handler h) {
-        if (android == 12) throw new SecurityException("no exact alarms, a listener's neither");
+        if ((android == 12 || android == 13) && !alarmsAndReminders) throw new SecurityException("no exact alarms, a listener's neither");
         cancel(l); add(t, at, null, l);
     }
     public void cancel(PendingIntent pi) { all.removeIf(o -> o.pi != null && o.pi.action.equals(pi.action)); }
@@ -151,7 +156,7 @@ public class Probe {
     static void zone(String id) { TimeZone.setDefault(TimeZone.getTimeZone(id)); }
     static void is(Object want, Object got, String what) {
         checks++;
-        if (!want.equals(got)) throw new AssertionError(what + " (Android " + AlarmManager.android + ")" + ": expected " + want + ", got " + got);
+        if (!want.equals(got)) throw new AssertionError(what + " (Android " + AlarmManager.android + (shipped ? "" : ", Alarms & reminders switched off") + ")" + ": expected " + want + ", got " + got);
     }
 
     /** An evening from here on: a new TV in Brussels, awake. */
@@ -188,9 +193,20 @@ public class Probe {
     }
     static void run(long until) { run(until, false); }
     static void broadcast(String action) { c.sent.add(action); arrive(); }
+    /** Android stops Vesper (behind another app, short of memory): its listeners go with it, its other alarms stay. */
+    static void vesperStops() { c.alarms.all.removeIf(o -> o.l != null); }
+
+    /** As Vesper comes, or with Alarms & reminders switched off in the TV's settings. */
+    static boolean shipped;
+    static void android(int v, boolean asShipped) {
+        AlarmManager.android = v;
+        shipped = asShipped;
+        AlarmManager.alarmsAndReminders = asShipped && (v == 12 || v == 13) && v <= AlarmManager.ASKS_UP_TO;
+    }
 
     public static void main(String[] args) {
-        for (int v : new int[] {11, 14, 12}) { AlarmManager.android = v; all(); }
+        for (int v : new int[] {11, 14, 12, 13}) { android(v, true); all(); }
+        for (int v : new int[] {12, 13}) { android(v, false); all(); }
         System.out.println("PASS: sleep timer and Bedtime on a pretend clock (" + checks + " checks)");
     }
 
@@ -335,12 +351,43 @@ public class Probe {
         run(at(18, 7, 0));
         is("[17 23:30]", offs.toString(), "a TV that's off stays as it is");
 
-        if (AlarmManager.android == 12) late();
+        if (AlarmManager.android == 12 || AlarmManager.android == 13) {
+            if (shipped) onTime();
+            else late();
+        }
     }
 
     /**
-     * Android 12 and 13 (Codex's 1.8.1 review): the timer has only the alarm within ten minutes, so it can come after
-     * its time. Until it does, the timer still runs: what you do in those minutes counts.
+     * Android 12 and 13 as Vesper comes (GitHub #8, 1.8.2): with Alarms & reminders the TV goes off on the minute, also
+     * where Android brings an alarm within ten minutes at their end (the Hisense TV in #8 was ten minutes late each time).
+     */
+    static void onTime() {
+        evening(16, 19, 0);
+        AlarmManager.windowDelay = 10 * MIN;
+        Sleep.setBedtime(c, 20 * 60 + 30);
+        run(at(16, 23, 0));
+        is("[16 20:30]", offs.toString(), "Bedtime turns the TV off at the time you set");
+
+        evening(16, 19, 0);
+        AlarmManager.windowDelay = 10 * MIN;
+        Sleep.setBedtime(c, 20 * 60 + 30);
+        run(at(16, 20, 0)); // the timer is set
+        vesperStops();
+        run(at(16, 23, 0));
+        is("[16 20:30]", offs.toString(), "also when Android has stopped Vesper before then");
+
+        evening(16, 20, 0);
+        AlarmManager.windowDelay = 10 * MIN;
+        Sleep.start(c, 30);
+        run(at(16, 20, 29) + 30_000L);
+        is(1, android.widget.Toast.shown, "the one-minute notice comes on time");
+        run(at(16, 23, 0));
+        is("[16 20:30]", offs.toString(), "a 30-minute timer turns the TV off after 30 minutes");
+    }
+
+    /**
+     * Android 12 and 13 with Alarms & reminders switched off (as with 1.8.1; Codex's 1.8.1 review): the timer has only
+     * the alarm within ten minutes, so it can come after its time. Until it does, the timer still runs: what you do in those minutes counts.
      */
     static void late() {
         for (long late : new long[] {0, 5 * MIN}) {
@@ -386,6 +433,17 @@ public class Probe {
 }
 
 
+def asks_up_to():
+    """The newest Android the manifest asks Alarms & reminders on: only 12 and 13, so 14 and newer stay as they were."""
+    manifest = (root / "launcher/AndroidManifest.xml").read_text(encoding="utf-8")
+    asks = re.findall(r'<uses-permission android:name="android\.permission\.SCHEDULE_EXACT_ALARM"( android:maxSdkVersion="(\d+)")? />', manifest)
+    if not asks:
+        return 0
+    if asks[0][1] != "33":
+        sys.exit("FAIL: Vesper asks for Alarms & reminders up to Android 13 only (maxSdkVersion 33), not " + (asks[0][1] or "on every version"))
+    return 13
+
+
 def run():
     home = os.environ.get("JAVA_HOME")
     tool = lambda n: str(Path(home) / "bin" / n) if home else n
@@ -394,7 +452,7 @@ def run():
         for name, text in FAKES.items():
             f = work / "src" / name
             f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text(text, encoding="utf-8")
+            f.write_text(text.replace("@@ASKS@@", str(asks_up_to())), encoding="utf-8")
         pkg = work / "src/com/vesper/home"
         ids = set()
         for name in ("Sleep.java", "SleepReceiver.java"):

@@ -1,6 +1,6 @@
 # Vesper Home · Help, setup and privacy
 
-Device setup, troubleshooting, privacy details and acknowledgements for Vesper Home 1.8.1. Return to the [README](../README.md), or see [Features and Live TV](features.md) and [Build and tools](build-and-tools.md).
+Device setup, troubleshooting, privacy details and acknowledgements for Vesper Home 1.8.2. Return to the [README](../README.md), or see [Features and Live TV](features.md) and [Build and tools](build-and-tools.md).
 
 ## Install from a computer
 
@@ -126,11 +126,11 @@ Vesper unlocks its Home button, switches it on and switches Wireless debugging o
 
 Vesper started as a fork of [Horizon Home Kit](https://github.com/jyotiprakash101/horizon-home-kit) by jyotiprakash101 (MIT), which was built around an XGIMI projector. After reworking nearly all of Home, Settings, search and details, and adding the Shield fixes and the Mac toolkit, it became its own launcher. The optional Live TV guide and the Windows scripts still come from the original kit.
 
-- **Visual inspiration:** [Veil](https://github.com/trbrnt/Veil) by trbrnt (a separate codebase with the same calm dark-glass feel).
+- **Veil:** parts of Vesper are based on [Veil](https://github.com/trbrnt/Veil) by trbrnt (GPL-3.0), by way of Horizon Home Kit: the themes and their colours, the base text, ink and glass values, and the first versions of the colour taken from artwork and of the Home button service.
 - **Film and series data and artwork:** [TMDB](https://www.themoviedb.org). *This product uses the TMDB API but is not endorsed or certified by TMDB.*
 - **Weather and location:** [Open-Meteo](https://open-meteo.com), [ipapi.co](https://ipapi.co), [GeoJS](https://www.geojs.io) and [ipwho.is](https://ipwho.is).
 - **Watching:** [Nuvio](https://nuvio.tv), Nuvio Arc and [VesperTV](https://github.com/NoXqc/VesperTV).
 - **Live TV listings and guides:** [iptv-org](https://github.com/iptv-org), [Free-TV/IPTV](https://github.com/Free-TV/IPTV), [AdeelWajid/iptv_validated_list](https://github.com/AdeelWajid/iptv_validated_list), [i.mjh.nz](https://github.com/matthuisman/i.mjh.nz), [epg.pw](https://epg.pw) and epgshare01.
 - **Font:** Manrope (SIL Open Font License 1.1).
 
-MIT licence: see [`LICENSE`](../LICENSE). Not affiliated with NVIDIA, Google, XGIMI, TMDB, Nuvio, VesperTV or any streaming service. Vesper hosts no video: it shows metadata from keys you provide and opens apps already on your TV.
+Licence: GPL-3.0, see [`LICENSE`](../LICENSE). The notices for Horizon Home Kit (MIT), Veil and the Manrope font are in [`NOTICE`](../NOTICE), and the font's licence is in [`OFL-Manrope.txt`](../launcher/assets/licenses/OFL-Manrope.txt). The app carries all three texts too. Not affiliated with NVIDIA, Google, XGIMI, TMDB, Nuvio, VesperTV or any streaming service. Vesper hosts no video: it shows metadata from keys you provide and opens apps already on your TV.

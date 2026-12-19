@@ -272,8 +272,16 @@ public final class RefreshRegression {
         // 1.5.1 kept 1.5.0's notes (its WhatsNew.RELEASE was "1.5.0"); 1.6.0 has its own, which 1.5.x TVs see once
         equal(WhatsNew.NOTHING, WhatsNew.decide("1.5.0", "1.5.0", true), "1.5.0 → 1.5.1: no What's new card");
         equal(WhatsNew.SHOW, WhatsNew.decide(null, "1.5.0", true), "1.4 → 1.5.1: 1.5.0's card, once");
-        equal("1.8.0", WhatsNew.RELEASE, "1.8.0 has its own notes (1.7.0's were the release before)");
-        equal(WhatsNew.SHOW, WhatsNew.decide("1.7.0", WhatsNew.RELEASE, true), "1.7.x → 1.8.0: 1.8.0's card, once");
+        // 1.8.1 kept 1.8.0's; 1.8.2 has its own, once, so people learn the shelves can be all together again (Kristof)
+        equal("1.8.2", WhatsNew.RELEASE, "1.8.2 has its own notes (1.8.0's were the release before)");
+        equal(WhatsNew.SHOW, WhatsNew.decide("1.8.0", WhatsNew.RELEASE, true), "1.8.0 or 1.8.1 → 1.8.2: 1.8.2's card, once");
+        equal(WhatsNew.SHOW, WhatsNew.decide("1.7.0", WhatsNew.RELEASE, true), "1.7.x → 1.8.2: 1.8.2's card, once");
+        equal(WhatsNew.NOTHING, WhatsNew.decide("1.8.2", WhatsNew.RELEASE, true), "seen once: not again");
+        equal(WhatsNew.MARK_SEEN, WhatsNew.decide(null, WhatsNew.RELEASE, false), "a first install of 1.8.2: no card");
+        equal(1, WhatsNew.ITEMS.length, "1.8.2: one highlight");
+        equal("Prefer every shelf at once, as before? Turn off One shelf at a time in Settings \u203a Home & ambient.",
+                Tr.en(WhatsNew.ITEMS[0].text), "it says where the switch is");
+        truth(Tr.en(WhatsNew.ITEMS[0].text).contains(Tr.en(R.string.set_layout_one_shelf)), "the switch by the name Settings gives it");
     }
 
     /**
@@ -5244,10 +5252,10 @@ public final class RefreshRegression {
         // F4: What's new promises a Fire TV only what it can do
         equal(WhatsNew.ITEMS.length, WhatsNew.items(false).length, "other TVs: every highlight");
         WhatsNew.Item[] fire = WhatsNew.items(true);
-        equal(WhatsNew.ITEMS.length - 1, fire.length, "a Fire TV: one fewer");
-        for (WhatsNew.Item it : fire) truth(it.title != R.string.wn_off_title,
+        equal(WhatsNew.ITEMS.length, fire.length, "a Fire TV: the same (1.8.2's highlight promises nothing about turning the TV off)");
+        for (WhatsNew.Item it : fire) truth(it.icon != Icon.MOON,
                 "nothing about turning the TV off on a Fire TV: " + Tr.t(it.title));
-        truth(fire.length > 0 && fire[0].title == R.string.wn_shelf_title, "the shelves lead there too");
+        truth(fire.length > 0 && fire[0].title == R.string.wn_shelves_title, "the shelves lead there too");
         truth(readSource("WhatsNew.java").contains("final Item[] shown = items(SettingsActivity.isFireTv(android.os.Build.MANUFACTURER,")
                 && !cut(readSource("WhatsNew.java"), "final Item[] shown = items(", "scroll.addView(grid,").contains("ITEMS["), "the card draws what items() picked");
         // F5: the changelog doesn't promise the screensaver never asks the network
@@ -6189,7 +6197,7 @@ public final class RefreshRegression {
     private static void v170WhatsNewAppsServiceMoveChecks(final HostText en) throws Exception {
         equal("Find this again under Settings \u203a Backup & updates",
                 Tr.s(R.string.wn_find_again, Tr.s(R.string.search_rail_page) + " \u203a " + Tr.s(R.string.page_backup)), "where the card is again, as before");
-        equal("One shelf at a time", Tr.t(WhatsNew.ITEMS[0].title), "1.8.0's first highlight");
+        equal("All shelves together", Tr.t(WhatsNew.ITEMS[0].title), "1.8.2's highlight");
         String wn = readSource("WhatsNew.java");
         truth(ordered(cut(wn, "void dismiss() {", "\n        }\n"), "restoreSiblings();", "if (onClosed != null) onClosed.run();", "final FrameLayout gone = scrim;", "host.post(() -> {", "host.removeView(gone);"),
                 "the focus is back on Home before the card goes: Search doesn't flash (seen on a Shield)");
@@ -7994,6 +8002,7 @@ public final class RefreshRegression {
         v180BedtimeChecks();
         v180HomeUnlockChecks();
         v180OneShelfChecks(home);
+        v182AllShelvesChecks(home);
         v170ContinueOrderChecks(home);
     }
 
@@ -8362,7 +8371,7 @@ public final class RefreshRegression {
         equal(2, count(shelves, "Block.setVisibility(View.GONE);\n    }"), "at the end of their build");
         truth(ordered(cut(shelves, "shelvesOpen = false;\n        stage.close();", "buildCinemaDock("), "cwHas = false; wlHas = false;"),
                 "Home built again (another profile, size, theme or layout) remembers nothing");
-        String place = cut(shelves, "FrameLayout place = new FrameLayout(this);", "shelvesBox.setVisibility(View.GONE);");
+        String place = cut(shelves, "FrameLayout place = new FrameLayout(this);", "private boolean[] filledShelves()");
         truth(ordered(place, "buildContinue(place);", "buildWatchlist(place);", "buildServices(place);", "gravity = Gravity.BOTTOM;", "shelvesBox.addView(place,", "V.ellipsize(shelfCue);", "shelvesBox.addView(shelfCue,"),
                 "the shelves share one place, with the line under it");
         truth(!place.contains("shelfCue.setFocusable("), "the line can't have focus");
@@ -8375,10 +8384,86 @@ public final class RefreshRegression {
                 "detailsSheet.dismiss();", "if (cinemaDock && shelvesOpen) setShelvesOpen(false, false);", "focusDefault();"),
                 "the Home button: back to the dock at once, whatever was open");
         truth(shelves.contains("glassMenu = new GlassMenu(this, root, this::menuChanged);"), "a menu that closes puts focus back on the open shelf");
-        truth(cut(shelves, "private int heroLogoMax(boolean trend)", "}").contains("return classicFull ? 50") && cut(shelves, "private void sizeHeroTitle(", "int tLen").contains("boolean compact = classicFull;"),
-                "the title is only small over Classic's four rows");
-        truth(!shelves.contains("updateHeroCompact"), "and no longer shrinks when a shelf opens");
+        truth(cut(shelves, "private int heroLogoMax(boolean trend)", "}").contains("return heroCompact() ? 50")
+                && cut(shelves, "private void sizeHeroTitle(", "int tLen").contains("boolean compact = heroCompact();")
+                && cut(shelves, "private boolean heroCompact()", "\n").contains("{ return classicFull || (allShelves && shelvesOpen); }"),
+                "the title is only small over Classic's four rows, and over all the dock's shelves at once (1.8.2)");
+        truth(!shelves.contains("updateHeroCompact") && cut(shelves, "private void syncDockHero() {", "boolean compact").contains("if (!allShelves || hero == null) return;"),
+                "one shelf at a time never shrinks it");
         truth(readSource("ShelfStage.java").indexOf("import android") < 0, "ShelfStage is plain Java");
+    }
+
+    /**
+     * 1.8.2: One shelf at a time can be switched off (Reddit, after 1.8.0): Down from the Cinema Dock then shows every
+     * shelf with titles together, as 1.7.2 did. On for everyone, upgrades and old backups included. The walks are in
+     * shelf_stage_probe.py; these hold the setting, the layout and the keys to it.
+     */
+    private static void v182AllShelvesChecks(String home) throws Exception {
+        equal("one_shelf", U.P_ONE_SHELF, "the setting's key");
+        String code = home.replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\n]*", "");
+        equal(1, count(code, "U.P_ONE_SHELF, true)"), "Home reads it once, on by default: upgrades and backups without it keep one shelf");
+        truth(code.contains("allShelves = cinemaDock && !prefs.getBoolean(U.P_ONE_SHELF, true);"), "and only over the Cinema Dock: Classic is as it was");
+        truth(ordered(cut(code, "cinemaDock = prefs.getBoolean(U.P_CINEMA_DOCK, true);", "buildHero(col);"), "allShelves = "), "read with the layout, before Home is built");
+        truth(cut(code, "@Override public void onSharedPreferenceChanged(", "} else if (U.P_BRIGHT_SVC.equals(key))").contains("|| U.P_ONE_SHELF.equals(key)"),
+                "switched while Home runs: built again, on the dock");
+        equal("b", Backup.Policy.expectedType("one_shelf"), "a backup holds it as a switch");
+        truth(Backup.Policy.shouldExportSharedKey("one_shelf", false), "and takes it along");
+        for (String[] list : new String[][] {Profiles.PERSONAL_BOOLEANS, Profiles.PERSONAL_STRINGS}) {
+            truth(!Arrays.asList(list).contains(U.P_ONE_SHELF), "the TV's, like Cinema Dock layout: the same for every profile");
+        }
+        truth(!SettingsActivity.isPersonalRow("layout.one_shelf"), "and Settings doesn't mark it as a profile's");
+
+        // Settings › Home & ambient: right under Cinema Dock layout, only while that's on, its choice kept while it's off
+        SettingsIndex.Def one = SettingsIndex.ONE_SHELF;
+        equal("layout", one.cat, "on the Home & ambient page");
+        equal("layout.dock", one.parent, "under Cinema Dock layout");
+        equal("Turn on Cinema Dock layout first", one.needs(), "Search says what it needs");
+        equal("One shelf at a time", one.title(), "its name");
+        List<SettingsIndex.Def> defs = SettingsIndex.defs();
+        equal(SettingsIndex.ONE_SHELF, defs.get(defs.indexOf(SettingsIndex.DOCK) + 1), "Search lists it right after Cinema Dock layout");
+        String settings = readSource("SettingsActivity.java");
+        String page = cut(settings, "private void buildLayoutWeather() {", "private void buildSources() {");
+        truth(ordered(page, "toggle(SettingsIndex.DOCK, U.P_CINEMA_DOCK, true);", "final View oneShelf = toggle(SettingsIndex.ONE_SHELF, U.P_ONE_SHELF, true);",
+                "final View appsFirst = toggle(SettingsIndex.APPS_FIRST"), "the row right under Cinema Dock layout, on by default");
+        truth(page.contains("oneShelf.setVisibility(dockNow ? View.VISIBLE : View.GONE);"), "shown with the dock, hidden in Classic (its choice stays)");
+        equal(1, count(settings, "U.P_ONE_SHELF"), "Settings only ever shows it: switching the layout leaves it as it is");
+
+        // Home: the shelves one above the other, no line for a next shelf, Up and Down from row to row
+        String dock = cut(code, "private void buildCinemaDock(", "private void buildOneShelfPlace() {");
+        truth(ordered(dock, "if (allShelves) {", "buildContinue(shelvesBox);", "buildWatchlist(shelvesBox);", "buildServices(shelvesBox);",
+                "cwHead.setVisibility(View.GONE);", "setSpace(cwTail, 4);", "setSpace(wlTail, 3);", "} else {", "buildOneShelfPlace();", "}"),
+                "all at once: in 1.7.2's order, straight in the column, without Continue watching's heading (room for the title at Large); one at a time: the shared place");
+        equal(1, count(code, "cwHead.setVisibility("), "the heading stays everywhere else: one shelf at a time and Classic");
+        truth(!cut(dock, "if (allShelves) {", "} else {").contains("shelfCue"), "and no line under them");
+        truth(code.contains("} else if (allShelves ? stackKey(code, f) : shelfKey(code, f)) {"), "the keys: rows or one shelf");
+        String stack = cut(code, "private boolean stackKey(int code, View f) {", "private void moveShelf(boolean down) {");
+        truth(ordered(stack, "if (topBarBtns.contains(f)) return false;", "List<LinearLayout> rows = visibleShelves();",
+                "if (code == KeyEvent.KEYCODE_DPAD_UP && at == 0) {", "setShelvesOpen(false, true);", "return code == KeyEvent.KEYCODE_DPAD_DOWN && at == rows.size() - 1;"),
+                "Up from the top row: the dock; Down on the bottom row stays; the rest goes on to Classic's columns");
+        String keys = cut(code, "} else if (allShelves ? stackKey(code, f) : shelfKey(code, f)) {", "private static boolean isDpad(int k)");
+        truth(ordered(keys, "if ((code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) && isShelfCard(f)) {", "moveByColumn(f, code == KeyEvent.KEYCODE_DPAD_DOWN, 0)"),
+                "between rows: moveByColumn, with 1.8.1's Down at Compact (GitHub #14)");
+        truth(cut(code, "private View firstShelfItem() {", "List<LinearLayout> shelves").contains("if (cinemaDock && !allShelves) {"),
+                "focus starts on the top row's first card, not a remembered shelf");
+        truth(cut(code, "private void placeShelves() {", "if (shelfCue != null)").contains("!cinemaDock || allShelves || i == stage.open() ? View.VISIBLE : View.INVISIBLE"),
+                "every shelf with titles on screen, an empty one gone (no gap)");
+        truth(ordered(cut(code, "private void shelvesChanged() {", "placeShelves();\n    }"), "if (cinemaDock && shelvesOpen && allShelves) {",
+                "ShelfStage.next(filledShelves(), ShelfStage.DOCK, true) == ShelfStage.DOCK", "setShelvesOpen(false, true);"),
+                "a refresh never moves you to another shelf; the dock only when none has anything");
+        truth(ordered(cut(code, "private void setShelvesOpen(boolean open, boolean animate) {", "final float rise"),
+                "if (open && stage.start(filledShelves()) == ShelfStage.DOCK) return;", "shelvesOpen = open;", "syncDockHero();"),
+                "nothing on any shelf: the dock stays; else the title makes room");
+        truth(ordered(cut(code, "private void syncDockHero() {", "private static void setSpace("), "setSpace(hero, compact ? 112 : 180);", "setSpace(heroGap, compact ? 6 : 18);",
+                "heroLogo.setMaxHeight(V.dp(V.still(heroLogoMax(trend))));", "sizeHeroTitle(heroTitle.getText());"), "1.7.2's room for the title over three rows");
+        truth(ordered(cut(code, "private void setShelvesOpen(boolean open, boolean animate) {", "final float rise"), "if (open) {", "placeShelves();", "syncHeroEyebrow(displayedHeroKey);\n            startRowsOver();")
+                && ordered(cut(code, "private void startRowsOver() {", "\n    }"), "HorizontalScrollView hs = (HorizontalScrollView) row.getParent();", "hs.scrollTo(0, 0);", "hs.smoothScrollBy(0, 0);"),
+                "opened again, every row starts at its first card, one shelf or all, and a slide still under way is stopped (shelf_stage_probe: scrollWalks)");
+        truth(cut(code, "private boolean focusInPlace() {", "\n    }").contains("if (shelvesOpen && allShelves) return visibleShelves().contains(f.getParent());"),
+                "a menu that closes over any of the rows leaves focus there");
+
+        // Classic: none of it
+        truth(cut(code, "private boolean heroCompact()", "\n").contains("classicFull ||"), "Classic's four rows still make the title small");
+        truth(!cut(code, "private void syncClassicStack() {", "private void syncDockHero() {").contains("allShelves"), "and Classic's own sizes don't depend on it");
     }
 
     private static void v180SharpPictureChecks() throws Exception {

@@ -38,6 +38,10 @@ echo "SDK: $SDK  build-tools: $BTV  platform: $JAR"
 # On-screen text first: a broken placeholder in any language can crash a screen, so it stops the build here.
 python3 strings_check.py
 rm -rf build && mkdir -p build/res build/classes build/dex
+# The licences travel with the app (GPL-3.0 and the font's OFL): the files of the source, copied at each build,
+# so there's one copy of each to keep up to date. The font's licence is in assets/licenses already.
+mkdir -p build/assets && cp -R assets/. build/assets/ && mkdir -p build/assets/licenses
+cp ../LICENSE ../NOTICE build/assets/licenses/
 "$BT/aapt2" compile --dir res -o build/res/res.zip
 # A language goes into the app only once it's listed in translations/OFFERED (two reviews reconciled, seen on a TV).
 LANG_FLATS=()
@@ -46,7 +50,7 @@ for L in $OFFERED_LANGS; do
   "$BT/aapt2" compile "translations/values-$L/strings.xml" -o build/res/
   LANG_FLATS+=("build/res/values-${L}_strings.arsc.flat")
 done
-"$BT/aapt2" link -I "$JAR" -A assets --manifest AndroidManifest.xml -o build/base.apk build/res/res.zip ${LANG_FLATS[@]+"${LANG_FLATS[@]}"} \
+"$BT/aapt2" link -I "$JAR" -A build/assets --manifest AndroidManifest.xml -o build/base.apk build/res/res.zip ${LANG_FLATS[@]+"${LANG_FLATS[@]}"} \
     --java build/gen --min-sdk-version 26 --target-sdk-version 35 --version-code "$VC" --version-name "$VN" --replace-version --auto-add-overlay
 # The built app must hold exactly the offered languages, whatever kind of resource brought one in, each with every text.
 "$BT/aapt2" dump badging build/base.apk > build/res/badging.txt
@@ -61,4 +65,14 @@ cp build/base.apk build/unsigned.apk
 (cd build/dex && zip -q -j ../unsigned.apk classes.dex)
 "$BT/zipalign" -f -p 4 build/unsigned.apk build/aligned.apk
 "$(pwd)/sign.sh" build/aligned.apk build/VesperHome.apk
+# The finished app holds the licences, word for word (Codex's GPL review, 19 Dec)
+python3 - build/VesperHome.apk <<'PY'
+import sys, zipfile
+apk = zipfile.ZipFile(sys.argv[1])
+for entry, source in (("assets/licenses/LICENSE", "../LICENSE"), ("assets/licenses/NOTICE", "../NOTICE"),
+                      ("assets/licenses/OFL-Manrope.txt", "assets/licenses/OFL-Manrope.txt")):
+    if entry not in apk.namelist() or apk.read(entry) != open(source, "rb").read():
+        sys.exit("The app's " + entry + " is missing or differs from " + source)
+print("Licences in the app: LICENSE, NOTICE, OFL-Manrope.txt")
+PY
 ls -la build/VesperHome.apk

@@ -1658,11 +1658,12 @@ public class SettingsActivity extends Activity {
         action(SettingsIndex.SHELF_LISTS, this::shelfListsLabel, this::pickShelfLists);
     }
 
-    /** Home & ambient: dock layout, size, clock, weather and all four Ambient & screensaver settings (1.8.0). */
+    /** Home & ambient: dock layout and its shelves, size, clock, weather and all four Ambient & screensaver settings (1.8.0). */
     private void buildLayoutWeather() {
         section(Tr.s(R.string.sec_layout));
         final boolean dock = prefs.getBoolean(U.P_CINEMA_DOCK, true);
         toggle(SettingsIndex.DOCK, U.P_CINEMA_DOCK, true);
+        final View oneShelf = toggle(SettingsIndex.ONE_SHELF, U.P_ONE_SHELF, true); // 1.8.2: only with the dock, kept while it's off
         final View appsFirst = toggle(SettingsIndex.APPS_FIRST, U.P_APPS_FIRST, true);
         choice(SettingsIndex.UI_SIZE, V.P_SIZE, V.NORMAL, V.sizes(dock), dock
                 ? new String[] {Tr.s(R.string.size_compact), Tr.s(R.string.size_normal), Tr.s(R.string.size_large)}
@@ -1688,6 +1689,7 @@ public class SettingsActivity extends Activity {
         refreshers.add(() -> {
             boolean dockNow = prefs.getBoolean(U.P_CINEMA_DOCK, true);
             appsFirst.setVisibility(dockNow ? View.GONE : View.VISIBLE);
+            oneShelf.setVisibility(dockNow ? View.VISIBLE : View.GONE);
             if (dockNow != dock) U.MAIN.post(() -> { // Large comes or goes
                 // another size first, while the switch still has the focus to come back to
                 if (page.equals("layout") && !isFinishing() && !isDestroyed() && !rebuilt()) build(false);

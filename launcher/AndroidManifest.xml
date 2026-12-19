@@ -3,8 +3,8 @@
      Test builds for the TV are 1.7.0-beta.N; the release is 1.7.0. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.vesper.home"
-    android:versionCode="108010"
-    android:versionName="1.8.1">
+    android:versionCode="108020"
+    android:versionName="1.8.2">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
 
@@ -25,6 +25,9 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Uninstall Vesper: Android's uninstall screen closes at once for apps targeting Android 9+ without it -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- Bedtime and the sleep timer on time on Android 12 and 13 (GitHub #8): Alarms & reminders, which those give when
+         asked. Android 14 and newer keep it off unless you allow it by hand, so Vesper doesn't ask there (see Sleep.exact). -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="33" />
 
     <queries>
         <intent>

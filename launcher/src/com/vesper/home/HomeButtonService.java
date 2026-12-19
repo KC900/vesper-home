@@ -18,6 +18,8 @@ import android.view.accessibility.AccessibilityEvent;
 /**
  * The remote's buttons, as far as Vesper needs them. Android TV sends the Home key to the system's own
  * home screen; an accessibility service that filters key events is the one supported way to get it first.
+ * It started from Veil's HomeButtonService (github.com/trbrnt/Veil, Copyright trbrnt, GPL-3.0), by way of
+ * Horizon Home Kit.
  * This service asks for key events and for "a different window is now in front", nothing more: it can't read
  * what's on the screen (canRetrieveWindowContent is off in res/xml/home_button_service.xml).
  *
