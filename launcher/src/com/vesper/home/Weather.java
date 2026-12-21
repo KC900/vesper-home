@@ -50,9 +50,6 @@ final class Weather {
     static final class GeoMatch {
         final String name, admin1, country, cc;
         final double lat, lon;
-        GeoMatch(String name, String admin1, String country, double lat, double lon) {
-            this(name, admin1, country, "", lat, lon);
-        }
         GeoMatch(String name, String admin1, String country, String cc, double lat, double lon) {
             this.name = name == null ? "" : name.trim();
             this.admin1 = admin1 == null ? "" : admin1.trim();

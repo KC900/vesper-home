@@ -25,9 +25,9 @@ import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 
 /**
- * Talks to the projector's own network-debugging port (127.0.0.1:5555) so Home can run a shell
- * command like "dumpsys meminfo" with shell rights, without a PC. The first time, the projector
- * shows "Allow network debugging?" once; choose Always allow with the remote.
+ * Talks to the TV's own debugging port (127.0.0.1:5555, or Wireless debugging's) so Vesper can run a shell command
+ * with shell rights, without a PC (the Home button unlock, the sleep timer's TV off, Settings' tweaks). The first time,
+ * the TV asks "Allow debugging?" once; choose Always allow with the remote.
  */
 final class AdbLocal {
     private static final int CNXN = 0x4e584e43, AUTH = 0x48545541, OPEN = 0x4e45504f,
@@ -44,6 +44,7 @@ final class AdbLocal {
 
     /** {@code own}: the key to show (null: Vesper's saved one). {@code port}: Wireless debugging has its own, over TLS. */
     static synchronized String exec(Context c, int port, KeyPair own, String cmd, boolean ask) {
+        state = "idle"; // this attempt's own answer: an earlier prompt on screen doesn't stay "waiting" (sweep, 21 Dec)
         Socket s = new Socket();
         try {
             s.connect(new InetSocketAddress("127.0.0.1", port), 1500);

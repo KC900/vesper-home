@@ -355,17 +355,6 @@ final class ForYou {
         return expectedId.equals(currentId);
     }
 
-    /** Background-thread builder for the "For you" row. */
-    static Result build(Context c, List<Nuvio.Item> cw, List<Nuvio.Item> watchlist) {
-        int rev;
-        String id;
-        synchronized (Profiles.class) {
-            rev = Profiles.revision(c);
-            id = Profiles.activeId(c);
-        }
-        return build(c, cw, watchlist, rev, id);
-    }
-
     /** Background-thread builder validated against the profile identity captured before the job was queued. */
     static Result build(Context c, List<Nuvio.Item> cw, List<Nuvio.Item> watchlist,
                         int expectedProfileRev, String expectedProfileId) {

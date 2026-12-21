@@ -81,6 +81,9 @@ class HeroWall extends FrameLayout implements Glass.Source {
 
     float tone() { return tone; }
 
+    /** The picture up now (or on its way in), null when none: Ambient measures it (1.9.0). */
+    Bitmap current() { return currentBitmap; }
+
     boolean hasImage() { return front >= 0; }
 
     void show(Bitmap b) { show(b, 0); }

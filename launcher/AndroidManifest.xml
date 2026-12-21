@@ -3,8 +3,8 @@
      Test builds for the TV are 1.7.0-beta.N; the release is 1.7.0. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.vesper.home"
-    android:versionCode="108020"
-    android:versionName="1.8.2">
+    android:versionCode="109000"
+    android:versionName="1.9.0">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
 
@@ -19,7 +19,6 @@
     <uses-permission android:name="android.permission.READ_TV_LISTINGS" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <uses-permission android:name="android.permission.DUMP" />
-    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -128,6 +127,17 @@
             <meta-data
                 android:name="android.accessibilityservice"
                 android:resource="@xml/home_button_service" />
+        </service>
+
+        <!-- The song that's playing, for the pill at the top of Home (1.9.0). Only Android can bind it, and only once
+             notification access is on for Vesper; it reads no notifications, it lets Home see the music's controls. -->
+        <service
+            android:name=".NowPlayingListener"
+            android:exported="true"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
         </service>
 
         <!-- Ambient as the TV's own screensaver (1.7.0). Only Android can bind it. -->

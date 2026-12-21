@@ -57,7 +57,6 @@ final class Glide {
         return best;
     }
 
-    /** A row whose cards aren't laid out yet (just refilled): any card still 0 wide. Its places mean nothing yet. */
     /** Frames an Up/Down from a shelf card waits at most for its rows' layout; then it goes with what's there. */
     static final int LAYOUT_WAITS = 3;
 

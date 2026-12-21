@@ -343,40 +343,17 @@ final class V {
 
     static int edge(Context c) { return U.prefs(c).getInt("edge", 64); }
 
-    /** Backgrounds (the first {@code bleed} children of root) stay full screen; the content moves in from the edges. */
-    static void fit(android.app.Activity a, int bleed) {
-        View content = a.findViewById(android.R.id.content);
-        if (content != null) unclipAll(content);
-        if (!(content instanceof android.view.ViewGroup)) return;
-        android.view.ViewGroup holder = (android.view.ViewGroup) content;
-        if (holder.getChildCount() == 0 || !(holder.getChildAt(0) instanceof android.view.ViewGroup)) return;
-        android.view.ViewGroup root = (android.view.ViewGroup) holder.getChildAt(0);
-        float s = 1f - 2f * (edge(a) - 48) / 960f;
-        for (int i = bleed; i < root.getChildCount(); i++) {
-            root.getChildAt(i).setScaleX(s);
-            root.getChildAt(i).setScaleY(s);
-        }
-    }
-
-    static View iconButton(Context c, Icon icon, String label) {
-        final android.widget.FrameLayout b = new android.widget.FrameLayout(c);
-        b.setFocusable(true);
-        b.setFocusableInTouchMode(true);
-        b.setContentDescription(label);
-        b.setBackground(shape(GLASS_STRONG, 15, 0));
-        b.addView(icon, U.flp(dp(13), dp(13), Gravity.CENTER));
-        icon.setColor(TEXT);
-        b.setOnFocusChangeListener((v, has) -> {
-            b.setBackground(shape(has ? TEXT : GLASS_STRONG, 15, 0));
-            icon.setColor(has ? INK : TEXT);
-            b.animate().scaleX(has ? 1.1f : 1f).scaleY(has ? 1.1f : 1f).setDuration(150).start();
-        });
-        return b;
-    }
-
     static ImageView image(Context c, ImageView.ScaleType st) {
         ImageView iv = new ImageView(c);
         iv.setScaleType(st);
         return iv;
+    }
+
+    /** A person's initials for a missing photo: first and last name, or a single name's first two letters. */
+    static String initials(String name) {
+        if (TextUtils.isEmpty(name) || name.trim().isEmpty()) return "?";
+        String[] parts = name.trim().split("\\s+");
+        if (parts.length == 1) return parts[0].substring(0, Math.min(2, parts[0].length())).toUpperCase(java.util.Locale.ROOT);
+        return ("" + parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase(java.util.Locale.ROOT);
     }
 }

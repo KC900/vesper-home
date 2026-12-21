@@ -40,18 +40,17 @@ final class Glass {
     private static Canvas workCanvas;
     private static int[] px, tmp;
     private static boolean running;
-    private static boolean enabled = true;
     private static boolean inFlight;
     private static boolean dirty = true;
     private static final List<WeakReference<View>> hosts = new ArrayList<>();
-    private static int periodMs = 250;
+    private static final int PERIOD_MS = 250;
 
     private static final Runnable loop = new Runnable() {
         @Override public void run() {
             if (!running) return;
             if (Finish.readShading()) invalidateAll();
             update();
-            U.MAIN.postDelayed(this, periodMs);
+            U.MAIN.postDelayed(this, PERIOD_MS);
         }
     };
 
@@ -67,12 +66,6 @@ final class Glass {
     /** The backdrop the copies come from, when it's artwork. */
     static HeroWall wall() { return source instanceof HeroWall ? (HeroWall) source : null; }
 
-    static void setEnabled(boolean e) {
-        enabled = e;
-        if (e) dirty = true;
-        invalidateAll();
-    }
-
     static void start() {
         if (running) return;
         running = true;
@@ -85,11 +78,8 @@ final class Glass {
         U.MAIN.removeCallbacks(loop);
     }
 
-    /** Slow down while nothing glassy is on screen (ambient mode). */
-    static void setPeriod(int ms) { periodMs = ms; }
-
     static void update() {
-        if (source == null || !enabled || inFlight || (!dirty && blurred != null)) return;
+        if (source == null || inFlight || (!dirty && blurred != null)) return;
         if (work == null) {
             work = Bitmap.createBitmap(BW, BH, Bitmap.Config.ARGB_8888);
             workCanvas = new Canvas(work);
@@ -118,7 +108,6 @@ final class Glass {
             boxBlur(p, t, BW, BH, 6);
             U.MAIN.post(() -> {
                 inFlight = false;
-                if (!enabled) return;
                 Bitmap out = spare;
                 if (out == null) out = Bitmap.createBitmap(BW, BH, Bitmap.Config.ARGB_8888);
                 out.setPixels(p, 0, BW, 0, 0, BW, BH);
@@ -225,7 +214,6 @@ final class Glass {
         private final View host;
         private final float radius;
         private int tint;
-        private float rimStrength = 1f;
         private final float sheenScale;
         private final Paint glassPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final Paint tintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -240,20 +228,12 @@ final class Glass {
         private BitmapShader shader;
         private int lastW = -1, lastH = -1;
 
-        Panel(View host, float radiusUnits, int tint) {
-            this(host, radiusUnits, tint, 165);
-        }
-
         Panel(View host, float radiusUnits, int tint, int blurAlpha) {
-            this(host, radiusUnits, tint, blurAlpha, 1f);
-        }
-
-        Panel(View host, float radiusUnits, int tint, int blurAlpha, float finishStrength) {
             this.host = host;
             this.radius = U.f(radiusUnits);
             this.tint = tint;
             int ba = Math.max(0, Math.min(255, blurAlpha));
-            this.sheenScale = (ba < 30 ? 0.35f : (ba < 90 ? 0.58f : 1f)) * finishStrength;
+            this.sheenScale = ba < 30 ? 0.35f : (ba < 90 ? 0.58f : 1f);
             // Subtle, genuinely see-through Liquid Glass: keep natural backdrop tones (avoid neon
             // oversaturation on vivid red/blue art) and let the real shaded background show through.
             ColorMatrix cm = new ColorMatrix();
@@ -272,7 +252,6 @@ final class Glass {
         }
 
         void setGlassTint(int t) { tint = t; invalidateSelf(); }
-        void setRim(float s) { rimStrength = s; lastH = -1; invalidateSelf(); }
         /** Faint dark hairline around the outside of the light rim: invisible on dark art, it keeps
          *  small glass shapes from dissolving into bright skies without tinting the glass darker. */
         void setEdge(int color) { edge = color; invalidateSelf(); }
@@ -282,7 +261,7 @@ final class Glass {
             rect.set(b);
             if (rect.width() <= 0 || rect.height() <= 0) return;
             Bitmap bl = blurred;
-            if (enabled && bl != null) {
+            if (bl != null) {
                 if (shaderBitmap != bl) {
                     shaderBitmap = bl;
                     shader = new BitmapShader(bl, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
@@ -297,7 +276,7 @@ final class Glass {
                 shader.setLocalMatrix(m);
                 c.drawRoundRect(rect, radius, radius, glassPaint);
             }
-            tintPaint.setColor(enabled && bl != null ? tint : U.mix(tint, 0xE0101216, 0.6f));
+            tintPaint.setColor(bl != null ? tint : U.mix(tint, 0xE0101216, 0.6f));
             c.drawRoundRect(rect, radius, radius, tintPaint);
             if (lastW != b.width() || lastH != b.height()) {
                 lastW = b.width();
@@ -317,9 +296,9 @@ final class Glass {
                 float rimBot = sheenScale < 0.45f ? 0.18f : (sheenScale < 1f ? 0.22f : 0.28f);
                 rimPaint.setShader(new LinearGradient(b.left, b.top, b.right * 0.65f, b.bottom,
                         new int[] {
-                                U.alpha(0xFFFFFFFF, rimTop * rimStrength),
-                                U.alpha(0xFFFFFFFF, rimMid * rimStrength),
-                                U.alpha(0xFFFFFFFF, rimBot * rimStrength)},
+                                U.alpha(0xFFFFFFFF, rimTop),
+                                U.alpha(0xFFFFFFFF, rimMid),
+                                U.alpha(0xFFFFFFFF, rimBot)},
                         new float[] {0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
             }
             c.drawRoundRect(rect, radius, radius, sheenPaint);

@@ -10,14 +10,13 @@ import android.graphics.PixelFormat;
 import android.graphics.RectF;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.DynamicDrawableSpan;
 import android.text.style.ImageSpan;
 import android.view.View;
 
-/** Small inline pictures for Settings values: a theme swatch, rating stars, a timer ring and so on. */
+/** Small inline pictures for Settings values: rating stars, a timer ring, an app's icon, the weather and so on. */
 final class Glyphs {
     private Glyphs() {}
 
@@ -25,17 +24,23 @@ final class Glyphs {
     static CharSequence with(Drawable d, CharSequence text) {
         if (d == null) return text;
         SpannableStringBuilder sb = new SpannableStringBuilder("￼  ");
-        sb.setSpan(new ImageSpan(d, DynamicDrawableSpan.ALIGN_CENTER), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        // ALIGN_CENTER is Android 10 and later: an older TV (a Fire TV on Android 9) drew it at the bottom of the line
+        sb.setSpan(android.os.Build.VERSION.SDK_INT >= 29 ? new ImageSpan(d, DynamicDrawableSpan.ALIGN_CENTER) : new Centred(d),
+                0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         sb.append(text);
         return sb;
     }
 
-    static Drawable swatch(int a, int b, int size) {
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] {a, b});
-        g.setShape(GradientDrawable.OVAL);
-        g.setStroke(Math.max(1, size / 14), 0x40FFFFFF);
-        g.setBounds(0, 0, size, size);
-        return g;
+    /** An inline picture centred on its text line, as ALIGN_CENTER draws it on Android 10 and later. */
+    private static final class Centred extends ImageSpan {
+        Centred(Drawable d) { super(d); }
+        @Override public void draw(Canvas c, CharSequence text, int start, int end, float x, int top, int y, int bottom, Paint paint) {
+            Drawable d = getDrawable();
+            c.save();
+            c.translate(x, top + (bottom - top - d.getBounds().height()) / 2f);
+            d.draw(c);
+            c.restore();
+        }
     }
 
     /** Five stars, the first {@code filled} of them gold (halves allowed). */
@@ -159,22 +164,6 @@ final class Glyphs {
             }
         };
         d.setBounds(0, 0, w, size);
-        return d;
-    }
-
-    static Drawable moon(final int size, final int color) {
-        Drawable d = new Base() {
-            @Override public void draw(Canvas c) {
-                Path m = new Path();
-                m.addCircle(size / 2f, size / 2f, size * 0.46f, Path.Direction.CW);
-                Path cut = new Path();
-                cut.addCircle(size * 0.80f, size * 0.30f, size * 0.42f, Path.Direction.CW);
-                m.op(cut, Path.Op.DIFFERENCE);
-                p.setColor(color);
-                c.drawPath(m, p);
-            }
-        };
-        d.setBounds(0, 0, size, size);
         return d;
     }
 

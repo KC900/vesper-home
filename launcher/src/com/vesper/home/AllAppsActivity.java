@@ -23,10 +23,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * All apps, v4.0 Liquid Glass: floats over your live blurred cinema backdrop with translucent
@@ -43,7 +40,6 @@ public class AllAppsActivity extends Activity {
     private TextView dockOrderHint;
     private GlassMenu glassMenu;
     private SharedPreferences prefs;
-    private List<Apps.App> allApps = new ArrayList<>();
     private List<Apps.App> dockApps = new ArrayList<>();
     private String movingPkg;
     /** The tile being moved within its group (Change order, 1.8.0), and the line at the bottom that says how. */
@@ -159,7 +155,6 @@ public class AllAppsActivity extends Activity {
                 if (gen != loadGen || isDestroyed()) return;
                 // A move started while it read: not rebuilt under it; read again once it ends (counted already)
                 if (moving()) { readAfterMove = true; return; }
-                allApps = apps;
                 String now = focusKey();
                 build(apps, now != null ? now : refocusKey);
             });

@@ -25,3 +25,4 @@ python3 launcher/tests/sleep_timer_probe.py
 python3 launcher/tests/title_ids_probe.py
 python3 launcher/tests/settings_pages_probe.py
 python3 launcher/tests/shelf_stage_probe.py
+python3 launcher/tests/now_playing_probe.py

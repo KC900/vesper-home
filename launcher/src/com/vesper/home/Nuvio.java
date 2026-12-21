@@ -139,7 +139,7 @@ final class Nuvio {
     static final class Result {
         final List<Item> picks = new ArrayList<>();
         final List<Item> continueWatching = new ArrayList<>();
-        int nuvioPicks, nuvioContinue, otherPicks;
+        int nuvioPicks, nuvioContinue;
         String error;
         final Set<String> channels = new HashSet<>();
     }
@@ -321,7 +321,6 @@ final class Nuvio {
                 for (Item it : others) {
                     if (r.picks.size() >= 24) break;
                     r.picks.add(it);
-                    r.otherPicks++;
                 }
             }
             r.continueWatching.addAll(otherNext);

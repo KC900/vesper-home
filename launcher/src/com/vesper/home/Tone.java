@@ -117,6 +117,74 @@ final class Tone {
         return px;
     }
 
+    // ------------------------------------------------------------------ Ambient's text on a light picture (1.9.0)
+
+    /*
+     * Seen on the Shield on 16 December: on a nearly white picture Ambient's white clock, date and film name were hard
+     * to read through its 32% shade. Now each Ambient picture is measured in Ambient's two bottom corners, and only a
+     * bright corner gets a soft dark fade behind its text, as strong as it needs. A dark picture looks as before.
+     */
+
+    /**
+     * Ambient's two bottom corners, as parts of the picture as the screen shows it (cropped to the screen): the film's
+     * name bottom-left, the clock, weather and date bottom-right. Wide enough for the wall's slow zoom (1.08x) and pan
+     * (3.5% left, 1.2% up), for the text's shift each minute, and for Large.
+     */
+    static final float[] AMBIENT_LEFT = {0f, 0.76f, 0.56f, 1f}, AMBIENT_RIGHT = {0.60f, 0.56f, 1f, 1f};
+    /** The song over Ambient's clock (1.9.0) is at most this much of the screen's width, so it stays in the clock's corner. */
+    static final float AMBIENT_SONG_W = 0.30f;
+    /** The fade at its strongest (a white corner): this much black in the corner itself. One number, to judge on a TV. */
+    static final float AMBIENT_FADE_MAX = 0.55f;
+    /** Below this bright, a corner gets nothing extra; from {@link #AMBIENT_FULL} on, the whole fade. */
+    static final float AMBIENT_FROM = 0.40f, AMBIENT_FULL = 0.80f;
+
+    /** How much of the fade a corner gets, 0 to 1, for how bright it is. */
+    static float ambientNeed(float luma) {
+        return ramp(AMBIENT_FROM, AMBIENT_FULL, luma);
+    }
+
+    /** Both corners' needs, bottom-left then bottom-right, from the pixels of the sampled copy of the picture as shown. */
+    static float[] ambient(int[] argb, int w, int h) {
+        return new float[] {ambientNeed(luma(argb, w, h, AMBIENT_LEFT)), ambientNeed(luma(argb, w, h, AMBIENT_RIGHT))};
+    }
+
+    /** The part of a {@code w} x {@code h} picture that a {@code sw} x {@code sh} screen shows (centre crop): left, top, right, bottom. */
+    static int[] shown(int w, int h, int sw, int sh) {
+        if (w <= 0 || h <= 0 || sw <= 0 || sh <= 0) return new int[] {0, 0, Math.max(1, w), Math.max(1, h)};
+        if ((long) w * sh > (long) h * sw) { // wider than the screen: its middle
+            int cw = Math.max(1, Math.round(h * (float) sw / sh)), x = (w - cw) / 2;
+            return new int[] {x, 0, x + cw, h};
+        }
+        int ch = Math.max(1, Math.round(w * (float) sh / sw)), y = (h - ch) / 2;
+        return new int[] {0, y, w, y + ch};
+    }
+
+    /** The small picture each fade is baked into once and stretched over its box. */
+    static final int FADE_PX_W = 64, FADE_PX_H = 40;
+    /** The fades' box: the screen's whole width, this much of its height up from the bottom. */
+    static final float FADE_BOX_H = 0.46f;
+
+    /**
+     * A fade's alpha (0 to 255) at {@code x} (0 the screen's left, 1 its right) and {@code y} (0 the box's top, 1 the
+     * screen's bottom): a soft vignette along the bottom, full on its own side (the film's name on the left, the clock
+     * on the right), gone by the far side, and nothing at its top, so no edge shows. Both at once are lighter in the
+     * middle, where there is no text.
+     */
+    static int fadeAlpha(float x, float y, boolean right) {
+        float side = right ? ramp(0.30f, 0.80f, x) : 1f - ramp(0.20f, 0.70f, x);
+        float rise = ramp(0f, 0.62f, y);
+        return Math.round(255f * side * rise);
+    }
+
+    /** The baked fade, top row first: black with {@link #fadeAlpha}. */
+    static int[] fadePixels(int w, int h, boolean right) {
+        int[] px = new int[w * h];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) px[y * w + x] = fadeAlpha((x + 0.5f) / w, (y + 0.5f) / h, right) << 24;
+        }
+        return px;
+    }
+
     private static int clamp(int v, int lo, int hi) {
         return Math.max(lo, Math.min(hi, v));
     }

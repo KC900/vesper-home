@@ -554,13 +554,14 @@ public class SettingsActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (behind != null) behind.invalidate(); // Home may have come back behind it (back from the TV's settings)
+        songTopBack(); // back from Android's Notification access page (1.9.0)
         if (remeasureOnResume) {
             remeasureOnResume = false;
             if ("device".equals(page)) remeasure();
         }
         if (pendingInstallAfterPerm) {
             pendingInstallAfterPerm = false;
-            if (android.os.Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls()) {
+            if (getPackageManager().canRequestPackageInstalls()) { // Android 8 or later, always
                 if (!Updater.launchInstaller(this)) {
                     say(Tr.s(R.string.upd_installer_failed), Toast.LENGTH_LONG);
                 }
@@ -1006,7 +1007,8 @@ public class SettingsActivity extends Activity {
     private View findRow(SettingsIndex.Def d) {
         List<String> tags = SettingsIndex.tags(d);
         if (tags.isEmpty()) {
-            View v = "look".equals(page) ? findFocusable(list, "Theme:" + prefs.getString("theme", "ember")) : null;
+            // Theme (and the Look page itself): the tile of the theme you have
+            View v = SettingsIndex.THEME.cat.equals(page) ? findFocusable(list, "Theme:" + prefs.getString("theme", "ember")) : null;
             return v != null ? v : findFocusable(list, null);
         }
         for (String t : tags) {
@@ -1651,6 +1653,7 @@ public class SettingsActivity extends Activity {
         section(Tr.s(R.string.sec_lang_region));
         action(SettingsIndex.LANGUAGE, this::contentLangLabel, this::pickContentLang);
         action(SettingsIndex.REGION, this::contentRegionLabel, this::pickContentRegion);
+        action(SettingsIndex.REGION2, this::secondRegionLabel, this::pickSecondRegion);
         section(Tr.s(R.string.sec_addons_shelf));
         // the same links Stremio and Nuvio use, read by Vesper itself: no Stremio app needed, so they aren't called
         // "Stremio add-ons" on screen
@@ -1678,6 +1681,7 @@ public class SettingsActivity extends Activity {
         toggle(SettingsIndex.WEATHER, "weather", true);
         final View tempUnit = boolChoice(SettingsIndex.TEMP_UNIT, U.P_TEMP_F, false, "\u00b0C", "\u00b0F");
         final View weatherLoc = action(SettingsIndex.WEATHER_PLACE, () -> Weather.locationValue(prefs), this::chooseWeatherLocation);
+        songTopRow(SettingsIndex.NOW_PLAYING); // 1.9.0
         section(Tr.s(R.string.sec_ambient_saver));
         choice(SettingsIndex.AMBIENT, U.P_AMBIENT_MIN, 0,
                 new int[] {0, 5, 10, 20, 30}, new String[] {Tr.s(R.string.never), Tr.s(R.string.unit_minutes, 5), Tr.s(R.string.unit_minutes, 10),
@@ -2015,15 +2019,18 @@ public class SettingsActivity extends Activity {
         action(SettingsIndex.BEDTIME, this::bedtimeValue, this::pickBedtime);
         action(SettingsIndex.DNS, () -> dnsOn() ? Tr.s(R.string.dns_on) : Tr.s(R.string.off), () -> {
             final boolean on = dnsOn();
-            final String prof = NextDnsStats.profile(this);
+            final String prof = U.prefs(this).getString("nextdns_id", "");
             if (!on && !U.isValidNextDnsId(prof)) {
                 say(Tr.s(R.string.dns_needs_profile), Toast.LENGTH_LONG);
                 return;
             }
             final String host = prof + ".dns.nextdns.io";
+            // another private DNS on the TV (AdGuard, Cloudflare…): turning this on replaces it, and the question says so (Codex)
+            final String other = on ? null : otherDns(Settings.Global.getString(getContentResolver(), "private_dns_mode"),
+                    Settings.Global.getString(getContentResolver(), "private_dns_specifier"));
             confirmRun(on ? Tr.s(R.string.dns_off_title) : Tr.s(R.string.dns_on_title),
                     on ? Tr.s(R.string.dns_off_text)
-                       : Tr.s(R.string.dns_on_text),
+                       : other != null ? Tr.s(R.string.dns_replace_text, other) : Tr.s(R.string.dns_on_text),
                     () -> on ? "settings delete global private_dns_mode; settings delete global private_dns_specifier"
                              : "settings put global private_dns_specifier " + host + "; settings put global private_dns_mode hostname",
                     () -> on ? !dnsOn() : (dnsOn() && host.equals(Settings.Global.getString(getContentResolver(), "private_dns_specifier"))),
@@ -3304,6 +3311,34 @@ public class SettingsActivity extends Activity {
         return pref;
     }
 
+    /** The second country (1.9.0, GitHub #17): Off, or a country whose titles join the content region's. */
+    private String secondRegionLabel() {
+        if (!hasTmdbKey()) return Tr.s(R.string.tmdb_needed);
+        String second = Streaming.secondRegion(this); // the content region itself counts as Off
+        return second == null ? Tr.s(R.string.off) : Streaming.LocaleCfg.regionLabel(second) + " (" + second + ")";
+    }
+
+    private void pickSecondRegion() {
+        if (!explainTmdbNeeded(SettingsIndex.REGION2.title(),
+                Tr.s(R.string.region_needs_tmdb), this::showSecondRegionPicker)) showSecondRegionPicker();
+    }
+
+    private void showSecondRegionPicker() {
+        // "" first: Off here; never the content region itself (picked, it would wait to come on if that region changes)
+        final String[] vals = Streaming.LocaleCfg.secondChoices(Streaming.contentRegion(this));
+        final int curIdx = Streaming.LocaleCfg.choiceIndex(vals, Streaming.secondRegion(this));
+        String[] labels = new String[vals.length];
+        for (int i = 0; i < vals.length; i++) {
+            String lab = i == 0 ? Tr.s(R.string.off) : Streaming.LocaleCfg.regionLabel(vals[i]) + " (" + vals[i] + ")";
+            labels[i] = (i == curIdx ? "\u2713  " : "") + lab;
+        }
+        glassMenu.show(SettingsIndex.REGION2.title(), labels, curIdx, which -> {
+            prefs.edit().putString(U.P_TMDB_REGION2, vals[which]).apply();
+            Streaming.clearMemCache();
+            for (Runnable r : refreshers) r.run();
+        });
+    }
+
     private void pickContentRegion() {
         if (!explainTmdbNeeded(SettingsIndex.REGION.title(),
                 Tr.s(R.string.region_needs_tmdb), this::showContentRegionPicker)) showContentRegionPicker();
@@ -3676,13 +3711,7 @@ public class SettingsActivity extends Activity {
                 texts.addView(pill, U.llp(U.WRAP, U.WRAP, 7, 0, 0, 0));
             }
         }
-        String help = subtitle;
-        if (TextUtils.isEmpty(help)) {
-            if (SettingsIndex.THEME.title().equals(title)) help = SettingsIndex.THEME.help();
-            else if (Tr.s(R.string.page_sources).equals(title)) help = Tr.s(R.string.page_sources_rail_help);
-            else if (SettingsIndex.SLEEP.title().equals(title)) help = SettingsIndex.SLEEP.help();
-        }
-        rowHelp.put(row, help == null ? "" : help);
+        rowHelp.put(row, subtitle == null ? "" : subtitle);
         row.addView(texts, new LinearLayout.LayoutParams(0, U.WRAP, 1f));
         wireDetailRowKeys(row, false);
         list.addView(row, U.llp(U.MATCH, V.dp(33), 0, 1, 0, 1));
@@ -3700,10 +3729,6 @@ public class SettingsActivity extends Activity {
         });
     }
 
-    private LinearLayout choice(String title, final String key, final int def, final int[] values, final String[] labels) {
-        return choice(title, null, key, def, values, labels, false);
-    }
-
     // Rows that Search settings can find: title and help come from their SettingsIndex definition.
     private LinearLayout choice(SettingsIndex.Def d, String key, int def, int[] values, String[] labels) {
         return choice(d.title(), d.help(), key, def, values, labels, isPersonalRow(d.id));
@@ -3717,10 +3742,6 @@ public class SettingsActivity extends Activity {
         return toggle(d.title(), d.help(), key, def, isPersonalRow(d.id));
     }
 
-    private View switchRow(SettingsIndex.Def d, On isOn, Runnable onClick) {
-        return switchRow(d.title(), d.help(), isOn, onClick, isPersonalRow(d.id));
-    }
-
     private LinearLayout action(SettingsIndex.Def d, Text value, Runnable onClick) {
         return action(d.title(), d.help(), value, onClick, isPersonalRow(d.id));
     }
@@ -3728,6 +3749,20 @@ public class SettingsActivity extends Activity {
     /** Multi-option row: OK opens a Liquid Glass picker; Left always returns to the left rail (1.8.0). */
     private LinearLayout choice(final String title, final String subtitle, final String key, final int def,
                                 final int[] values, final String[] labels, boolean personal) {
+        return choice(title, subtitle, key, def, () -> prefs.getInt(key, def), values, labels, personal, which -> {
+            prefs.edit().putInt(key, values[which]).apply();
+            refreshAll();
+        });
+    }
+
+    interface Num { int get(); }
+
+    /**
+     * The same row, for a setting that needs more than storing (1.9.0, Song at the top): {@code now} is the value it
+     * shows, {@code pick} gets the index of the choice made (and stores it itself).
+     */
+    private LinearLayout choice(final String title, final String subtitle, final String key, final int def, final Num now,
+                                final int[] values, final String[] labels, boolean personal, final GlassMenu.Pick pick) {
         final LinearLayout row = rowBase(title, subtitle, personal);
         final TextView val = settingsText(this, "", 13.5f, 0xCCFFFFFF, U.MED);
         val.setSingleLine(true);
@@ -3737,7 +3772,7 @@ public class SettingsActivity extends Activity {
         val.setMaxWidth(U.s(220));
         row.addView(val, U.llp(U.WRAP, U.WRAP, 14, 0, 0, 0));
         final Runnable refresh = () -> {
-            int v = prefs.getInt(key, def);
+            int v = now.get();
             int idx = indexOf(values, v, def);
             boolean focused = row.hasFocus();
             Label fn = labelFns.get(key);
@@ -3751,13 +3786,10 @@ public class SettingsActivity extends Activity {
         refreshers.add(refresh);
         focusStyle(row, val);
         row.setOnClickListener(v -> {
-            int curIdx = indexOf(values, prefs.getInt(key, def), def);
+            int curIdx = indexOf(values, now.get(), def);
             String[] opts = new String[labels.length];
             for (int i = 0; i < labels.length; i++) opts[i] = (i == curIdx ? "\u2713  " : "") + labels[i];
-            glassMenu.show(title, opts, curIdx, which -> {
-                prefs.edit().putInt(key, values[which]).apply();
-                refreshAll();
-            });
+            glassMenu.show(title, opts, curIdx, pick);
         });
         refresh.run();
         return row;
@@ -3806,10 +3838,6 @@ public class SettingsActivity extends Activity {
     private int switchFill() { return V.switchOn(accent, V.themeAccent); }
 
     /** A row with an on/off switch. The switch shows isOn; pressing OK runs onClick, which changes it. */
-    private View switchRow(String title, String subtitle, final On isOn, final Runnable onClick) {
-        return switchRow(title, subtitle, isOn, onClick, false);
-    }
-
     private View switchRow(String title, String subtitle, final On isOn, final Runnable onClick, boolean personal) {
         final LinearLayout row = rowBase(title, subtitle, personal);
         final View sw = new View(this);
@@ -4056,7 +4084,26 @@ public class SettingsActivity extends Activity {
     }
 
     private boolean dnsOn() {
-        return "hostname".equals(Settings.Global.getString(getContentResolver(), "private_dns_mode"));
+        return nextDnsOn(Settings.Global.getString(getContentResolver(), "private_dns_mode"),
+                Settings.Global.getString(getContentResolver(), "private_dns_specifier"));
+    }
+
+    /**
+     * Vesper's NextDNS blocking is on: private DNS by host name, and the host is a NextDNS one. Another private DNS
+     * (AdGuard, Cloudflare, your own) is not Vesper's: shown as Off, and never switched off from here.
+     */
+    static boolean nextDnsOn(String mode, String host) {
+        return "hostname".equals(mode) && nextDnsHost(host);
+    }
+
+    /** A NextDNS profile's private DNS host: {@code <profile>.dns.nextdns.io}, or its .dns1 and .dns2 forms (Codex's fifth recheck). */
+    static boolean nextDnsHost(String host) {
+        return host != null && host.trim().toLowerCase(java.util.Locale.ROOT).matches(".+\\.dns[12]?\\.nextdns\\.io");
+    }
+
+    /** The private DNS host the TV uses now when it isn't NextDNS (turning NextDNS on would replace it), else null. */
+    static String otherDns(String mode, String host) {
+        return "hostname".equals(mode) && host != null && !host.trim().isEmpty() && !nextDnsHost(host) ? host.trim() : null;
     }
 
     private boolean fullOff() {
@@ -4212,12 +4259,19 @@ public class SettingsActivity extends Activity {
         confirmRun(title, message, cmdSupplier, verified, onDone, null, null);
     }
 
+    private void confirmRun(String title, String message, final Cmd cmdSupplier, final On verified, final Runnable onDone,
+                            final Text whyFailed, final Runnable instead) {
+        confirmRun(title, message, cmdSupplier, verified, onDone, whyFailed, instead, false);
+    }
+
     /**
      * {@code whyFailed}: what to say when the change didn't take (null: that it couldn't be applied).
      * {@code instead}: another way, where nothing answers (null: explains how to switch debugging on).
+     * {@code insteadAlways}: the other way also when Android's debugging prompt wasn't allowed or the change didn't
+     * take (1.9.0, the song's Notification access: Android's own page is a way that needs no prompt).
      */
     private void confirmRun(String title, String message, final Cmd cmdSupplier, final On verified, final Runnable onDone,
-                            final Text whyFailed, final Runnable instead) {
+                            final Text whyFailed, final Runnable instead, final boolean insteadAlways) {
         glassMenu.confirm(title, message, Tr.s(R.string.yes_apply), () -> {
             say(Tr.s(R.string.working), Toast.LENGTH_SHORT);
             U.ADB.execute(() -> {
@@ -4238,7 +4292,7 @@ public class SettingsActivity extends Activity {
                     if (out == null) {
                         final boolean fireTv = fireTv();
                         final int why = adbFailure(AdbLocal.state, fireTv, adbOn());
-                        if (why == ADB_ALLOW) {
+                        if (why == ADB_ALLOW && !(insteadAlways && instead != null)) {
                             say(Tr.s(R.string.adb_allow_prompt), Toast.LENGTH_LONG);
                         } else if (isFinishing() || isDestroyed()) {
                             // nothing to show it on
@@ -4254,6 +4308,8 @@ public class SettingsActivity extends Activity {
                                     Tr.s(R.string.open_system_settings),
                                     () -> Apps.start(SettingsActivity.this, new Intent(Settings.ACTION_SETTINGS)));
                         }
+                    } else if (!succeeded && insteadAlways && instead != null) {
+                        if (!isFinishing() && !isDestroyed()) instead.run(); // didn't take: Android's own page may still
                     } else if (!succeeded) {
                         CharSequence why = whyFailed == null ? null : whyFailed.get();
                         say(why != null ? why.toString() : Tr.s(R.string.apply_failed), Toast.LENGTH_LONG);
@@ -4312,10 +4368,6 @@ public class SettingsActivity extends Activity {
             return Tr.s(R.string.adb_help_gtv);
         }
         return Tr.s(R.string.adb_help_atv);
-    }
-
-    private LinearLayout action(String title, final Text value, final Runnable onClick) {
-        return action(title, null, value, onClick);
     }
 
     private LinearLayout action(String title, String subtitle, final Text value, final Runnable onClick) {
@@ -4486,11 +4538,6 @@ public class SettingsActivity extends Activity {
         labelFns.put(U.P_HERO_SECS, (v, lab) -> Glyphs.with(Glyphs.ring(v / 60f, g, 0x38FFFFFF, accent), lab));
     }
 
-    private CharSequence sleepValue() {
-        if (!Sleep.active(this)) return Tr.s(R.string.off);
-        return Glyphs.with(Glyphs.moon(U.s(12), 0xE6FFFFFF), Sleep.label(this));
-    }
-
     /** The sleep timer's steps in Settings: Off, 30, 60, 90 minutes, after the film in Continue watching, then Off again; from Bedtime or a set time to Off. */
     static int nextSleep(int mode, boolean film) {
         int[] order = {0, 30, 60, 90, -1};
@@ -4575,6 +4622,7 @@ public class SettingsActivity extends Activity {
     private List<AppSize> bigApps;  // biggest apps first; null = not measured yet
     private long cacheBytes = -1;   // all apps' caches together; -1 = not measured yet
     private int measureTicket;      // newest scan; older in-flight results are dropped
+    private int measuringTicket = -1; // the scan running (or done) for it: a redraw while it runs doesn't start another
     private boolean remeasureOnResume;
 
     private void buildStorageSection() {
@@ -4657,7 +4705,7 @@ public class SettingsActivity extends Activity {
         }
         if (bigApps == null) {
             action(SettingsIndex.BIGGEST.title(), Tr.s(R.string.biggest_measuring_help), () -> Tr.s(R.string.biggest_measuring), null);
-            measureStorage();
+            if (measuringTicket != measureTicket) measureStorage(); // the page redrawn while it reads: once (sweep, 21 Dec)
             return;
         }
         // 1.8.0: one compact row opens a Liquid Glass list instead of pushing six inline app rows down Device & remote
@@ -4698,6 +4746,113 @@ public class SettingsActivity extends Activity {
         try { return new StatFs(Environment.getDataDirectory().getPath()).getTotalBytes(); } catch (Throwable t) { return 0; }
     }
 
+    /** The four choices, in the setting's order (NowPlaying.OFF, WORDS, COVER, COVER_ONLY). */
+    private String[] songTopLabels() {
+        return new String[] {Tr.s(R.string.off), Tr.s(R.string.song_top_words), Tr.s(R.string.song_top_cover),
+                Tr.s(R.string.song_top_cover_only)};
+    }
+
+    /** The choice, with Android's notification access (taken back in Android's Settings: Off here too). */
+    private int songTop() {
+        int c = NowPlaying.choice(prefs.getInt(U.P_SONG_TOP, NowPlaying.OFF));
+        return c != NowPlaying.OFF && NowPlaying.allowed(this) ? c : NowPlaying.OFF;
+    }
+
+    /** Song at the top (1.9.0): a choice of four (Kristof, 20 Dec), the usual choice row. Anything but Off needs notification access first. */
+    private View songTopRow(final SettingsIndex.Def d) {
+        return choice(d.title(), d.help(), U.P_SONG_TOP, NowPlaying.OFF, this::songTop,
+                new int[] {NowPlaying.OFF, NowPlaying.WORDS, NowPlaying.COVER, NowPlaying.COVER_ONLY}, songTopLabels(),
+                isPersonalRow(d.id), this::songTopPick);
+    }
+
+    /**
+     * Counts the picks of Song at the top, across every Settings screen (main thread only): an earlier pick's access,
+     * still on its way, never overrules a later one (Off too), not even one made on a Settings screen opened since.
+     */
+    private static int songAsk;
+    /** A choice waiting on Android's Notification access page (0: none), made when Settings is back if the access is on. */
+    private int songAfterPage, songAfterPageAsk;
+
+    /**
+     * Off, or a choice once notification access is allowed. Without it: a Fire TV says at once that it can't; elsewhere
+     * Vesper asks, switches it on over the TV's own debugging, and where that doesn't answer opens Android's own
+     * Notification access page. The choice is stored only once the access is really on, and only if it's still the
+     * newest pick.
+     */
+    private void songTopPick(int which) {
+        final int choice = NowPlaying.choice(which);
+        final int ask = ++songAsk;
+        songAfterPage = NowPlaying.OFF;
+        if (choice == NowPlaying.OFF || NowPlaying.allowed(this)) {
+            songTopSave(choice);
+            return;
+        }
+        if (fireTv()) {
+            glassMenu.show(Tr.s(R.string.firetv_no_tweaks_title), Tr.s(R.string.now_playing_fire_tv),
+                    new String[] {Tr.s(R.string.ok)}, -1, pick -> { });
+            return;
+        }
+        confirmRun(Tr.s(R.string.now_playing_allow_title), Tr.s(R.string.now_playing_allow),
+                () -> NowPlaying.allowCommand(getPackageName()),
+                () -> NowPlaying.allowed(this),
+                () -> {
+                    // chosen again meanwhile (Off, say, here or on another Settings screen), or this screen is closed
+                    if (!songAskCurrent(ask) || !NowPlaying.allowed(this)) return;
+                    songTopSave(choice);
+                    say(Tr.s(R.string.done), Toast.LENGTH_SHORT);
+                }, null, () -> songTopPage(ask, choice), true);
+    }
+
+    /** This pick is still the newest, and its Settings screen still open: only then may its access store it. */
+    private boolean songAskCurrent(int ask) {
+        return ask == songAsk && !isFinishing() && !isDestroyed();
+    }
+
+    private void songTopSave(int choice) {
+        prefs.edit().putInt(U.P_SONG_TOP, choice).apply();
+        refreshAll();
+        HomeActivity.songAccessChanged(); // the same choice as stored before: no setting changes to tell Home
+    }
+
+    /**
+     * Where the TV's own debugging doesn't answer (Google TV from Android 13, or debugging off), its prompt wasn't
+     * allowed, or Android didn't take the change: Android's own Notification access page, where the TV has one. Without
+     * it: allow the prompt, say it didn't take, or how to switch debugging on, as for the other changes.
+     */
+    private void songTopPage(final int ask, final int choice) {
+        if (!songAskCurrent(ask)) return;
+        final Intent page = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
+        if (page.resolveActivity(getPackageManager()) == null) {
+            String state = AdbLocal.state;
+            if ("waiting".equals(state)) say(Tr.s(R.string.adb_allow_prompt), Toast.LENGTH_LONG);
+            else if ("ok".equals(state)) say(Tr.s(R.string.apply_failed), Toast.LENGTH_LONG); // answered, didn't take
+            else glassMenu.confirm(Tr.s(R.string.adb_needed_title),
+                    networkDebuggingHelp(LAUNCHERX.equals(pkgOf(googleHomeHere())), Build.VERSION.SDK_INT),
+                    Tr.s(R.string.open_system_settings), () -> Apps.start(SettingsActivity.this, new Intent(Settings.ACTION_SETTINGS)));
+            return;
+        }
+        glassMenu.confirm(Tr.s(R.string.now_playing_page_title), Tr.s(R.string.now_playing_page), Tr.s(R.string.now_playing_page_open), () -> {
+            if (!songAskCurrent(ask)) return;
+            songAfterPage = choice;
+            songAfterPageAsk = ask;
+            if (!Apps.start(SettingsActivity.this, page)) {
+                songAfterPage = NowPlaying.OFF;
+                say(Tr.s(R.string.apply_failed), Toast.LENGTH_LONG);
+            }
+        });
+    }
+
+    /** Back from Android's Notification access page: the choice, if the access is on now and nothing was picked since. */
+    private void songTopBack() {
+        int choice = songAfterPage;
+        songAfterPage = NowPlaying.OFF;
+        if (choice == NowPlaying.OFF || !songAskCurrent(songAfterPageAsk)) return;
+        if (NowPlaying.allowed(this)) {
+            songTopSave(choice);
+            say(Tr.s(R.string.done), Toast.LENGTH_SHORT);
+        }
+    }
+
     private boolean usageAccess() {
         try {
             AppOpsManager ops = (AppOpsManager) getSystemService(APP_OPS_SERVICE);
@@ -4712,6 +4867,7 @@ public class SettingsActivity extends Activity {
     /** Sizes every installed app in the background, then redraws Device & remote if it's still open. */
     private void measureStorage() {
         final int ticket = ++measureTicket;
+        measuringTicket = ticket;
         final android.content.Context app = getApplicationContext();
         U.IO.execute(() -> {
             List<AppSize> all = new ArrayList<>();
@@ -4904,13 +5060,6 @@ public class SettingsActivity extends Activity {
     }
 
     // ------------------------------------------------------------------ Profiles & visual Avatar Picker
-
-    private String profilesSummary() {
-        List<Profiles.Profile> all = Profiles.list(this);
-        Profiles.Profile cur = Profiles.active(this);
-        if (all.size() <= 1) return Tr.s(R.string.prof_add_value);
-        return cur == null ? Tr.n(R.plurals.prof_count_value, all.size()) : Tr.n(R.plurals.prof_count_value_named, all.size(), cur.name);
-    }
 
     private void buildProfiles() {
         List<Profiles.Profile> all = Profiles.list(this);

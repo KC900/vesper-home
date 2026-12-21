@@ -27,7 +27,7 @@ final class Backup {
     private static final Set<String> SECRET_KEYS = new HashSet<>(Arrays.asList(
             "tmdb_key",
             "nextdns_id",
-            "nextdns_key", // NextDnsStats' API key
+            "nextdns_key", // a NextDNS API key the Mac install script can set; nothing in Vesper reads it
             Playlist.P_URL,
             Playlist.P_GUIDE,
             Addons.P_LIST // Stremio add-on links often hold an API key or a password in their config
@@ -118,7 +118,7 @@ final class Backup {
                 case "weather": case "wl_fy": case "wx_day": case "wx_manual": return "b";
                 case "addons_rev": case "ambient_min": case "atmosphere": case "bedtime": case "edge": case "ui_size":
                 case "hero_secs": case "icon_rev": case "pl_count": case "pl_guide_n":
-                case "poster_labels": case "profile_rev": case "sleep_boots": case "sleep_mode":
+                case "poster_labels": case "profile_rev": case "sleep_boots": case "sleep_mode": case "song_top":
                 case "spot_batch_min": case "spot_min_rating": case "spot_refresh_min": case "spot_type":
                 case "sun_rise_min": case "sun_set_min": case "wp_rev": case "wx_code":
                 case "wx_rev": case "wx_temp": return "i";
@@ -134,7 +134,7 @@ final class Backup {
                 case "pl_url": case "player_pkg": case "profile_active": case "profiles_v1":
                 case "recent_searches_v1": case "remap_v1": case "settings_page": case "sleep_label": case "spot_batch_key": case "spot_cur_keys":
                 case "spot_prev_keys": case "theme": case "tmdb_key": case "tmdb_lang":
-                case "tmdb_region": case "upd_apk_sha": case "upd_apk_url": case "upd_latest": case "upd_offered":
+                case "tmdb_region": case "tmdb_region2": case "upd_apk_sha": case "upd_apk_url": case "upd_latest": case "upd_offered":
                 case "wall_mode": case "watchlist_v1": case "wx_cc": case "wx_city": case "wx_fail": return "s";
                 case "cw_seen_v1": case "guide_fav": return "ss";
             }

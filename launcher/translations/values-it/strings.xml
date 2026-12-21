@@ -15,8 +15,8 @@
     <!-- en: Vesper Home button -->
     <string name="a11y_label">Tasto Home di Vesper</string>
 
-    <!-- en: Lets the remote\'s Home button open Vesper Home. It only acts on the Home key, on buttons you gave a job in Vesper\'s settings, and on which app is in front; it never reads the screen. It also opens recent apps or puts the TV to sleep when you choose it or set a timer in Vesper. -->
-    <string name="a11y_desc">Permette al tasto Home del telecomando di aprire Vesper Home. Reagisce solo al tasto Home, ai tasti a cui hai dato un compito nelle impostazioni di Vesper e all\'app in primo piano; non legge mai lo schermo. Se lo scegli o imposti un timer in Vesper, apre anche le app recenti o mette la TV in standby.</string>
+    <!-- en: Lets the remote\'s Home button open Vesper Home. It only acts on the Home key, on a volume button you hold (so the volume keeps moving), on buttons you gave a job in Vesper\'s settings, and on which app is in front; it never reads the screen. It also opens recent apps or puts the TV to sleep when you choose it or set a timer in Vesper. -->
+    <string name="a11y_desc">Permette al tasto Home del telecomando di aprire Vesper Home. Reagisce solo al tasto Home, a un tasto del volume tenuto premuto (perché il volume continui a cambiare), ai tasti a cui hai dato un compito nelle impostazioni di Vesper e all\'app in primo piano; non legge mai lo schermo. Se lo scegli o imposti un timer in Vesper, apre anche le app recenti o mette la TV in standby.</string>
 
     <!-- en: Remote buttons -->
     <string name="remote_title">Tasti del telecomando</string>
@@ -229,8 +229,8 @@
     <!-- en: Change title every -->
     <string name="set_spotlight_speed">Cambia titolo ogni</string>
 
-    <!-- en: Spotlight advances while More info has focus -->
-    <string name="set_spotlight_speed_help">In evidenza avanza mentre Altre info è selezionato</string>
+    <!-- en: Spotlight advances while More info or an app in the Cinema Dock has focus -->
+    <string name="set_spotlight_speed_help">In evidenza avanza mentre è selezionato Altre info o un\'app del Cinema Dock</string>
 
     <!-- en: rotation interval speed seconds hero carousel -->
     <string name="set_spotlight_speed_words">rotazione intervallo velocità secondi carosello hero</string>
@@ -445,6 +445,15 @@
     <!-- en: country streaming availability local -->
     <string name="set_layout_region_words">paese nazione streaming disponibilità locale</string>
 
+    <!-- en: Second country -->
+    <string name="set_layout_region2">Secondo paese</string>
+
+    <!-- en: Films and series made there join those of your content region, in the spotlight and service pages (needs a TMDB key) -->
+    <string name="set_layout_region2_help">Film e serie di quel paese si aggiungono a quelli della tua regione, tra i titoli in evidenza e nelle pagine dei servizi (serve una chiave TMDB)</string>
+
+    <!-- en: country another second made local more -->
+    <string name="set_layout_region2_words">paese secondo altro prodotto locale nazione</string>
+
     <!-- en: Weather -->
     <string name="set_layout_weather">Meteo</string>
 
@@ -474,6 +483,24 @@
 
     <!-- en: city place town -->
     <string name="set_layout_weather_place_words">città luogo paese località</string>
+
+    <!-- en: Song at the top -->
+    <string name="set_layout_now_playing">Brano in alto</string>
+
+    <!-- en: While music plays, the song shows at the top of Home and over Ambient’s clock -->
+    <string name="set_layout_now_playing_help">Mentre suona la musica, il brano appare in alto nella schermata Home e sopra l\'orologio di Ambient</string>
+
+    <!-- en: music song artist now playing track cover album art -->
+    <string name="set_layout_now_playing_words">musica canzone brano artista in riproduzione traccia copertina album</string>
+
+    <!-- en: Song and artist -->
+    <string name="song_top_words">Brano e artista</string>
+
+    <!-- en: With the cover -->
+    <string name="song_top_cover">Con la copertina</string>
+
+    <!-- en: Only the cover -->
+    <string name="song_top_cover_only">Solo la copertina</string>
 
     <!-- en: Setup checklist -->
     <string name="set_sources_checklist">Lista per iniziare</string>
@@ -1447,6 +1474,8 @@
 
     <!-- en: Lookups are encrypted and filtered by your NextDNS profile again. -->
     <string name="dns_on_text">Le richieste DNS tornano a essere cifrate e filtrate dal tuo profilo NextDNS.</string>
+    <!-- en: This device uses another private DNS now (%1$s). Turning this on replaces it with your NextDNS profile. -->
+    <string name="dns_replace_text">Questo dispositivo usa ora un altro DNS privato (%1$s). Attivandolo, viene sostituito dal tuo profilo NextDNS.</string>
 
     <!-- en: Full shutdown · logo on every start -->
     <string name="power_full">Spegnimento completo · logo a ogni avvio</string>
@@ -1810,9 +1839,6 @@
     <!-- en: Nuvio isn\'t installed -->
     <string name="nuvio_missing">Nuvio non è installato</string>
 
-    <!-- en: Choose your Nuvio app and restore hidden apps or services -->
-    <string name="page_sources_rail_help">Scegli la tua app Nuvio e ripristina app o servizi nascosti</string>
-
     <!-- en: Add a TMDB key -->
     <string name="tmdb_add">Aggiungi una chiave TMDB</string>
 
@@ -1933,6 +1959,24 @@
     <!-- en: Turns on Usage access for Vesper, so it can list the apps that take the most space. -->
     <string name="biggest_text">Attiva l\'accesso ai dati di utilizzo per Vesper, così può elencare le app che occupano più spazio.</string>
 
+    <!-- en: Show the song that’s playing? -->
+    <string name="now_playing_allow_title">Mostrare il brano in riproduzione?</string>
+
+    <!-- en: Turns on Android’s Notification access for Vesper. It also covers notifications, which Vesper ignores: it reads only the song, the artist and the cover to show them, saves no playback details and sends nothing. Turning the song off leaves the access on; take it back on the TV’s Notification access page. -->
+    <string name="now_playing_allow">Attiva l\'accesso alle notifiche di Android per Vesper. Vale anche per le notifiche, che Vesper ignora: legge solo brano, artista e copertina per mostrarli, non salva dati di riproduzione e non invia nulla. Spegnendo il brano l\'accesso resta attivo; revocalo nella pagina Accesso alle notifiche della TV.</string>
+
+    <!-- en: A Fire TV doesn’t let Vesper switch on Notification access from the TV itself, so Vesper can’t turn the song on here. -->
+    <string name="now_playing_fire_tv">Una Fire TV non permette a Vesper di attivare l\'accesso alle notifiche dalla TV stessa, quindi Vesper qui non può attivare il brano.</string>
+
+    <!-- en: Allow it in the TV’s settings -->
+    <string name="now_playing_page_title">Consentilo nelle impostazioni della TV</string>
+
+    <!-- en: Vesper can’t switch it on from here. The TV’s Notification access page opens next: choose Vesper Home, allow it, then press Back. Until it’s allowed, the song stays off. If the TV calls it a restricted setting, setting up the Home button (with Phone setup or the computer script) may unlock it. -->
+    <string name="now_playing_page">Vesper non può attivarlo da qui. Ora si apre la pagina Accesso alle notifiche della TV: scegli Vesper Home, consenti e poi premi Indietro. Finché non è consentito, il brano resta spento. Se la TV la chiama un\'impostazione con limitazioni, configurare il Tasto Home (con Configurazione dal telefono o lo script per computer) può sbloccarla.</string>
+
+    <!-- en: Open Notification access -->
+    <string name="now_playing_page_open">Apri Accesso alle notifiche</string>
+
     <!-- en: Measuring app sizes… -->
     <string name="biggest_measuring">Calcolo dimensioni delle app…</string>
 
@@ -1974,23 +2018,6 @@
 
     <!-- en: All streaming services are back on Home -->
     <string name="unhide_services">Tutti i servizi di streaming sono di nuovo nella schermata Home</string>
-
-    <!-- en: Add profiles › -->
-    <string name="prof_add_value">Aggiungi profili ›</string>
-
-    <!-- en one: %d profile › -->
-    <!-- en other: %d profiles › -->
-    <plurals name="prof_count_value">
-        <item quantity="one">%d profilo ›</item>
-        <item quantity="other">%d profili ›</item>
-    </plurals>
-
-    <!-- en one: %2$s · %1$d profile › -->
-    <!-- en other: %2$s · %1$d profiles › -->
-    <plurals name="prof_count_value_named">
-        <item quantity="one">%2$s · %1$d profilo ›</item>
-        <item quantity="other">%2$s · %1$d profili ›</item>
-    </plurals>
 
     <!-- en: Profiles are off: everyone shares one Home. Add a profile to give each person their own Watchlist, For you, Continue watching, theme and language. What you have now becomes the first profile. -->
     <string name="prof_off_intro">I profili sono disattivati: tutti condividono la stessa schermata Home. Aggiungi un profilo per dare a ognuno La mia lista, Per te, Continua a guardare, tema e lingua propri. Quello che hai ora diventa il primo profilo.</string>
@@ -3931,11 +3958,41 @@
     <!-- en: Find this again under %s -->
     <string name="wn_find_again">Lo ritrovi in %s</string>
 
-    <!-- en: All shelves together -->
-    <string name="wn_shelves_title">Tutte le file insieme</string>
+    <!-- en: More artwork in Ambient -->
+    <string name="wn_pictures_title">Più immagini in Ambient</string>
 
-    <!-- en: Prefer every shelf at once, as before? Turn off One shelf at a time in Settings › Home & ambient. -->
-    <string name="wn_shelves">Preferisci tutte le file insieme, come prima? Disattiva Una fila alla volta in Impostazioni › Home e Ambient.</string>
+    <!-- en: When a movie or show comes back up in Ambient, it can show another clean backdrop without text. -->
+    <string name="wn_pictures">Quando un film o una serie torna in Ambient, può mostrare un altro sfondo pulito, senza scritte.</string>
+
+    <!-- en: Readable on bright art -->
+    <string name="wn_light_title">Leggibile su sfondi chiari</string>
+
+    <!-- en: Bright backdrops in Ambient now get a subtle shade behind the clock and title so text stays clear. -->
+    <string name="wn_light">Gli sfondi chiari in Ambient ora hanno un\'ombra leggera dietro orologio e titolo, così il testo resta leggibile.</string>
+
+    <!-- en: Evening mode screensaver -->
+    <string name="wn_evening_title">La sera nel salvaschermo</string>
+
+    <!-- en: With Evening mode on, Vesper’s Ambient screensaver also dims and warms after sunset. -->
+    <string name="wn_evening">Con Modalità sera attiva, anche il salvaschermo Ambient di Vesper diventa più scuro e caldo dopo il tramonto.</string>
+
+    <!-- en: Spotlight keeps rotating -->
+    <string name="wn_spotlight_title">In evidenza continua a girare</string>
+
+    <!-- en: Spotlight now keeps rotating while you focus a Cinema Dock app or the top bar, not just More info. -->
+    <string name="wn_spotlight">In evidenza continua a girare su un\'app del Cinema Dock o sulla barra superiore, non solo su Altre info.</string>
+
+    <!-- en: Your music in Ambient -->
+    <string name="wn_music_title">La tua musica in Ambient</string>
+
+    <!-- en: Play, pause and skip on the remote now go on to Android, and Home’s Ambient stays on screen. -->
+    <string name="wn_music">Riproduci, pausa e avanti sul telecomando ora passano ad Android, e Ambient nella schermata Home resta lì.</string>
+
+    <!-- en: Song at the top -->
+    <string name="wn_song_title">Brano in alto</string>
+
+    <!-- en: Turn on Song at the top in Settings to see what’s playing on Home and in Ambient. -->
+    <string name="wn_song">Attiva Brano in alto nelle Impostazioni per vedere cosa suona nella schermata Home e in Ambient.</string>
 
     <!-- en: OK to open -->
     <string name="aa_ok_open">OK per aprire</string>
@@ -4226,18 +4283,6 @@
 
     <!-- en: Nothing found for “%s” -->
     <string name="gm_nothing_found">Nessun risultato per «%s»</string>
-
-    <!-- en: Android system -->
-    <string name="ms_android_system">Sistema Android</string>
-
-    <!-- en: %s GB -->
-    <string name="ms_gb">%s GB</string>
-
-    <!-- en: %d MB -->
-    <string name="ms_mb">%d MB</string>
-
-    <!-- en: Invalid profile ID -->
-    <string name="nd_invalid_id">ID profilo non valido</string>
 
     <!-- en: Sleep timer: going to sleep in 1 minute -->
     <string name="sl_one_minute">Timer di spegnimento: standby tra 1 minuto</string>

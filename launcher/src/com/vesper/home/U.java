@@ -40,7 +40,7 @@ final class U {
     static int W = 1920, H = 1080;
 
     static final Handler MAIN = new Handler(Looper.getMainLooper());
-    /** Separate pools so slow ADB timeouts or GIF decoding never starve API calls or posters. */
+    /** Separate pools, so a slow debugging command or a blur never holds up the network or the posters. */
     static final ExecutorService IO = Executors.newFixedThreadPool(4);
     static final ExecutorService IMG = Executors.newFixedThreadPool(3);
     static final ExecutorService ADB = Executors.newSingleThreadExecutor();
@@ -60,11 +60,15 @@ final class U {
     static final String P_HERO_SECS = "hero_secs";
     static final String P_HERO_FILL = "hero_fill";
     static final String P_NAME = "name";
-    static final String P_GREET = "greet";
     static final String P_APPS_FIRST = "apps_first";
     static final String P_CINEMA_DOCK = "cinema_dock";
     /** Over the Cinema Dock, Down shows one shelf at a time (1.8.0); off: every shelf together, as in 1.7.2 (1.8.2). TV-wide. */
     static final String P_ONE_SHELF = "one_shelf";
+    /**
+     * The song that's playing, in a pill at the top of Home and over Ambient's clock (1.9.0): NowPlaying.OFF (until
+     * chosen), WORDS, COVER or COVER_ONLY. A number, TV-wide.
+     */
+    static final String P_SONG_TOP = "song_top";
     static final String P_BRIGHT_SVC = "bright_svc";
     static final String P_AMBIENT_ART = "ambient_art";
     static final String P_AMBIENT_CLOCK = "ambient_clock";
@@ -81,6 +85,8 @@ final class U {
     static final String P_PLAYER_PKG = "player_pkg";
     static final String P_TMDB_LANG = "tmdb_lang";
     static final String P_TMDB_REGION = "tmdb_region";
+    /** A second country whose titles join the content region's (1.9.0, GitHub #17); "" = off. */
+    static final String P_TMDB_REGION2 = "tmdb_region2";
     static final String P_CW_HIDDEN = "cw_hidden_v1";
     static final String P_FY_ON = "fy_on";
     static final String P_FY_CACHE = "fy_cache_v1";

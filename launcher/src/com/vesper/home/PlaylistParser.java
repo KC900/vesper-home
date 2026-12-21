@@ -37,7 +37,26 @@ final class PlaylistParser {
      * Programmes kept per channel and in total (shared fairly between the matched channels, so a big list keeps
      * fewer hours each rather than none for the channels late in the file), and the longest description kept.
      */
-    static final int MAX_PER_CHANNEL = 80, MIN_PER_CHANNEL = 6, MAX_PROGS = 40000, MAX_DESC = 300;
+    // at least now and next for each channel: with 6, a list of more than 6,667 channels ran out before its last ones (sweep, 21 Dec)
+    static final int MAX_PER_CHANNEL = 80, MIN_PER_CHANNEL = 2, MAX_PROGS = 40000, MAX_DESC = 300;
+
+    /**
+     * Programmes kept per channel for this many channels with a guide. A guide that declares no channels (XMLTV allows
+     * that) counts the playlist's own channels instead, so the last ones still get theirs (Codex's fifth recheck).
+     */
+    static int perChannel(int channels) {
+        return Math.max(MIN_PER_CHANNEL, Math.min(MAX_PER_CHANNEL, MAX_PROGS / Math.max(1, channels)));
+    }
+
+    /** Cuts each channel's programmes to {@code budget}, keeping the first ones; returns how many are left in all. */
+    static int cutTo(Map<String, List<Prog>> out, int budget) {
+        int left = 0;
+        for (List<Prog> l : out.values()) {
+            if (l.size() > budget) l.subList(budget, l.size()).clear();
+            left += l.size();
+        }
+        return left;
+    }
 
     static final class Stream {
         String url, ua, ref;
@@ -459,6 +478,7 @@ final class PlaylistParser {
         Map<String, List<Prog>> out = new HashMap<>();
         Map<String, List<String>> chan = new HashMap<>();   // guide channel id -> keys
         Map<String, Boolean> byId = new HashMap<>();  // key -> claimed through an id match
+        java.util.Set<String> seen = new java.util.HashSet<>(); // the playlist channels a programme can land on so far
         int total = 0, budget = -1;
         String chId = null;
         List<String> names = null;
@@ -475,11 +495,20 @@ final class PlaylistParser {
                     names = new ArrayList<>();
                 } else if ("programme".equals(n)) {
                     cur = null;
-                    // channels come before programmes in XMLTV, so by now we know how many matched
-                    if (budget < 0) budget = Math.max(MIN_PER_CHANNEL, Math.min(MAX_PER_CHANNEL, MAX_PROGS / Math.max(1, byId.size())));
+                    // channels come before programmes in XMLTV, so by now we know how many matched; a guide that
+                    // declares none starts at the largest share, which shrinks as its channels turn up
+                    if (budget < 0) budget = perChannel(seen.size());
                     String id = p.getAttributeValue(null, "channel");
                     curKeys = id == null ? null : chan.get(id);
-                    if (curKeys == null && id != null) curKeys = idKeys(want, id);
+                    if (curKeys == null && id != null) {
+                        curKeys = idKeys(want, id);
+                        // a channel the guide never declared (XMLTV allows it) or spells another way: one more playlist
+                        // channel to share with is a smaller share for each, and what the others took beyond it goes
+                        if (curKeys != null && seen.addAll(curKeys) && budget > perChannel(seen.size())) {
+                            budget = perChannel(seen.size());
+                            total = cutTo(out, budget);
+                        }
+                    }
                     if (curKeys != null && total < MAX_PROGS) {
                         long s = xmltvTime(p.getAttributeValue(null, "start"));
                         long e = xmltvTime(p.getAttributeValue(null, "stop"));
@@ -536,7 +565,13 @@ final class PlaylistParser {
                             if (mine == null) { mine = new ArrayList<>(2); chan.put(chId, mine); }
                             mine.add(key);
                             byId.put(key, viaId);
+                            seen.add(key);
                         }
+                    }
+                    // a channel declared after programmes began (against XMLTV's order): a smaller share for each too
+                    if (budget > perChannel(seen.size())) {
+                        budget = perChannel(seen.size());
+                        total = cutTo(out, budget);
                     }
                     chId = null;
                     names = null;

@@ -120,6 +120,8 @@ TV makers can word a few of these differently; when a text is for one of them an
 | Apps | Apps | Applications | Apps | App | Aplicaciones | Apps | Aplikacje |
 | Special app access | Speciale app-toegang | Accès spéciaux des applis | Spezieller App-Zugriff | Accesso speciale per le app | Acceso especial de aplicaciones | Acesso especial para apps | Aplikacje ze specjalnym dostępem |
 | Usage access | Gebruikstoegang | Accès aux données d'utilisation | Zugriff auf Nutzungsdaten | Accesso ai dati di utilizzo | Acceso a datos de uso | Acesso ao uso | Dostęp do danych o użyciu |
+| Notification access | Toegang tot meldingen | Accès aux notifications | Zugriff auf Benachrichtigungen | Accesso alle notifiche | Acceso a notificaciones | Acesso a notificações | Dostęp do powiadomień |
+| cover (a song’s) | hoes | pochette | Cover | copertina | portada | capa | okładka |
 | Accessibility | Toegankelijkheid | Accessibilité | Bedienungshilfen | Accessibilità | Accesibilidad | Acessibilidade | Ułatwienia dostępu |
 | Screen saver | Screensaver | Économiseur d'écran | Bildschirmschoner | Salvaschermo | Salvapantallas | Protetor de tela | Wygaszacz ekranu |
 | When to start | Wanneer aanzetten | Durée avant activation | Zeitpunkt festlegen | Quando avviare | Cuándo se activa | Quando começar | Kiedy włączać |

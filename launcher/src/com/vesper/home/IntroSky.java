@@ -216,7 +216,6 @@ final class IntroSky {
 
     static float clamp01(float v) { return v < 0f ? 0f : v > 1f ? 1f : v; }
     static float outCubic(float p) { p = clamp01(p); float q = 1f - p; return 1f - q * q * q; }
-    static float inCubic(float p) { p = clamp01(p); return p * p * p; }
     static float inOut(float p) { p = clamp01(p); return p * p * (3f - 2f * p); }
     /** Ends at 1 after going a little past it (a star popping into place). */
     static float outBack(float p) {
@@ -237,7 +236,7 @@ final class IntroSky {
 
     static final class Scene {
         final float w, h, cx, cy;
-        final boolean reduced, low;
+        final boolean reduced;
         // the dust: small white stars all over
         final int nd;
         final float[] dx, dy, dr, dBase, dPhase, dPeriod, dIn;
@@ -260,7 +259,6 @@ final class IntroSky {
             this.w = w;
             this.h = h;
             this.reduced = reduced;
-            this.low = low;
             this.seed = seed;
             cx = w / 2f;
             cy = h * 0.38f;
@@ -405,8 +403,6 @@ final class IntroSky {
         static double dotAngle(int i) {
             return -Math.PI / 2 + 0.4 + i * (Math.PI * 2 / HUES.length);
         }
-
-        /** How long lifting off Home takes. */
 
         Frame newFrame() { return new Frame(nd, nc, nl); }
 

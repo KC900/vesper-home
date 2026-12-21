@@ -199,7 +199,8 @@ final class HomeUnlock {
                 }
             }
         } finally {
-            nsd.stopServiceDiscovery(l);
+            // a search that never started (Android said so) isn't registered: stopping it throws
+            try { nsd.stopServiceDiscovery(l); } catch (IllegalArgumentException ignored) {}
         }
         synchronized (ports) { return new ArrayList<>(ports); }
     }

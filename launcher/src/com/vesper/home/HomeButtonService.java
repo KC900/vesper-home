@@ -69,6 +69,7 @@ public class HomeButtonService extends AccessibilityService {
             if (Intent.ACTION_SCREEN_OFF.equals(a)) {
                 main.removeCallbacks(wakeAsk);
                 appAtSleep = lastApp;
+                if (volumeHold != null) volumeHold.stop(); // no volume steps in the dark (1.9.0)
             } else if (Intent.ACTION_SCREEN_ON.equals(a)) {
                 main.removeCallbacks(wakeAsk);
                 if (askOnWake()) main.postDelayed(wakeAsk, Profiles.Wake.WAKE_SETTLE_MS);
@@ -241,6 +242,7 @@ public class HomeButtonService extends AccessibilityService {
         main.removeCallbacks(onHomeHeld);
         main.removeCallbacks(pendingHome);
         main.removeCallbacks(wakeAsk);
+        if (volumeHold != null) volumeHold.stop();
         if (screenRxOn || hdmiRxOn) {
             // One receiver for both registrations: unregistering it removes both.
             screenRxOn = false;
@@ -251,6 +253,7 @@ public class HomeButtonService extends AccessibilityService {
     }
 
     @Override public boolean onKeyEvent(KeyEvent e) {
+        watchVolume(e); // never takes the key: every event below still goes where it went before
         switch (e.getKeyCode()) {
             case KeyEvent.KEYCODE_HOME:
                 onHomeKey(e);
@@ -272,6 +275,47 @@ public class HomeButtonService extends AccessibilityService {
             default:
                 return otherKey(e);
         }
+    }
+
+    // ------------------------------------------------------------------ held volume (1.9.0, GitHub #19 and #5)
+
+    private VolumeHold volumeHold;
+
+    /** Holding Volume where Android loses the repeats of keys this service sees: see {@link VolumeHold}. */
+    private void watchVolume(KeyEvent e) {
+        try {
+            if (volumeHold == null) volumeHold = makeVolumeHold();
+            // the screen asked only when a hold starts or steps, not at every button press
+            volumeHold.key(e.getKeyCode(), e.getAction() == KeyEvent.ACTION_DOWN, e.getRepeatCount(), this::screenOn);
+        } catch (Throwable t) { // never at the cost of the key itself
+            try {
+                if (volumeHold != null) volumeHold.stop();
+            } catch (Throwable ignored) {}
+            volumeHold = null;
+        }
+    }
+
+    private VolumeHold makeVolumeHold() {
+        final android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+        final int music = android.media.AudioManager.STREAM_MUSIC;
+        VolumeHold.Audio audio = new VolumeHold.Audio() {
+            @Override public int volume() { return am.getStreamVolume(music); }
+            @Override public int max() { return am.getStreamMaxVolume(music); }
+            @Override public boolean fixed() { return am.isVolumeFixed(); }
+            @Override public void step(int dir) {
+                am.adjustStreamVolume(music, dir > 0 ? android.media.AudioManager.ADJUST_RAISE
+                        : android.media.AudioManager.ADJUST_LOWER, android.media.AudioManager.FLAG_SHOW_UI);
+            }
+            @Override public void steppingHere() { // once per service start: this TV loses the repeats
+                android.util.Log.i(TAG, "held volume: no repeats reach Android here, stepping it");
+            }
+        };
+        VolumeHold.Clock clock = new VolumeHold.Clock() {
+            @Override public long now() { return SystemClock.uptimeMillis(); }
+            @Override public void after(Runnable r, long ms) { main.postDelayed(r, ms); }
+            @Override public void cancel(Runnable r) { main.removeCallbacks(r); }
+        };
+        return new VolumeHold(audio, clock, ViewConfiguration.getKeyRepeatTimeout(), ViewConfiguration.getKeyRepeatDelay());
     }
 
     // ------------------------------------------------------------------ remote buttons with a job (1.7.0)

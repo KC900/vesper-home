@@ -12,7 +12,6 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -228,6 +227,29 @@ final class Streaming {
             return tmdbId <= 0 || Addons.imdbOf(imdbId) == null;
         }
 
+        /**
+         * The second country (1.9.0, GitHub #17): titles made there join those made in the content region. A two-letter
+         * code that isn't the content region itself; anything else is off (null).
+         */
+        static String secondRegion(String pref, String region) {
+            if (pref == null) return null;
+            String p = pref.trim().toUpperCase(java.util.Locale.ROOT);
+            return p.matches("[A-Z]{2}") && !p.equals(region) ? p : null;
+        }
+
+        /** The Second country picker's choices: Off ("") first, then every region but the content region itself (Codex, 21 Dec). */
+        static String[] secondChoices(String region) {
+            java.util.List<String> out = new java.util.ArrayList<>(REGION_VALUES.length);
+            for (String v : REGION_VALUES) if (v.isEmpty() || !v.equals(region)) out.add(v);
+            return out.toArray(new String[0]);
+        }
+
+        /** Where the tick and the highlight go in {@link #secondChoices}: the saved country's row, else Off (0). */
+        static int choiceIndex(String[] choices, String saved) {
+            for (int i = 1; i < choices.length; i++) if (choices[i].equals(saved)) return i;
+            return 0;
+        }
+
         /** True for every valid region except the US: the US lists are the default, so only other regions get local picks. */
         static boolean wantsLocal(String region) {
             return region != null && region.matches("[A-Z]{2}") && !"US".equals(region);
@@ -333,6 +355,12 @@ final class Streaming {
         return LocaleCfg.resolveRegion(pref, place, java.util.Locale.getDefault().getCountry());
     }
 
+    /** The second country whose titles join the content region's, or null (off). */
+    static String secondRegion(Context c) {
+        String pref = c == null ? "" : U.prefs(c).getString(U.P_TMDB_REGION2, "");
+        return LocaleCfg.secondRegion(pref, contentRegion(c));
+    }
+
     /** What "Auto" means on this TV right now (the region with no pick). */
     static String autoRegion(Context c) {
         String place = c == null ? "" : U.prefs(c).getString(Weather.P_CC, "");
@@ -371,21 +399,6 @@ final class Streaming {
     }
 
     interface Cb { void done(List<Row> rows); }
-
-    /** Top picks for the home row: the first row's titles. */
-    static List<Nuvio.Item> cached(String key) {
-        List<Row> r;
-        synchronized (MEM_LOCK) { r = mem.get(key); }
-        if (r == null) return null;
-        List<Nuvio.Item> out = new ArrayList<>();
-        Set<String> seen = new HashSet<>();
-        for (Row row : r) for (Nuvio.Item it : row.items) {
-            if (out.size() >= 16) return out;
-            if (seen.add(it.type + it.imdbId)) out.add(it);
-            if (out.size() >= 8 && row == r.get(0)) break;
-        }
-        return out;
-    }
 
     /** Pure helpers, loadable without Android (Streaming itself builds an LruCache when it loads). */
     static final class Mem {
@@ -454,13 +467,14 @@ final class Streaming {
     private static List<Row> tmdbRows(Context c, Service s, String k, String[] fbRegion) {
         String lang = contentLanguage(c);
         String userRegion = contentRegion(c);
-        List<Row> madeHere = LocaleCfg.wantsLocal(userRegion) ? new ArrayList<>() : null;
+        String second = secondRegion(c); // its titles join the region's (1.9.0), also for the US
+        List<Row> madeHere = LocaleCfg.wantsLocal(userRegion) || second != null ? new ArrayList<>() : null;
         String madeHereLang = c == null ? null : LocaleCfg.madeHereLanguage(U.prefs(c).getString(U.P_TMDB_LANG, ""), userRegion);
-        List<Row> local = fetchRegionRows(c, s, k, userRegion, lang, madeHere, madeHereLang);
+        List<Row> local = fetchRegionRows(c, s, k, userRegion, lang, madeHere, madeHereLang, second);
         boolean fellBack = false;
         if (local.size() < 2 && !userRegion.equals(s.region)) {
             // Services like Hulu, Peacock, Starz or Tubi don't exist in every country: fall back cleanly to their home catalog.
-            List<Row> fallback = fetchRegionRows(c, s, k, s.region, lang, null, null);
+            List<Row> fallback = fetchRegionRows(c, s, k, s.region, lang, null, null, null);
             if (fallback.size() > local.size()) {
                 local = fallback;
                 fellBack = true;
@@ -482,25 +496,33 @@ final class Streaming {
      * The service's rows in one region. When madeHere isn't null, it also fetches the series and films made in that
      * region and puts those rows there (only rows with enough titles to look like a row). With madeHereLang (one of
      * India's languages, see LocaleCfg#madeHereLanguage) those rows are in that language when it has enough titles.
+     * With {@code second} (1.9.0, GitHub #17) the titles made in that country that stream on the service in the region
+     * get rows of their own after the region's; the region's own made-here rows only where it {@link LocaleCfg#wantsLocal}.
      */
     private static List<Row> fetchRegionRows(Context c, Service s, String k, String region, String lang, List<Row> madeHere,
-                                             String madeHereLang) {
+                                             String madeHereLang, String second) {
         String base = "https://api.themoviedb.org/3";
         String prov = "&with_watch_providers=" + Uri.encode(s.providers) + "&watch_region=" + region + "&language=" + lang;
         String origin = "&with_origin_country=" + region;
+        boolean here = madeHere != null && LocaleCfg.wantsLocal(region);
+        boolean also = madeHere != null && second != null;
+        String alsoOrigin = "&with_origin_country=" + second;
         String[] urls = new String[] {
                 base + "/discover/tv?api_key=" + k + prov + "&sort_by=popularity.desc&vote_count.gte=25",
                 base + "/discover/movie?api_key=" + k + prov + "&sort_by=popularity.desc&vote_count.gte=25",
                 base + "/discover/tv?api_key=" + k + prov + "&sort_by=first_air_date.desc&vote_count.gte=5",
                 base + "/discover/movie?api_key=" + k + prov + "&sort_by=primary_release_date.desc&vote_count.gte=5&without_genres=99",
                 base + "/discover/movie?api_key=" + k + prov + "&sort_by=vote_average.desc&vote_count.gte=300",
-                madeHere == null ? null : base + "/discover/tv?api_key=" + k + prov + origin + "&sort_by=popularity.desc&vote_count.gte=15",
-                madeHere == null ? null : base + "/discover/movie?api_key=" + k + prov + origin
+                !here ? null : base + "/discover/tv?api_key=" + k + prov + origin + "&sort_by=popularity.desc&vote_count.gte=15",
+                !here ? null : base + "/discover/movie?api_key=" + k + prov + origin
                         + "&sort_by=popularity.desc&vote_count.gte=25&with_runtime.gte=60&without_genres=99",
-                madeHere == null || madeHereLang == null ? null : base + "/discover/tv?api_key=" + k + prov + origin
+                !here || madeHereLang == null ? null : base + "/discover/tv?api_key=" + k + prov + origin
                         + "&with_original_language=" + madeHereLang + "&sort_by=popularity.desc&vote_count.gte=15",
-                madeHere == null || madeHereLang == null ? null : base + "/discover/movie?api_key=" + k + prov + origin
+                !here || madeHereLang == null ? null : base + "/discover/movie?api_key=" + k + prov + origin
                         + "&with_original_language=" + madeHereLang
+                        + "&sort_by=popularity.desc&vote_count.gte=25&with_runtime.gte=60&without_genres=99",
+                !also ? null : base + "/discover/tv?api_key=" + k + prov + alsoOrigin + "&sort_by=popularity.desc&vote_count.gte=15",
+                !also ? null : base + "/discover/movie?api_key=" + k + prov + alsoOrigin
                         + "&sort_by=popularity.desc&vote_count.gte=25&with_runtime.gte=60&without_genres=99"
         };
         JSONArray[] res = cachedGetAll(c, urls, "results");
@@ -521,6 +543,11 @@ final class Streaming {
             }
             if (tv.size() >= LocaleCfg.MADE_HERE_MIN) madeHere.add(new Row(tvTitle, tv));
             if (films.size() >= LocaleCfg.MADE_HERE_MIN) madeHere.add(new Row(filmTitle, films));
+            if (also) { // the second country's, after the region's
+                List<Nuvio.Item> tv2 = parseTmdb(res[9], "series", s), films2 = parseTmdb(res[10], "movie", s);
+                if (tv2.size() >= LocaleCfg.MADE_HERE_MIN) madeHere.add(new Row(LocaleCfg.madeHereTitle("series", second), tv2));
+                if (films2.size() >= LocaleCfg.MADE_HERE_MIN) madeHere.add(new Row(LocaleCfg.madeHereTitle("movie", second), films2));
+            }
         }
         List<Row> rows = new ArrayList<>();
         add(rows, Tr.s(R.string.st_row_popular_series), parseTmdb(res[0], "series", s));
@@ -611,6 +638,27 @@ final class Streaming {
         String chosen = bestRaster != null ? bestRaster
                 : (bestSvg != null ? bestSvg.substring(0, bestSvg.length() - 4) + ".png" : null);
         return chosen == null ? null : "https://image.tmdb.org/t/p/w500" + chosen;
+    }
+
+    /**
+     * A second clean picture of a title for Ambient (1.9.0), from the same TMDB answer as its logo (cached 6 hours):
+     * see {@link FilmPictures#choose}. Null without a key, without a sure TMDB id, or when none fits. Background thread.
+     */
+    static String tmdbAlternate(Context c, Nuvio.Item it, String first) {
+        String k = tmdbKey(c), title = it == null ? null : it.tmdbPath();
+        if (TextUtils.isEmpty(k) || title == null || FilmPictures.tmdbFile(first) == null) return null;
+        String prefLang = LocaleCfg.langCode(contentLanguage(c));
+        JSONArray all = cachedGet(c, "https://api.themoviedb.org/3/" + title
+                + "/images?api_key=" + k + "&include_image_language=" + LocaleCfg.logoLanguages(prefLang), "backdrops");
+        if (all == null || all.length() == 0) return null;
+        List<FilmPictures.Backdrop> list = new ArrayList<>();
+        for (int i = 0; i < all.length(); i++) {
+            JSONObject o = all.optJSONObject(i);
+            if (o == null) continue;
+            list.add(new FilmPictures.Backdrop(o.optString("file_path", ""), o.isNull("iso_639_1") ? null : o.optString("iso_639_1", ""),
+                    o.optInt("width", 0), o.optDouble("aspect_ratio", 0), o.optInt("vote_count", 0), o.optDouble("vote_average", 0)));
+        }
+        return Art.backdrop(FilmPictures.choose(list, first));
     }
 
     // ---------------------------------------------------------------- Continue watching helpers
@@ -865,12 +913,8 @@ final class Streaming {
                     + "&sort_by=popularity.desc&vote_count.gte=100&without_genres=99" : null;
             u[6] = series ? api + "discover/tv?api_key=" + k + lp + streams + "&air_date.gte=" + aired
                     + "&sort_by=popularity.desc&vote_count.gte=50" + TV_SKIP : null;
-            u[7] = films ? api + "discover/movie?api_key=" + k + lp + "&with_origin_country=" + region
-                    + "&primary_release_date.gte=" + localFrom + "&primary_release_date.lte=" + to
-                    + "&sort_by=popularity.desc&vote_count.gte=10&without_genres=99" : null;
-            u[8] = series ? api + "discover/tv?api_key=" + k + lp + "&with_origin_country=" + region
-                    + "&air_date.gte=" + aired + "&air_date.lte=" + to
-                    + "&sort_by=popularity.desc&vote_count.gte=10" + TV_SKIP : null;
+            u[7] = films ? madeInFilms(api, k, lp, region, localFrom, to) : null;
+            u[8] = series ? madeInSeries(api, k, lp, region, aired, to) : null;
             if (madeHereLang == null || !madeHereLang.matches("[a-z]{2}")) return u;
             String only = "&with_original_language=" + madeHereLang;
             String[] w = java.util.Arrays.copyOf(u, 11);
@@ -879,6 +923,79 @@ final class Streaming {
             w[7] = u[7] == null ? null : u[7] + only;
             w[8] = u[8] == null ? null : u[8] + only;
             return w;
+        }
+
+        /** Films made in a country in the last two years (from localFrom), most popular first: list 7. */
+        static String madeInFilms(String api, String k, String lp, String country, String localFrom, String to) {
+            return api + "discover/movie?api_key=" + k + lp + "&with_origin_country=" + country
+                    + "&primary_release_date.gte=" + localFrom + "&primary_release_date.lte=" + to
+                    + "&sort_by=popularity.desc&vote_count.gte=10&without_genres=99";
+        }
+
+        /** Series made in a country that aired in the last year, most popular first: list 8. */
+        static String madeInSeries(String api, String k, String lp, String country, String aired, String to) {
+            return api + "discover/tv?api_key=" + k + lp + "&with_origin_country=" + country
+                    + "&air_date.gte=" + aired + "&air_date.lte=" + to
+                    + "&sort_by=popularity.desc&vote_count.gte=10" + TV_SKIP;
+        }
+
+        /**
+         * The second country's lists (1.9.0, GitHub #17), as lists 7 and 8 for the region: films, then series (null
+         * when the spotlight shows only the other kind). None without a second country.
+         */
+        static String[] secondUrls(String api, String k, String lang, String second, int typeMode,
+                                   String to, String aired, String localFrom) {
+            if (second == null || !second.matches("[A-Z]{2}")) return new String[0];
+            String lp = "&language=" + lang;
+            return new String[] {
+                    typeMode != 2 ? madeInFilms(api, k, lp, second, localFrom, to) : null,
+                    typeMode != 1 ? madeInSeries(api, k, lp, second, aired, to) : null};
+        }
+
+        /**
+         * Where the made-here answers are, by what was asked (1.9.0): {@code asked} lists for the region (11 with a
+         * picked Indian language, whose 9 and 10 are the region's titles in every language), then {@code seconds}
+         * for the second country. Films and series of the region in every language, then of the second country; -1
+         * for none.
+         */
+        static int[] madeHereSlots(int asked, int seconds) {
+            boolean all = asked > 10, second = seconds == 2;
+            return new int[] {all ? 9 : -1, all ? 10 : -1, second ? asked : -1, second ? asked + 1 : -1};
+        }
+
+        /** Two lists taking turns, a's first (in Spot, which the tests can load without Android). */
+        static List<Nuvio.Item> alternate(List<Nuvio.Item> a, List<Nuvio.Item> b) {
+            List<Nuvio.Item> out = new ArrayList<>(a.size() + b.size());
+            for (int i = 0; i < Math.max(a.size(), b.size()); i++) {
+                if (i < a.size()) out.add(a.get(i));
+                if (i < b.size()) out.add(b.get(i));
+            }
+            return out;
+        }
+
+        /**
+         * The region's made-here titles (1.9.0): its own; with too few in a picked language, its titles in every
+         * language after them ({@code all}, null without one).
+         */
+        static List<Nuvio.Item> madeHere(List<Nuvio.Item> region, List<Nuvio.Item> all) {
+            if (all == null || region.size() >= LocaleCfg.MADE_HERE_MIN) return region;
+            List<Nuvio.Item> both = new ArrayList<>(region);
+            both.addAll(all);
+            return dedupe(both);
+        }
+
+        /**
+         * The region's and the second country's titles taking turns (1.9.0), each list shuffled on its own first: one
+         * shuffle of both together let the longer list crowd the other out (the Shield, 21 Dec: Belgium's 28 against
+         * France's 8 gave France 1 title in 24). A title made in both keeps the region's label. {@code second} null: off.
+         */
+        static List<Nuvio.Item> takeTurns(List<Nuvio.Item> region, List<Nuvio.Item> second) {
+            if (second == null || second.isEmpty()) return region;
+            java.util.Set<String> mine = new java.util.HashSet<>();
+            for (Nuvio.Item it : region) mine.add(itemKey(it));
+            List<Nuvio.Item> theirs = new ArrayList<>(second.size());
+            for (Nuvio.Item it : second) if (!mine.contains(itemKey(it))) theirs.add(it);
+            return dedupe(alternate(region, theirs));
         }
 
         /** Trending, new, trending, popular. With titles made in the region: trending, local, new, trending, local, popular. */
@@ -957,7 +1074,7 @@ final class Streaming {
         if (TextUtils.isEmpty(k)) return out;
         android.content.SharedPreferences p = U.prefs(c);
         final int typeMode, minTenths, refreshMin;
-        final String lang, region, madeHereLang;
+        final String lang, region, madeHereLang, second;
         synchronized (Profiles.class) {
             if (!ForYou.sameProfile(expectedProfileRev, expectedProfileId, Profiles.revision(c), Profiles.activeId(c))) {
                 return out;
@@ -968,6 +1085,7 @@ final class Streaming {
             lang = contentLanguage(c);
             region = contentRegion(c);
             madeHereLang = LocaleCfg.madeHereLanguage(p.getString(U.P_TMDB_LANG, ""), region);
+            second = LocaleCfg.secondRegion(p.getString(U.P_TMDB_REGION2, ""), region);
         }
         long batch = Spot.currentBatch(refreshMin);
         long maxAgeMs = Math.min(6 * 3600_000L, refreshMin * 60_000L);
@@ -982,7 +1100,10 @@ final class Streaming {
         String localFrom = day.format(new java.util.Date(now - 730L * 86_400_000L));
 
         String[] urls = Spot.urls(api, k, lang, region, typeMode, from, to, aired, localFrom, madeHereLang);
-        JSONArray[] res = cachedGetAll(c, urls, "results", maxAgeMs);
+        String[] seconds = Spot.secondUrls(api, k, lang, second, typeMode, to, aired, localFrom);
+        String[] asked = java.util.Arrays.copyOf(urls, urls.length + seconds.length);
+        System.arraycopy(seconds, 0, asked, urls.length, seconds.length);
+        JSONArray[] res = cachedGetAll(c, asked, "results", maxAgeMs);
 
         List<Nuvio.Item> none = new ArrayList<>();
         List<Nuvio.Item> weekTrend = new ArrayList<>();
@@ -1016,15 +1137,19 @@ final class Streaming {
         List<Nuvio.Item> localBase = alternate(
                 films ? spotList(parseTmdb(res[7], "movie", null), fromLabel, minTenths) : none,
                 series ? spotList(parseTmdb(res[8], "series", null), fromLabel, minTenths) : none);
-        if (res.length > 10 && localBase.size() < LocaleCfg.MADE_HERE_MIN) {
-            // Too few in the picked language: its titles plus the region's others, as with Auto.
-            List<Nuvio.Item> all = alternate(
-                    films ? spotList(parseTmdb(res[9], "movie", null), fromLabel, minTenths) : none,
-                    series ? spotList(parseTmdb(res[10], "series", null), fromLabel, minTenths) : none);
-            List<Nuvio.Item> both = new ArrayList<>(localBase);
-            both.addAll(all);
-            localBase = Spot.dedupe(both);
-        }
+        // Which answer is which, by what was asked (Codex, 21 Dec: by the answers' count, the second country's lists
+        // passed for the picked language's and came labelled with the region)
+        int[] slot = Spot.madeHereSlots(urls.length, seconds.length);
+        // with a picked language: the region's titles in every language, to fill in when it has too few
+        List<Nuvio.Item> all = slot[0] < 0 ? null : alternate(
+                films ? spotList(parseTmdb(res[slot[0]], "movie", null), fromLabel, minTenths) : none,
+                series ? spotList(parseTmdb(res[slot[1]], "series", null), fromLabel, minTenths) : none);
+        // the second country's, labelled with its own name
+        String secondLabel = slot[2] < 0 ? null : LocaleCfg.fromLabel(second);
+        List<Nuvio.Item> secondBase = slot[2] < 0 ? null : alternate(
+                films ? spotList(parseTmdb(res[slot[2]], "movie", null), secondLabel, minTenths) : none,
+                series ? spotList(parseTmdb(res[slot[3]], "series", null), secondLabel, minTenths) : none);
+        localBase = Spot.madeHere(localBase, all);
 
         synchronized (SPOT_LOCK) {
             synchronized (Profiles.class) {
@@ -1047,7 +1172,9 @@ final class Streaming {
             List<Nuvio.Item> trend = Spot.shuffle(trendBase, baseSeed, prevKeys);
             List<Nuvio.Item> fresh = Spot.shuffle(freshBase, baseSeed + 17L, prevKeys);
             List<Nuvio.Item> popular = Spot.shuffle(popularBase, baseSeed + 31L, prevKeys);
-            List<Nuvio.Item> local = Spot.shuffle(localBase, baseSeed + 47L, prevKeys);
+            // each country shuffled on its own, then taking turns, so both show (the second country, 1.9.0)
+            List<Nuvio.Item> local = Spot.takeTurns(Spot.shuffle(localBase, baseSeed + 47L, prevKeys),
+                    secondBase == null ? null : Spot.shuffle(secondBase, baseSeed + 53L, prevKeys));
 
             // Mostly trending, with a new and a popular title taking turns in between (and titles made in the
             // region, when there are any); no title twice.
@@ -1086,12 +1213,7 @@ final class Streaming {
     }
 
     private static List<Nuvio.Item> alternate(List<Nuvio.Item> a, List<Nuvio.Item> b) {
-        List<Nuvio.Item> out = new ArrayList<>(a.size() + b.size());
-        for (int i = 0; i < Math.max(a.size(), b.size()); i++) {
-            if (i < a.size()) out.add(a.get(i));
-            if (i < b.size()) out.add(b.get(i));
-        }
-        return out;
+        return Spot.alternate(a, b);
     }
 
     private static final int[] GENRE_IDS = {28, 12, 16, 35, 80, 99, 18, 10751, 14, 36, 27, 10402, 9648, 10749, 878, 53, 10752, 37,
@@ -1165,7 +1287,7 @@ final class Streaming {
     }
 
     static final class Details {
-        String overview, tagline, runtimeText, credit, voteText, genres, year, trailerKey, imdbId;
+        String overview, runtimeText, credit, voteText, genres, year, trailerKey, imdbId;
         String ageRating; // see Ratings
         /** One short note for the metadata line: "At home since 14 Oct", "New episode …", "Ended" (see Dates). */
         String dateNote;
@@ -1401,7 +1523,6 @@ final class Streaming {
             }
         }
         d.overview = o.optString("overview", "");
-        d.tagline = o.optString("tagline", "");
         JSONObject ext = o.optJSONObject("external_ids");
         String extImdb = ext == null ? "" : ext.optString("imdb_id", "");
         if (extImdb.startsWith("tt")) d.imdbId = extImdb;
@@ -1478,7 +1599,6 @@ final class Streaming {
                     + "?api_key=" + k + "&language=en-US&append_to_response=videos");
             if (en != null) {
                 if (TextUtils.isEmpty(d.overview)) d.overview = en.optString("overview", "");
-                if (TextUtils.isEmpty(d.tagline)) d.tagline = en.optString("tagline", "");
                 if (TextUtils.isEmpty(d.trailerKey)) d.trailerKey = pickYoutubeTrailer(en.optJSONObject("videos"));
             }
         }
@@ -1845,6 +1965,7 @@ final class Streaming {
         for (Trailer.Try t : Trailer.tries(youtubeKey, installed)) {
             Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(t.uri));
             if (t.pkg != null) i.setPackage(t.pkg);
+            i.putExtra(Trailer.FINISH_ON_ENDED, true);
             if (Apps.start(c, i)) return true;
         }
         android.widget.Toast.makeText(c.getApplicationContext(), Tr.s(R.string.st_no_trailer_app), android.widget.Toast.LENGTH_SHORT).show();
@@ -1854,6 +1975,14 @@ final class Streaming {
     /** Which app gets a trailer, and with which link. Plain Java, so the host tests can run it. */
     static final class Trailer {
         private Trailer() {}
+
+        /**
+         * Asks the player to close when the trailer is done, so Back from it is Vesper again (1.9.0, asked on Reddit).
+         * Without it YouTube for Android TV went to its own menu on Back, then its side menu, then its sign-in screen
+         * (seen on the Shield); with it, one Back was Vesper. SmartTube went back to Vesper either way; an app that
+         * doesn't know it ignores it. YouTube for Fire TV not tried.
+         */
+        static final String FINISH_ON_ENDED = "finish_on_ended";
 
         /**
          * YouTube players, in the order a trailer tries them: SmartTube (its current, F-Droid and older package
@@ -2091,7 +2220,7 @@ final class Streaming {
             boolean fresh = f.exists() && System.currentTimeMillis() - f.lastModified() < maxAgeMs;
             if (!fresh) {
                 body = get(url);
-                if (body != null) try (FileOutputStream o = new FileOutputStream(f)) { o.write(body.getBytes("UTF-8")); }
+                if (body != null) Img.save(c, f, body.getBytes("UTF-8")); // never half an answer on the TV (1.9.0)
             }
             if (body == null && f.exists()) body = read(f);
             return body == null ? null : new JSONObject(body);

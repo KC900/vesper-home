@@ -203,7 +203,7 @@ final class Stremio {
     }
 
     static final class Manifest {
-        String id = "", name = "", version = "", description = "", logo;
+        String id = "", name = "";
         boolean configurationRequired;
         final List<Catalog> catalogs = new ArrayList<>();
         /** Resources: {name, types (null: the manifest's), idPrefixes (null: the manifest's)}. */
@@ -234,10 +234,6 @@ final class Stremio {
         Manifest m = new Manifest();
         m.id = o.optString("id", "");
         m.name = o.optString("name", "").trim();
-        m.version = o.optString("version", "");
-        m.description = o.optString("description", "");
-        String logo = o.optString("logo", "");
-        m.logo = logo.startsWith("https://") || logo.startsWith("http://") ? logo : null;
         JSONObject hints = o.optJSONObject("behaviorHints");
         m.configurationRequired = hints != null && hints.optBoolean("configurationRequired", false);
         m.types.addAll(strings(o.optJSONArray("types")));
@@ -328,19 +324,6 @@ final class Stremio {
             if (v instanceof String && !((String) v).isEmpty()) out.add((String) v);
         }
         return new ArrayList<>(out);
-    }
-
-    /** Downloads and reads an add-on's manifest. Throws a {@link Failure} that's safe to show. */
-    static Manifest fetchManifest(String base) throws Failure {
-        String body = fetch(manifestUrl(base), MAX_MANIFEST);
-        Manifest m;
-        try {
-            m = parseManifest(new JSONObject(body));
-        } catch (Throwable e) {
-            throw new Failure(Tr.s(R.string.ad_not_addon), false);
-        }
-        if (m.id.isEmpty() || m.name.isEmpty()) throw new Failure(Tr.s(R.string.ad_not_addon), false);
-        return m;
     }
 
     // ------------------------------------------------------------------ catalogs, schedules, streams

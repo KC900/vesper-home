@@ -4,7 +4,12 @@ profile switches in any order, with the next key coming before posted work and a
 
 1.8.2: the same for One shelf at a time switched off, all the shelves together over the dock. Between rows Home uses
 Classic's columns (moveByColumn), which need real sizes: here a stand-in goes to the row below or above, on the card
-at the same place. Which card that is on a TV is for the emulator and RefreshRegression (Glide)."""
+at the same place. Which card that is on a TV is for the emulator and RefreshRegression (Glide).
+
+1.9.0: the Spotlight's films also change while the highlight rests on one of your own apps in the closed dock. Home's
+own rule (spotTurn, spotArm, trendTick, restoreSpotlightIfNeeded) runs here on a pretend clock, and every film change,
+in the walks and the random runs, must come where and when it may. All of it at Compact, Normal and Large (the cards
+grow, the screen doesn't); in Classic the rule leaves only More info."""
 from pathlib import Path
 import os
 import shutil
@@ -48,6 +53,24 @@ methods = "\n\n".join(method(s) for s in [
     "    private void refillKeepingFocus(LinearLayout row, Runnable fill)", "    private boolean isShelfCard(View f)",
     "    private static View rowEnd(ViewGroup row, boolean start)", "    private View dockEnd(boolean start)",
     "    private static boolean isDpad(int k)", "    private View startingPoint()", "    private void focusDefault()",
+    # 1.9.0: when the Spotlight's films change
+    "    private void restoreSpotlightIfNeeded()", "    static boolean callOffComing(", "    private static boolean isTrendKey(Object key)", "    static int spotPlace(", "    static boolean dockAppTag(Object tag)",
+    "    static int spotTurn(", "    private int spotPlaceNow()", "    private boolean spotCovered()", "    private void spotArm(boolean restart)",
+    "    private void armTrend(long delayMs)", "    private void disarmTrend()", "    static long trendLeft(", "    static final class Countdown",
+])
+methods += "\n\n" + method("    private final Runnable trendTick = new Runnable() {") + ";"
+
+
+def line(start):
+    """The one line of HomeActivity.java that starts so."""
+    found = [l for l in home.splitlines() if l.startswith(start)]
+    assert len(found) == 1, "HomeActivity.java no longer has exactly one line: " + start
+    return found[0]
+
+
+methods += "\n" + "\n".join(line(s) for s in [
+    "    static final int SPOT_STILL = ", "    static final int TURN_STOP = ", "    static final long OK_HOLD_MS = ",
+    "    private static final String DOCK_TAG = ", "    private final Countdown trendClock = ",
 ])
 # From the focused view to where Classic's columns start: every key on the dock, the shelves and the top bar
 keys = part("            View f = getCurrentFocus();\n            if (f != null && f == focusPark",
@@ -69,7 +92,8 @@ public class HomeActivity {
     static int refuse;         // the next so many requests for focus fail, as for a card that isn't laid out yet
     static long clock;         // ms: each frame is 16
     static final List<HorizontalScrollView> scrollers = new ArrayList<>();
-    static final int CARD = 200, WIDE = 600; // px: a card, and a row on screen
+    static int CARD = 200; // px: a card at Normal; Compact and Large make it smaller and larger (1.9.0)
+    static final int WIDE = 600; // px: a row on screen
 
     static class View {
         static final int VISIBLE = 0, INVISIBLE = 4, GONE = 8, NO_ID = -1;
@@ -88,12 +112,14 @@ public class HomeActivity {
         boolean isAttachedToWindow() { return within(window); }
         boolean isShown() { for (View p = this; p != null; p = p.parent) { if (p.vis != VISIBLE) return false; if (p == window) return true; } return false; }
         boolean isFocused() { return focused == this; }
+        boolean hasFocus() { return focused != null && focused.within(this); }
         // Android asks only the view itself whether it's visible, not what it sits in: a card out of sight can take focus
         boolean requestFocus() {
             if ((sheet && this != menu) || !focusable || vis != VISIBLE || !isAttachedToWindow()) return false;
-            if (refuse > 0 && tag != null) { refuse--; return false; }
+            if (refuse > 0 && tag != null && !String.valueOf(tag).startsWith("dock:")) { refuse--; return false; }
             View was = focused;
             focused = this;
+            if (was != this && current != null) current.focusMoved(was, this);
             // Android's requestChildFocus: the row brings the card on screen at once (scrollBy, which leaves its scroller alone)
             if (parent != null && parent.parent instanceof HorizontalScrollView) ((HorizontalScrollView) parent.parent).toChild(this);
             if (was == park && was != this) was.focusable = false; // the park's own listener
@@ -105,7 +131,7 @@ public class HomeActivity {
         Anim animate() { if (anim == null) anim = new Anim(this); return anim; }
     }
     /** What had focus went out of sight or away: Android gives it to the first thing on screen, the Search button. */
-    static void fallback() { focused = null; search.requestFocus(); }
+    static void fallback() { View was = focused; focused = null; if (was != null && current != null) current.focusMoved(was, null); search.requestFocus(); }
 
     static class Anim {
         final View v; Runnable end, waiting; float to = -1, y = Float.NaN; Anim(View v) { this.v = v; }
@@ -182,7 +208,15 @@ public class HomeActivity {
     static class V { static float dpf(float f) { return f; } }
     static class R { static class string { static final int hm_services = 1; } }
     static class Tr { static String s(int id) { return "Streaming services"; } }
-    static class Main { void post(Runnable r) { posted.add(r); } }
+    /** The main thread's queue: posts for the next frame, and delays on the pretend clock (the Spotlight's countdown). */
+    static class Main {
+        void post(Runnable r) { posted.add(r); }
+        void postDelayed(Runnable r, long ms) { timed.add(new Timed(r, clock + ms)); }
+        void removeCallbacks(Runnable r) { timed.removeIf(t -> t.r == r); }
+    }
+    static final class Timed { final Runnable r; final long at; Timed(Runnable r, long at) { this.r = r; this.at = at; } }
+    static final List<Timed> timed = new ArrayList<>();
+    static class SystemClock { static long uptimeMillis() { return clock; } }
     static class U { static final Main MAIN = new Main(); static final String P_APPS_FIRST = "apps_first"; }
     static class Prefs { boolean getBoolean(String k, boolean d) { return d; } }
     static class Menu { boolean isOpen() { return sheet; } }
@@ -215,7 +249,62 @@ public class HomeActivity {
     void updateAtmospherePause() {}
     void syncHeroEyebrow(Object key) {}
     void syncDockHero() { heroSyncs++; }
-    void restoreSpotlightIfNeeded() {}
+    boolean liveHeroUp() { return false; } // no Live TV picture in these walks
+    void showGreeting() {}
+    boolean wallpaperMode() { return false; }
+    void setAccent(Integer raw) {}
+    static final class Wall { void release() {} }
+    Wall wall;
+
+    // ------------------------------------------------------------------ the Spotlight (1.9.0), as far as its countdown goes
+    static HomeActivity current;
+    static final long TREND = 480; // ms: a short countdown, so the walks see many
+    long trendMs() { return TREND; }
+    List<Object> trend = new ArrayList<>(Arrays.asList("t0", "t1", "t2", "t3"));
+    int trendIdx, flips;
+    boolean started = true, resumed = true, windowFocus = true, settingsOver, okHeld;
+    long movedAt, backAt; // when the highlight last moved, when Home last came back
+    boolean hasWindowFocus() { return windowFocus; }
+    void showTrend(int i) { // as showTrend(i, true): the title, then the countdown as Home's rule says
+        if (i != trendIdx) turned();
+        trendIdx = i;
+        heroKey = "trend:" + i;
+        spotArm(true);
+    }
+    /** The listeners Home hangs on More info (buildSpot), the dock's tiles (dockIconWrap) and the top bar's buttons (topBarFocus), as they are. */
+    void focusMoved(View was, View now) {
+        movedAt = clock;
+        if (was != null && was == spotBtn) disarmTrend(); // More info losing the highlight
+        if (now == null) return;
+        if (now == spotBtn) { disarmTrend(); if (callOffComing(heroKey, pendingHeroKey)) heroKey = null; showTrend(trendIdx); } // gaining it: a fresh countdown
+        else if (dockRow != null && now.parent == dockRow) {
+            if ("dock:live".equals(now.tag)) heroKey = "svc:live"; // Live TV's tile shows Live TV
+            else restoreSpotlightIfNeeded(); // an app's tile, and All apps'
+        }
+        else if (topBarBtns.contains(now)) spotArm(true); // a button of the top bar (asked on Reddit, 20 Dec)
+    }
+    /** A film changes: only on More info, one of your apps on the closed dock or its top bar, nothing over Home, never under your thumb. */
+    void turned() {
+        flips++;
+        View f = focused;
+        boolean info = f != null && f == spotBtn;
+        boolean app = f != null && dockRow != null && f.parent == dockRow && String.valueOf(f.tag).startsWith("dock:app.");
+        boolean bar = f != null && topBarBtns.contains(f);
+        is(info || (cinemaDock && (app || bar) && !shelvesOpen && movingPkg == null), "the films change only on More info, or one of your apps or the top bar on the closed dock: " + where());
+        is(!sheet && !ambient && !settingsOver && started && resumed && windowFocus, "and only with nothing over Home");
+        is(!okHeld, "never while OK is down");
+        is(clock - movedAt >= TREND, "never under your thumb: " + (clock - movedAt) + " ms after the highlight moved");
+        is(clock - backAt >= TREND, "nor that soon after Home came back: " + (clock - backAt) + " ms");
+    }
+    static final String[] TILES = {"dock:app.one", "dock:app.two", "dock:live", "dock:all"};
+    void dockTiles() { for (String t : TILES) dockRow.add(new View()).tag = t; }
+    /** As fillDock: the tiles made again (an app moved), the highlight back on the same app's tile. */
+    void refillDock() {
+        Object tag = focused != null && focused.parent == dockRow ? focused.tag : null;
+        dockRow.removeAllViews();
+        dockTiles();
+        for (View t : new ArrayList<>(dockRow.kids)) if (t.tag.equals(tag)) t.requestFocus();
+    }
 
 //METHODS
 
@@ -290,7 +379,8 @@ public class HomeActivity {
         shelvesScrim = new View();
         dockArea = box(window);
         dockRow = box(dockArea);
-        for (int i = 0; i < 4; i++) dockRow.add(new View());
+        current = this;
+        dockTiles(); // your two apps, Live TV, All apps
         shelvesBox = box(window);
         cwBlock = box(shelvesBox); cwRow = rowIn(cwBlock);
         wlBlock = box(shelvesBox); wlRow = rowIn(wlBlock);
@@ -335,6 +425,8 @@ public class HomeActivity {
         clock += 16;
         for (HorizontalScrollView s : new ArrayList<>(scrollers)) if (s.isShown()) s.computeScroll(); // only rows that are drawn
         List<Runnable> now = new ArrayList<>(posted); posted.clear(); for (Runnable r : now) r.run();
+        List<Timed> due = new ArrayList<>(); for (Timed t : timed) if (t.at <= clock) due.add(t);
+        timed.removeAll(due); for (Timed t : due) t.r.run();
     }
     /** Time passes, frame by frame: a pause between key presses. */
     static void pause(int ms) { for (long end = clock + ms; clock < end; ) { frame(); animations(); } }
@@ -348,7 +440,7 @@ public class HomeActivity {
     String where() {
         String row = focused == null ? "nothing" : focused.parent == cwRow ? "CW" : focused.parent == wlRow ? "WL" : focused.parent == svcRow ? "SVC"
                 : focused.parent == dockRow ? "DOCK" : focused == spotBtn ? "INFO" : topBarBtns.contains(focused) ? "BAR" : "elsewhere";
-        return row + (focused != null && focused.tag != null ? " " + focused.tag : "");
+        return row + (focused != null && focused.tag != null && focused.parent != dockRow ? " " + focused.tag : "");
     }
     void at(String want, String what) { is(want.equals(where()), what + ": on " + where() + ", not " + want); }
 
@@ -581,7 +673,8 @@ public class HomeActivity {
     static void random(long seed) { random(seed, false); }
 
     static void random(long seed, boolean all) {
-        Random r = new Random(seed);
+        Random r = new Random(seed), still = new Random(seed * 31 + 7); // its own, so the keys come as in 1.8.2
+        CARD = SIZES[(int) (seed % SIZES.length)];
         HomeActivity h = home(all);
         trail = "seed " + seed + ":";
         for (int n = 0; n < 120; n++) {
@@ -636,24 +729,98 @@ public class HomeActivity {
             h.sane(false);
             int wait = r.nextInt(4);
             if (wait == 0) frame(); else if (wait == 1) animations(); else if (wait == 2) { rest(); h.sane(true); }
+            if (still.nextInt(8) == 0) { trail += " rest"; pause((int) (TREND / 2 + still.nextInt((int) TREND * 2))); h.sane(true); } // the countdown is due
+            if (still.nextInt(20) == 0) { h.okHeld = !h.okHeld; trail += h.okHeld ? " okdown" : " okup"; }
         }
         refuse = 0;
+        h.okHeld = false;
         if (sheet) h.closeMenu();
         rest(); h.sane(true);
+        CARD = 200;
+    }
+
+    static final int[] SIZES = {174, 200, 234}; // a card at Compact (87%), Normal and Large (117%)
+    static final String[] SIZE_NAMES = {"Compact", "Normal", "Large"};
+
+    /** Waits until {@code at} on the pretend clock. */
+    static void until(long at) { if (at > clock) pause((int) (at - clock)); }
+    /** No film change for {@code ms}, then the next one within a frame or two of a whole countdown from {@code from}. */
+    void still(int ms, String what) { int f = flips; pause(ms); is(flips == f, what + ": the films stay still (" + (flips - f) + " changes)"); }
+    void turnsAfter(long from, String what) {
+        int f = flips;
+        until(from + TREND - 32); is(flips == f, what + ": not before a whole countdown");
+        pause(64); is(flips == f + 1, what + ": then the next film (" + (flips - f) + ")");
+    }
+
+    /** 1.9.0, part 4: the Spotlight on the dock, in both shelf modes, at every size; and Classic. */
+    static void spotWalks() {
+        for (int size = 0; size < SIZES.length; size++) for (boolean all : new boolean[] {false, true}) {
+            CARD = SIZES[size];
+            String m = SIZE_NAMES[size] + (all ? ", all shelves: " : ", one shelf: ");
+            HomeActivity h = home(all);
+            h.at("DOCK", m + "Home starts on your first app");
+            h.turnsAfter(h.movedAt, m + "resting on one of your apps");
+            int f = h.flips; pause((int) TREND * 3); is(h.flips >= f + 2, m + "and on, every countdown: " + (h.flips - f));
+            h.press(RIGHT); is("dock:app.two".equals(focused.tag), m + "the next app"); h.turnsAfter(h.movedAt, m + "moved: a fresh countdown");
+            h.press(RIGHT); is("dock:live".equals(focused.tag), m + "Live TV"); h.still((int) TREND * 3, m + "on Live TV");
+            h.press(RIGHT); is("dock:all".equals(focused.tag), m + "All apps"); h.still((int) TREND * 3, m + "on All apps");
+            h.press(LEFT); h.still((int) TREND * 2, m + "Live TV again");
+            h.press(LEFT); h.turnsAfter(h.movedAt, m + "back on an app");
+            h.press(UP); h.at("INFO", m + "More info"); h.turnsAfter(h.movedAt, m + "More info, as before");
+            h.topBarBtns.get(1).requestFocus(); h.turnsAfter(h.movedAt, m + "on the top bar (asked on Reddit, 20 Dec)");
+            h.topBarBtns.get(0).requestFocus(); h.turnsAfter(h.movedAt, m + "along the bar: a fresh countdown");
+            h.dockRow.getChildAt(1).requestFocus(); rest(); h.turnsAfter(h.movedAt, m + "from the bar to an app");
+            h.press(DOWN); is(h.shelvesOpen, m + "Down opens the shelves"); h.still((int) TREND * 3, m + "shelves open");
+            h.press(RIGHT, DOWN); h.still((int) TREND * 2, m + "further into them");
+            h.back(); rest(); h.sane(true); h.at("DOCK", m + "Back"); h.turnsAfter(h.movedAt, m + "shelves closed, back on an app");
+            h.press(DOWN); h.cw = list("c", 3, 1); h.refreshCw(); h.still((int) TREND * 2, m + "a refresh under the open shelves");
+            h.topBarBtns.get(1).requestFocus(); h.still((int) TREND * 2, m + "the top bar with the shelves open");
+            h.homeButton(); rest(); h.sane(true); h.at("INFO", m + "the Home button"); h.turnsAfter(h.movedAt, m + "after the Home button");
+            h.dockRow.getChildAt(0).requestFocus(); rest();
+            h.cw = list("c", 1, 2, 3, 4, 5); h.refreshCw(); h.fillRows(); rest(); h.turnsAfter(h.movedAt, m + "refreshes on the dock don't stop it");
+            h.openMenu(); h.still((int) TREND * 3, m + "a menu over an app"); h.closeMenu(); rest(); h.at("DOCK", m + "menu closed: on its app");
+            h.turnsAfter(h.movedAt, m + "menu closed: a fresh countdown");
+            h.okHeld = true; h.still((int) TREND * 3, m + "OK held down"); h.okHeld = false;
+            f = h.flips; pause((int) OK_HOLD_MS + 48); is(h.flips == f + 1, m + "OK let go: the held change comes now, once (" + (h.flips - f) + ")");
+            h.movingPkg = "app.one"; h.dockRow.getChildAt(0).requestFocus(); h.refillDock(); h.still((int) TREND * 3, m + "an app being moved");
+            h.movingPkg = null; h.refillDock(); h.turnsAfter(h.movedAt, m + "moving done");
+            h.started = false; h.disarmTrend(); h.still((int) TREND * 3, m + "Home stopped (an app opened)"); // onStop
+            h.started = true; h.backAt = clock; h.spotArm(true); h.turnsAfter(h.backAt, m + "back from the app"); // onStart
+            h.settingsOver = true; h.resumed = false; h.windowFocus = false; h.still((int) TREND * 3, m + "Settings over Home");
+            h.settingsOver = false; h.resumed = true; h.backAt = clock; h.spotArm(true); pause(48); h.windowFocus = true; h.spotArm(true); // onResume, the window's focus
+            h.turnsAfter(clock, m + "Settings closed");
+            h.windowFocus = false; h.still((int) TREND * 3, m + "a panel of the TV's own over Home"); h.windowFocus = true; h.backAt = clock; h.spotArm(true);
+            h.turnsAfter(h.backAt, m + "the panel gone");
+            h.ambient = true; h.still((int) TREND * 3, m + "Ambient"); h.ambient = false; h.backAt = clock; h.spotArm(true); h.turnsAfter(h.backAt, m + "woken from Ambient");
+            sheet = false;
+        }
+        for (int size = 0; size < 2; size++) { // Classic has no Large; its four rows aren't in this stand-in: the rule only
+            CARD = SIZES[size];
+            String m = SIZE_NAMES[size] + ", Classic: ";
+            HomeActivity h = home();
+            h.cinemaDock = false;
+            h.spotBtn.requestFocus(); h.turnsAfter(h.movedAt, m + "More info turns as before");
+            for (int i = 0; i < TILES.length; i++) { h.dockRow.getChildAt(i).requestFocus(); h.still((int) TREND * 2, m + "only More info: " + TILES[i]); }
+            h.topBarBtns.get(0).requestFocus(); h.still((int) TREND * 2, m + "the top bar");
+            h.spotBtn.requestFocus(); h.turnsAfter(h.movedAt, m + "More info again");
+        }
+        CARD = 200;
     }
 
     public static void main(String[] args) {
-        walks();
-        sheet = false; refuse = 0;
+        for (int size : SIZES) { CARD = size; walks(); sheet = false; refuse = 0; }
+        CARD = 200;
         int runs = Integer.parseInt(args[0]);
         for (int i = 0; i < runs; i++) { random(i); sheet = false; refuse = 0; }
         int one = checks;
-        stackWalks();
-        scrollWalks();
-        sheet = false; refuse = 0;
+        for (int size : SIZES) { CARD = size; stackWalks(); scrollWalks(); sheet = false; refuse = 0; }
+        CARD = 200;
         for (int i = 0; i < runs; i++) { random(100000 + i, true); sheet = false; refuse = 0; }
-        System.out.println("PASS: one shelf at a time, " + one + " checks; all shelves at once, " + (checks - one)
-                + " (walks, and " + runs + " random runs of 120 steps each)");
+        int both = checks;
+        spotWalks();
+        System.out.println("PASS: one shelf at a time, " + one + " checks; all shelves at once, " + (both - one)
+                + " (walks at Compact, Normal and Large, and " + runs + " random runs of 120 steps each)");
+        System.out.println("PASS: the Spotlight on the dock, " + (checks - both) + " checks (both shelf modes at every size, Classic at Compact and Normal)");
     }
 }
 '''

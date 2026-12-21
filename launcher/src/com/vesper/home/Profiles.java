@@ -5,9 +5,7 @@ import android.content.SharedPreferences;
 import android.text.TextUtils;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -113,7 +111,10 @@ final class Profiles {
             if (raw == null) return Tr.s(R.string.pr_profile);
             String s = raw.replace('\n', ' ').replace('\r', ' ').replace('\t', ' ').trim();
             while (s.contains("  ")) s = s.replace("  ", " ");
-            if (s.length() > 24) s = s.substring(0, 24).trim();
+            if (s.length() > 24) {
+                int end = Character.isLowSurrogate(s.charAt(24)) ? 23 : 24; // never half an emoji (sweep, 21 Dec)
+                s = s.substring(0, end).trim();
+            }
             return s.isEmpty() ? Tr.s(R.string.pr_profile) : s;
         }
 
@@ -628,8 +629,7 @@ final class Profiles {
         profilePrefs(c, id).edit().clear().apply();
         AvatarArt.clearPhoto(c, id);
         all.add(p);
-        // Seed existing Continue watching keys as "seen" when transitioning from 1 -> 2 profiles
-        // so existing items remain unclaimed (visible to everyone) until someone marks "Not mine".
+        // The first profile added: the one there was becomes the active profile
         SharedPreferences prefs = U.prefs(c);
         if (TextUtils.isEmpty(prefs.getString(U.P_PROFILES, ""))) {
             prefs.edit().putString(U.P_PROFILE_ACTIVE, all.get(0).id).apply();

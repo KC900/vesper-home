@@ -15,7 +15,7 @@ import java.util.Set;
  * Only fixed wording goes in here: never a value, so no key, token, playlist or add-on link can ever be found.
  *
  * <p>1.7.0: a setting's texts come from strings.xml, by id, in the TV's language; Search matches each word against
- * that language and English. A setting whose text hasn't moved yet still carries its English here.
+ * that language and English.
  */
 final class SettingsIndex {
     private SettingsIndex() {}
@@ -139,10 +139,6 @@ final class SettingsIndex {
 
     private static final List<Def> DEFS = new ArrayList<>();
 
-    private static Def def(String id, String cat, String title, String help, String words) {
-        return add(new Def(id, cat, title, title, help, words, null, null, null));
-    }
-
     /** A setting whose texts are in strings.xml, found on screen by its title (0: no help line, or no other words). */
     private static Def def(String id, String cat, int title, int help, int words) {
         return add(new Def(id, cat, title, new int[] {title}, help, words, null, 0, null));
@@ -205,6 +201,9 @@ final class SettingsIndex {
     static final Def WEATHER_PLACE = add(new Def("layout.weather_place", "layout", R.string.set_layout_weather_place,
             new int[] {R.string.set_layout_weather_place},
             R.string.set_layout_weather_place_help, R.string.set_layout_weather_place_words, "layout.weather", R.string.set_needs_layout_weather, null));
+    /** 1.9.0 (asked on Reddit): the song that's playing, at the top of Home and in Ambient; needs notification access. */
+    static final Def NOW_PLAYING = def("layout.now_playing", "layout", R.string.set_layout_now_playing,
+            R.string.set_layout_now_playing_help, R.string.set_layout_now_playing_words);
     static final Def AMBIENT = def("device.ambient", "layout", R.string.set_device_ambient,
             R.string.set_device_ambient_help, R.string.set_device_ambient_words);
     static final Def SCREENSAVER = def("device.screensaver", "layout", R.string.screensaver_title,
@@ -235,6 +234,8 @@ final class SettingsIndex {
             R.string.set_spotlight_language_help, R.string.set_spotlight_language_words);
     static final Def REGION = def("layout.region", "spotlight", R.string.set_layout_region,
             R.string.set_layout_region_help, R.string.set_layout_region_words);
+    static final Def REGION2 = def("layout.region2", "spotlight", R.string.set_layout_region2,
+            R.string.set_layout_region2_help, R.string.set_layout_region2_words);
     static final Def ADDONS = def("sources.addons", "spotlight", R.string.set_sources_addons,
             R.string.set_sources_addons_help, R.string.set_sources_addons_words);
     static final Def SHELF_LISTS = def("spotlight.shelf_lists", "spotlight", R.string.set_spotlight_shelf_lists,
@@ -398,12 +399,7 @@ final class SettingsIndex {
         return best;
     }
 
-    /** How well the whole query fits {@code d}; 0 when one of its words doesn't fit. */
-    static int score(Def d, String query) {
-        return score(d.forms(), query);
-    }
-
-    /** {@link #score(Def, String)} on a device: the TV's settings row is also found by the name this device shows. */
+    /** How well the whole query fits {@code d}, 0 when one of its words doesn't fit; the TV's settings row is also found by the name this device shows. */
     static int score(Def d, String query, String device) {
         return score(forms(d, device), query);
     }

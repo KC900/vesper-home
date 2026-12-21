@@ -86,7 +86,6 @@ final class PhoneSetup {
     /** Vesper is on the TV, not gone behind another app: from there Android lets it open the TV's own settings, else it quietly doesn't. */
     volatile boolean onTv = true;
     private String token = "";
-    private String url = "";
 
     PhoneSetup(Context ctx, Listener listener) {
         this.app = ctx.getApplicationContext();
@@ -122,7 +121,7 @@ final class PhoneSetup {
             server = ss;
             phoneConnected = false;
             running = true;
-            url = "http://" + ip + ":" + ss.getLocalPort() + "/" + token;
+            String url = "http://" + ip + ":" + ss.getLocalPort() + "/" + token;
             final ServerSocket listen = ss;
             final ThreadPoolExecutor workerPool = exec;
             Thread t = new Thread(() -> acceptLoop(listen, workerPool), "vesper-phone-setup");
@@ -151,8 +150,6 @@ final class PhoneSetup {
         }
         for (Socket s : toClose) closeQuietly(s);
     }
-
-    String url() { return url; }
 
     private void acceptLoop(ServerSocket ss, ThreadPoolExecutor workerPool) {
         while (running) {
@@ -386,7 +383,16 @@ final class PhoneSetup {
 
     /** Parses the HTTP request line and headers (Content-Length), rejecting oversize bodies or TLS ClientHello bytes. */
     static Head readHead(InputStream in) throws Exception {
-        String reqLine = readLine(in);
+        // a phone sends its head at once: 10 s for all of it, the first line included and counted byte by byte, so a
+        // trickle (one byte now and then, or endless lines) can't hold a worker (sweep, 21 Dec; Codex's fifth recheck)
+        return readHead(in, System.nanoTime() + HEAD_TOTAL_NS);
+    }
+
+    static final long HEAD_TOTAL_NS = 10_000_000_000L;
+
+    /** {@link #readHead(InputStream)}, given until when ({@link System#nanoTime}); past it, a SocketTimeoutException. */
+    static Head readHead(InputStream in, long untilNs) throws Exception {
+        String reqLine = readLine(in, untilNs);
         if (reqLine == null || reqLine.isEmpty()) return null;
         // Fast-fail if the client accidentally sent a TLS ClientHello (e.g. https:// typed manually).
         char first = reqLine.charAt(0);
@@ -399,7 +405,9 @@ final class PhoneSetup {
         int contentLen = 0;
         boolean tooLarge = false;
         String line;
-        while ((line = readLine(in)) != null && !line.isEmpty()) {
+        int count = 0; // a phone sends about a dozen
+        while ((line = readLine(in, untilNs)) != null && !line.isEmpty()) {
+            if (++count > 100) return null;
             int colon = line.indexOf(':');
             if (colon > 0 && "content-length".equalsIgnoreCase(line.substring(0, colon).trim())) {
                 try {
@@ -733,7 +741,6 @@ final class PhoneSetup {
         return sb.length() == 0 ? escHtml(Tr.s(R.string.ps_no_addons)) : sb.toString();
     }
 
-    /** "That link isn't…" -> "that link isn't…", for a reason that follows a colon. */
     /** "Saved TMDB key, Guide link; cleared NextDNS ID": what a save changed, or "" for nothing. */
     static String formatChangeSummary(List<String> saved, List<String> cleared) {
         boolean any = saved != null && !saved.isEmpty(), gone = cleared != null && !cleared.isEmpty();
@@ -1360,10 +1367,11 @@ final class PhoneSetup {
         return preferred != null ? preferred : (otherLan != null ? otherLan : fallback);
     }
 
-    private static String readLine(InputStream in) throws Exception {
+    private static String readLine(InputStream in, long untilNs) throws Exception {
         ByteArrayOutputStream buf = new ByteArrayOutputStream();
         int b;
         while ((b = in.read()) != -1) {
+            if (System.nanoTime() - untilNs > 0) throw new java.net.SocketTimeoutException("the head took too long");
             if (b == '\n') break;
             if (b != '\r') buf.write(b);
             if (buf.size() > 8192) break;
@@ -1394,7 +1402,8 @@ final class PhoneSetup {
     }
 
     private static void sendBytes(OutputStream out, int code, String type, byte[] data) throws Exception {
-        String status = code == 200 ? "OK" : code == 400 ? "Bad Request" : code == 413 ? "Payload Too Large" : "Not Found";
+        String status = code == 200 ? "OK" : code == 400 ? "Bad Request" : code == 409 ? "Conflict" : code == 413 ? "Payload Too Large"
+                : code == 500 ? "Internal Server Error" : "Not Found";
         String hdr = "HTTP/1.1 " + code + " " + status + "\r\n"
                 + "Content-Type: " + type + "\r\n"
                 + "Content-Length: " + data.length + "\r\n"

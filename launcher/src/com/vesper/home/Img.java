@@ -402,9 +402,50 @@ final class Img {
         return new File(dir, sb.toString());
     }
 
-    static void fetchTo(Context c, String uri, File out) throws Exception { fetch(c, uri, out); }
-
     private static final java.util.Set<String> activeParts = java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
+    /** A finished file takes its place, or the trim deletes, one at a time (1.9.0). */
+    private static final Object DISK_LOCK = new Object();
+    private static final java.util.concurrent.atomic.AtomicBoolean trimQueued = new java.util.concurrent.atomic.AtomicBoolean();
+    /** After a write, the store is trimmed again within this long, once however many writes come (1.9.0). */
+    static final long TRIM_AFTER_MS = 60_000L;
+
+    /** A finished .part file in its place; a file it replaces is never half-written. */
+    private static void publish(File tmp, File out) {
+        synchronized (DISK_LOCK) {
+            if (!tmp.renameTo(out)) tmp.delete();
+        }
+    }
+
+    /**
+     * TMDB's answers (Streaming), into the same store as the pictures: written to a .part file first, then put in
+     * place, so neither a reader nor the trim meets half an answer (1.9.0).
+     */
+    static void save(Context c, File out, byte[] data) throws Exception {
+        File tmp = File.createTempFile("json_", ".part", out.getParentFile());
+        activeParts.add(tmp.getName());
+        try {
+            try (OutputStream os = new FileOutputStream(tmp)) {
+                os.write(data);
+            }
+            publish(tmp, out);
+        } catch (Throwable t) {
+            tmp.delete();
+            throw t;
+        } finally {
+            activeParts.remove(tmp.getName());
+        }
+        trimSoon(c);
+    }
+
+    /** The store grew: trimmed again soon, so it keeps to {@link Disk#MAX} while Home or the screensaver runs (1.9.0). */
+    static void trimSoon(Context c) {
+        if (!trimQueued.compareAndSet(false, true)) return;
+        final Context app = c.getApplicationContext();
+        U.MAIN.postDelayed(() -> {
+            trimQueued.set(false);
+            trim(app);
+        }, TRIM_AFTER_MS);
+    }
 
     private static void fetch(Context c, String uri, File out) throws Exception {
         File tmp = File.createTempFile("img_", ".part", out.getParentFile());
@@ -433,13 +474,13 @@ final class Img {
             } else {
                 in = c.getContentResolver().openInputStream(Uri.parse(uri));
             }
-            if (in == null) return;
+            if (in == null) { tmp.delete(); return; } // nothing came: no half file left behind
             try (OutputStream os = new FileOutputStream(tmp)) {
                 byte[] buf = new byte[16384];
                 int n;
                 while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
             }
-            if (!tmp.renameTo(out)) tmp.delete();
+            publish(tmp, out);
         } catch (Throwable t) {
             tmp.delete();
             throw t;
@@ -448,26 +489,75 @@ final class Img {
             if (in != null) try { in.close(); } catch (Exception ignored) {}
             if (con != null) con.disconnect();
         }
+        trimSoon(c);
     }
 
-    /** Remove disk-cached art older than two weeks and stale orphaned .part files (never active downloads). */
+    /**
+     * Keeps the disk cache tidy: files older than two weeks go, then the oldest until the rest fits in {@link Disk#MAX},
+     * and stale orphaned .part files; never a download in progress. Home and the screensaver both call it, and
+     * {@link #trimSoon} after writes. One at a time, and never while a finished file takes its place; a file that was
+     * written again since it was looked at stays.
+     */
     static void trim(Context c) {
         U.IMG.execute(() -> {
-            File dir = new File(c.getCacheDir(), "img");
-            File[] fs = dir.listFiles();
-            if (fs == null) return;
-            long now = System.currentTimeMillis();
-            long cutoff = now - 14L * 24 * 3600 * 1000;
-            long partCutoff = now - 5L * 60 * 1000;
-            for (File f : fs) {
-                String name = f.getName();
-                if (name.endsWith(".part")) {
-                    if (!activeParts.contains(name) && f.lastModified() < partCutoff) f.delete();
-                } else if (f.lastModified() < cutoff) {
-                    f.delete();
+            synchronized (DISK_LOCK) {
+                File dir = new File(c.getCacheDir(), "img");
+                File[] fs = dir.listFiles();
+                if (fs == null) return;
+                int n = fs.length;
+                String[] names = new String[n];
+                long[] sizes = new long[n], modified = new long[n];
+                boolean[] active = new boolean[n];
+                for (int i = 0; i < n; i++) {
+                    names[i] = fs[i].getName();
+                    sizes[i] = fs[i].length();
+                    modified[i] = fs[i].lastModified();
+                    active[i] = activeParts.contains(names[i]);
+                }
+                boolean[] gone = Disk.plan(names, sizes, modified, active, System.currentTimeMillis(), Disk.MAX);
+                for (int i = 0; i < n; i++) {
+                    if (gone[i] && !activeParts.contains(names[i]) && fs[i].lastModified() == modified[i]) fs[i].delete();
                 }
             }
         });
+    }
+
+    /** The picture cache on the TV's storage (1.9.0). Plain Java, for the host checks. */
+    static final class Disk {
+        /** Its room: past it, the oldest files go first. Pictures and TMDB's answers. */
+        static final long MAX = 256L * 1024 * 1024;
+        /** Files older than this go anyway; a half-done download nobody's writing, once it's this old. */
+        static final long AGE_MS = 14L * 24 * 3600 * 1000, PART_AGE_MS = 5L * 60 * 1000;
+
+        private Disk() {}
+
+        /**
+         * Which cached files go ({@link #trim}): finished ones older than two weeks, then the oldest finished ones until
+         * what stays (downloads on their way included) fits in {@code max}; a .part file only when nobody's writing
+         * it and it's five minutes old.
+         */
+        static boolean[] plan(String[] names, long[] sizes, long[] modified, boolean[] active, long now, long max) {
+            int n = names.length;
+            boolean[] gone = new boolean[n];
+            long total = 0;
+            List<Integer> finished = new ArrayList<>();
+            for (int i = 0; i < n; i++) {
+                if (names[i].endsWith(".part")) {
+                    gone[i] = !active[i] && modified[i] < now - PART_AGE_MS;
+                } else {
+                    gone[i] = modified[i] < now - AGE_MS;
+                    if (!gone[i]) finished.add(i);
+                }
+                if (!gone[i]) total += sizes[i];
+            }
+            java.util.Collections.sort(finished, (x, y) -> Long.compare(modified[x], modified[y])); // the oldest first
+            for (int k = 0; k < finished.size() && total > max; k++) {
+                int i = finished.get(k);
+                gone[i] = true;
+                total -= sizes[i];
+            }
+            return gone;
+        }
     }
 
     // ------------------------------------------------------------------ the lanes' queue (plain Java)

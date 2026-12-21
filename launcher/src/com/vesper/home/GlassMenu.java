@@ -25,9 +25,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Sleek floating Liquid Glass context menu & confirmation modal replacing stock Android
- * AlertDialogs. Traps D-pad focus cleanly while open, removes synchronously when handing off
- * to another modal, and notifies the host on open/close so Atmosphere can pause/resume.
+ * Vesper's own menus and questions in place of Android's dialogs. Keeps the remote's highlight inside while open,
+ * goes at once when it hands over to another sheet, and tells its screen when it opens and closes.
  */
 final class GlassMenu {
     interface Pick { void onPick(int index); }
@@ -230,6 +229,7 @@ final class GlassMenu {
                             && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT))
                             || early(code, ev.getDownTime(), armedAt)); // its press and its release: no pick
             row.setOnClickListener(v -> {
+                if (overlay != ov) return; // fading out (Back, or a quick second OK): no second pick (sweep, 21 Dec)
                 View prev = returnFocus;
                 // Hand focus back before the overlay goes: when the focused button is removed, Android moves
                 // focus to the first focusable view on screen (in Settings, the back arrow).
@@ -434,6 +434,7 @@ final class GlassMenu {
                         && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
                         || (code == KeyEvent.KEYCODE_DPAD_DOWN && idx == rows.size() - 1)));
                 row.setOnClickListener(v -> {
+                    if (overlay != ov) return; // fading out: no second pick
                     View prev = returnFocus;
                     restoreSiblings();
                     if (prev != null && prev.isAttachedToWindow()) prev.requestFocus();

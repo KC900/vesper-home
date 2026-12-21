@@ -444,7 +444,10 @@ public class ServiceActivity extends Activity {
             Img.load(this, svc.hero, HomeActivity.WALL_W, hb -> {
                 if (shown != i) return;
                 if (hb != null) showBack(hb);
-                else if (wall != null) wall.release(); // the plain backdrop
+                else { // the plain backdrop, and no colour: an older title's, still on its way, never lands on it (Codex)
+                    if (wall != null) wall.release();
+                    showColour(null, ++colourTurn);
+                }
             });
         });
     }
@@ -454,14 +457,22 @@ public class ServiceActivity extends Activity {
             wall.show(bm);
             if (root.getBackground() != null) root.setBackground(null);
         }
+        final int turn = ++colourTurn; // an older title's colour, worked out later, never wins
+        // Colours from artwork off: the page stays neutral, as Home does
+        if (!U.prefs(this).getBoolean("art_colours", true)) { showColour(null, turn); return; }
         final Bitmap sample = bm;
-        U.IO.execute(() -> {
+        U.ART.execute(() -> {
             final Integer c = ArtColor.extract(sample);
-            U.MAIN.post(() -> {
-                if (shade != null) shade.set(V.BG, c != null ? ArtColor.asGlow(c) : null);
-                if (kicker != null) kicker.setTextColor(c != null ? ArtColor.asAccent(c) : V.accent());
-            });
+            U.MAIN.post(() -> showColour(c, turn));
         });
+    }
+
+    private int colourTurn;
+
+    private void showColour(Integer c, int turn) {
+        if (turn != colourTurn || isDestroyed()) return;
+        if (shade != null) shade.set(V.BG, c != null ? ArtColor.asGlow(c) : null);
+        if (kicker != null) kicker.setTextColor(c != null ? ArtColor.asAccent(c) : V.accent());
     }
 
     /** Vertical scroller that keeps the focused row's title at the top of the rows area. */

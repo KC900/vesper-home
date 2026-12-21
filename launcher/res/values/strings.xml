@@ -8,7 +8,7 @@
 
     <!-- Shown by Android itself, in its accessibility settings -->
     <string name="a11y_label">Vesper Home button</string>
-    <string name="a11y_desc">Lets the remote\'s Home button open Vesper Home. It only acts on the Home key, on buttons you gave a job in Vesper\'s settings, and on which app is in front; it never reads the screen. It also opens recent apps or puts the TV to sleep when you choose it or set a timer in Vesper.</string>
+    <string name="a11y_desc">Lets the remote\'s Home button open Vesper Home. It only acts on the Home key, on a volume button you hold (so the volume keeps moving), on buttons you gave a job in Vesper\'s settings, and on which app is in front; it never reads the screen. It also opens recent apps or puts the TV to sleep when you choose it or set a timer in Vesper.</string>
 
     <!-- Settings, Device and storage: Remote buttons (1.7.0) -->
     <string name="remote_title">Remote buttons</string>
@@ -95,7 +95,7 @@
     <string name="set_spotlight_rating_help">Keep lower-rated titles out of the spotlight</string>
     <string name="set_spotlight_rating_words">score stars quality filter imdb tmdb</string>
     <string name="set_spotlight_speed">Change title every</string>
-    <string name="set_spotlight_speed_help">Spotlight advances while More info has focus</string>
+    <string name="set_spotlight_speed_help">Spotlight advances while More info or an app in the Cinema Dock has focus</string>
     <string name="set_spotlight_speed_words">rotation interval speed seconds hero carousel</string>
     <string name="set_spotlight_refresh">New titles every</string>
     <string name="set_spotlight_refresh_help">New titles at fixed times: every 6 hours means at 0:00, 6:00, 12:00 and 18:00</string>
@@ -168,6 +168,9 @@
     <string name="set_layout_region">Content region</string>
     <string name="set_layout_region_help">Local releases, titles made there and what streams there, in the spotlight and service pages (needs a TMDB key)</string>
     <string name="set_layout_region_words">country streaming availability local</string>
+    <string name="set_layout_region2">Second country</string>
+    <string name="set_layout_region2_help">Films and series made there join those of your content region, in the spotlight and service pages (needs a TMDB key)</string>
+    <string name="set_layout_region2_words">country another second made local more</string>
     <string name="set_layout_weather">Weather</string>
     <string name="set_layout_weather_help">Temperature next to the clock</string>
     <string name="set_layout_weather_words">forecast</string>
@@ -178,6 +181,14 @@
     <string name="set_layout_weather_place">Weather location</string>
     <string name="set_layout_weather_place_help">Set your city manually if automatic IP location isn\'t working, or use Automatic</string>
     <string name="set_layout_weather_place_words">city place town</string>
+    <!-- The song that’s playing, at the top of Home and over Ambient’s clock (1.9.0) -->
+    <string name="set_layout_now_playing">Song at the top</string>
+    <string name="set_layout_now_playing_help">While music plays, the song shows at the top of Home and over Ambient’s clock</string>
+    <string name="set_layout_now_playing_words">music song artist now playing track cover album art</string>
+    <!-- Song at the top: the four choices (Off is the shared one) -->
+    <string name="song_top_words">Song and artist</string>
+    <string name="song_top_cover">With the cover</string>
+    <string name="song_top_cover_only">Only the cover</string>
     <string name="set_sources_checklist">Setup checklist</string>
     <string name="set_sources_checklist_help">Check TMDB key, default home, Home button and Continue watching in one place</string>
     <string name="set_sources_checklist_words">getting started steps</string>
@@ -537,6 +548,7 @@
     <string name="dns_on_title">Turn ad &amp; tracker blocking back on?</string>
     <string name="dns_off_text">This device goes back to its normal DNS. Ads and trackers will load again.</string>
     <string name="dns_on_text">Lookups are encrypted and filtered by your NextDNS profile again.</string>
+    <string name="dns_replace_text">This device uses another private DNS now (%1$s). Turning this on replaces it with your NextDNS profile.</string>
     <string name="power_full">Full shutdown · logo on every start</string>
     <string name="power_quick">Quick standby</string>
     <string name="power_quick_title">Switch Power Off to quick standby?</string>
@@ -674,7 +686,6 @@
     <string name="pl_reloaded_now">Reloaded just now: %s</string>
     <string name="livetv_set_link">Set your Live TV add-on link first (see the setup guide)</string>
     <string name="nuvio_missing">Nuvio isn\'t installed</string>
-    <string name="page_sources_rail_help">Choose your Nuvio app and restore hidden apps or services</string>
     <!-- TMDB key, content language and region -->
     <string name="tmdb_add">Add a TMDB key</string>
     <string name="tmdb_choose_anyway">Choose anyway</string>
@@ -721,6 +732,13 @@
     <string name="biggest_help">Lets Vesper read how much space each app takes (Usage access)</string>
     <string name="biggest_title">Let Vesper see app sizes?</string>
     <string name="biggest_text">Turns on Usage access for Vesper, so it can list the apps that take the most space.</string>
+    <!-- Asked before Vesper switches Notification access on for itself over the TV’s own debugging (1.9.0) -->
+    <string name="now_playing_allow_title">Show the song that’s playing?</string>
+    <string name="now_playing_allow">Turns on Android’s Notification access for Vesper. It also covers notifications, which Vesper ignores: it reads only the song, the artist and the cover to show them, saves no playback details and sends nothing. Turning the song off leaves the access on; take it back on the TV’s Notification access page.</string>
+    <string name="now_playing_fire_tv">A Fire TV doesn’t let Vesper switch on Notification access from the TV itself, so Vesper can’t turn the song on here.</string>
+    <string name="now_playing_page_title">Allow it in the TV’s settings</string>
+    <string name="now_playing_page">Vesper can’t switch it on from here. The TV’s Notification access page opens next: choose Vesper Home, allow it, then press Back. Until it’s allowed, the song stays off. If the TV calls it a restricted setting, setting up the Home button (with Phone setup or the computer script) may unlock it.</string>
+    <string name="now_playing_page_open">Open Notification access</string>
     <string name="biggest_measuring">Measuring app sizes…</string>
     <string name="biggest_measuring_help">Reading installed app storage in the background</string>
     <string name="caches_title">Clear all app caches?</string>
@@ -738,15 +756,6 @@
     <string name="unhide_apps">All apps are back on Home</string>
     <string name="unhide_services">All streaming services are back on Home</string>
     <!-- Profiles. %s or %2$s is a profile's name -->
-    <string name="prof_add_value">Add profiles ›</string>
-    <plurals name="prof_count_value">
-        <item quantity="one">%d profile ›</item>
-        <item quantity="other">%d profiles ›</item>
-    </plurals>
-    <plurals name="prof_count_value_named">
-        <item quantity="one">%2$s · %1$d profile ›</item>
-        <item quantity="other">%2$s · %1$d profiles ›</item>
-    </plurals>
     <string name="prof_off_intro">Profiles are off: everyone shares one Home. Add a profile to give each person their own Watchlist, For you, Continue watching, theme and language. What you have now becomes the first profile.</string>
     <string name="prof_help_only">Your profile. Press OK to rename, change avatar or colour, or turn profiles off</string>
     <string name="prof_help_active">Active profile. Press OK to rename, change avatar or colour</string>
@@ -1577,9 +1586,24 @@
     <!-- The card's button, and the line under it. %s: where the card is in Settings, like Settings › Backup & updates -->
     <string name="wn_continue">Continue</string>
     <string name="wn_find_again">Find this again under %s</string>
-    <!-- 1.8.2's highlight: One shelf at a time can be switched off. The switch and the page as in your Settings -->
-    <string name="wn_shelves_title">All shelves together</string>
-    <string name="wn_shelves">Prefer every shelf at once, as before? Turn off One shelf at a time in Settings › Home &amp; ambient.</string>
+    <!-- 1.9.0's highlights. In Ambient a film that comes around again can show a second, clean picture of it from TMDB (no words on it). Only on a TV with a TMDB key -->
+    <string name="wn_pictures_title">More artwork in Ambient</string>
+    <string name="wn_pictures">When a movie or show comes back up in Ambient, it can show another clean backdrop without text.</string>
+    <!-- On a light picture, Ambient puts a soft dark shade behind its clock, weather, date and the film’s name -->
+    <string name="wn_light_title">Readable on bright art</string>
+    <string name="wn_light">Bright backdrops in Ambient now get a subtle shade behind the clock and title so text stays clear.</string>
+    <!-- Evening mode (the switch, as Settings names it) now also dims and warms Vesper’s Ambient as the TV’s own screensaver. Not on a Fire TV -->
+    <string name="wn_evening_title">Evening mode screensaver</string>
+    <string name="wn_evening">With Evening mode on, Vesper’s Ambient screensaver also dims and warms after sunset.</string>
+    <!-- The spotlight (Home’s big title) goes on to its next title while an app in the dock has the focus, as it did on More info (the button) -->
+    <string name="wn_spotlight_title">Spotlight keeps rotating</string>
+    <string name="wn_spotlight">Spotlight now keeps rotating while you focus a Cinema Dock app or the top bar, not just More info.</string>
+    <!-- The remote’s Play/Pause, Next and Previous buttons now reach the music app that’s playing, without ending Ambient -->
+    <string name="wn_music_title">Your music in Ambient</string>
+    <string name="wn_music">Play, pause and skip on the remote now go on to Android, and Home’s Ambient stays on screen.</string>
+    <!-- Song at the top: the setting’s name (set_layout_now_playing) is in the line -->
+    <string name="wn_song_title">Song at the top</string>
+    <string name="wn_song">Turn on Song at the top in Settings to see what’s playing on Home and in Ambient.</string>
     <!-- All apps (AllAppsActivity), 1.7.0 -->
     <!-- Under the All apps title: two hints, shown side by side -->
     <string name="aa_ok_open">OK to open</string>
@@ -1718,10 +1742,6 @@
     <!-- In a list you can type into; %s: what was typed (use your language's quotation marks) -->
     <string name="gm_nothing_found">Nothing found for “%s”</string>
     <!-- Memory use in Settings: what Android itself uses, and sizes (%s: a number like 1.5, %d: a whole number) -->
-    <string name="ms_android_system">Android system</string>
-    <string name="ms_gb">%s GB</string>
-    <string name="ms_mb">%d MB</string>
-    <string name="nd_invalid_id">Invalid profile ID</string>
     <!-- Sleep timer messages; sl_cant: Turn off or the timer can't work yet (at most two lines of about 50 letters) -->
     <string name="sl_one_minute">Sleep timer: going to sleep in 1 minute</string>
     <string name="sl_cant">To turn off the TV, switch on Vesper Home button (Android 9+) or Network debugging</string>

@@ -331,7 +331,10 @@ final class SearchSheet {
 
     void show() {
         showOverlay();
-        if (input.getText().toString().trim().length() < 2) renderRecent();
+        final String q = input.getText().toString().trim();
+        if (q.length() < 2) renderRecent();
+        // closed before TMDB answered (its answer was dropped), or typed just before Back: the titles are asked again
+        else if (!q.equals(shownQuery) || !tmdbShown) performSearch();
         voiceBtn.post(voiceBtn::requestFocus);
     }
 
@@ -427,7 +430,6 @@ final class SearchSheet {
                 speech = SpeechRecognizer.createSpeechRecognizer(act);
                 speech.setRecognitionListener(new RecognitionListener() {
                     @Override public void onReadyForSpeech(Bundle params) {
-                        Log.i("VesperVoice", "readyForSpeech");
                         if (emptyHint != null && titlesSec.getVisibility() != View.VISIBLE && appsSec.getVisibility() != View.VISIBLE) {
                             emptyHint.setText(Tr.s(R.string.sr_listening_hint));
                             emptyHint.setVisibility(View.VISIBLE);
@@ -468,7 +470,6 @@ final class SearchSheet {
                         updateVoicePill();
                         ArrayList<String> matches = results == null ? null : results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                         if (matches != null && !matches.isEmpty() && !TextUtils.isEmpty(matches.get(0))) {
-                            Log.i("VesperVoice", "result=" + matches.get(0));
                             setVoiceQuery(matches.get(0));
                         } else if (emptyHint != null && titlesSec.getVisibility() != View.VISIBLE) {
                             emptyHint.setText(Tr.s(R.string.sr_didnt_catch, Tr.s(R.string.sr_voice)));
@@ -813,7 +814,7 @@ final class SearchSheet {
                 FrameLayout av = new FrameLayout(act);
                 av.setBackground(V.shape(0x1EFFFFFF, 24, 0));
                 V.circle(av);
-                TextView init = V.text(act, initials(pm.name), 12, 700, U.alpha(V.TEXT, 0.85f));
+                TextView init = V.text(act, V.initials(pm.name), 12, 700, U.alpha(V.TEXT, 0.85f));
                 init.setGravity(Gravity.CENTER);
                 av.addView(init, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
                 if (!TextUtils.isEmpty(pm.photoUrl)) {
@@ -955,13 +956,6 @@ final class SearchSheet {
         });
         p.setOnClickListener(onClick);
         return p;
-    }
-
-    private static String initials(String name) {
-        if (TextUtils.isEmpty(name)) return "?";
-        String[] parts = name.trim().split("\\s+");
-        if (parts.length == 1) return parts[0].substring(0, Math.min(2, parts[0].length())).toUpperCase();
-        return ("" + parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
     }
 
     private static LinearLayout.LayoutParams lp(int w, int h, float l, float t, float r, float b) {

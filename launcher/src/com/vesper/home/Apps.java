@@ -320,7 +320,7 @@ final class Apps {
         e.putString(U.P_DOCK_ORDER, sb.toString()).apply();
     }
 
-    /** Apps in the order you use them: most recent first, then the seed order. */
+    /** Apps by how you use them: your Nuvio app first, then the most opened, the most recent, the seed order, A-Z. */
     static List<App> favourites(Context c, List<App> all, int max) {
         SharedPreferences p = U.prefs(c);
         List<App> out = new ArrayList<>(all);
@@ -344,20 +344,6 @@ final class Apps {
             if (wa != wb) return wa - wb;
             return a.label.compareToIgnoreCase(b.label);
         });
-        return out.subList(0, Math.min(max, out.size()));
-    }
-
-    static List<App> recent(Context c, List<App> all, int max) {
-        final SharedPreferences p = U.prefs(c);
-        List<App> out = new ArrayList<>();
-        for (App a : all) if (p.getLong("last_" + a.pkg, 0) > 0) out.add(a);
-        Collections.sort(out, (a, b) -> Long.compare(p.getLong("last_" + b.pkg, 0), p.getLong("last_" + a.pkg, 0)));
-        if (out.size() < max) {
-            for (App a : favourites(c, all, max * 2)) {
-                if (out.size() >= max) break;
-                if (!out.contains(a)) out.add(a);
-            }
-        }
         return out.subList(0, Math.min(max, out.size()));
     }
 
@@ -394,12 +380,6 @@ final class Apps {
         for (String pkg : order) out.add(group.contains(pkg) ? group.get(next++) : pkg);
         while (next < group.size()) out.add(group.get(next++));
         return out;
-    }
-
-    static App find(List<App> all, String pkg) {
-        if (all == null) return null;
-        for (App a : all) if (a.pkg.equals(pkg)) return a;
-        return null;
     }
 
     static void noteLaunch(Context c, String pkg) {

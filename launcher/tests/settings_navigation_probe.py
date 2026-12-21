@@ -61,6 +61,8 @@ public class NavProbe {
         SpannableStringBuilder append(CharSequence t) { s.append(t); return this; }
     }
     interface Label { CharSequence of(int n,String label); }
+    interface Num { int get(); }
+    static class GlassMenu { interface Pick extends Menu.Pick { } }
     static class Prefs {
         int value=117;
         int getInt(String key,int fallback) { return value; }
@@ -127,7 +129,8 @@ public class NavProbe {
 '''
 
 methods = "\n".join(method(source.read_text(), s) for s in [
-    "    private LinearLayout choice(final String title",
+    "    private LinearLayout choice(final String title, final String subtitle, final String key, final int def,\n",
+    "    private LinearLayout choice(final String title, final String subtitle, final String key, final int def, final Num now,",
     "    static int indexOf(int[] a, int v, int def)",
     "    private static int indexOf(int[] a, int v)",
     "    private void openBiggestAppsMenu()"

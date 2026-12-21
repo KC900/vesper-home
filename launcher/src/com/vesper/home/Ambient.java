@@ -172,6 +172,20 @@ final class Ambient {
         return ROAM[Math.floorMod(step, ROAM.length)].clone();
     }
 
+    // ------------------------------------------------------------------ the evening look (1.9.0)
+
+    /** How long the screensaver's pictures take to turn to the evening look and back: Home's own fade. */
+    static final int TONE_FADE_MS = 4000;
+
+    /**
+     * How the screensaver's pictures follow the evening look: -1 when they're there already (nothing again each
+     * minute), 0 for at once (its first picture, or Reduced motion), else a fade of that many ms.
+     */
+    static int toneFade(float now, float target, boolean reducedMotion, boolean first) {
+        if (Math.abs(now - target) < 0.01f) return -1;
+        return reducedMotion || first ? 0 : TONE_FADE_MS;
+    }
+
     // ------------------------------------------------------------------ OK opens the title on screen (1.7.1)
 
     /** OK, at its first press: the one button that opens the title on screen. Every other one only ends Ambient. */
@@ -179,6 +193,42 @@ final class Ambient {
         return action == android.view.KeyEvent.ACTION_DOWN && repeat == 0
                 && (keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER || keyCode == android.view.KeyEvent.KEYCODE_ENTER
                 || keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER);
+    }
+
+    /**
+     * The remote's music buttons (1.9.0): in Home's Ambient they go on to the music app, press and release, and Ambient
+     * stays, as on Home itself, where nothing of Vesper's reads them. The TV's own screensaver still ends on any button.
+     */
+    static boolean music(int keyCode) {
+        switch (keyCode) {
+            case android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+            case android.view.KeyEvent.KEYCODE_MEDIA_PLAY:
+            case android.view.KeyEvent.KEYCODE_MEDIA_PAUSE:
+            case android.view.KeyEvent.KEYCODE_MEDIA_NEXT:
+            case android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS:
+            case android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
+            case android.view.KeyEvent.KEYCODE_MEDIA_REWIND:
+            case android.view.KeyEvent.KEYCODE_MEDIA_STOP:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /** What a button does in Home's Ambient: goes on to Android, opens the title on screen, brings Home back, or nothing. */
+    static final int GOES_ON = 0, OPENS = 1, WAKES = 2, EATEN = 3;
+
+    /**
+     * What a button does in Home's Ambient. The music buttons go on, pressed, held and let go. Volume and mute go on
+     * when pressed. OK opens the title on screen; any other press brings Home back. The rest (a release, a repeat
+     * after the first press) does nothing here.
+     */
+    static int press(int action, int keyCode, int repeat) {
+        if (music(keyCode)) return GOES_ON;
+        if (action != android.view.KeyEvent.ACTION_DOWN) return EATEN;
+        if (keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP || keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN
+                || keyCode == android.view.KeyEvent.KEYCODE_VOLUME_MUTE) return GOES_ON;
+        return opens(action, keyCode, repeat) ? OPENS : WAKES;
     }
 
     /** How far apart Home leaving the front and the screensaver starting may be and still be the same moment. */

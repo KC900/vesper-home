@@ -891,11 +891,6 @@ final class DetailsSheet {
     static final java.util.concurrent.ExecutorService MORE = newestOnly();
 
     /**
-     * One thread with room for one waiting job: a newer one takes the place of the one waiting, so browsing quickly
-     * never builds a queue of refreshes for titles that are long gone (1.6.0-beta.7: Codex's review of beta.6). The
-     * one running finishes; its result is skipped by the title check if it's stale.
-     */
-    /**
      * Puts {@code job} in {@code queue} from {@code main} (the main thread, where the title on screen changes), and
      * only if it's still {@code current} there. So the newest job let in is always the newest title's: with
      * {@link #newestOnly}, a job for an older title that's late can't take the place of the current one's.
@@ -907,6 +902,11 @@ final class DetailsSheet {
         });
     }
 
+    /**
+     * One thread with room for one waiting job: a newer one takes the place of the one waiting, so browsing quickly
+     * never builds a queue of refreshes for titles that are long gone (1.6.0-beta.7: Codex's review of beta.6). The
+     * one running finishes; its result is skipped by the title check if it's stale.
+     */
     static java.util.concurrent.ThreadPoolExecutor newestOnly() {
         return new java.util.concurrent.ThreadPoolExecutor(1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
                 new java.util.concurrent.ArrayBlockingQueue<Runnable>(1), new java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy());
@@ -936,25 +936,35 @@ final class DetailsSheet {
         return v == group;
     }
 
+    /** The last "Open with" asked: two long presses in a row show the menu once (Codex's fifth recheck). */
+    private int chooserAsk;
+
     private void showPlayerChooser(final Nuvio.Item it) {
-        final List<String> pkgs = new ArrayList<>();
-        final List<String> labels = new ArrayList<>();
-        final java.util.Set<String> seen = new java.util.HashSet<>();
-        // Direct-link players (Nuvio forks, Stremio, VesperTV) first, then other installed Watch / media apps only.
-        for (String pkg : U.installedPlayerPkgs(act)) {
-            if (seen.add(pkg)) {
-                pkgs.add(pkg);
-                labels.add(U.playerLabel(act, pkg));
+        final int token = loadToken, ask = ++chooserAsk;
+        final Context app = act.getApplicationContext();
+        U.IO.execute(() -> { // every installed app's name and icon is read: never on the main thread
+            final List<String> pkgs = new ArrayList<>();
+            final List<String> labels = new ArrayList<>();
+            final java.util.Set<String> seen = new java.util.HashSet<>();
+            // Direct-link players (Nuvio forks, Stremio, VesperTV) first, then other installed Watch / media apps only.
+            for (String pkg : U.installedPlayerPkgs(app)) {
+                if (seen.add(pkg)) {
+                    pkgs.add(pkg);
+                    labels.add(U.playerLabel(app, pkg));
+                }
             }
-        }
-        for (Apps.App app : Apps.load(act)) {
-            if (Apps.WATCH.equals(app.category) && seen.add(app.pkg)) {
-                pkgs.add(app.pkg);
-                labels.add(app.label);
+            for (Apps.App a : Apps.load(app)) {
+                if (Apps.WATCH.equals(a.category) && seen.add(a.pkg)) {
+                    pkgs.add(a.pkg);
+                    labels.add(a.label);
+                }
             }
-        }
-        if (pkgs.isEmpty()) { Streaming.open(act, it); return; }
-        playerMenu.show(Tr.s(R.string.open_with), labels.toArray(new String[0]), which -> Streaming.openIn(act, it, pkgs.get(which)));
+            U.MAIN.post(() -> {
+                if (token != loadToken || !open || ask != chooserAsk) return; // another title, More info closed, or asked again
+                if (pkgs.isEmpty()) { Streaming.open(act, it); return; }
+                playerMenu.show(Tr.s(R.string.open_with), labels.toArray(new String[0]), which -> Streaming.openIn(act, it, pkgs.get(which)));
+            });
+        });
     }
 
     private void applyDetails(Nuvio.Item it, Streaming.Details d, Streaming.Collection col, final int token) {
@@ -1020,7 +1030,7 @@ final class DetailsSheet {
                 FrameLayout av = new FrameLayout(act);
                 av.setBackground(V.shape(0x1EFFFFFF, 20, 0));
                 V.circle(av);
-                TextView init = V.text(act, initials(cm.name), 11, 700, U.alpha(V.TEXT, 0.85f));
+                TextView init = V.text(act, V.initials(cm.name), 11, 700, U.alpha(V.TEXT, 0.85f));
                 init.setGravity(Gravity.CENTER);
                 av.addView(init, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
                 if (!TextUtils.isEmpty(cm.photoUrl)) {
@@ -1146,7 +1156,9 @@ final class DetailsSheet {
         personEyebrow.setText(TextUtils.isEmpty(node.personRole) ? Tr.s(R.string.ds_person) : node.personRole);
         personName.setText(node.personName);
         personBio.setText(Tr.s(R.string.ds_loading_bio));
-        personInit.setText(initials(node.personName));
+        personInit.setText(V.initials(node.personName));
+        fullBio = ""; // the person before's whole bio never opens under this name while this one's loads
+        updateExpandableFocus(personBio, "");
         personInit.setVisibility(View.VISIBLE);
         personPhoto.setImageDrawable(null);
         personAllCredits.clear();
@@ -1393,13 +1405,6 @@ final class DetailsSheet {
         });
         p.setOnClickListener(onClick);
         return p;
-    }
-
-    private static String initials(String name) {
-        if (TextUtils.isEmpty(name)) return "?";
-        String[] parts = name.trim().split("\\s+");
-        if (parts.length == 1) return parts[0].substring(0, Math.min(2, parts[0].length())).toUpperCase();
-        return ("" + parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
     }
 
     private static LinearLayout.LayoutParams lp(int w, int h, float l, float t, float r, float b) {

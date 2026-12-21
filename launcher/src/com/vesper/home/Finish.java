@@ -107,6 +107,14 @@ final class Finish {
                 : kind == BASALT ? new int[] {0xFF4A1A20, 0xFF2B1215} : frost);
     }
 
+    /**
+     * A surface drawn at a new size, wider or narrower as much as taller or shorter (the clock capsule grows with a song):
+     * everything that depends on the size is made again, and the edge's colours and the light behind are read again.
+     */
+    static boolean resized(int w, int h, int nw, int nh) {
+        return w != nw || h != nh;
+    }
+
     // ------------------------------------------------------------------ rows, chips and small buttons
 
     /** Whether {@link V#shape} makes this a {@link Film}: a pale see-through fill on something at least card-round. Pure. */
@@ -441,7 +449,7 @@ final class Finish {
         @Override public void draw(Canvas c) {
             Rect b = getBounds();
             if (b.width() <= 0 || b.height() <= 0) return;
-            if (w != b.width() || h != b.height()) shape(b.width(), b.height());
+            if (resized(w, h, b.width(), b.height())) shape(b.width(), b.height());
             int s = c.save();
             c.translate(b.left, b.top);
             box.set(0, 0, w, h);
@@ -461,6 +469,8 @@ final class Finish {
         private void shape(int nw, int nh) {
             w = nw;
             h = nh;
+            shadedAt = -1; // a new size: the edge's colours and the brightness behind are read again (Codex, 21 Dec:
+            measuredAt = -1; // the clock capsule grows with a song over a still picture)
             r = Math.min(radius, Math.min(w, h) / 2f);
             boolean stone = kind == BASALT;
             boolean solid = look != RIM && look != CAP;

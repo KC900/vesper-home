@@ -12,7 +12,6 @@ import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.content.pm.SigningInfo;
-import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
 import android.text.TextUtils;
@@ -42,7 +41,7 @@ import java.util.regex.Pattern;
 final class Updater {
     static final String RELEASE_API = "https://api.github.com/repos/KC900/vesper-home/releases/tags/latest";
     static final String DEFAULT_APK_URL = "https://github.com/KC900/vesper-home/releases/download/latest/VesperHome.apk";
-    private static final long CHECK_INTERVAL_MS = 24 * 3600_000L;
+    private static final long CHECK_INTERVAL_MS = 24 * 3600_000L, RETRY_MS = 3600_000L;
     private static final long MIN_APK_BYTES = 100_000L;
     private static final long MAX_APK_BYTES = 25L << 20;
 
@@ -539,7 +538,8 @@ final class Updater {
                 } else if (answered) {
                     forgetRelease(app); // GitHub has nothing to install now: no offer of what it had before (Codex, RC5)
                 } else if (!manual) {
-                    prefs.edit().putLong(K_CHECKED_AT, System.currentTimeMillis()).apply();
+                    // no answer (the TV offline just after it woke): asked again in an hour, not a day (sweep, 21 Dec)
+                    prefs.edit().putLong(K_CHECKED_AT, System.currentTimeMillis() - CHECK_INTERVAL_MS + RETRY_MS).apply();
                 }
                 if (cb != null) {
                     boolean ok = found != null && !found.version.isEmpty();

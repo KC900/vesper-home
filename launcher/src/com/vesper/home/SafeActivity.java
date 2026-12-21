@@ -157,11 +157,6 @@ public class SafeActivity extends Activity {
     }
 
     /**
-     * Vesper settings is a see-through glass panel, made to sit over Home's picture: over this screen its text would show
-     * through the panel. So this screen's content steps out of the way (alpha, so focus stays on the button) until it is
-     * back in front (1.6.0-beta.6). If Settings didn't come up after all, the content comes back a moment later.
-     */
-    /**
      * The same intent as HomeActivity.homeIntent, written out: asking Home's class for it would load that class.
      * Its own method so the host checks can run {@link #goHome} itself (1.6.0-beta.9).
      */
@@ -170,6 +165,11 @@ public class SafeActivity extends Activity {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     }
 
+    /**
+     * Vesper settings is a see-through glass panel, made to sit over Home's picture: over this screen its text would show
+     * through the panel. So this screen's content steps out of the way (alpha, so focus stays on the button) until it is
+     * back in front (1.6.0-beta.6). If Settings didn't come up after all, the content comes back a moment later.
+     */
     private void openSettings() {
         content.setAlpha(0f);
         if (!open(new Intent(this, SettingsActivity.class))) {

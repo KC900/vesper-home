@@ -6,10 +6,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
-import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.GradientDrawable;
@@ -450,7 +448,7 @@ public class GuideActivity extends Activity {
     private LinearLayout chipBar, middle;
     private android.widget.ScrollView dropScroll;
     private LinearLayout drop;
-    private ImageView iArt, iLogo;
+    private ImageView iLogo;
     private View iBar, iBarFill;
     private LinearLayout banner;
     private TextView bChan, bTitle, bTime, bNext;
@@ -605,11 +603,11 @@ public class GuideActivity extends Activity {
         Uri d = i != null ? i.getData() : null;
         if (d == null) return;
         String s = d.getQueryParameter("src");
-        if (!TextUtils.isEmpty(s) && s.startsWith("https://") && !s.equals(src(this))) {
-            prefs.edit().putString(P_SRC, s).apply();
-            all.clear();
-        }
+        // the add-on's own link only says which countries it offers: the channels on screen stay (sweep, 21 Dec: they
+        // were dropped from the list without a new one being read)
+        if (!TextUtils.isEmpty(s) && s.startsWith("https://") && !s.equals(src(this))) prefs.edit().putString(P_SRC, s).apply();
         String cc = d.getQueryParameter("cc"), ch = d.getQueryParameter("ch");
+        if (!validCc(cc)) cc = null; // any web page can open this link: only a country, your playlist or an add-on list
         // Only the newest channel asked for counts: one that waited for the add-ons to be read (a cold start) is
         // dropped when another one comes (onNewIntent), and so is a channel to focus or play from before.
         if (cc != null || ch != null) waitingIntent = null;
@@ -629,6 +627,11 @@ public class GuideActivity extends Activity {
             if (!cc.equals(country)) { country = cc; prefs.edit().putString(P_CC, country).apply(); loadFilters(); if (loadToken > 0 || loadWaiting) { all.clear(); load(); } }
         }
         setMode(GRID);
+    }
+
+    /** A guide code a link may ask for: a country (two or three small letters), your playlist or an add-on list. */
+    static boolean validCc(String cc) {
+        return cc != null && (Playlist.CC.equals(cc) || (Addons.isTvCc(cc) && cc.length() < 80) || cc.matches("[a-z]{2,3}"));
     }
 
     private boolean stopped;
@@ -1316,7 +1319,7 @@ public class GuideActivity extends Activity {
     }
 
     /** Fetches an add-on channel's links, then tunes it ({@link #play}). */
-    private void tuneAddon(final Ch c, final int idx) {
+    private void tuneAddon(final Ch c) {
         // New links start again at the first one: the old ones (and their order) may have run out
         playing = c; streamIdx = 0;
         final int token = ++playToken;
@@ -1376,8 +1379,20 @@ public class GuideActivity extends Activity {
         return m;
     }
 
+    /**
+     * Written whole or not at all: a copy cut short (the TV off mid-write) would hide the list until the next download.
+     * Each write has its own temporary file, so two loads of one country never mix their halves (Codex's fifth recheck).
+     */
     private static void write(File f, String s) {
-        try (FileOutputStream o = new FileOutputStream(f)) { o.write(s.getBytes(StandardCharsets.UTF_8)); } catch (Exception ignored) {}
+        File tmp = null;
+        try {
+            tmp = File.createTempFile(f.getName(), ".part", f.getParentFile());
+            try (FileOutputStream o = new FileOutputStream(tmp)) { o.write(s.getBytes(StandardCharsets.UTF_8)); }
+            if (tmp.renameTo(f)) tmp = null;
+        } catch (Exception ignored) {
+        } finally {
+            if (tmp != null) tmp.delete();
+        }
     }
 
     private void apply(String cc, String chJson, String nowJson) {
@@ -1855,7 +1870,7 @@ public class GuideActivity extends Activity {
     private String playingQuality;
 
     private void play(Ch c, int idx) {
-        if (needsLinks(c)) { tuneAddon(c, idx); return; }
+        if (needsLinks(c)) { tuneAddon(c); return; }
         if (idx == 0) c.streams = tryOrder(c); // a new tune: the link that worked last first, ones that just failed last
         if (c.streams == null || idx >= c.streams.length()) {
             U.MAIN.removeCallbacks(audioCheck);
@@ -1917,19 +1932,84 @@ public class GuideActivity extends Activity {
         return h;
     }
 
+    /**
+     * {variant link as written, quality label or null} from an HLS master playlist: the sharpest no taller than
+     * {@code maxH} (the most bandwidth among equals), else, when every one is taller, the least tall (sweep, 21 Dec: the
+     * tallest won then, a 4K stream on a 1080p TV). One without a size (HLS lets it leave that out) comes after those,
+     * the most bandwidth first, and one that says it's sound only comes last: never over a picture (Codex's fifth
+     * recheck). Null when it lists none.
+     */
+    static String[] pickVariant(String text, int maxH) {
+        String[] lines = text.split("\r?\n");
+        java.util.regex.Pattern res = java.util.regex.Pattern.compile("RESOLUTION=(\\d+)x(\\d+)");
+        java.util.regex.Pattern band = java.util.regex.Pattern.compile("[^-]BANDWIDTH=(\\d+)");
+        java.util.regex.Pattern codecs = java.util.regex.Pattern.compile("CODECS=\"([^\"]*)\"");
+        String fitUri = null, overUri = null, openUri = null, soundUri = null;
+        int fitH = -1, overH = Integer.MAX_VALUE;
+        long fitBw = -1, overBw = -1, openBw = -1, soundBw = -1;
+        for (int i = 0; i < lines.length; i++) {
+            String l = lines[i];
+            if (!l.startsWith("#EXT-X-STREAM-INF")) continue;
+            int hgt = 0; long bw = 0;
+            java.util.regex.Matcher m = res.matcher(l);
+            if (m.find()) hgt = Integer.parseInt(m.group(2));
+            java.util.regex.Matcher mb = band.matcher(l);
+            if (mb.find()) bw = Long.parseLong(mb.group(1));
+            java.util.regex.Matcher mc = codecs.matcher(l);
+            String cs = mc.find() ? mc.group(1) : null;
+            String uri = null;
+            for (int j = i + 1; j < lines.length; j++) {
+                String u = lines[j].trim();
+                if (u.isEmpty() || u.startsWith("#")) continue;
+                uri = u; break;
+            }
+            if (uri == null) continue;
+            if (hgt > maxH) {
+                if (hgt < overH || (hgt == overH && bw > overBw)) { overH = hgt; overBw = bw; overUri = uri; }
+            } else if (hgt > 0) {
+                if (hgt > fitH || (hgt == fitH && bw > fitBw)) { fitH = hgt; fitBw = bw; fitUri = uri; }
+            } else if (soundOnly(cs)) {
+                if (bw > soundBw) { soundBw = bw; soundUri = uri; }
+            } else if (bw > openBw) { openBw = bw; openUri = uri; }
+        }
+        if (fitUri != null) return new String[] {fitUri, fitH + "p"};
+        if (overUri != null) return new String[] {overUri, overH + "p"};
+        if (openUri != null) return new String[] {openUri, null};
+        return soundUri == null ? null : new String[] {soundUri, null};
+    }
+
+    /** The codecs that are sound, as an HLS list names them (RFC 6381), and a few loose spellings providers write. */
+    private static final String[] SOUND_CODECS = {"mp4a", "aac", "ac-3", "ac3", "ec-3", "ec3", "eac3", "ac-4", "opus", "flac", "alac",
+            "dts", "mha1", "mha2", "mhm1", "mhm2", "mp3", "vorbis", "ipcm", "fpcm", "lpcm", "iamf"};
+
+    /**
+     * A variant whose CODECS name only sound (mp4a, ac-3…): no picture. Only codecs known to be sound make it so: no
+     * CODECS, or one Vesper doesn't know (vp08, a picture codec newer than this list), counts as a picture. Subtitles
+     * say nothing either way.
+     */
+    static boolean soundOnly(String codecs) {
+        if (codecs == null) return false;
+        boolean sound = false;
+        for (String c : codecs.split(",")) {
+            String k = c.trim().toLowerCase(java.util.Locale.ROOT);
+            if (k.isEmpty() || k.startsWith("stpp") || k.startsWith("wvtt")) continue;
+            boolean known = false;
+            for (String a : SOUND_CODECS) if (k.startsWith(a)) { known = true; break; }
+            if (!known) return false;
+            sound = true;
+        }
+        return sound;
+    }
+
     /** Whether to look inside a link for HLS variants first: always for the free lists, only HLS links for your playlist or an add-on. */
     static boolean shouldProbe(String cc, String url) {
         return (!Playlist.CC.equals(cc) && !Addons.isTvCc(cc)) || PlaylistParser.looksHls(url);
     }
 
-    /** {url to play, quality label} for the sharpest variant no taller than maxH; falls back to the original link. */
-    static String[] bestVariant(String url, Map<String, String> headers, int maxH) {
-        return bestVariant(url, headers, maxH, false);
-    }
-
     /**
-     * As above. {@code keepOriginal} (your playlist): when no variant is picked, play the link as given rather
-     * than where it redirected to, whose one-time token this look may already have used.
+     * {url to play, quality label} for the sharpest variant no taller than maxH; falls back to the original link.
+     * {@code keepOriginal} (your playlist): when no variant is picked, play the link as given rather than where it
+     * redirected to, whose one-time token this look may already have used.
      */
     static String[] bestVariant(String url, Map<String, String> headers, int maxH, boolean keepOriginal) {
         java.net.HttpURLConnection conn = null;
@@ -1962,29 +2042,10 @@ public class GuideActivity extends Activity {
             if (!text.startsWith("#EXTM3U") || !text.contains("#EXT-X-STREAM-INF")) return new String[] {asIs, null};
             // separate audio tracks only work through the master playlist
             if (text.contains("TYPE=AUDIO") && text.contains("URI=")) return new String[] {asIs, null};
-            String[] lines = text.split("\r?\n");
-            String bestUri = null; int bestH = -1; long bestBw = -1;
-            for (int i = 0; i < lines.length; i++) {
-                String l = lines[i];
-                if (!l.startsWith("#EXT-X-STREAM-INF")) continue;
-                int hgt = 0; long bw = 0;
-                java.util.regex.Matcher m = java.util.regex.Pattern.compile("RESOLUTION=(\\d+)x(\\d+)").matcher(l);
-                if (m.find()) hgt = Integer.parseInt(m.group(2));
-                java.util.regex.Matcher mb = java.util.regex.Pattern.compile("[^-]BANDWIDTH=(\\d+)").matcher(l);
-                if (mb.find()) bw = Long.parseLong(mb.group(1));
-                String uri = null;
-                for (int j = i + 1; j < lines.length; j++) {
-                    String u = lines[j].trim();
-                    if (u.isEmpty() || u.startsWith("#")) continue;
-                    uri = u; break;
-                }
-                if (uri == null) continue;
-                int capH = hgt > maxH ? 0 : hgt;
-                if (capH > bestH || (capH == bestH && bw > bestBw)) { bestH = capH; bestBw = bw; bestUri = uri; }
-            }
-            if (bestUri == null) return new String[] {asIs, null};
-            String abs = new java.net.URL(new java.net.URL(finalUrl), bestUri).toString();
-            return new String[] {abs, bestH > 0 ? bestH + "p" : null};
+            String[] pick = pickVariant(text, maxH);
+            if (pick == null) return new String[] {asIs, null};
+            String abs = new java.net.URL(new java.net.URL(finalUrl), pick[0]).toString();
+            return new String[] {abs, pick[1]};
         } catch (Exception e) {
             return new String[] {url, null};
         } finally {
@@ -2250,26 +2311,26 @@ public class GuideActivity extends Activity {
             return;
         }
         if (!scheduleWanted.isEmpty()) scheduleWanted = new ArrayList<>(); // another list now: skip what's queued
-        if (c.full || !c.guide) return;
+        if (c.full || !c.guide || c.loadingFull) return; // once at a time: moving on and back doesn't ask twice
+        c.loadingFull = true;
         final String url = RAW + "g/" + c.cc + "/" + enc(c.id) + ".json";
         U.IO.execute(() -> {
             try {
                 final List<Prog> l = parseProgs(new JSONArray(Http.get(url)));
                 U.MAIN.post(() -> {
+                    c.loadingFull = false;
                     if (!l.isEmpty()) { c.progs = l; c.fullAt = System.currentTimeMillis(); }
                     c.full = true;
                     grid.invalidate();
                     if (grid.sel() == c) updateInfo();
                 });
-            } catch (Exception e) { U.MAIN.post(() -> c.full = true); }
+            } catch (Exception e) { U.MAIN.post(() -> { c.loadingFull = false; c.full = true; }); }
         });
     }
 
     private static String enc(String s) {
         try { return URLEncoder.encode(s, "UTF-8").replace("+", "%20"); } catch (Exception e) { return s; }
     }
-
-    private String lastArt;
 
     private void updateInfo() {
         Ch c = grid.sel();

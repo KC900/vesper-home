@@ -1,24 +1,24 @@
-# Vesper Home · Help, setup and privacy
+# Vesper Home · Help, setup & privacy
 
-Device setup, troubleshooting, privacy details and acknowledgements for Vesper Home 1.8.2. Return to the [README](../README.md), or see [Features and Live TV](features.md) and [Build and tools](build-and-tools.md).
+Setup options, troubleshooting, privacy details and credits for Vesper Home 1.9.0. Back to the [README](../README.md), or see [Features & Live TV](features.md) and [Build & tools](build-and-tools.md).
 
 ## Install from a computer
 
-Most people install Vesper straight on the TV with Downloader code **`4975548`** (see [Set up your TV](../README.md#install)). If you prefer ADB from a computer, use the scripts below. For a locked Home button on Android 13 and newer you no longer need one: [your phone unlocks it](#unlock-the-home-button-with-your-phone).
+Most people install Vesper right on the TV with Downloader code **`4975548`** (see [Install & setup](../README.md#install)). If you prefer ADB from a PC or Mac, use the scripts below. On Android 13+, you don't need a computer to unlock the restricted **Vesper Home button** Accessibility service anymore: [unlock it with your phone](#unlock-the-home-button-with-your-phone).
 
 <details>
 <summary><b>From a Mac (ADB toolkit)</b></summary>
 
 <br>
 
-Turn on **Network debugging** on the Shield first: *Settings → Device Preferences → About*, click *Build* 7 times, then *Developer options → Network debugging*.
+Enable **Network debugging** on the Shield first: *Settings → Device Preferences → About*, click *Build* 7 times, then *Developer options → Network debugging*.
 
 1. Install ADB (no JDK or Android SDK needed):
    ```bash
    brew install --cask android-platform-tools
    ```
-2. Download `VesperHome.apk` from [the latest release](https://github.com/KC900/vesper-home/releases/latest) into `windows/` (or the repo folder).
-3. Save your TV’s address and keys in `~/.config/vesper-kit/config.env`, outside the repo:
+2. Download `VesperHome.apk` from [the latest release](https://github.com/KC900/vesper-home/releases/latest) into `windows/` (or the repo root).
+3. Save your TV's IP and keys in `~/.config/vesper-kit/config.env` (outside the repo):
    ```bash
    mkdir -p ~/.config/vesper-kit
    cat <<'EOF' > ~/.config/vesper-kit/config.env
@@ -27,13 +27,13 @@ Turn on **Network debugging** on the Shield first: *Settings → Device Preferen
    # Optional:
    # LIVETV=https://your-livetv-worker.workers.dev
    # NEXTDNS_ID=your_profile_id
-   # NEXTDNS_KEY=your_nextdns_api_key
+   # NEXTDNS_KEY=your_nextdns_api_key   (only for the blocking stats in mac/health-check.command)
    EOF
    ```
-   Already have `windows/config.bat`? `mac/migrate-config-local.command` copies it over.
-4. Run `mac/install-vesper.command`. It backs up your current Home and accessibility settings, installs the APK, sends your keys over local ADB, sets Vesper as Home and adds its Home-button service (other accessibility services stay on).
+   Already have `windows/config.bat`? Run `mac/migrate-config-local.command` to copy it over.
+4. Run `mac/install-vesper.command`. It backs up your current Home and accessibility settings, installs the APK, pushes your keys over local ADB, sets Vesper as Home, and enables its Home-button service (keeping any other accessibility services enabled).
 
-To build from source instead, run `mac/build-and-install.command` (see [Build and test](build-and-tools.md#build-and-test)).
+To build from source instead, run `mac/build-and-install.command` (see [Build & test](build-and-tools.md#build-and-test)).
 
 </details>
 
@@ -42,95 +42,99 @@ To build from source instead, run `mac/build-and-install.command` (see [Build an
 
 <br>
 
-These scripts come from the original kit and have not been tested since the rename; please open an issue if one misbehaves.
+These scripts come from the original kit and haven't been tested since the rename; please open an issue if anything breaks.
 
 1. Download `VesperHome.apk` from [the latest release](https://github.com/KC900/vesper-home/releases/latest) into `windows/`.
 2. Run `windows/get-adb.bat`, then `windows/find-projector.bat` (or `windows/pair-device.bat` for Wireless debugging on Android 11+).
-3. Run `windows/setup-config.bat` to save your TV’s address and keys in `windows/config.bat` (not committed).
+3. Run `windows/setup-config.bat` to save your TV's IP and keys in `windows/config.bat` (ignored by git).
 4. Run `windows/install-vesper.bat`.
 
 </details>
 
-The install scripts send your keys straight from your computer to your TV over local ADB, and Vesper only uses each key with its own service (TMDB, NextDNS or your Live TV worker). If you want guided computer setup, [`SETUP-WITH-CLAUDE.md`](../SETUP-WITH-CLAUDE.md) is an optional runbook for Claude.
+The install scripts send keys directly from your computer to your TV over local ADB, and Vesper only uses each one with its own service: the TMDB key with TMDB, the NextDNS profile ID for Private DNS, and your Live TV worker for Live TV. The optional NextDNS API key is only read by the health check on your computer; Vesper on the TV doesn't use it. If you want guided computer setup, [`SETUP-WITH-CLAUDE.md`](../SETUP-WITH-CLAUDE.md) is an optional runbook for Claude.
 
 ## Updating and going back
 
-- **From v1.6.0 onwards:** with **Check for updates** on (**Settings → Backup & updates**), Vesper checks GitHub at most once a day and offers each new version once on Home. Choose **Install now** to start the download (Android asks you to confirm installation, and the first time to allow **Install unknown apps** for Vesper Home), or come back to it in Settings.
-- **Manual updates from v1.4.0 onwards:** open **Settings → Backup & updates → About & updates** and choose **Install now**.
-- **Manual updates on v1.3.3:** open **Settings → Device & Live TV → About** and choose **Install now**.
-- **Earlier versions (or any version):** enter code **`4975548`** in Downloader and install. Your settings stay either way.
-- **Returning to your original launcher:** on Google TV or Android TV with Google’s launcher, open **Settings → Device & remote → Uninstall Vesper**. Vesper checks that Google Home is back before opening Android’s uninstall prompt; if the restore check fails, follow Vesper’s recovery prompt (Network debugging may be needed if Google Home is still disabled). On stock Fire TV, use **Settings → Device & remote → Uninstall Vesper** too, or remove it through the TV’s app settings; Amazon’s Home is always there. On other TVs without Google’s launcher, make sure another launcher handles Home first, then remove Vesper through the device’s app settings. From a computer, you can also run `mac/use-original-home.command` or `windows/use-original-home.bat` (or `uninstall-vesper`).
+- **v1.6.0+:** With **Check for updates** on (**Settings → Backup & updates**), Vesper checks GitHub at most once a day and shows a one-time prompt on Home. Pick **Install now** to download and install (Android asks you to confirm, and on the first time asks to allow **Install unknown apps** for Vesper Home).
+- **Manual updates (v1.4.0+):** Open **Settings → Backup & updates → About & updates → Install now**.
+- **On v1.3.3:** Open **Settings → Device & Live TV → About → Install now**.
+- **Earlier versions (or any version):** Enter **`4975548`** in Downloader and install. Your settings stay intact either way.
+- **Returning to your original launcher:** On Google TV or Android TV with Google's launcher, open **Settings → Device & remote → Uninstall Vesper**. Vesper verifies Google Home is re-enabled before opening Android's uninstall screen (if that check fails, follow the on-screen recovery prompt; Network debugging may be needed if Google Home is still disabled). On Fire TV, use **Settings → Device & remote → Uninstall Vesper** or uninstall from the TV's app settings as usual. On other TVs without Google's launcher, make sure another launcher is active first, then uninstall normally. From a computer, you can also run `mac/use-original-home.command` or `windows/use-original-home.bat` (or `uninstall-vesper`).
 
 ## Privacy
 
-No Vesper account, no analytics, no crash reports. These are the network requests Vesper makes, or triggers through Android:
+No Vesper account, no analytics, no crash reporting. Every network request Vesper makes (or triggers via Android) is listed here:
 
-| Service | When | What for |
+| Service | When | Purpose |
 |---|---|---|
-| **TMDB** (your own key) | Always | Artwork, logos, details, search and service rows. Your Continue watching titles are looked up too, for their artwork, sorting and “Because you watched…” picks. |
-| Fallback catalogue (`7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club`) | Only without a TMDB key, or when TMDB returns no rows | Streaming service rows |
-| **Open-Meteo**; **ipapi.co**, **geojs.io**, **ipwho.is** | While Weather is on. The IP lookups are skipped when you set a city (**Settings → Home & ambient → Weather location**). | Forecast and location |
-| Android speech recognition | When you use voice search | Your TV’s speech provider (Google on Shield) may send the audio to its servers |
-| GitHub and Wikimedia | Showing service tiles | Service logos and covers |
-| Your YouTube app (YouTube, SmartTube, TizenTube Cobalt…) | When you open a trailer | The trailer |
-| GitHub Releases API | At most once a day while **Check for updates** is on (toggleable in **Settings → Backup & updates**), or when you tap **About & updates** | Checking for a newer version (and downloading the verified APK when you tap **Install now**) |
-| Your Live TV worker (and its channel data on GitHub), NextDNS | Only if you set them up | Free channels and guides; DNS ad blocking |
-| Your playlist and guide links | Only if you add a playlist: daily, 30 minutes after a failed download, and on **Reload now**; streams and logos when you watch or preview | Your channels |
-| Your add-ons | Only if you add one: its manifest daily, picked lists (for the Watchlist shelf or the spotlight) about every 30 minutes while Home is open (about every 5 minutes after a failure) and when you reload the add-on, channel lists when you open them in the guide, guides for the channels in focus, streams when you watch | Channels, guides and lists |
+| **TMDB** (your own key) | Always | Artwork, logos, details, search, and service rows. Continue watching titles are also looked up for artwork, sorting, and "Because you watched…" picks. |
+| Third-party fallback catalogue | Only without a TMDB key, or if TMDB returns no rows | Streaming service rows |
+| **Open-Meteo**; **ipapi.co**, **geojs.io**, **ipwho.is** | While Weather is enabled. IP lookups are skipped once you set a city (**Settings → Home & ambient → Weather location**). | Forecast and location |
+| Android speech recognition | When using voice search | Your TV's speech provider (Google on Shield) may send audio to its servers |
+| GitHub and Wikimedia | Showing service tiles | Service logos and artwork |
+| Your YouTube app (YouTube, SmartTube, TizenTube Cobalt…) | When opening a trailer | Playing the trailer |
+| GitHub Releases API | At most once a day while **Check for updates** is on (**Settings → Backup & updates**), or when opening **About & updates** | Checking for newer versions and downloading the verified APK on **Install now** |
+| GitHub (public Live TV lists & guide data) | When you open the built-in TV guide or preview public channels | Free public channels and EPG |
+| Each free channel's own stream and logo servers | When you watch or preview a public channel | Playing the channel |
+| Your Live TV worker | Only if configured | Self-hosted public channels and EPG |
+| **NextDNS** | Only while **Ad & tracker blocking** is on | Android sends the TV's DNS lookups to your NextDNS profile (Private DNS). Vesper itself doesn't contact NextDNS. |
+| Your playlist and guide URLs | Only if added: daily, 30 min after a failed download, and on **Reload now**; streams/logos when watching or previewing | Your IPTV channels |
+| Your add-ons | Only if added: manifest daily, Watchlist/Spotlight lists ~every 30 min while Home is open (~5 min after failure) and on reload, channel lists when opened in the guide, EPG for focused channels, streams when watching | Channels, EPG, and lists |
 
-- **Vesper Home button** (an accessibility service) watches the remote’s buttons so it can act on Home and on the buttons you gave a job. It also opens recent apps or puts the TV to sleep when you choose it or set a timer in Vesper (**Bedtime** does that every day). It can’t read the screen, and nothing it sees leaves the TV.
-- **Continue watching** comes from Android’s TV provider on the TV itself (where Nuvio, VesperTV, Jellyfin apps and other compatible TV apps write it).
-- **Phone setup** runs a small web server on your local network only while its QR code is open. A fresh random token protects it, and it closes when you press Done. Your phone only talks to the TV; the TV then checks what you enter where it needs to: a TMDB key with TMDB, a weather city with Open-Meteo, and a new add-on with that add-on. A backup goes straight from the TV to your phone, and a restore straight back.
-- **Backups and secrets:** TMDB keys, NextDNS keys, private playlist links and add-on links stay out of backup files unless you explicitly include them (and can then be locked with an AES-256 passphrase). Wallpapers and the TV-only **Hide setup checklist** preference are not included in backups.
+- **Vesper Home button** (Accessibility service) listens for remote keys to handle Home and your remapped buttons, and can open recent apps or sleep the TV when triggered by you or a timer/Bedtime. On TVs that drop the repeats of a held **Volume** button, it also steps the volume while you hold it. It can't read the screen, and nothing leaves the TV.
+- **Song at the top** (off until you pick what it shows under **Settings → Home & ambient**) needs Android's **Notification access**. Vesper asks, then switches it on for itself over the TV's own debugging, as it does **Usage access**. Where that doesn't work (Google TV on Android 13 and later, or with debugging off), or the prompt isn't allowed, it opens the TV's own **Notification access** page so you can allow it there; until then the song stays off. If the TV calls it a restricted setting, setting up the Home button (with Phone setup or the computer script) may unlock it. A Fire TV doesn't let Vesper switch it on. The access covers notifications too, but Vesper reads none of them: it only looks at what your music app is playing (song, artist and the cover the app shares) to show it on screen. It doesn't fetch covers from web links, skips sessions that say they're video, saves no playback details and sends nothing. Turning the song off in Vesper leaves the access on; take it back on the TV's **Notification access** page.
+- **Continue watching** reads from Android's local Watch Next provider on the TV (populated by Nuvio, VesperTV, Jellyfin apps, etc.).
+- **Phone setup** runs a temporary local web server on your Wi-Fi only while the QR dialog is open, protected by a fresh random token and shut down when you press Done. Your phone talks only to the TV; the TV then validates keys/cities/add-ons directly with their services. Backups and restores transfer directly between phone and TV.
+- **Backups & secrets:** TMDB keys, NextDNS IDs and keys, private playlist URLs, and add-on URLs stay out of backups unless you explicitly opt in (and can be encrypted with an AES-256 passphrase). Wallpapers and the TV-only **Hide setup checklist** toggle aren't backed up.
 
 <a id="unlock-the-home-button-with-your-phone"></a>
 
 ## Unlock the Home button with your phone
 
-On Android 13 and newer, Android locks **Vesper Home button** when Vesper wasn't installed from a store. Vesper's phone page unlocks it, without a computer:
+On Android 13+, Android restricts the sideloaded **Vesper Home button** Accessibility service (choosing the default launcher is a separate step). You can unlock it from your phone without a computer:
 
-1. On the TV, open **Settings → Backup & updates → Setup checklist → Home button**, choose **With your phone** and scan the code.
-2. On the phone, under **Home button**, tap **Open on the TV**. The TV's developer options open. If **Enable developer options** is off there, switch it on first.
-3. With the remote, go down to **Wireless debugging**, press **OK** and choose **Enabled**. Allow debugging if the TV asks.
-4. Right below that, choose **Pair device with pairing code**. Leave the six digits on the screen.
-5. Type the six digits on the phone and tap **Set up the Home button**.
+1. On the TV, go to **Settings → Backup & updates → Setup checklist → Home button** (or **Settings → Device & remote → Home screen & button**), pick **With your phone**, and scan the QR code.
+2. On your phone, under **Home button**, tap **Open on the TV**. Developer options open on the TV (turn on **Enable developer options** first if it's off).
+3. Scroll down to **Wireless debugging**, press **OK**, and enable it. Allow debugging if prompted.
+4. Right below that, pick **Pair device with pairing code** and leave the 6-digit code on screen.
+5. Enter the 6 digits on your phone and tap **Set up the Home button**.
 
-Vesper unlocks its Home button, switches it on and switches Wireless debugging off again. It uses a key made for this one time and never saves it; what's left is an entry called *Vesper-Home* under the TV's paired devices, which you can remove. Your other accessibility services stay on.
+Vesper unlocks and enables the Home button service, then turns Wireless debugging back off. It uses a one-time key that isn't saved; you can remove the leftover *Vesper-Home* entry under paired devices if you like. Your other accessibility services stay untouched.
 
-- **Stay in Vesper until step 2 is done.** If you leave it, for example with Home, the phone can't open the TV's options any more. Open the QR code on the TV again and scan it.
-- **It needs Wi-Fi.** On a TV with a network cable, connect Wi-Fi too if **Wireless debugging** won't switch on.
-- **If you stop halfway, or it doesn't finish:** Wireless debugging can stay on. Vesper says so when it does; switch it off in the TV's developer options.
-- **Tried on:** a Chromecast with Google TV (Android 14) and Google's Android TV 14 emulator. Other brands can name or place the menus differently. If yours does, [tell us](https://github.com/KC900/vesper-home/issues).
-- **Not on a Fire TV:** Amazon keeps the Home button.
-- **Back to the TV's own home screen:** switch **Vesper Home button** off in the TV's Accessibility settings. These steps don't change the TV's default home app. If you made Vesper the default yourself and Home still opens it, choose the TV's own home screen again in the TV's settings.
+- **Stay in Vesper until step 2 finishes.** Leaving Vesper early prevents the phone from opening Developer options (just reopen the QR code if that happens).
+- **Requires Wi-Fi.** Even on Ethernet, connect Wi-Fi temporarily if **Wireless debugging** won't turn on.
+- **If setup fails or you stop halfway:** Wireless debugging can stay enabled; Vesper warns you so you can turn it off in Developer options.
+- **Tested on:** Chromecast with Google TV (Android 14) and Android TV 14 emulator. Menu labels can vary by brand; [open an issue](https://github.com/KC900/vesper-home/issues) if yours differs.
+- **Fire TV:** Not applicable (Amazon locks the Home button).
+- **Reverting:** Turn off **Vesper Home button** in Android's Accessibility settings. These steps don't change your default home app; if you changed that separately, switch it back in TV settings.
 
 ## Troubleshooting
 
-- **ADB says “unauthorized”:** accept *Allow debugging* on the TV and tick *Always allow*.
-- **Wireless debugging (Android 11+):** pair once with `adb pair <ip>:<pair-port>` or `windows/pair-device.bat`. The port can change after a reboot.
-- **The phone setup page won’t load:**
-  - Put the phone on the **same Wi-Fi** as the TV (not a guest network) and turn off mobile data and any VPN.
-  - With Chrome on iPhone, allow **Local Network** in *Settings → Privacy & Security*, or use Safari.
-  - Or press **Type TMDB key on TV** in the QR dialog.
-- **No weather:** set your city in **Settings → Home & ambient → Weather location**. Some providers and ad blockers block IP location.
-- **Continue watching is empty:** check that **Continue watching access** is allowed under **Settings → Backup & updates → Setup checklist** (this path still works even if you hid the checklist from the main Settings menu): it lets Vesper read Nuvio, VesperTV, Jellyfin apps and other TV apps that share their Continue watching with Android (Stremio does not, as of version 1.14). With Nuvio Arc, the row follows Nuvio’s active profile; switch profiles in Nuvio and Home catches up in a few seconds.
-- **VesperTV isn’t under Open with… or Player app:** it needs VesperTV 1.0.77 or newer, for now a test build. [How to get it](../README.md#with-vespertv).
-- **A plain screen says “Vesper Home kept stopping”:** Home stopped three times within five minutes, so Vesper shows your apps by name with **Android settings**, **Vesper settings** and **Try Vesper again** instead. *Try Vesper again* gives you one attempt. If it comes back, look for an update in **Vesper settings → Backup & updates → About & updates** (another version of Vesper brings Home back by itself), or undo what you changed last in Vesper settings. The last line on that screen says where Home stopped; add it to a bug report. Nothing is sent anywhere.
-- **The Home button opens Google TV again after an update:** on Android 13 and later, updating from 1.7.1 or older with **Install now** switches **Vesper Home button** off and locks it, and so can installing with Downloader. [Unlock it with your phone](#unlock-the-home-button-with-your-phone). From 1.7.2 on, an update leaves it on.
-- **The Home button opens Google TV again:** force-stopping Vesper turns its Home-button service off. Turn **Vesper Home button** back on in **Settings → Device & remote → Home screen & button**, or run `mac/use-vesper-home.command` / `windows/use-vesper-home.bat`.
-- **The Home button never switches to Vesper:**
-  - **Android TV and Google TV (Android 13+):** if **Vesper Home button** is greyed out as a *restricted setting*, or turns straight back off, [unlock it with your phone](#unlock-the-home-button-with-your-phone). From a computer connected with ADB it works too: `adb shell appops set com.vesper.home ACCESS_RESTRICTED_SETTINGS allow`. Then switch **Vesper Home button** on in the TV’s Accessibility settings. Or let `mac/use-vesper-home.command` / `windows/use-vesper-home.bat` do both. Without Network debugging, which Google TV 13+ doesn’t have, **Settings → Device & remote → Home screen & button** takes you to the phone steps, and for going back to the TV’s Accessibility settings.
-  - **Fire TV:** Fire OS has no default home app setting, and Amazon blocks apps from taking over the Home button, so Home always opens Amazon’s home screen. Vesper still works as an app: open it from **Your Apps & Channels** and move it to the front of the row. **Remote buttons** need the Home button service, which a Fire TV’s settings don’t list; advanced users can switch it on from a computer ([What works on each TV](../README.md#what-works-on-each-tv)).
+- **ADB says "unauthorized":** Accept *Allow debugging* on the TV and check *Always allow*.
+- **Wireless debugging (Android 11+):** Pair once with `adb pair <ip>:<pair-port>` or `windows/pair-device.bat`. The port may change after a reboot.
+- **Phone setup page won't load:**
+  - Make sure the phone is on the **same Wi-Fi** as the TV (not a guest network), with mobile data and any VPN turned off.
+  - In Chrome on iPhone, allow **Local Network** under *Settings → Privacy & Security*, or use Safari.
+  - Alternatively, press **Type TMDB key on TV** in the QR dialog.
+- **Weather missing:** Set your city manually under **Settings → Home & ambient → Weather location** (some ISPs and ad blockers block IP geolocation).
+- **Continue watching is empty:** Make sure **Continue watching access** is enabled under **Settings → Backup & updates → Setup checklist** (still works even if the checklist is hidden). This lets Vesper read Nuvio, VesperTV, Jellyfin apps, and other Watch Next apps (Stremio doesn't publish Watch Next as of v1.14). On Nuvio Arc, the row follows Nuvio's active profile within a few seconds of switching.
+- **VesperTV missing under Open with… or Player app:** Opening titles requires [VesperTV 1.0.77](https://github.com/NoXqc/VesperTV/releases/tag/1.0.77) or newer ([setup steps](../README.md#with-vespertv)).
+- **Plain recovery screen ("Vesper Home kept stopping"):** If Home crashes 3 times in 5 minutes, Vesper shows a plain fallback list of your apps plus **Android settings**, **Vesper settings**, and **Try Vesper again**. **Try Vesper again** gives you one attempt. Installing a newer build brings Home back (check **Vesper settings → Backup & updates → About & updates** or undo your last settings change). The bottom line prints a local error summary you can include in a bug report (nothing is sent automatically).
+- **Home button resets to Google TV after an update:** On Android 13+, updating from v1.7.1 or older via **Install now** can disable and lock **Vesper Home button**, and installing via Downloader can still do the same. [Unlock it with your phone](#unlock-the-home-button-with-your-phone). In-app updates *from* v1.7.2 onwards leave Accessibility enabled.
+- **Home button stops working after force-stop:** Force-stopping Vesper disables its Accessibility service. Re-enable **Vesper Home button** under **Settings → Device & remote → Home screen & button**, or run `mac/use-vesper-home.command` / `windows/use-vesper-home.bat`.
+- **Home button won't switch to Vesper at all:**
+  - **Android TV / Google TV (Android 13+):** If **Vesper Home button** is greyed out as a *restricted setting* or snaps back off, [unlock it with your phone](#unlock-the-home-button-with-your-phone), or over ADB run `adb shell appops set com.vesper.home ACCESS_RESTRICTED_SETTINGS allow` and enable it in Accessibility (or run `mac/use-vesper-home.command` / `windows/use-vesper-home.bat`). Without Network debugging (which Google TV 13+ doesn't have), **Settings → Device & remote → Home screen & button** takes you to the phone steps, or to Accessibility when going back.
+  - **Fire TV:** Fire OS doesn't allow custom default launchers, so the Home button always opens Amazon's home screen. Open Vesper from **Your Apps & Channels** (pin it near the front). **Remote buttons** require enabling the Accessibility service over ADB from a computer; Network debugging alone can't power off a Fire TV, and power-off via the service hasn't been tested on Fire TV yet ([What works on each TV](../README.md#what-works-on-each-tv)).
 
 ## Credits and licence
 
-Vesper started as a fork of [Horizon Home Kit](https://github.com/jyotiprakash101/horizon-home-kit) by jyotiprakash101 (MIT), which was built around an XGIMI projector. After reworking nearly all of Home, Settings, search and details, and adding the Shield fixes and the Mac toolkit, it became its own launcher. The optional Live TV guide and the Windows scripts still come from the original kit.
+Vesper started as a fork of [Horizon Home Kit](https://github.com/jyotiprakash101/horizon-home-kit) by jyotiprakash101 (MIT), originally built for an XGIMI projector. After rebuilding Home, Settings, search and details, and adding Shield controls and the Mac toolkit, it grew into its own launcher. The optional Live TV guide and Windows scripts still originate from Horizon Home Kit.
 
-- **Veil:** parts of Vesper are based on [Veil](https://github.com/trbrnt/Veil) by trbrnt (GPL-3.0), by way of Horizon Home Kit: the themes and their colours, the base text, ink and glass values, and the first versions of the colour taken from artwork and of the Home button service.
-- **Film and series data and artwork:** [TMDB](https://www.themoviedb.org). *This product uses the TMDB API but is not endorsed or certified by TMDB.*
-- **Weather and location:** [Open-Meteo](https://open-meteo.com), [ipapi.co](https://ipapi.co), [GeoJS](https://www.geojs.io) and [ipwho.is](https://ipwho.is).
-- **Watching:** [Nuvio](https://nuvio.tv), Nuvio Arc and [VesperTV](https://github.com/NoXqc/VesperTV).
-- **Live TV listings and guides:** [iptv-org](https://github.com/iptv-org), [Free-TV/IPTV](https://github.com/Free-TV/IPTV), [AdeelWajid/iptv_validated_list](https://github.com/AdeelWajid/iptv_validated_list), [i.mjh.nz](https://github.com/matthuisman/i.mjh.nz), [epg.pw](https://epg.pw) and epgshare01.
+- **Veil:** Parts of Vesper are based on [Veil](https://github.com/trbrnt/Veil) by trbrnt (GPL-3.0) via Horizon Home Kit, including the themes and palettes, base typography/glass values, and the initial artwork-colour extraction and Home button service.
+- **Movie & TV metadata and artwork:** [TMDB](https://www.themoviedb.org). *This product uses the TMDB API but is not endorsed or certified by TMDB.*
+- **Weather & location:** [Open-Meteo](https://open-meteo.com), [ipapi.co](https://ipapi.co), [GeoJS](https://www.geojs.io), and [ipwho.is](https://ipwho.is).
+- **Players:** [Nuvio](https://nuvio.tv), Nuvio Arc, and [VesperTV](https://github.com/NoXqc/VesperTV).
+- **Live TV channels & EPG:** [iptv-org](https://github.com/iptv-org), [Free-TV/IPTV](https://github.com/Free-TV/IPTV), [AdeelWajid/iptv_validated_list](https://github.com/AdeelWajid/iptv_validated_list), [i.mjh.nz](https://github.com/matthuisman/i.mjh.nz), [epg.pw](https://epg.pw), and epgshare01.
 - **Font:** Manrope (SIL Open Font License 1.1).
 
-Licence: GPL-3.0, see [`LICENSE`](../LICENSE). The notices for Horizon Home Kit (MIT), Veil and the Manrope font are in [`NOTICE`](../NOTICE), and the font's licence is in [`OFL-Manrope.txt`](../launcher/assets/licenses/OFL-Manrope.txt). The app carries all three texts too. Not affiliated with NVIDIA, Google, XGIMI, TMDB, Nuvio, VesperTV or any streaming service. Vesper hosts no video: it shows metadata from keys you provide and opens apps already on your TV.
+Licensed under **GPL-3.0** ([`LICENSE`](../LICENSE)). Third-party notices for Horizon Home Kit (MIT), Veil, and Manrope are in [`NOTICE`](../NOTICE), with the font licence in [`OFL-Manrope.txt`](../launcher/assets/licenses/OFL-Manrope.txt) (all three are bundled inside the app as well). Not affiliated with NVIDIA, Google, XGIMI, TMDB, Nuvio, VesperTV, or any streaming service. Vesper hosts no video: films and shows open in your player app, and Live TV plays from the guide or your own sources.

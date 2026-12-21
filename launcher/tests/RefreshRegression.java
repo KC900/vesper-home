@@ -158,6 +158,7 @@ public final class RefreshRegression {
         v160Checks();
         v161Checks();
         v170Checks();
+        v190Checks();
         System.out.println("PASS: " + checks + " refresh regression checks");
     }
 
@@ -272,16 +273,16 @@ public final class RefreshRegression {
         // 1.5.1 kept 1.5.0's notes (its WhatsNew.RELEASE was "1.5.0"); 1.6.0 has its own, which 1.5.x TVs see once
         equal(WhatsNew.NOTHING, WhatsNew.decide("1.5.0", "1.5.0", true), "1.5.0 → 1.5.1: no What's new card");
         equal(WhatsNew.SHOW, WhatsNew.decide(null, "1.5.0", true), "1.4 → 1.5.1: 1.5.0's card, once");
-        // 1.8.1 kept 1.8.0's; 1.8.2 has its own, once, so people learn the shelves can be all together again (Kristof)
-        equal("1.8.2", WhatsNew.RELEASE, "1.8.2 has its own notes (1.8.0's were the release before)");
-        equal(WhatsNew.SHOW, WhatsNew.decide("1.8.0", WhatsNew.RELEASE, true), "1.8.0 or 1.8.1 → 1.8.2: 1.8.2's card, once");
-        equal(WhatsNew.SHOW, WhatsNew.decide("1.7.0", WhatsNew.RELEASE, true), "1.7.x → 1.8.2: 1.8.2's card, once");
-        equal(WhatsNew.NOTHING, WhatsNew.decide("1.8.2", WhatsNew.RELEASE, true), "seen once: not again");
-        equal(WhatsNew.MARK_SEEN, WhatsNew.decide(null, WhatsNew.RELEASE, false), "a first install of 1.8.2: no card");
-        equal(1, WhatsNew.ITEMS.length, "1.8.2: one highlight");
-        equal("Prefer every shelf at once, as before? Turn off One shelf at a time in Settings \u203a Home & ambient.",
-                Tr.en(WhatsNew.ITEMS[0].text), "it says where the switch is");
-        truth(Tr.en(WhatsNew.ITEMS[0].text).contains(Tr.en(R.string.set_layout_one_shelf)), "the switch by the name Settings gives it");
+        // 1.8.1 kept 1.8.0's; 1.8.2 had its own (the shelves all together); 1.9.0 has its own, once
+        equal("1.9.0", WhatsNew.RELEASE, "1.9.0 has its own notes (1.8.2's were the release before)");
+        equal(WhatsNew.SHOW, WhatsNew.decide("1.8.2", WhatsNew.RELEASE, true), "1.8.2 → 1.9.0: 1.9.0's card, once");
+        equal(WhatsNew.SHOW, WhatsNew.decide("1.8.0", WhatsNew.RELEASE, true), "1.8.0 or 1.8.1 → 1.9.0: 1.9.0's card, once");
+        equal(WhatsNew.NOTHING, WhatsNew.decide("1.9.0", WhatsNew.RELEASE, true), "seen once: not again");
+        equal(WhatsNew.MARK_SEEN, WhatsNew.decide(null, WhatsNew.RELEASE, false), "a first install of 1.9.0: no card");
+        equal(6, WhatsNew.ITEMS.length, "1.9.0: six highlights (a proposal for Kristof)");
+        truth(Tr.en(R.string.wn_evening).contains(Tr.en(R.string.set_layout_evening)), "the evening line names the switch as Settings does");
+        truth(Tr.en(R.string.wn_spotlight).contains(Tr.en(R.string.more_info)), "the spotlight line names the button as Home does");
+        truth(Tr.en(R.string.wn_song).contains(Tr.en(R.string.set_layout_now_playing)), "the song line names the switch as Settings does");
     }
 
     /**
@@ -4149,6 +4150,14 @@ public final class RefreshRegression {
     }
 
     /** The JDK's StAX parser behind the XmlPullParser interface, standing in for Android's parser on the host. */
+    /** {@code n} programmes of a few minutes each for guide channel {@code id}, from 18:00 on 7 December 2026. */
+    private static void progs(StringBuilder xml, String id, int n) {
+        for (int i = 0; i < n; i++)
+            xml.append("<programme start=\"").append(String.format("20261207%02d%02d00 +0000", 18 + i / 20, (i % 20) * 3)).append("\" stop=\"")
+                    .append(String.format("20261207%02d%02d00 +0000", 18 + i / 20, (i % 20) * 3 + 2)).append("\" channel=\"").append(id)
+                    .append("\"><title>P</title></programme>");
+    }
+
     private static org.xmlpull.v1.XmlPullParser stax(String xml) throws Exception {
         javax.xml.stream.XMLInputFactory f = javax.xml.stream.XMLInputFactory.newInstance();
         f.setProperty(javax.xml.stream.XMLInputFactory.SUPPORT_DTD, false);
@@ -4288,8 +4297,8 @@ public final class RefreshRegression {
         String run = settings.substring(runAt, settings.indexOf("static boolean isFireTv(", runAt));
         truth(run.contains("final int why = adbFailure(AdbLocal.state, fireTv, adbOn());") && !run.contains("\"waiting\".equals(AdbLocal.state)"),
                 "a run that got no answer asks adbFailure, with Android's own ADB switch");
-        truth(run.contains("if (why == ADB_ALLOW) {\n                            say(Tr.s(R.string.adb_allow_prompt), Toast.LENGTH_LONG);"),
-                "Android's prompt on screen: the toast that says to allow it, as before");
+        truth(run.contains("if (why == ADB_ALLOW && !(insteadAlways && instead != null)) {\n                            say(Tr.s(R.string.adb_allow_prompt), Toast.LENGTH_LONG);"),
+                "Android's prompt on screen: the toast that says to allow it, as before (unless the change has another way even then: the song, 1.9.0)");
         truth(run.contains("} else if (why == ADB_FIRE_TV) {\n                            glassMenu.show(getString(R.string.firetv_no_tweaks_title), getString(R.string.firetv_no_tweaks_text),\n"
                         + "                                    new String[] {getString(R.string.ok)}, -1, pick -> { });\n                        } else if (instead != null) {"),
                 "a Fire TV that can't says so, with only an OK that does nothing (no button that pretends to help)");
@@ -4846,7 +4855,8 @@ public final class RefreshRegression {
         truth(!english.matcher(streaming).find(),
                 "no row, message, label or line of Streaming's written in English");
         truth(!settings.contains("LocaleCfg.LANG_LABELS") && !settings.contains("LocaleCfg.REGION_LABELS")
-                && count(settings, "Streaming.LocaleCfg.regionLabel(") == 2 && settings.contains("Streaming.LocaleCfg.languageLabel(i)"),
+                // 2 for Content region, and 2 for the second country (1.9.0, GitHub #17)
+                && count(settings, "Streaming.LocaleCfg.regionLabel(") == 4 && settings.contains("Streaming.LocaleCfg.languageLabel(i)"),
                 "Settings' Content language and region lists take their names from LocaleCfg");
         List<String> left = new ArrayList<>();
         for (String line : file("launcher/tests/texts-to-move.tsv").split("\n")) {
@@ -5249,13 +5259,13 @@ public final class RefreshRegression {
                 "asleep, quiet mode: the store page goes back, as 1.6.1 did (the button does what it always did)");
         truth(Remap.afterNetflixButton(Remap.PLAY_STORE, 1500, Remap.netflixJobAtPress(false, false, null), false, 0, false) == Remap.AFTER_NONE,
                 "asleep, quiet mode off: left alone");
-        // F4: What's new promises a Fire TV only what it can do
-        equal(WhatsNew.ITEMS.length, WhatsNew.items(false).length, "other TVs: every highlight");
-        WhatsNew.Item[] fire = WhatsNew.items(true);
-        equal(WhatsNew.ITEMS.length, fire.length, "a Fire TV: the same (1.8.2's highlight promises nothing about turning the TV off)");
-        for (WhatsNew.Item it : fire) truth(it.icon != Icon.MOON,
-                "nothing about turning the TV off on a Fire TV: " + Tr.t(it.title));
-        truth(fire.length > 0 && fire[0].title == R.string.wn_shelves_title, "the shelves lead there too");
+        // F4: What's new promises a Fire TV only what it can do (1.9.0: nor a TV without a TMDB key)
+        equal(WhatsNew.ITEMS.length, WhatsNew.items(false, true).length, "other TVs with a key: every highlight");
+        WhatsNew.Item[] fire = WhatsNew.items(true, true);
+        equal(WhatsNew.ITEMS.length - 2, fire.length, "a Fire TV: all but Vesper's screensaver in the evening and the song at the top");
+        for (WhatsNew.Item it : fire) truth(it.needs != WhatsNew.NOT_FIRE_TV && it.title != R.string.wn_evening_title,
+                "nothing about Vesper's screensaver on a Fire TV (it keeps Amazon's): " + Tr.t(it.title));
+        truth(fire.length > 0 && fire[0].title == R.string.wn_pictures_title, "the second pictures lead there too");
         truth(readSource("WhatsNew.java").contains("final Item[] shown = items(SettingsActivity.isFireTv(android.os.Build.MANUFACTURER,")
                 && !cut(readSource("WhatsNew.java"), "final Item[] shown = items(", "scroll.addView(grid,").contains("ITEMS["), "the card draws what items() picked");
         // F5: the changelog doesn't promise the screensaver never asks the network
@@ -5926,9 +5936,9 @@ public final class RefreshRegression {
         // wired in (source: Android's own classes)
         String home = readSource("HomeActivity.java"), dream = readSource("AmbientDream.java"), settings = readSource("SettingsActivity.java");
         String keys = cut(home, "@Override public boolean dispatchKeyEvent(KeyEvent e) {", "if (U.isNetflixButton(e)) return true;");
-        truth(ordered(keys, "KEYCODE_VOLUME_MUTE) return super.dispatchKeyEvent(e);", "Ambient.opens(e.getAction(), k, e.getRepeatCount()) ? wallTitle : null;",
+        truth(ordered(keys, "if (press == Ambient.GOES_ON) return super.dispatchKeyEvent(e);", "press == Ambient.OPENS ? wallTitle : null;",
                 "exitAmbient(true);", "swallowUp = true;", "if (open != null) openFromAmbient(open);", "return true;"),
-                "the title is kept before Ambient ends, then opens; volume stays volume");
+                "the title is kept before Ambient ends, then opens; volume stays volume (1.9.0: through Ambient.press)");
         truth(ordered(keys, "if (swallowUp && e.getAction() == KeyEvent.ACTION_DOWN) {", "if (e.getRepeatCount() > 0) return true;", "swallowUp = false;"),
                 "the button still held does nothing more; a new press counts");
         // the name in the corner and the title OK opens are the picture's, also when the next picture doesn't load
@@ -5971,16 +5981,16 @@ public final class RefreshRegression {
         equal(2, count(cut(home, "private void showLiveBackdrop() {", "\n    }\n"), ", 0, null);"), "nor has Live TV");
         String enter = cut(home, "private void enterAmbient() {", "\n    }");
         truth(enter.contains("showCredit(900);") && cut(home, "private void showCredit(int fadeMs) {", "\n    }").contains("formatCredit(wallTitle)"), "Ambient starts with the name of the picture that's up");
-        truth(cut(home, "void showOnWall(", "\n    }").contains("if (ambient) showCredit(600);"), "and follows every next one");
+        truth(cut(home, "private void putOnWall(", "\n    }\n").contains("if (ambient) {\n            showCredit(600);"), "and follows every next one");
         String art = cut(home, "private final Runnable ambientArtTick", "private void stopAmbientArt() {");
-        truth(ordered(art, "showOnWall(bm, AMBIENT_FADE_MS, null);", "showOnWall(bm, AMBIENT_FADE_MS, next);"), "your own wallpapers without, the spotlight's with theirs");
+        truth(ordered(art, "showOnWall(bm, AMBIENT_FADE_MS, null, () -> {", "showOnWall(bm, AMBIENT_FADE_MS, next, () -> {"), "your own wallpapers without, the spotlight's with theirs");
         truth(ordered(cut(home, "private void showItem(Nuvio.Item it, String label) {", "setHero("), "cardItem = it;", "cardKey = k;"), "the card in focus and its key");
         // the screensaver's OK
         String dk = cut(dream, "@Override public boolean dispatchKeyEvent(KeyEvent e) {", "\n    }");
         truth(dk.trim().endsWith("return super.dispatchKeyEvent(e);") && count(dk, "return ") == 1, "Android still ends the screensaver on every button");
         truth(ordered(dk, "guarded(", "shown != null", "Ambient.opens(", "Ambient.overHome(HomeActivity.inFront, HomeActivity.leftFrontAt, startedAt)", "PICK.offer(shown,"),
                 "OK leaves word of the title on screen, only over Vesper's Home");
-        truth(cut(dream, "private void start() {", "\n    }").contains("shown = null;") && cut(dream, "private void showArt(Bitmap bm, Nuvio.Item item) {", "\n    }").contains("shown = item;"),
+        truth(cut(dream, "private void start() {", "\n    }").contains("shown = null;") && cut(dream, "private void putArt(Bitmap bm, Nuvio.Item item, float[] need) {", "\n    }").contains("shown = item;"),
                 "what's on screen starts empty and follows the pictures");
         truth(cut(home, "@Override protected void onPause() {", "\n    }").contains("inFront = false;\n        leftFrontAt = SystemClock.uptimeMillis();")
                 && cut(home, "@Override protected void onResume() {", "\n    }\n").contains("inFront = true;\n        U.MAIN.post(ambientPick);"), "Home notes when it's in front");
@@ -6078,13 +6088,11 @@ public final class RefreshRegression {
                 .contains("saveBtnText.setMinWidth((int) Math.ceil(widest));"), "the pill is as wide as its longest label");
     }
 
-    /** 1.7.0: the last texts (profile picker, sleep timer, weather, greetings, menus, memory sizes), from strings.xml. */
+    /** 1.7.0: the last texts (profile picker, sleep timer, weather, greetings, menus), from strings.xml. */
     private static void v170LastMoveChecks(final HostText en) throws Exception {
         equal("because you liked Dune", HomeActivity.fyReasonPhrase("Because you liked Dune"), "a pick's reason after the heading");
         equal("because you watched The Bear", HomeActivity.fyReasonPhrase(Tr.s(R.string.st_because_watched, "The Bear")), "and the other reason");
         equal(null, HomeActivity.fyReasonPhrase("For you"), "an older pick without a reason");
-        equal("2.5 GB", MemStats.mb(2_621_440L), "a size in GB, one decimal");
-        equal("500 MB", MemStats.mb(512_000L), "a size in MB");
         equal("Back to continue as Mila", Tr.s(R.string.po_back_continue, "Mila"), "Back keeps the profile that was on");
         equal("Nothing found for \u201cxyz\u201d", Tr.s(R.string.gm_nothing_found, "xyz"), "nothing found, with what was typed");
         String home = readSource("HomeActivity.java");
@@ -6110,8 +6118,6 @@ public final class RefreshRegression {
         try {
             equal("\u00ab45m\u00bb", Nuvio.duration(45 * 60_000L), "a short runtime, in the TV's language");
             equal("\u00ab1h 25m\u00bb", Nuvio.duration(85 * 60_000L), "a long one");
-            equal("\u00ab2,5 GB\u00bb", MemStats.mb(2_621_440L), "a size with the language's own decimal sign");
-            equal("\u00ab500 MB\u00bb", MemStats.mb(512_000L), "a size in MB, in the TV's language");
             equal("\u00abAutomatic\u00bb", Weather.locationValue(new MapPrefs()), "the weather place, in the TV's language");
             equal("\u00abGood evening\u00bb", HomeActivity.greeting(19), "the evening, in the TV's language");
         } finally {
@@ -6197,7 +6203,7 @@ public final class RefreshRegression {
     private static void v170WhatsNewAppsServiceMoveChecks(final HostText en) throws Exception {
         equal("Find this again under Settings \u203a Backup & updates",
                 Tr.s(R.string.wn_find_again, Tr.s(R.string.search_rail_page) + " \u203a " + Tr.s(R.string.page_backup)), "where the card is again, as before");
-        equal("All shelves together", Tr.t(WhatsNew.ITEMS[0].title), "1.8.2's highlight");
+        equal("More artwork in Ambient", Tr.t(WhatsNew.ITEMS[0].title), "1.9.0's first highlight");
         String wn = readSource("WhatsNew.java");
         truth(ordered(cut(wn, "void dismiss() {", "\n        }\n"), "restoreSiblings();", "if (onClosed != null) onClosed.run();", "final FrameLayout gone = scrim;", "host.post(() -> {", "host.removeView(gone);"),
                 "the focus is back on Home before the card goes: Search doesn't flash (seen on a Shield)");
@@ -8867,7 +8873,7 @@ public final class RefreshRegression {
         equal(2, count(settings, "openAccessibility();"), "Android's own page only from that guide, so never on a Fire TV");
         truth(unlock.contains("Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK"), "step 1 opens developer options from the top, not an old digits screen");
         truth(ordered(cut(settings, "private void confirmRun(String title, String message, final Cmd cmdSupplier, final On verified, final Runnable onDone,\n", "static boolean isFireTv("),
-                "if (why == ADB_ALLOW) {", "} else if (why == ADB_FIRE_TV) {", "} else if (instead != null) {", "instead.run();", "} else {", "networkDebuggingHelp("),
+                "if (why == ADB_ALLOW && !(insteadAlways && instead != null)) {", "} else if (why == ADB_FIRE_TV) {", "} else if (instead != null) {", "instead.run();", "} else {", "networkDebuggingHelp("),
                 "no debugging: the other way where there is one, after Android's own question and a Fire TV's answer");
         String toggle = cut(settings, "private void toggleAdbHomeScreen() {", "private void buildBackupUpdates() {");
         truth(toggle.contains("HomeUnlock.offered(Build.VERSION.SDK_INT, fireTv(), vesperA11yOn()) ? this::openGuidedAccessibility : null);")
@@ -9556,12 +9562,15 @@ public final class RefreshRegression {
         truth(sync.contains("showTrend(trendIdx, !now.equals(requested)); // the same title stays up: its countdown goes on"),
                 "a same-title refresh keeps the countdown; a new title gets a fresh one");
         String show = cut(home, "private void showTrend(int i, boolean restart) {", "/** Prefetches TMDB wordmark");
-        truth(show.contains("armTrend(restart ? trendMs() : trendClock.left(SystemClock.uptimeMillis(), trendMs()));")
-                && show.contains("} else {\n            disarmTrend();"), "armed only while More info has focus");
+        String arm = cut(home, "private void spotArm(boolean restart) {", "private void armTrend(long delayMs) {");
+        truth(show.contains("spotArm(restart);") && arm.contains("if (spotTurn(started, spotPlaceNow(), false, false, false) == TURN_STOP) disarmTrend();")
+                && arm.contains("else armTrend(restart ? trendMs() : trendClock.left(SystemClock.uptimeMillis(), trendMs()));"),
+                "armed only where the films change (1.9.0: More info, and your own apps on the closed dock)");
         truth(home.contains("private void showTrend(int i) { showTrend(i, true); }"), "every other caller starts a fresh countdown");
-        truth(home.contains("if (has) { updateDockCaption(null); showTrend(trendIdx); } // focus gained: a fresh countdown"),
+        truth(ordered(code(cut(home, "        btn.setOnFocusChangeListener((v, has) -> {\n            styleSpotBtn(has);", "\n        });\n")),
+                "disarmTrend();", "if (has) {", "updateDockCaption(null);", "showTrend(trendIdx);"),
                 "focus arriving on More info arms it (Codex's surviving fault)");
-        truth(home.contains("if (spotBtn != null && spotBtn.hasFocus()) armTrend(trendMs()); // a new speed starts a new countdown"), "a new speed: fresh");
+        truth(home.contains("spotArm(true); // a new speed starts a new countdown"), "a new speed: fresh");
         String tick = cut(home, "private final Runnable trendTick = new Runnable() {", "private boolean spotReady()");
         truth(ordered(tick, "trendClock.stop();", "showTrend(trendIdx + 1);"), "a fired countdown is over; moving on starts the next");
         equal(2, count(home, "U.MAIN.removeCallbacks(trendTick)"), "the timer is only stopped through disarm/arm");
@@ -9755,9 +9764,10 @@ public final class RefreshRegression {
                 && settings.contains("labelFns.put(U.P_HERO_SECS, (v, lab) ->"), "the row writes it, the icon only reads it");
         String row = cut(settings, "private LinearLayout choice(final String title, final String subtitle, final String key,", "private View boolChoice(");
         equal(1, count(row, "putInt("), "a choice row writes only when you change it");
-        truth(row.contains("indexOf(values, v, def)") && row.contains("indexOf(values, prefs.getInt(key, def), def)"),
+        truth(row.contains("indexOf(values, v, def)") && row.contains("indexOf(values, now.get(), def)") && row.contains("() -> prefs.getInt(key, def)"),
                 "a saved value the row doesn't offer reads as the default, on the row and in its list (1.8.0: the sizes go small to large)");
-        truth(ordered(row, "glassMenu.show(", "prefs.edit().putInt(key, values[which]).apply();"), "written by picking an option, never by showing the row");
+        truth(ordered(row, "() -> prefs.getInt(key, def), values, labels, personal, which -> {", "prefs.edit().putInt(key, values[which]).apply();")
+                && row.contains("glassMenu.show(title, opts, curIdx, pick);"), "written by picking an option, never by showing the row");
         String personal = cut(readSource("Profiles.java"), "static void writePersonal(", "for (String k : PERSONAL_STRING_SETS)");
         truth(personal.contains("for (String k : PERSONAL_INTS) {\n            if (src.contains(k)) dst.putInt(k, src.getInt(k, 0));\n            else dst.remove(k);"),
                 "a profile without a picked speed swaps in without one");
@@ -9765,7 +9775,8 @@ public final class RefreshRegression {
         truth(SettingsIndex.EVENING.help().contains("unless you picked its speed"), "Evening mode's help names the exception");
         // Rotation stays tied to More info: each countdown is armed only while it has focus
         String tick = cut(home, "private final Runnable trendTick = new Runnable() {", "private boolean spotReady()");
-        truth(tick.contains("if (!started || spotBtn == null || !spotBtn.hasFocus()) return;"), "no rotation while browsing another row");
+        truth(tick.contains("int turn = spotTurn(started, spotPlaceNow(), spotCovered(), trend.isEmpty(), okHeld);") && tick.contains("if (turn == TURN_STOP) return;")
+                && HomeActivity.spotPlace(false, null, false, true, false, false) == HomeActivity.SPOT_STILL, "no rotation while browsing another row (1.9.0: one rule)");
         equal(1, count(home, "private final Runnable trendTick"), "one timer");
     }
 
@@ -9987,7 +9998,7 @@ public final class RefreshRegression {
         String home = readSource("HomeActivity.java");
         // 1. A film backdrop that waited out its 420 ms doesn't take a wallpaper's place (source: Android timing)
         String backdrop = home.substring(home.indexOf("private void showBackdrop("), home.indexOf("private final Object backdropSlot"));
-        truth(backdrop.contains("if (token != heroToken || wallpaperMode()) return;")
+        truth(backdrop.contains("if (token != heroToken || wallpaperMode() || liveHeroUp()) return;")
                 && backdrop.indexOf("wallpaperMode()") < backdrop.indexOf("backdropPictures("),
                 "a delayed film backdrop asks for nothing once wallpapers are on");
 
@@ -10861,7 +10872,7 @@ public final class RefreshRegression {
         int pick = appsSrc.indexOf("Bitmap custom = loadCustomIconBitmap(c, pkg);"), plain = appsSrc.indexOf("if (plainBanner(a.banner)) a.banner = null;");
         truth(pick > 0 && plain > appsSrc.indexOf("} else {", appsSrc.indexOf("} else if (packed != null) {", pick)),
                 "only the app's own banner: your own pictures and icon packs stay as they are");
-        truth(readSource("AllAppsActivity.java").contains("if (a.banner != null) {") && readSource("Ui.java").contains("if (a.banner != null) {"),
+        truth(readSource("AllAppsActivity.java").contains("if (a.banner != null) {"),
                 "the tiles still choose by a.banner, so they get the icon tile");
         String fillCode = intro.substring(intro.indexOf("        void fill(Frame f, float t, float skipT) {"), intro.indexOf("    /** A number in [0, 1) that depends only"));
         truth(!fillCode.contains("new "), "fill() and shoot() allocate nothing (they run every frame)");
@@ -10942,8 +10953,10 @@ public final class RefreshRegression {
                 "resting = no drift, no glass blur; picking up only on a Home that's in front and not in Ambient");
         truth(home.contains("if (started && !ambient && !introUp()) {") && home.contains("if (wall != null && !introUp()) wall.resume();"),
                 "nothing else wakes the drift while it's up");
-        truth(home.contains("                    || introUp()) { // no new picture behind the welcome either\n                armTrend(trendMs());"),
-                "the spotlight doesn't turn to a new film behind it");
+        truth(cut(home, "private boolean sheetOpen() {", "static boolean ambientDue(").contains("return introUp()")
+                && cut(home, "private boolean spotCovered() {", "private void spotArm(").contains("sheetOpen()")
+                && home.contains("if (turn == TURN_WAIT) { armTrend(trendMs()); return; }"),
+                "the spotlight doesn't turn to a new film behind it (1.9.0: the welcome is one of sheetOpen's)");
         truth(intro.contains("else postOnAnimationDelayed(nextFrame, HOLD_BEAT_MS);") && !intro.contains("postInvalidateDelayed(33)")
                 && intro.contains("private final Runnable nextFrame = this::invalidate;"), "the slow part keeps to the screen's beat");
         truth(intro.contains("            removeCallbacks(nextFrame);\n            super.onDetachedFromWindow();"), "and stops asking once the welcome is gone");
@@ -11032,9 +11045,11 @@ public final class RefreshRegression {
         equal(4100L, Updater.Meta.offerWait(0, 4000), "a button just now: the whole wait");
         equal(4100L, Updater.Meta.offerWait(-5, 4000), "a time that makes no sense: the whole wait");
         truth(home.contains("long wait = Updater.Meta.offerWait(SystemClock.elapsedRealtime() - lastKeyAt, OFFER_QUIET_MS);")
-                && home.contains("        lastInput = System.currentTimeMillis();\n        lastKeyAt = SystemClock.elapsedRealtime();") && HomeActivity.OFFER_QUIET_MS >= 3000,
+                && home.contains("    private void noteInput() {\n        lastKeyAt = SystemClock.elapsedRealtime();") && HomeActivity.OFFER_QUIET_MS >= 3000,
                 "it waits for a still remote, on the clock that never jumps: an OK meant for a card never lands on Install now");
         truth(home.indexOf("long wait = Updater.Meta.offerWait(") < shows, "and isn't shown or marked while it waits");
+        truth(home.contains("mins, SystemClock.elapsedRealtime() - lastKeyAt)) enterAmbient();") && !home.contains("lastInput"),
+                "Ambient's idle time is on the clock that never jumps too: a clock set late never starts it while you browse");
         String upd = readSource("Updater.java");
         int nn = upd.indexOf("if (block != null) throw new IOException(block);");
         truth(upd.contains("block = Meta.downloadBlock(currentVersion(app), fresh.version);") && nn > 0 && nn < upd.indexOf("con = openGitHub(dlUrl);"),
@@ -11420,6 +11435,1709 @@ public final class RefreshRegression {
         truth(DetailsSheet.MORE instanceof java.util.concurrent.ThreadPoolExecutor
                 && ((java.util.concurrent.ThreadPoolExecutor) DetailsSheet.MORE).getMaximumPoolSize() == 1
                 && ((java.util.concurrent.ThreadPoolExecutor) DetailsSheet.MORE).getQueue().remainingCapacity() == 1, "MORE is that queue");
+    }
+
+    /** 1.9.0: Ambient's clock, its pictures and buttons, the Spotlight on the dock. One group per part of the brief. */
+    /** Java source without its comments: a line commented out doesn't count as there (strings kept as they are). */
+    static String code(String src) {
+        StringBuilder out = new StringBuilder(src.length());
+        int n = src.length();
+        for (int i = 0; i < n; i++) {
+            char c = src.charAt(i);
+            if (c == '"' || c == '\'') { // a string or a character, as it is
+                out.append(c);
+                for (i++; i < n; i++) {
+                    char d = src.charAt(i);
+                    out.append(d);
+                    if (d == '\\' && i + 1 < n) { out.append(src.charAt(++i)); continue; }
+                    if (d == c || d == '\n') break;
+                }
+            } else if (c == '/' && i + 1 < n && src.charAt(i + 1) == '/') {
+                while (i < n && src.charAt(i) != '\n') i++;
+                if (i < n) out.append('\n');
+            } else if (c == '/' && i + 1 < n && src.charAt(i + 1) == '*') {
+                int end = src.indexOf("*/", i + 2);
+                i = end < 0 ? n : end + 1;
+            } else {
+                out.append(c);
+            }
+        }
+        return out.toString();
+    }
+
+    private static void v190Checks() throws Exception {
+        equal("a(); \n b(\"//x\"); \n", code("a(); // gone\n /* gone */b(\"//x\"); // gone\n"), "comments go, strings stay");
+        String home = readSource("HomeActivity.java"), dream = readSource("AmbientDream.java");
+        v190ClockChecks(home, dream);
+        v190LiveAfterAmbientChecks(home);
+        v190MusicButtonChecks(home);
+        v190EveningScreensaverChecks(home, dream);
+        v190SpotlightDockChecks(home);
+        v190LightPictureChecks(home, dream);
+        v190AlternatePictureChecks(home, dream);
+        v190WhatsNewChecks();
+        v190SongChecks(home);
+        // Back from a trailer is Vesper again (asked on Reddit, 20 Dec): YouTube for Android TV went to its own menu
+        equal("finish_on_ended", Streaming.Trailer.FINISH_ON_ENDED, "the name YouTube's player knows (seen working on the Shield)");
+        truth(ordered(code(cut(readSource("Streaming.java"), "    static boolean openTrailer(Context c, String youtubeKey) {", "\n    }\n")),
+                "if (t.pkg != null) i.setPackage(t.pkg);", "i.putExtra(Trailer.FINISH_ON_ENDED, true);", "if (Apps.start(c, i)) return true;"),
+                "every try asks the player to close when it's done, so Back is Vesper again");
+        v190GitHubChecks(home);
+    }
+
+    /** GitHub #18, #19 and #17, put into 1.9.0 by Kristof on 21 Dec 2026. */
+    private static void v190GitHubChecks(String home) throws Exception {
+        // #18: the HDMI button after a restart. The button is always made and shows or hides when an input coming or
+        // going changes whether it belongs there: at boot a Xiaomi TV registered its HDMI inputs after Home had started.
+        // No rebuild (Codex, 21 Dec: it would close Search or Details and could move the highlight).
+        truth(home.contains("showHdmi = prefs.getBoolean(U.P_HDMI_BUTTON, true) && hasHdmiInput(this);"),
+                "the top bar decides the same way the check does");
+        String bar = code(cut(home, "        showHdmi = prefs.getBoolean(U.P_HDMI_BUTTON, true) && hasHdmiInput(this);", "settingsGearIcon = new Icon("));
+        truth(ordered(bar, "hdmiBtn = glassIconButton(new Icon(this, Icon.HDMI), \"HDMI\", barH, v -> openHdmi());",
+                "hdmiBtn.setVisibility(showHdmi ? View.VISIBLE : View.GONE);", "topBarBtns.add(hdmiBtn);",
+                "right.addView(hdmiBtn, lp(V.dp(barH), V.dp(barH), 8, 0, 0, 0));"),
+                "always made, in its place among the buttons, shown only where it belongs");
+        truth(!bar.contains("if (showHdmi)"), "never left out: the buttons keep their places");
+        String onCreate = code(cut(home, "    @Override protected void onCreate(Bundle b) {", "\n    }\n"));
+        truth(ordered(onCreate, "build();", "watchInputs();", "loadApps();"), "listens for inputs once Home is built");
+        String onDestroy = code(cut(home, "    @Override protected void onDestroy() {", "\n    }\n"));
+        truth(ordered(onDestroy, "unwatchInputs();", "if (heldBack) return;"), "and stops listening when Home goes, also a held-back copy");
+        String watch = code(cut(home, "    private void watchInputs() {", "\n    }\n"));
+        truth(ordered(watch, "public void onInputAdded(String id) { hdmiCheck(); }",
+                "public void onInputRemoved(String id) { hdmiCheck(); }", "public void onInputUpdated(String id) { hdmiCheck(); }",
+                "tim.registerCallback(cb, U.MAIN);", "U.MAIN.post(this::hdmiCheck);"),
+                "an input added, removed or changed is looked at on the main thread; and one that came before listening");
+        String unwatch = code(cut(home, "    private void unwatchInputs() {", "\n    }\n"));
+        truth(ordered(unwatch, "tim.unregisterCallback(inputsChanged);", "inputsChanged = null;"), "the listener is given back");
+        String check = code(cut(home, "    private void hdmiCheck() {", "\n    }\n"));
+        truth(ordered(check, "if (isFinishing() || isDestroyed() || prefs == null || hdmiBtn == null) return;",
+                "boolean show = prefs.getBoolean(U.P_HDMI_BUTTON, true) && hasHdmiInput(this);", "if (show == showHdmi) return;",
+                "showHdmi = show;", "if (!show && hdmiBtn.hasFocus() && settingsBtnView != null) settingsBtnView.requestFocus();",
+                "hdmiBtn.setVisibility(show ? View.VISIBLE : View.GONE);"),
+                "only a change shows or hides it; a highlight on it goes to its neighbour first");
+        truth(!check.contains("build(") && !check.contains("fillRows"), "never builds Home again for it");
+        truth(code(cut(home, "    static boolean hasHdmiInput(Context c) {", "\n    }\n"))
+                        .contains("if (info.isPassthroughInput() && info.getType() == TvInputInfo.TYPE_HDMI) return true;"),
+                "only an HDMI input counts, not any input passed through (Codex's extra mistake)");
+
+        // #19 (and #5): holding Volume where Android loses the repeats of keys the Home button service sees
+        v190VolumeHoldChecks();
+
+        // #17: a second country whose titles join the content region's
+        truth(Streaming.LocaleCfg.secondRegion("", "BE") == null, "off by default");
+        truth(Streaming.LocaleCfg.secondRegion(null, "BE") == null, "nothing kept: off");
+        equal("FR", Streaming.LocaleCfg.secondRegion("FR", "BE"), "France next to Belgium");
+        equal("NL", Streaming.LocaleCfg.secondRegion(" nl ", "BE"), "read as the region is");
+        truth(Streaming.LocaleCfg.secondRegion("BE", "BE") == null, "the content region itself: off, never twice");
+        truth(Streaming.LocaleCfg.secondRegion("XYZ", "BE") == null, "not a country code: off");
+        equal("MX", Streaming.LocaleCfg.secondRegion("MX", "US"), "also next to the US, which has no made-here lists itself");
+        String api = "https://api.themoviedb.org/3/";
+        String to = "2026-12-21", aired = "2025-12-21", localFrom = "2024-12-21";
+        String[] be = Streaming.Spot.urls(api, "KEY", "nl-NL", "BE", 0, "2026-10-22", to, aired, localFrom);
+        equal(api + "discover/movie?api_key=KEY&language=nl-NL&with_origin_country=BE&primary_release_date.gte=2024-12-21"
+                + "&primary_release_date.lte=2026-12-21&sort_by=popularity.desc&vote_count.gte=10&without_genres=99", be[7],
+                "the region's films made there: the same link as before 1.9.0");
+        equal(api + "discover/tv?api_key=KEY&language=nl-NL&with_origin_country=BE&air_date.gte=2025-12-21"
+                + "&air_date.lte=2026-12-21&sort_by=popularity.desc&vote_count.gte=10" + Streaming.Spot.TV_SKIP, be[8],
+                "and its series");
+        String[] fr = Streaming.Spot.secondUrls(api, "KEY", "nl-NL", "FR", 0, to, aired, localFrom);
+        equal(2, fr.length, "a second country: two lists");
+        equal(be[7].replace("with_origin_country=BE", "with_origin_country=FR"), fr[0], "its films, as the region's");
+        equal(be[8].replace("with_origin_country=BE", "with_origin_country=FR"), fr[1], "its series, as the region's");
+        String[] frFilms = Streaming.Spot.secondUrls(api, "KEY", "nl-NL", "FR", 1, to, aired, localFrom);
+        truth(frFilms[0] != null && frFilms[1] == null, "a spotlight of films only: no series");
+        String[] frSeries = Streaming.Spot.secondUrls(api, "KEY", "nl-NL", "FR", 2, to, aired, localFrom);
+        truth(frSeries[0] == null && frSeries[1] != null, "of series only: no films");
+        equal(0, Streaming.Spot.secondUrls(api, "KEY", "nl-NL", null, 0, to, aired, localFrom).length, "off: nothing asked");
+        equal(0, Streaming.Spot.secondUrls(api, "KEY", "nl-NL", "F&R", 0, to, aired, localFrom).length,
+                "never a bad code in a link");
+        // which answer is which, by what was asked (Codex, 21 Dec: the US with Mexico got "From the United States")
+        equal(Arrays.toString(new int[] {-1, -1, 9, 10}), Arrays.toString(Streaming.Spot.madeHereSlots(9, 2)),
+                "the US or Belgium with a second country: its lists right after the nine, never taken for a language's");
+        equal(Arrays.toString(new int[] {9, 10, 11, 12}), Arrays.toString(Streaming.Spot.madeHereSlots(11, 2)),
+                "India in Hindi with a second country: the language's fill-in first, the second country after");
+        equal(Arrays.toString(new int[] {9, 10, -1, -1}), Arrays.toString(Streaming.Spot.madeHereSlots(11, 0)), "India in Hindi alone");
+        equal(Arrays.toString(new int[] {-1, -1, -1, -1}), Arrays.toString(Streaming.Spot.madeHereSlots(9, 0)), "no second country, no language");
+        List<Nuvio.Item> mx = labelled("From Mexico", item("movie", 1, "Mx1"), item("tv", 2, "Mx2"), item("movie", 3, "Mx3"));
+        List<Nuvio.Item> us = Streaming.Spot.takeTurns(Streaming.Spot.madeHere(new ArrayList<>(), null), mx);
+        equal(3, us.size(), "the US with Mexico: Mexico's titles");
+        for (Nuvio.Item it : us) equal("From Mexico", it.spot, "labelled with their own country: " + it.title);
+        List<Nuvio.Item> beTitles = labelled("From Belgium", item("movie", 10, "Be1"), item("movie", 3, "BeFr"));
+        List<Nuvio.Item> fra = labelled("From France", item("movie", 20, "Fr1"), item("movie", 3, "BeFr co-production"), item("movie", 21, "Fr2"));
+        List<Nuvio.Item> both = Streaming.Spot.takeTurns(Streaming.Spot.madeHere(beTitles, null), fra);
+        equal("Be1,Fr1,BeFr,Fr2", titleLine(both), "Belgium and France take turns; a title made in both once");
+        equal("From Belgium", both.get(2).spot, "and it keeps the region's label");
+        List<Nuvio.Item> hi = labelled("From India", item("movie", 30, "Hi1"));
+        List<Nuvio.Item> in = labelled("From India", item("movie", 31, "Ta1"), item("movie", 30, "Hi1 again"));
+        List<Nuvio.Item> gb = labelled("From the United Kingdom", item("movie", 40, "Gb1"));
+        equal("Hi1,Gb1,Ta1", titleLine(Streaming.Spot.takeTurns(Streaming.Spot.madeHere(hi, in), gb)),
+                "too few in Hindi: India's others fill in, then the UK takes turns");
+        equal("Hi1", titleLine(Streaming.Spot.takeTurns(Streaming.Spot.madeHere(hi, null), null)), "off: the region's alone, as before");
+        // a co-production that comes first in the second country's list still keeps the region's label
+        List<Nuvio.Item> beLong = labelled("From Belgium", item("movie", 50, "Be1"), item("movie", 51, "Be2"), item("movie", 52, "BeFr"));
+        List<Nuvio.Item> frFirst = labelled("From France", item("movie", 52, "BeFr co-production"), item("movie", 53, "Fr1"));
+        List<Nuvio.Item> co = Streaming.Spot.takeTurns(beLong, frFirst);
+        equal("Be1,Fr1,Be2,BeFr", titleLine(co), "made in both: once, in the region's place");
+        equal("From Belgium", co.get(3).spot, "with the region's label, wherever it came in the second list");
+        // every second-country title a co-production already there (Codex's extra mistake): the region's list, whole
+        List<Nuvio.Item> beTwo = labelled("From Belgium", item("movie", 60, "Be1"), item("movie", 61, "BeFr"));
+        List<Nuvio.Item> onlyCo = labelled("From France", item("movie", 61, "BeFr co-production"));
+        equal("Be1,BeFr", titleLine(Streaming.Spot.takeTurns(beTwo, onlyCo)), "nothing of France's own: Belgium's titles stay, all of them");
+        // the picker never offers the content region itself (Codex: picked, it waited to come on when the region changed)
+        String[] choices = Streaming.LocaleCfg.secondChoices("BE");
+        equal("", choices[0], "Off first");
+        equal(Streaming.LocaleCfg.REGION_VALUES.length - 1, choices.length, "one fewer than the regions");
+        truth(!Arrays.asList(choices).contains("BE") && Arrays.asList(choices).contains("FR"), "never Belgium in Belgium");
+        equal(Streaming.LocaleCfg.REGION_VALUES.length, Streaming.LocaleCfg.secondChoices("ZZ").length, "a region not on the list: every choice");
+        // the tick and the highlight on the saved country's row of the shorter list (Codex's fourth recheck)
+        int frAt = Streaming.LocaleCfg.choiceIndex(choices, "FR");
+        truth(frAt > 0 && "FR".equals(choices[frAt]), "France saved, Belgium left out: the tick is on France's own row");
+        equal(0, Streaming.LocaleCfg.choiceIndex(choices, null), "nothing saved: on Off");
+        equal(0, Streaming.LocaleCfg.choiceIndex(choices, "BE"), "the region itself (saved before it was the region): on Off");
+        String settingsSrc = readSource("SettingsActivity.java");
+        truth(settingsSrc.contains("final int curIdx = Streaming.LocaleCfg.choiceIndex(vals, Streaming.secondRegion(this));")
+                && settingsSrc.contains("labels[i] = (i == curIdx ? \"\\u2713  \" : \"\") + lab;")
+                && settingsSrc.contains("glassMenu.show(SettingsIndex.REGION2.title(), labels, curIdx, which -> {"),
+                "the picker ticks, highlights and saves by that same row");
+        // Ad & tracker blocking counts only NextDNS as on (sweep, 21 Dec): another private DNS is never switched off from Settings
+        truth(SettingsActivity.nextDnsOn("hostname", "abc123.dns.nextdns.io"), "NextDNS by host name: on");
+        truth(SettingsActivity.nextDnsOn("hostname", " ABC123.DNS.NEXTDNS.IO "), "written in capitals or with spaces: on");
+        truth(!SettingsActivity.nextDnsOn("hostname", "dns.adguard-dns.com"), "AdGuard: not Vesper's, shown Off");
+        truth(!SettingsActivity.nextDnsOn("hostname", null), "no host: off");
+        truth(!SettingsActivity.nextDnsOn("opportunistic", "abc123.dns.nextdns.io"), "automatic private DNS: off");
+        truth(!SettingsActivity.nextDnsOn("hostname", "dns.nextdns.io.evil.example"), "a look-alike: off");
+        // Live TV's quality pick (sweep, 21 Dec): the sharpest that fits, else the least tall, never the tallest
+        String master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=9000000,RESOLUTION=3840x2160\nuhd.m3u8\n"
+                + "#EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080\nfhd.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720\nhd.m3u8\n";
+        equal("fhd.m3u8 1080p", String.join(" ", GuideActivity.pickVariant(master, 1088)), "a 1080p TV: the 1080p one");
+        equal("hd.m3u8 720p", String.join(" ", GuideActivity.pickVariant(master, 720)), "Home's small picture: 720p");
+        String tall = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=9000000,RESOLUTION=3840x2160\nuhd.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=6000000,RESOLUTION=2560x1440\nqhd.m3u8\n";
+        equal("qhd.m3u8 1440p", String.join(" ", GuideActivity.pickVariant(tall, 1088)), "none fits: the least tall, not the 4K one");
+        equal("b.m3u8", GuideActivity.pickVariant("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\na.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2\nb.m3u8\n", 720)[0], "no sizes given: the most bandwidth");
+        equal(null, GuideActivity.pickVariant("#EXTM3U\n#EXTINF:-1,x\nx.ts\n", 720), "no variants: none");
+        // Codex's fifth recheck: a variant without a size, or one that says it's sound only, never beats a picture
+        String sound = "#EXT-X-STREAM-INF:BANDWIDTH=64000,CODECS=\"mp4a.40.2\"\naudio.m3u8\n";
+        for (String order : new String[] {"#EXTM3U\n" + sound + tall.substring(8), tall + sound})
+            equal("qhd.m3u8 1440p", String.join(" ", GuideActivity.pickVariant(order, 1088)), "sound only and 1440p on a 1080p TV: the 1440p picture, either order");
+        equal("hd.m3u8 720p", String.join(" ", GuideActivity.pickVariant(master + sound, 720)), "a known size that fits beats sound only");
+        equal("v.m3u8", GuideActivity.pickVariant("#EXTM3U\n" + sound + "#EXT-X-STREAM-INF:BANDWIDTH=900\nv.m3u8\n", 1088)[0],
+                "no size given and sound only: the picture, though its bandwidth is lower");
+        equal("v.m3u8", GuideActivity.pickVariant("#EXTM3U\n" + sound + "#EXT-X-STREAM-INF:BANDWIDTH=900,CODECS=\"avc1.4d401f,mp4a.40.2\"\nv.m3u8\n", 1088)[0],
+                "a picture and sound together: a picture");
+        equal("audio.m3u8", GuideActivity.pickVariant("#EXTM3U\n" + sound, 1088)[0], "sound only and nothing else: that");
+        equal("hd.m3u8", GuideActivity.pickVariant("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=9\nopen.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=2,RESOLUTION=1280x720\nhd.m3u8\n", 1088)[0],
+                "a known size that fits comes before one without a size");
+        truth(GuideActivity.soundOnly("mp4a.40.2") && GuideActivity.soundOnly("ec-3") && GuideActivity.soundOnly(" mp4a.40.5 , ac-3 "),
+                "sound codecs only: sound only");
+        truth(!GuideActivity.soundOnly(null) && !GuideActivity.soundOnly("") && !GuideActivity.soundOnly("hvc1.2.4.L153,mp4a.40.2")
+                && !GuideActivity.soundOnly("AVC1.64001F") && !GuideActivity.soundOnly("vp09.00.10.08") && !GuideActivity.soundOnly("av01.0.04M.08"),
+                "no CODECS, or a picture among them: a picture");
+        // Codex's sixth recheck: VP8's own spelling, and any codec Vesper doesn't know, is no proof of sound only
+        String vp8 = "#EXT-X-STREAM-INF:BANDWIDTH=900000,CODECS=\"vp08.00.10.08,mp4a.40.2\"\nvp8.m3u8\n",
+                aac = "#EXT-X-STREAM-INF:BANDWIDTH=2000000,CODECS=\"mp4a.40.2\"\naac.m3u8\n";
+        for (String order : new String[] {"#EXTM3U\n" + vp8 + aac, "#EXTM3U\n" + aac + vp8})
+            equal("vp8.m3u8", GuideActivity.pickVariant(order, 1088)[0], "VP8 with sound against sound only with more bandwidth: VP8, either order");
+        truth(!GuideActivity.soundOnly("vp08.00.10.08") && !GuideActivity.soundOnly("xyz1.2,mp4a.40.2") && !GuideActivity.soundOnly(" , "),
+                "a codec Vesper doesn't know, or none at all: not sound only");
+        truth(GuideActivity.soundOnly("mp4a.40.2,stpp.ttml.im1t") && GuideActivity.soundOnly("Opus") && GuideActivity.soundOnly("fLaC") && GuideActivity.soundOnly("dtsc"),
+                "sound with subtitles, Opus, FLAC, DTS: sound only");
+        for (String loose : new String[] {"ac3", "eac3", "ec3", "aac", "mha2", "mhm2", "ipcm", "fpcm", "lpcm", "iamf"})
+            truth(GuideActivity.soundOnly(loose), "a loose or newer sound codec name: sound only (" + loose + ")");
+        equal("pic.m3u8", GuideActivity.pickVariant("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=150000,CODECS=\"avc1.42e00a,mp4a.40.2\"\npic.m3u8\n"
+                + "#EXT-X-STREAM-INF:BANDWIDTH=320000,CODECS=\"eac3\"\nsnd.m3u8\n", 1088)[0], "a picture against loosely spelled sound with more bandwidth: the picture");
+        // Codex's fifth recheck: NextDNS's .dns1 and .dns2 hosts count too; another private DNS is named before it's replaced
+        truth(SettingsActivity.nextDnsOn("hostname", "abc123.dns1.nextdns.io") && SettingsActivity.nextDnsOn("hostname", "tv-abc123.dns2.nextdns.io"),
+                "NextDNS's other hosts: on");
+        truth(!SettingsActivity.nextDnsOn("hostname", "dns1.nextdns.io") && !SettingsActivity.nextDnsOn("hostname", "abc.dns3.nextdns.io"),
+                "no profile, or not a NextDNS host: off");
+        equal("dns.adguard-dns.com", SettingsActivity.otherDns("hostname", " dns.adguard-dns.com "), "AdGuard set: named in the question");
+        equal(null, SettingsActivity.otherDns("hostname", "abc123.dns.nextdns.io"), "NextDNS set: nothing to replace");
+        equal(null, SettingsActivity.otherDns("opportunistic", "dns.adguard-dns.com"), "automatic private DNS: nothing named");
+        equal(null, SettingsActivity.otherDns("hostname", " "), "no host: nothing named");
+        String setSrc = code(readSource("SettingsActivity.java"));
+        truth(ordered(setSrc, "final String other = on ? null : otherDns(", "other != null ? Tr.s(R.string.dns_replace_text, other) : Tr.s(R.string.dns_on_text)"),
+                "turning NextDNS on over another private DNS: the question says it replaces it");
+        // Codex's fifth recheck: the guide cache, Live TV's picture with no films, the chooser, a service page's colour,
+        // the quick way back in Classic, the phone page's head, and a big guide without channel declarations
+        String guideSrc = code(readSource("GuideActivity.java"));
+        truth(guideSrc.contains("tmp = File.createTempFile(f.getName(), \".part\", f.getParentFile());") && !guideSrc.contains("new File(f.getPath() + \".part\")"),
+                "each guide write has its own temporary file: two loads of one country never mix their halves");
+        truth(ordered(code(cut(readSource("GuideActivity.java"), "    private static void write(File f, String s) {", "\n    }\n")),
+                "try (FileOutputStream o = new FileOutputStream(tmp)) { o.write(s.getBytes(StandardCharsets.UTF_8)); }", "if (tmp.renameTo(f)) tmp = null;"),
+                "the guide's temporary file is written whole and closed before it takes the cache file's place (Codex's sixth recheck)");
+        String homeSrc = readSource("HomeActivity.java");
+        truth(ordered(code(cut(homeSrc, "    private void restoreSpotlightIfNeeded() {", "\n    }\n")), "if (trend.isEmpty()) {", "if (liveHeroUp()) {",
+                "showGreeting();", "if (!wallpaperMode()) {", "wall.release();", "setAccent(null);", "return;"),
+                "no films, leaving Live TV for the dock: its picture and red go too, your wallpaper stays");
+        truth(HomeActivity.backBeforeLive("card:a", "svc:live", "card:a"), "back on the same title before Live TV's came: shown again whole");
+        for (Object[] k : new Object[][] {{"card:a", null, "card:a"}, {"card:a", "svc:netflix", "card:a"}, {"card:a", "svc:live", "card:b"},
+                {null, "svc:live", "card:a"}, {"card:a", "svc:live", null}})
+            truth(!HomeActivity.backBeforeLive(k[0], k[1], k[2]), "nothing to show again: " + k[0] + " / " + k[1] + " / " + k[2]);
+        truth(ordered(code(cut(homeSrc, "    private void showItem(Nuvio.Item it, String label) {", "\n    }\n")),
+                "if (backBeforeLive(heroKey, pendingHeroKey, k)) heroKey = null;", "setHero(k, label, it.title, logo, line, it.progress(), remaining, art);"),
+                "a shelf title asks before it's shown");
+        truth(ordered(code(readSource("DetailsSheet.java")), "final int token = loadToken, ask = ++chooserAsk;", "if (token != loadToken || !open || ask != chooserAsk) return;"),
+                "two long presses on Play: the Open with menu once");
+        truth(ordered(code(readSource("ServiceActivity.java")), "if (hb != null) showBack(hb);", "wall.release();", "showColour(null, ++colourTurn);"),
+                "a service page with no picture at all: no colour either, an older one never lands");
+        String goodHead = "GET / HTTP/1.1\r\nHost: tv\r\n\r\n";
+        truth(PhoneSetup.readHead(new java.io.ByteArrayInputStream(goodHead.getBytes(java.nio.charset.StandardCharsets.UTF_8)), System.nanoTime() + 5_000_000_000L) != null,
+                "a head in time: read");
+        boolean late = false;
+        try {
+            PhoneSetup.readHead(new java.io.ByteArrayInputStream(goodHead.getBytes(java.nio.charset.StandardCharsets.UTF_8)), System.nanoTime() - 1);
+        } catch (java.net.SocketTimeoutException e) { late = true; }
+        truth(late, "past the head's time, even on its first line: given up");
+        // Codex's sixth recheck: one deadline for the whole head, not a new one for each line
+        StringBuilder slow = new StringBuilder("GET / HTTP/1.1\r\n");
+        for (int i = 0; i < 40; i++) slow.append("X-Line: ").append(i).append("\r\n");
+        final byte[] slowHead = slow.append("\r\n").toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        java.io.InputStream trickle = new java.io.InputStream() {
+            int at;
+            @Override public int read() {
+                if (at > 0 && slowHead[at - 1] == '\n') {
+                    try { Thread.sleep(15); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                }
+                return at < slowHead.length ? slowHead[at++] & 0xff : -1;
+            }
+        };
+        boolean trickled = false;
+        try {
+            PhoneSetup.readHead(trickle, System.nanoTime() + 200_000_000L);
+        } catch (java.net.SocketTimeoutException e) { trickled = true; }
+        truth(trickled, "a head that comes in line by line, each line quick but the whole too slow: given up");
+        equal(10_000_000_000L, PhoneSetup.HEAD_TOTAL_NS, "10 s for the whole head");
+        equal(5, PlaylistParser.perChannel(8000), "8,000 channels: 5 programmes each");
+        equal(PlaylistParser.MAX_PER_CHANNEL, PlaylistParser.perChannel(0), "no channels known: the most per channel");
+        equal(PlaylistParser.MIN_PER_CHANNEL, PlaylistParser.perChannel(20000), "a huge list: now and next each");
+        StringBuilder bigM3u = new StringBuilder("#EXTM3U\n"), bigXml = new StringBuilder("<tv>");
+        for (int c = 0; c < 8000; c++) {
+            bigM3u.append("#EXTINF:-1 tvg-id=\"c").append(c).append(".x\",Channel ").append(c).append("\nhttp://h.example/").append(c).append("\n");
+            for (int hr = 0; hr < 6; hr++)
+                bigXml.append("<programme start=\"2026120718").append(hr).append("000 +0000\" stop=\"2026120718").append(hr).append("500 +0000\" channel=\"c")
+                        .append(c).append(".x\"><title>P</title></programme>");
+        }
+        bigXml.append("</tv>");
+        PlaylistParser.Result big = PlaylistParser.parseM3u(new java.io.BufferedReader(new java.io.StringReader(bigM3u.toString())));
+        java.util.Map<String, List<PlaylistParser.Prog>> bigGuide = PlaylistParser.parseXmltv(stax(bigXml.toString()), PlaylistParser.want(big.channels),
+                PlaylistParser.xmltvTime("20261207170000 +0000"), PlaylistParser.xmltvTime("20261208170000 +0000"));
+        List<PlaylistParser.Prog> last = bigGuide.get(PlaylistParser.guideKey(big.channels.get(7999)));
+        truth(last != null && last.size() >= PlaylistParser.MIN_PER_CHANNEL,
+                "8,000 channels, a guide that declares none: the last channel still has its programmes (" + (last == null ? 0 : last.size()) + ")");
+        // Codex's sixth recheck: a guide that declares only some of its channels; the first 500 fill the whole budget
+        StringBuilder partXml = new StringBuilder("<tv>");
+        for (int c = 0; c < 500; c++) partXml.append("<channel id=\"c").append(c).append(".x\"><display-name>Channel ").append(c).append("</display-name></channel>");
+        for (int c = 0; c < 8000; c++)
+            for (int i = 0; i < (c < 500 ? 80 : 6); i++)
+                partXml.append("<programme start=\"").append(String.format("20261207%02d%02d00 +0000", 18 + i / 20, (i % 20) * 3)).append("\" stop=\"")
+                        .append(String.format("20261207%02d%02d00 +0000", 18 + i / 20, (i % 20) * 3 + 2)).append("\" channel=\"c").append(c)
+                        .append(".x\"><title>P</title></programme>");
+        partXml.append("</tv>");
+        java.util.Map<String, List<PlaylistParser.Prog>> partGuide = PlaylistParser.parseXmltv(stax(partXml.toString()), PlaylistParser.want(big.channels),
+                PlaylistParser.xmltvTime("20261207170000 +0000"), PlaylistParser.xmltvTime("20261208170000 +0000"));
+        List<PlaylistParser.Prog> partLast = partGuide.get(PlaylistParser.guideKey(big.channels.get(7999)));
+        truth(partLast != null && partLast.size() >= PlaylistParser.MIN_PER_CHANNEL,
+                "8,000 channels, a guide that declares 500: the last channel still has its programmes (" + (partLast == null ? 0 : partLast.size()) + ")");
+        equal(PlaylistParser.perChannel(8000), partGuide.get(PlaylistParser.guideKey(big.channels.get(0))).size(), "and a declared one keeps its share, no more");
+        // ...while a guide that declares every channel it has keeps its larger share: 1,000 of 8,000, 30 programmes each
+        StringBuilder fullXml = new StringBuilder("<tv>");
+        for (int c = 0; c < 1000; c++) fullXml.append("<channel id=\"c").append(c).append(".x\"><display-name>Channel ").append(c).append("</display-name></channel>");
+        // and one of them twice, as SD and HD: the HD one's programmes go to the same channel, and it was declared
+        fullXml.append("<channel id=\"c0.x@HD\"><display-name>Channel 0 HD</display-name></channel>");
+        for (int i = 0; i < 3; i++)
+            fullXml.append("<programme start=\"").append(String.format("20261207%02d%02d00 +0000", 18 + i / 20, (i % 20) * 3)).append("\" stop=\"")
+                    .append(String.format("20261207%02d%02d00 +0000", 18 + i / 20, (i % 20) * 3 + 2)).append("\" channel=\"c0.x@HD\"><title>P</title></programme>");
+        for (int c = 0; c < 1000; c++)
+            for (int i = 0; i < 30; i++)
+                fullXml.append("<programme start=\"").append(String.format("20261207%02d%02d00 +0000", 18 + i / 20, (i % 20) * 3)).append("\" stop=\"")
+                        .append(String.format("20261207%02d%02d00 +0000", 18 + i / 20, (i % 20) * 3 + 2)).append("\" channel=\"c").append(c)
+                        .append(".x\"><title>P</title></programme>");
+        fullXml.append("</tv>");
+        java.util.Map<String, List<PlaylistParser.Prog>> fullGuide = PlaylistParser.parseXmltv(stax(fullXml.toString()), PlaylistParser.want(big.channels),
+                PlaylistParser.xmltvTime("20261207170000 +0000"), PlaylistParser.xmltvTime("20261208170000 +0000"));
+        equal(30, fullGuide.get(PlaylistParser.guideKey(big.channels.get(999))).size(), "a guide that declares all of its 1,000 channels, one of them twice: 30 programmes each, not 5");
+        // the independent review (21 Dec): ids in other capitals, an undeclared second spelling, one stray channel, and
+        // channels declared among their own programmes all keep a fair share
+        java.util.function.BiFunction<String, Integer, java.util.Map<String, List<PlaylistParser.Prog>>> guideOf = (xml, unused) -> {
+            try {
+                return PlaylistParser.parseXmltv(stax("<tv>" + xml + "</tv>"), PlaylistParser.want(big.channels),
+                        PlaylistParser.xmltvTime("20261207170000 +0000"), PlaylistParser.xmltvTime("20261208170000 +0000"));
+            } catch (Exception e) { throw new RuntimeException(e); }
+        };
+        StringBuilder caps = new StringBuilder(), stray = new StringBuilder(), mixed = new StringBuilder();
+        for (int c = 0; c < 1000; c++) {
+            caps.append("<channel id=\"C").append(c).append(".X\"><display-name>Channel ").append(c).append("</display-name></channel>");
+            stray.append("<channel id=\"c").append(c).append(".x\"><display-name>Channel ").append(c).append("</display-name></channel>");
+        }
+        progs(stray, "c1000.x", 30);
+        progs(stray, "c0.x@SD", 3);
+        for (int c = 0; c < 1000; c++) { progs(caps, "c" + c + ".x", 30); progs(stray, "c" + c + ".x", 30); }
+        equal(30, guideOf.apply(caps.toString(), 0).get(PlaylistParser.guideKey(big.channels.get(999))).size(),
+                "a guide whose ids differ only in capitals from its programmes': still 30 each");
+        java.util.Map<String, List<PlaylistParser.Prog>> strayGuide = guideOf.apply(stray.toString(), 0);
+        equal(30, strayGuide.get(PlaylistParser.guideKey(big.channels.get(999))).size(),
+                "1,000 declared, one stray undeclared channel and an undeclared @SD spelling: still 30 each");
+        equal(30, strayGuide.get(PlaylistParser.guideKey(big.channels.get(1000))).size(), "and the stray one gets its 30 too");
+        for (int c = 0; c < 8000; c++) {
+            mixed.append("<channel id=\"c").append(c).append(".x\"><display-name>Channel ").append(c).append("</display-name></channel>");
+            progs(mixed, "c" + c + ".x", 6);
+        }
+        java.util.Map<String, List<PlaylistParser.Prog>> mixedGuide = guideOf.apply(mixed.toString(), 0);
+        List<PlaylistParser.Prog> mixedLast = mixedGuide.get(PlaylistParser.guideKey(big.channels.get(7999)));
+        truth(mixedLast != null && mixedLast.size() >= PlaylistParser.MIN_PER_CHANNEL,
+                "8,000 channels, each declared right before its programmes: the last still has its programmes (" + (mixedLast == null ? 0 : mixedLast.size()) + ")");
+        equal(PlaylistParser.perChannel(8000), mixedGuide.get(PlaylistParser.guideKey(big.channels.get(0))).size(), "and the first keeps a fair share, no more");
+        // every kind of Icon has its drawing: the 1.9.0 sweep dropped the All apps grid's, and the dock tile went blank
+        String iconSrc = readSource("Icon.java");
+        java.util.regex.Matcher kinds = java.util.regex.Pattern.compile("([A-Z][A-Z_0-9]*) = \\d+").matcher(
+                iconSrc.substring(iconSrc.indexOf("static final int"), iconSrc.indexOf(';', iconSrc.indexOf("static final int"))));
+        int kindCount = 0;
+        while (kinds.find()) {
+            kindCount++;
+            java.util.regex.Matcher at = java.util.regex.Pattern.compile("case " + kinds.group(1) + "\\s*:").matcher(iconSrc);
+            boolean found = at.find();
+            String body = found ? iconSrc.substring(at.end(), iconSrc.indexOf("break;", at.end())) : "";
+            truth(found && body.contains("c.draw"), "Icon." + kinds.group(1) + " has its drawing");
+        }
+        truth(kindCount >= 20, "the icon kinds were read (" + kindCount + ")");
+        StringBuilder bare = new StringBuilder();
+        for (int c = 0; c < 1000; c++) progs(bare, "c" + c + ".x", 30);
+        java.util.Map<String, List<PlaylistParser.Prog>> bareGuide = guideOf.apply(bare.toString(), 0);
+        equal(30, bareGuide.get(PlaylistParser.guideKey(big.channels.get(999))).size(),
+                "a guide that declares none of its 1,000 channels: 30 each, as when it declares them, not the whole playlist's 5");
+        equal(30, bareGuide.get(PlaylistParser.guideKey(big.channels.get(0))).size(), "and its first channel the same");
+        // a guide link from a web page can only ask for a country, your playlist or an add-on list
+        equal("abcdefghijklmnopqrstuvw", Profiles.Model.sanitizeName("abcdefghijklmnopqrstuvw\uD83D\uDE00xyz"),
+                "a 24-letter cut through an emoji: the emoji goes whole, never half of it");
+        equal(24, Profiles.Model.sanitizeName("abcdefghijklmnopqrstuvwxyz").length(), "plain letters: still 24");
+        truth(GuideActivity.validCc("be") && GuideActivity.validCc("uk") && GuideActivity.validCc(Playlist.CC) && GuideActivity.validCc(Addons.CC_PREFIX + "1"), "the codes Vesper itself sends");
+        truth(!GuideActivity.validCc(null) && !GuideActivity.validCc("../../x") && !GuideActivity.validCc("BE") && !GuideActivity.validCc("bel-gium"), "anything else: ignored");
+        // the Shield, 21 Dec: Belgium's 28 against France's 8 gave France 1 title in 24 when both were shuffled together
+        List<Nuvio.Item> be28 = new ArrayList<>(), fr8 = new ArrayList<>();
+        for (int i = 0; i < 28; i++) be28.add(item("movie", 1000 + i, "Be" + i));
+        for (int i = 0; i < 8; i++) fr8.add(item("movie", 2000 + i, "Fr" + i));
+        labelled("From Belgium", be28.toArray(new Nuvio.Item[0]));
+        labelled("From France", fr8.toArray(new Nuvio.Item[0]));
+        for (long seed = 1; seed <= 50; seed++) {
+            List<Nuvio.Item> turns = Streaming.Spot.takeTurns(Streaming.Spot.shuffle(be28, seed, null), Streaming.Spot.shuffle(fr8, seed + 6, null));
+            int french = 0;
+            for (Nuvio.Item it : turns.subList(0, 8)) if ("From France".equals(it.spot)) french++;
+            if (french != 4) { equal(4, french, "the first eight made-here titles: half from each country (seed " + seed + ")"); break; }
+        }
+        truth(true, "the first eight made-here titles: half from each country, whatever the shuffle");
+        String streaming = readSource("Streaming.java");
+        truth(code(streaming).contains("String alsoOrigin = \"&with_origin_country=\" + second;"),
+                "the second country's service rows are made there (Codex's extra mistake: Belgian titles under France)");
+        String spot = code(cut(streaming, "            madeHereLang = LocaleCfg.madeHereLanguage(p.getString(U.P_TMDB_LANG, \"\"), region);",
+                "\n        return out;\n"));
+        truth(ordered(spot, "second = LocaleCfg.secondRegion(p.getString(U.P_TMDB_REGION2, \"\"), region);", "}",
+                "String[] seconds = Spot.secondUrls(api, k, lang, second, typeMode, to, aired, localFrom);",
+                "System.arraycopy(seconds, 0, asked, urls.length, seconds.length);", "cachedGetAll(c, asked, \"results\", maxAgeMs);",
+                "int[] slot = Spot.madeHereSlots(urls.length, seconds.length);",
+                "parseTmdb(res[slot[0]], \"movie\", null), fromLabel", "parseTmdb(res[slot[1]], \"series\", null), fromLabel",
+                "String secondLabel = slot[2] < 0 ? null : LocaleCfg.fromLabel(second);",
+                "parseTmdb(res[slot[2]], \"movie\", null), secondLabel", "parseTmdb(res[slot[3]], \"series\", null), secondLabel",
+                "localBase = Spot.madeHere(localBase, all);",
+                "List<Nuvio.Item> local = Spot.takeTurns(Spot.shuffle(localBase, baseSeed + 47L, prevKeys),",
+                "secondBase == null ? null : Spot.shuffle(secondBase, baseSeed + 53L, prevKeys));", "lists.add(local);"),
+                "read with the profile's other picks; its titles labelled with their own country, taking turns with the region's");
+        truth(!spot.contains("res.length >"), "never by the answers' count");
+        String rows = code(cut(streaming, "    private static List<Row> tmdbRows(", "\n    }\n"));
+        truth(ordered(rows, "String second = secondRegion(c);",
+                "List<Row> madeHere = LocaleCfg.wantsLocal(userRegion) || second != null ? new ArrayList<>() : null;",
+                "fetchRegionRows(c, s, k, userRegion, lang, madeHere, madeHereLang, second);",
+                "fetchRegionRows(c, s, k, s.region, lang, null, null, null);"),
+                "service pages too, also in the US; never in a service's home-country fallback");
+        String fetch = code(cut(streaming, "    private static List<Row> fetchRegionRows(", "\n    }\n"));
+        truth(ordered(fetch, "boolean here = madeHere != null && LocaleCfg.wantsLocal(region);",
+                "boolean also = madeHere != null && second != null;", "!here ? null :", "!also ? null :",
+                "if (also) {", "parseTmdb(res[9], \"series\", s)", "parseTmdb(res[10], \"movie\", s)",
+                "LocaleCfg.madeHereTitle(\"series\", second)", "LocaleCfg.madeHereTitle(\"movie\", second)"),
+                "its rows after the region's, named for it; the US gets none of its own as before");
+        String settings = readSource("SettingsActivity.java");
+        truth(ordered(code(settings), "action(SettingsIndex.REGION, this::contentRegionLabel, this::pickContentRegion);",
+                "action(SettingsIndex.REGION2, this::secondRegionLabel, this::pickSecondRegion);"), "the row right under Content region");
+        String picker = code(cut(settings, "    private void showSecondRegionPicker() {", "\n    }\n"));
+        truth(picker.contains("final String[] vals = Streaming.LocaleCfg.secondChoices(Streaming.contentRegion(this));"),
+                "the picker's choices leave the content region out");
+        truth(ordered(picker, "prefs.edit().putString(U.P_TMDB_REGION2, vals[which]).apply();", "Streaming.clearMemCache();",
+                "for (Runnable r : refreshers) r.run();"), "a pick is kept and fetched fresh");
+        truth(code(cut(settings, "    private String secondRegionLabel() {", "\n    }\n")).contains("Streaming.secondRegion(this)"),
+                "the row says Off when it's the content region itself");
+        equal("s", Backup.Policy.expectedType(U.P_TMDB_REGION2), "kept in a backup as text");
+        truth(home.contains("U.P_TMDB_REGION.equals(key) || U.P_TMDB_REGION2.equals(key)"), "Home fetches the spotlight again");
+    }
+
+    private static List<Nuvio.Item> labelled(String label, Nuvio.Item... items) {
+        for (Nuvio.Item it : items) it.spot = label;
+        return new ArrayList<>(Arrays.asList(items));
+    }
+
+    private static String titleLine(List<Nuvio.Item> items) {
+        StringBuilder sb = new StringBuilder();
+        for (Nuvio.Item it : items) sb.append(sb.length() == 0 ? "" : ",").append(it.title);
+        return sb.toString();
+    }
+
+    /** A pretend TV for {@link VolumeHold}: its music volume, and a clock the test moves on by hand. */
+    private static final class FakeTv implements VolumeHold.Audio, VolumeHold.Clock {
+        int volume = 46, max = 100, steps, by = 1, extra, told;
+        boolean fixed, broken, deaf;
+        long now;
+        final java.util.List<Object[]> due = new java.util.ArrayList<>();
+        @Override public int volume() { if (broken) throw new IllegalStateException("gone"); return volume; }
+        @Override public int max() { return max; }
+        @Override public boolean fixed() { return fixed; }
+        @Override public void step(int dir) {
+            steps++;
+            if (!deaf) volume = Math.max(0, Math.min(max, volume + dir * by + extra)); // extra: the TV moving it too
+        }
+        @Override public void steppingHere() { told++; }
+        @Override public long now() { return now; }
+        @Override public void after(Runnable r, long ms) { due.add(new Object[] {r, now + ms}); }
+        @Override public void cancel(Runnable r) { due.removeIf(d -> d[0] == r); }
+        /** Moves the clock on to {@code until}, running what's due on the way; {@code tv} runs at each ms (the TV's own doing). */
+        void run(long until, Runnable tv) {
+            while (now < until) {
+                now++;
+                if (tv != null) tv.run();
+                java.util.List<Object[]> ready = new java.util.ArrayList<>();
+                for (Object[] d : due) if ((Long) d[1] <= now) ready.add(d);
+                due.removeAll(ready);
+                for (Object[] d : ready) ((Runnable) d[0]).run();
+            }
+        }
+    }
+
+    private static void v190VolumeHoldChecks() throws Exception {
+        final int UP = VolumeHold.VOLUME_UP, DOWN = VolumeHold.VOLUME_DOWN;
+        final java.util.function.BooleanSupplier on = () -> true;
+        equal(android.view.KeyEvent.KEYCODE_VOLUME_UP, UP, "Android's number for Volume up");
+        equal(android.view.KeyEvent.KEYCODE_VOLUME_DOWN, DOWN, "for Volume down");
+        equal(20, VolumeHold.mostMove(100), "at most a fifth of a 0-100 scale per hold");
+        equal(3, VolumeHold.mostMove(15), "at least 3 on a 0-15 scale");
+        equal(3, VolumeHold.mostMove(0), "never fewer than 3");
+        truth(VolumeHold.LONGEST_MS <= 3000, "three seconds at most (Codex: six let a lost release run on)");
+
+        // The Xiaomi of #19: the press steps once (46 to 45), and no repeats come however long it's held
+        FakeTv tv = new FakeTv();
+        VolumeHold h = new VolumeHold(tv, tv, 500, 50);
+        h.key(DOWN, true, 0, on);
+        tv.volume = 45; // the TV's own step
+        tv.run(800, null);
+        truth(!h.stepping(), "not before Android's repeats had their chance and more");
+        equal(0, tv.steps, "nothing stepped yet");
+        tv.run(1000, null);
+        truth(h.stepping(), "held, one step and no more: it steps");
+        tv.run(1500, null);
+        equal(13, tv.steps, "one step per repeat time (50 ms) from 0.9 s");
+        equal(1, tv.told, "the line in the TV's log: once, not for every step (Codex's fourth recheck)");
+        int at = tv.volume;
+        h.key(DOWN, false, 0, on);
+        tv.run(3000, null);
+        truth(!h.stepping(), "released: stops");
+        equal(at, tv.volume, "not one step more after the release");
+        h.key(DOWN, true, 0, on);
+        tv.volume--; // the TV's own step for the second hold
+        tv.run(4500, null);
+        h.key(DOWN, false, 0, on);
+        truth(tv.steps > 13, "a second hold steps too");
+        equal(1, tv.told, "and says nothing new: one line per service start");
+
+        // A release that never came (Codex): a fifth of the scale at most, then 3 s at most
+        tv = new FakeTv();
+        h = new VolumeHold(tv, tv, 500, 50);
+        h.key(UP, true, 0, on);
+        tv.volume = 47;
+        tv.run(20_000, null);
+        equal(20, tv.steps, "20 of its own steps on 0-100, never more");
+        equal(67, tv.volume, "46 to 67 at worst, never to the top");
+        truth(!h.stepping(), "stops by itself");
+        tv = new FakeTv();
+        tv.volume = 10;
+        tv.max = 1000;
+        h = new VolumeHold(tv, tv, 500, 50);
+        h.key(UP, true, 0, on);
+        tv.volume = 11;
+        tv.run(20_000, null);
+        truth(tv.steps <= (VolumeHold.LONGEST_MS - 900) / 50 + 1, "on a long scale, three seconds stop it: " + tv.steps);
+        truth(!h.stepping(), "and it stays stopped");
+
+        // Down to the end: stops at 0
+        tv = new FakeTv();
+        tv.volume = 6;
+        h = new VolumeHold(tv, tv, 500, 50);
+        h.key(DOWN, true, 0, on);
+        tv.volume = 5;
+        tv.run(3000, null);
+        equal(0, tv.volume, "down to 0");
+        truth(!h.stepping(), "and stops there");
+        equal(5, tv.steps, "never a step past it");
+
+        // A TV whose key moves the volume by 2: steps of 2, as the TV's own
+        tv = new FakeTv();
+        tv.by = 2;
+        h = new VolumeHold(tv, tv, 500, 50);
+        h.key(DOWN, true, 0, on);
+        tv.volume = 44;
+        tv.run(1500, null);
+        equal(10, tv.steps, "its steps match the TV's own");
+        equal(44 - 20, tv.volume, "two at a time, and a fifth of the scale is 20 points, not 20 steps (Codex's second look)");
+        truth(!h.stepping(), "stopped there, though the key is still held");
+        // and with the release lost: still a fifth of the scale, never twice as far (Codex: 48 to 88 before)
+        tv = new FakeTv();
+        tv.by = 2;
+        h = new VolumeHold(tv, tv, 500, 50);
+        h.key(UP, true, 0, on);
+        tv.volume = 48;
+        tv.run(20_000, null);
+        equal(68, tv.volume, "48 to 68 at worst");
+        equal(10, tv.steps, "ten steps of two");
+        // a 0-15 scale: three of its own at most
+        tv = new FakeTv();
+        tv.volume = 5;
+        tv.max = 15;
+        h = new VolumeHold(tv, tv, 500, 50);
+        h.key(UP, true, 0, on);
+        tv.volume = 6;
+        tv.run(20_000, null);
+        equal(9, tv.volume, "6 to 9 on 0-15");
+        // two holds in a row: each counts from its own start (Codex's extra mistake: a count left over from the last)
+        tv = new FakeTv();
+        h = new VolumeHold(tv, tv, 500, 50);
+        h.key(UP, true, 0, on);
+        tv.volume = 47;
+        tv.run(3000, null);
+        h.key(UP, false, 0, on);
+        equal(67, tv.volume, "the first hold: a fifth");
+        h.key(UP, true, 0, on);
+        tv.volume = 68;
+        tv.run(6000, null);
+        equal(88, tv.volume, "the second hold: a fifth again, from where it started");
+
+        // A step that does nothing (Codex's extra mistake): one try, then it stops
+        tv = new FakeTv();
+        tv.deaf = true;
+        h = new VolumeHold(tv, tv, 500, 50);
+        h.key(UP, true, 0, on);
+        tv.volume = 47;
+        tv.run(3000, null);
+        equal(1, tv.steps, "Android ignored the step: no second try");
+        truth(!h.stepping(), "stopped");
+        equal(0, tv.told, "and no line in the log: Vesper's step never landed (Codex's fifth recheck)");
+        // the TV moving it at the same moment as its own step (Codex: read and read back): stops
+        tv = new FakeTv();
+        tv.extra = 1;
+        h = new VolumeHold(tv, tv, 500, 50);
+        h.key(UP, true, 0, on);
+        tv.volume = 47;
+        tv.run(3000, null);
+        equal(1, tv.steps, "moved more than its own step: never taken for its own");
+        truth(!h.stepping(), "stopped");
+
+        // A TV where holding works (the Shield, most): Android's repeats move it on, so nothing is added
+        tv = new FakeTv();
+        h = new VolumeHold(tv, tv, 500, 50);
+        h.key(UP, true, 0, on);
+        tv.volume = 47;
+        final FakeTv works = tv;
+        tv.run(3000, () -> { if (works.now >= 500 && works.now % 50 == 0 && works.volume < works.max) works.volume++; });
+        equal(0, tv.steps, "where Android repeats: never a step of its own");
+        truth(!h.stepping(), "and never stepping");
+        // where the repeats reach the service, they stop it at once
+        tv = new FakeTv();
+        h = new VolumeHold(tv, tv, 500, 50);
+        h.key(UP, true, 0, on);
+        tv.volume = 47;
+        tv.run(500, null);
+        h.key(UP, true, 1, on);
+        tv.run(3000, null);
+        equal(0, tv.steps, "a repeat seen: nothing of its own");
+        // and so does a second press without a release (a remote that repeats by itself)
+        tv = new FakeTv();
+        h = new VolumeHold(tv, tv, 500, 50);
+        h.key(UP, true, 0, on);
+        tv.volume = 47;
+        tv.run(500, null);
+        h.key(UP, true, 0, on);
+        tv.volume = 48;
+        tv.run(3000, null);
+        equal(0, tv.steps, "a remote that repeats by itself: nothing of its own");
+
+        // Repeats that come late on a slow TV: it stops the moment the volume moves without it
+        tv = new FakeTv();
+        h = new VolumeHold(tv, tv, 500, 50);
+        h.key(UP, true, 0, on);
+        tv.volume = 47;
+        final FakeTv late = tv;
+        tv.run(1199, null);
+        int sofar = tv.steps;
+        truth(sofar > 0, "stepping before the TV's late repeats");
+        tv.run(3000, () -> { if (late.now == 1200) late.volume += 3; });
+        equal(sofar, tv.steps, "not one step once the TV moves it by itself");
+        truth(!h.stepping(), "then stops");
+
+        // The keys move another volume here (HDMI to an amplifier, TV speakers on their own): nothing
+        tv = new FakeTv();
+        h = new VolumeHold(tv, tv, 500, 50);
+        h.key(UP, true, 0, on);
+        tv.run(3000, null);
+        equal(0, tv.steps, "no step seen from the press: nothing");
+        tv = new FakeTv();
+        tv.fixed = true;
+        h = new VolumeHold(tv, tv, 500, 50);
+        h.key(UP, true, 0, on);
+        tv.volume = 47;
+        tv.run(3000, null);
+        equal(0, tv.steps, "a volume the app can't change: nothing");
+        tv = new FakeTv();
+        h = new VolumeHold(tv, tv, 500, 50);
+        h.key(UP, true, 0, () -> false);
+        tv.volume = 47;
+        tv.run(3000, null);
+        equal(0, tv.steps, "screen off: nothing");
+        tv = new FakeTv();
+        h = new VolumeHold(tv, tv, 500, 50);
+        h.key(UP, true, 0, on);
+        tv.volume = 45; // went the other way
+        tv.run(3000, null);
+        equal(0, tv.steps, "the volume went the other way: nothing");
+        tv = new FakeTv();
+        tv.volume = 100;
+        h = new VolumeHold(tv, tv, 500, 50);
+        h.key(UP, true, 0, on);
+        tv.run(3000, null);
+        equal(0, tv.steps, "already at the top: nothing");
+        // mid-hold (Codex): the screen goes off, or the volume becomes fixed (another output)
+        tv = new FakeTv();
+        h = new VolumeHold(tv, tv, 500, 50);
+        final boolean[] lit = {true};
+        h.key(UP, true, 0, () -> lit[0]);
+        tv.volume = 47;
+        tv.run(1100, null);
+        int lit0 = tv.steps;
+        lit[0] = false;
+        tv.run(3000, null);
+        equal(lit0, tv.steps, "the screen went off: not one step more");
+        tv = new FakeTv();
+        h = new VolumeHold(tv, tv, 500, 50);
+        h.key(UP, true, 0, on);
+        tv.volume = 47;
+        tv.run(1100, null);
+        int fixed0 = tv.steps;
+        tv.fixed = true;
+        tv.run(3000, null);
+        equal(fixed0, tv.steps, "the volume became fixed: not one step more");
+        // the screen is asked only when a hold starts or steps, never for other buttons
+        final int[] asked = {0};
+        tv = new FakeTv();
+        h = new VolumeHold(tv, tv, 500, 50);
+        for (int k : new int[] {19, 20, 21, 22, 23}) {
+            h.key(k, true, 0, () -> { asked[0]++; return true; });
+            h.key(k, false, 0, () -> { asked[0]++; return true; });
+        }
+        equal(0, asked[0], "the arrows and OK never ask the screen");
+
+        // Any other button ends the hold; so does the other volume key
+        tv = new FakeTv();
+        h = new VolumeHold(tv, tv, 500, 50);
+        h.key(UP, true, 0, on);
+        tv.volume = 47;
+        tv.run(1200, null);
+        int before = tv.steps;
+        h.key(20, true, 0, on); // Down on the D-pad
+        tv.run(3000, null);
+        equal(before, tv.steps, "another button: stops at once");
+        tv = new FakeTv();
+        h = new VolumeHold(tv, tv, 500, 50);
+        h.key(UP, true, 0, on);
+        tv.volume = 47;
+        tv.run(1200, null);
+        h.key(DOWN, false, 0, on); // the other key's release: not this hold's
+        truth(h.stepping(), "the other key's release doesn't end this hold");
+        h.key(DOWN, true, 0, on);
+        truth(!h.stepping(), "its press does");
+
+        // A volume that can't be read mid-hold ends the hold, never the app
+        tv = new FakeTv();
+        h = new VolumeHold(tv, tv, 500, 50);
+        h.key(UP, true, 0, on);
+        tv.volume = 47;
+        tv.run(1200, null);
+        tv.broken = true;
+        tv.run(3000, null); // throws inside the timed step if unguarded
+        truth(!h.stepping(), "a broken read stops it");
+
+        // The service: watches every key, takes none, stops when it goes
+        String svc = readSource("HomeButtonService.java");
+        String onKey = code(cut(svc, "    @Override public boolean onKeyEvent(KeyEvent e) {", "\n    }\n"));
+        truth(onKey.replaceAll("\\s+", " ").contains("onKeyEvent(KeyEvent e) { watchVolume(e); switch (e.getKeyCode()) {"),
+                "every key is watched first, before anything can take it");
+        String watchVol = code(cut(svc, "    private void watchVolume(KeyEvent e) {", "\n    }\n"));
+        truth(!watchVol.contains("return"), "watching never decides what happens to the key");
+        truth(ordered(watchVol, "volumeHold.key(e.getKeyCode(), e.getAction() == KeyEvent.ACTION_DOWN, e.getRepeatCount(), this::screenOn);",
+                "catch (Throwable t) {", "volumeHold.stop();", "volumeHold = null;"), "a failure stops it and never reaches the key");
+        String make = code(cut(svc, "    private VolumeHold makeVolumeHold() {", "\n    }\n"));
+        truth(ordered(make, "am.getStreamVolume(music)", "am.getStreamMaxVolume(music)", "am.isVolumeFixed()",
+                "am.adjustStreamVolume(music,", "android.media.AudioManager.FLAG_SHOW_UI"),
+                "the music volume, read and stepped the same, with the TV's volume bar");
+        truth(make.contains("int music = android.media.AudioManager.STREAM_MUSIC;"), "the one the volume keys change on a TV");
+        truth(make.contains("ViewConfiguration.getKeyRepeatTimeout()"), "Android's own repeat wait on this TV");
+        truth(code(cut(svc, "    @Override public void onDestroy() {", "\n    }\n")).contains("if (volumeHold != null) volumeHold.stop();"),
+                "the service going stops a hold");
+        truth(ordered(code(cut(svc, "            if (Intent.ACTION_SCREEN_OFF.equals(a)) {", "} else if")), "appAtSleep = lastApp;",
+                "if (volumeHold != null) volumeHold.stop();"), "the screen going off stops it at once");
+        String hold = readSource("VolumeHold.java");
+        truth(!hold.contains("import android"), "plain Java: the tests drive the real thing");
+        truth(ordered(code(cut(hold, "    private void safely(Runnable r) {", "\n    }\n")), "try {", "r.run();", "catch (Throwable t) {", "stop();"),
+                "every timed step is guarded");
+        truth(ordered(code(hold), "private final Runnable firstLook = () -> safely(this::lookFirst);",
+                "private final Runnable secondLook = () -> safely(this::lookAgain);", "private final Runnable stepAgain = () -> safely(this::stepOnce);"),
+                "all three of them");
+    }
+
+    /**
+     * 1.9.0, asked on Reddit: the song that's playing, in a pill at the top of Home and over Ambient's clock. Off until
+     * turned on; needs Android's Notification access, which Settings asks for and switches on as it does Usage
+     * access; only while something plays; reads the title and artist, keeps nothing, sends nothing.
+     */
+    private static void v190SongChecks(String home) throws Exception {
+        // what counts as playing: Android's own numbers
+        equal(android.media.session.PlaybackState.STATE_PLAYING, NowPlaying.PLAYING, "Android's number for playing");
+        equal(android.media.session.PlaybackState.STATE_PAUSED, NowPlaying.PAUSED, "for paused");
+        equal(android.media.session.PlaybackState.STATE_BUFFERING, NowPlaying.BUFFERING, "for buffering");
+        equal(android.media.session.PlaybackState.STATE_SKIPPING_TO_NEXT, NowPlaying.SKIPPING_TO_NEXT, "for skipping");
+        equal(android.media.session.PlaybackState.STATE_SKIPPING_TO_QUEUE_ITEM, NowPlaying.SKIPPING_TO_QUEUE_ITEM, "for a queue item");
+        equal(android.media.session.PlaybackState.STATE_CONNECTING, NowPlaying.CONNECTING, "for connecting");
+        for (int st : new int[] {NowPlaying.PLAYING, NowPlaying.BUFFERING, NowPlaying.SKIPPING_TO_NEXT,
+                NowPlaying.SKIPPING_TO_PREVIOUS, NowPlaying.SKIPPING_TO_QUEUE_ITEM, NowPlaying.FAST_FORWARDING, NowPlaying.REWINDING}) {
+            truth(NowPlaying.playing(st), "shown while playing, and between two songs: " + st);
+        }
+        for (int st : new int[] {NowPlaying.NONE, NowPlaying.STOPPED, NowPlaying.PAUSED, NowPlaying.ERROR, NowPlaying.CONNECTING, 99}) {
+            truth(!NowPlaying.playing(st), "gone when paused, stopped or broken, and not yet while it connects (Codex): " + st);
+        }
+        // what a session plays: Android's numbers; a video is no song, one that doesn't say still counts
+        equal(android.media.AudioAttributes.CONTENT_TYPE_MOVIE, NowPlaying.CONTENT_MOVIE, "Android's number for a film or video");
+        equal(android.media.AudioAttributes.CONTENT_TYPE_MUSIC, NowPlaying.CONTENT_MUSIC, "for music");
+        equal(android.media.AudioAttributes.CONTENT_TYPE_UNKNOWN, NowPlaying.CONTENT_UNKNOWN, "for unsaid");
+        // which session
+        String own = "com.vesper.home";
+        equal(1, NowPlaying.choose(new int[] {NowPlaying.PAUSED, NowPlaying.PLAYING}, new String[] {"A", "B"}, new String[] {"x", "y"}, new int[2], own),
+                "the one that plays, not the paused one before it");
+        equal(0, NowPlaying.choose(new int[] {NowPlaying.PLAYING, NowPlaying.PLAYING}, new String[] {"A", "B"}, new String[] {"x", "y"}, new int[2], own),
+                "two playing: Android's first (the most recent)");
+        equal(1, NowPlaying.choose(new int[] {NowPlaying.PLAYING, NowPlaying.PLAYING}, new String[] {"Live", "B"}, new String[] {own, "y"}, new int[2], own),
+                "never Vesper's own");
+        equal(1, NowPlaying.choose(new int[] {NowPlaying.PLAYING, NowPlaying.PLAYING}, new String[] {" ", "B"}, new String[] {"x", "y"}, new int[2], own),
+                "never one without a title");
+        equal(-1, NowPlaying.choose(new int[] {NowPlaying.PAUSED, NowPlaying.STOPPED}, new String[] {"A", "B"}, new String[] {"x", "y"}, new int[2], own),
+                "nothing playing: nothing");
+        equal(-1, NowPlaying.choose(new int[0], new String[0], new String[0], new int[0], own), "no music app: nothing");
+        equal(1, NowPlaying.choose(new int[] {NowPlaying.PLAYING, NowPlaying.PLAYING}, new String[] {"Film", "Song"}, new String[] {"x", "y"},
+                new int[] {NowPlaying.CONTENT_MOVIE, NowPlaying.CONTENT_MUSIC}, own), "a video that plays (picture in picture, say) is no song");
+        equal(0, NowPlaying.choose(new int[] {NowPlaying.PLAYING}, new String[] {"Song"}, new String[] {"x"},
+                new int[] {NowPlaying.CONTENT_UNKNOWN}, own), "a music app that doesn't say what it plays: still shown");
+        equal(-1, NowPlaying.choose(new int[] {NowPlaying.PLAYING}, new String[] {"Film"}, new String[] {"x"},
+                new int[] {NowPlaying.CONTENT_MOVIE}, own), "only a video: nothing");
+        // the cover: the middle square of any picture
+        equal("0,0,500", join(NowPlaying.square(500, 500)), "square: all of it");
+        equal("140,0,360", join(NowPlaying.square(640, 360)), "wide: its middle");
+        equal("0,70,300", join(NowPlaying.square(300, 440)), "tall: its middle");
+        // what it says
+        equal("Song  \u00b7  Artist", NowPlaying.line("Song", "Artist"), "the song, then the artist");
+        equal("Song", NowPlaying.line("Song", null), "no artist: the song alone");
+        equal("Song", NowPlaying.line("Song", "Song"), "not the same words twice");
+        equal("", NowPlaying.line(null, "Artist"), "no song: nothing");
+        // Ambient's line when it's too long (one unit a character): the title gives way, the artist shows
+        NowPlaying.Width chars = t -> t.length();
+        equal("Song  \u00b7  Artist", NowPlaying.fit("Song", "Artist", 100, chars), "it fits: as it is");
+        equal("Instant Crush (feat. Juli\u2026  \u00b7  Daft Punk",
+                NowPlaying.fit("Instant Crush (feat. Julian Casablancas)", "Daft Punk", 40, chars), "a long title ends in \u2026, the artist whole");
+        equal("Lose Yourself to Da\u2026  \u00b7  Daft Punk, Pharrell Williams",
+                NowPlaying.fit("Lose Yourself to Dance (feat. Pharrell Williams)", "Daft Punk, Pharrell Williams", 40, chars),
+                "a long artist too: the title keeps half the line, the artist's end is the line's own \u2026");
+        equal("A very long title", NowPlaying.fit("A very long title", null, 5, chars), "the title alone: the line's own \u2026");
+        equal("Song  \u00b7  Artist", NowPlaying.fit("Song", "Artist", 0, chars), "no width yet: as it is");
+        equal("", NowPlaying.fit(null, "Artist", 40, chars), "no song: nothing");
+        equal("Dance\u2026", NowPlaying.cut("Dance (feat", 7), "no space or open bracket before the \u2026");
+        equal("ab\u2026", NowPlaying.cut("ab\ud83d\ude00cd", 3), "never half an emoji");
+        // Codex's second recheck: whole characters as you see them, never part of one
+        String singer = "\ud83e\uddd1\u200d\ud83c\udfa4"; // a person, joined to a microphone: the singer
+        for (int n = 1; n < singer.length(); n++) equal("ab\u2026", NowPlaying.cut("ab" + singer + "cd", 2 + n), "never part of the singer, cut at " + n);
+        equal("ab" + singer + "\u2026", NowPlaying.cut("ab" + singer + "cd", 2 + singer.length()), "the singer whole before the \u2026");
+        String thumb = "\ud83d\udc4d\ud83c\udffd"; // a thumb with a skin tone
+        for (int n = 1; n < thumb.length(); n++) equal("ab\u2026", NowPlaying.cut("ab" + thumb + "cd", 2 + n), "the skin tone stays with its thumb, cut at " + n);
+        String flag = "\ud83c\udde7\ud83c\uddea"; // two letters: Belgium's flag
+        for (int n = 1; n < flag.length(); n++) equal("ab\u2026", NowPlaying.cut("ab" + flag + "cd", 2 + n), "never half a flag, cut at " + n);
+        equal("ab" + flag + "\u2026", NowPlaying.cut("ab" + flag + flag + "cd", 2 + flag.length() + 2), "two flags: the first whole, never half the second");
+        equal("ab\u2026", NowPlaying.cut("ab\u2764\ufe0fcd", 3), "the emoji style stays with its heart");
+        equal("Caf\u2026", NowPlaying.cut("Cafe\u0301 del Mar", 4), "an accent stays with its letter");
+        equal("\u2026", NowPlaying.cut("\u0928\u093e\u091a", 1), "a Hindi letter never without its vowel sign");
+        equal("\u0928\u093e\u2026", NowPlaying.cut("\u0928\u093e\u091a", 2), "the letter and its vowel sign whole");
+        equal("ab\u2026", NowPlaying.cut("ab1\ufe0f\u20e3", 3), "a keycap stays whole");
+        equal("Instant Crush\u2026", NowPlaying.cut("Instant Crush (feat", 15), "plain words: as before");
+        truth(!NowPlaying.inside("ab", 0) && !NowPlaying.inside("ab", 2) && !NowPlaying.inside("ab", 1), "the ends and plain letters: never inside");
+        equal("A", NowPlaying.first("  ", " A "), "the first that isn't blank, trimmed");
+        truth(NowPlaying.first(null, " ") == null, "both blank: none");
+        // the access: how Settings switches it on, and how Vesper knows it's on
+        String l = "com.vesper.home/com.vesper.home.NowPlayingListener";
+        equal("cmd notification allow_listener " + l, NowPlaying.allowCommand("com.vesper.home"),
+                "Android's command for the one listener, on every TV: nothing wider (no restricted-settings rule for the app, Codex)");
+        truth(!code(readSource("NowPlaying.java")).contains("ACCESS_RESTRICTED_SETTINGS"), "the song never changes that rule");
+        truth(NowPlaying.listed(l, "com.vesper.home") && NowPlaying.listed("a/b:com.vesper.home/.NowPlayingListener", "com.vesper.home"),
+                "on: the full name or the short one, among others");
+        truth(!NowPlaying.listed("com.vesper.home/.Other", "com.vesper.home") && !NowPlaying.listed(null, "com.vesper.home")
+                && !NowPlaying.listed("", "com.vesper.home"), "off: another listener of Vesper's, or none");
+        truth(NowPlaying.listed("com.vesper.home.debug/com.vesper.home.NowPlayingListener", "com.vesper.home.debug")
+                && !NowPlaying.listed("com.vesper.home.debug/.NowPlayingListener", "com.vesper.home.debug"), "a copy under another name: its full name");
+        equal(com.vesper.home.NowPlayingListener.class.getName(), NowPlaying.LISTENER, "the listener's real name");
+        String listener = readSource("NowPlayingListener.java");
+        truth(code(listener).contains("extends NotificationListenerService") && !code(listener).contains("@Override"),
+                "the listener reads no notifications: nothing of Android's is overridden");
+        String np = code(readSource("NowPlaying.java"));
+        truth(!np.contains("prefs") && !np.contains("edit()") && !np.contains("Http") && !np.contains("FileOutput") && !np.contains("Log."),
+                "it keeps nothing and sends nothing");
+        String man = file("launcher/AndroidManifest.xml").replaceAll("(?s)<!--.*?-->", "");
+        String svc = cut(man, "android:name=\".NowPlayingListener\"", "</service>");
+        truth(svc.contains("android:permission=\"android.permission.BIND_NOTIFICATION_LISTENER_SERVICE\"")
+                && svc.contains("android.service.notification.NotificationListenerService"), "only Android can bind the listener");
+        // what it can show (Kristof, 20 Dec): four choices; the numbers are stored, so they never change
+        equal(0, NowPlaying.OFF, "Off is 0");
+        equal(1, NowPlaying.WORDS, "Song and artist is 1");
+        equal(2, NowPlaying.COVER, "With the cover is 2");
+        equal(3, NowPlaying.COVER_ONLY, "Only the cover is 3");
+        equal(NowPlaying.OFF, NowPlaying.choice(-1), "a stranger number: off");
+        equal(NowPlaying.OFF, NowPlaying.choice(4), "a number past the four: off");
+        equal(NowPlaying.COVER_ONLY, NowPlaying.choice(3), "a choice stays itself");
+        truth(!NowPlaying.wantsCover(NowPlaying.OFF) && !NowPlaying.wantsCover(NowPlaying.WORDS)
+                && NowPlaying.wantsCover(NowPlaying.COVER) && NowPlaying.wantsCover(NowPlaying.COVER_ONLY), "the cover is read only for the two choices with it");
+        equal(NowPlaying.OFF, NowPlaying.look(NowPlaying.OFF, true), "off: nothing, cover or not");
+        equal(NowPlaying.WORDS, NowPlaying.look(NowPlaying.WORDS, true), "Song and artist: the words, even with a cover");
+        equal(NowPlaying.COVER, NowPlaying.look(NowPlaying.COVER, true), "With the cover: both");
+        equal(NowPlaying.WORDS, NowPlaying.look(NowPlaying.COVER, false), "With the cover, none from the app: the words");
+        equal(NowPlaying.COVER_ONLY, NowPlaying.look(NowPlaying.COVER_ONLY, true), "Only the cover: the cover");
+        equal(NowPlaying.WORDS, NowPlaying.look(NowPlaying.COVER_ONLY, false), "Only the cover, none from the app: the words, never an empty pill");
+        // the cover: only one the app hands over (never the app's icon), read only when shown, made small off the main
+        // thread, kept small, let go of
+        String cov = cut(np, "    private static Bitmap cover(MediaMetadata m) {", "\n    }\n");
+        truth(ordered(cov, "MediaMetadata.METADATA_KEY_ALBUM_ART", "MediaMetadata.METADATA_KEY_ART)") && !cov.contains("DISPLAY_ICON"),
+                "the album's cover, then the song's picture; an app's icon is no cover (Codex)");
+        truth(!np.contains("_URI") && !np.contains("Img.") && !np.contains("URL"), "a cover behind a web link isn't fetched: it sends nothing");
+        String wsrc = cut(np, "    private final class Watch extends MediaController.Callback {", "\n    private final MediaSessionManager.OnActiveSessionsChangedListener");
+        // kept = a field (NowPlaying's or a session's); a step's own short read, gone when the step ends, isn't kept
+        java.util.regex.Pattern kept = java.util.regex.Pattern.compile("\\n( {4}| {8})(private )?(final )?MediaMetadata \\w+( = [^;]*)?;");
+        truth(kept.matcher("\n        MediaMetadata last;").find() && kept.matcher("\n    private MediaMetadata last = null;").find()
+                && !kept.matcher("\n                MediaMetadata m;").find(), "the rule tells a kept one from a step's own");
+        truth(!kept.matcher(np).find() && !np.contains("coverOf"), "no session's whole song details are kept, its picture with them (Codex)");
+        truth(ordered(cut(wsrc, "        void take(MediaMetadata m) {", "\n        }\n"), "rev++;", "title = ", "artist = ", "art = coverSize > 0 ? cover(m) : null;"),
+                "each new song: its words, and its picture only while a cover is wanted");
+        truth(wsrc.contains("@Override public void onPlaybackStateChanged(PlaybackState state) { update(); }"),
+                "paused with the same song: the pill goes (Codex planted this one: it slipped through)");
+        truth(wsrc.contains("@Override public void onMetadataChanged(MediaMetadata metadata) { take(metadata); update(); }"), "a new song's details are taken");
+        truth(wsrc.contains("@Override public void onAudioInfoChanged(MediaController.PlaybackInfo info) { update(); }"), "a session going local or remote: looked at again");
+        String asked = cut(np, "    private final Sessions asked = new Sessions() {", "\n    };\n");
+        truth(ordered(asked, "public String title(int i) { return watched.get(i).title; }", "watched.get(i).c.getPackageName()",
+                "PlaybackState s = watched.get(i).c.getPlaybackState();", "return s == null ? NONE : s.getState();", "} catch (Throwable t) {", "return NONE;",
+                "return kindOf(watched.get(i).c.getPlaybackInfo());") && !wsrc.contains("int kind"),
+                "what it plays is asked each time, never remembered (a music session that turns to a video: Android says nothing, pretend TV 20 Dec)");
+        String chooseLazy = cut(np, "    static int choose(int n, Sessions s, String own) {", "\n    }\n");
+        truth(ordered(chooseLazy, "String title = s.title(i);", "continue;", "own.equals(s.pkg(i))", "continue;", "if (!playing(s.state(i))) continue;",
+                "if (s.kind(i) == CONTENT_MOVIE) continue;", "return i;"),
+                "asked one session at a time, and what it plays only of one that could be shown: fewer calls on Home's main thread (Codex's recheck)");
+        String upd = cut(np, "    private void update() {", "\n    }\n");
+        truth(ordered(upd, "int i = choose(watched.size(), asked, app.getPackageName());", "Watch w = i < 0 ? null : watched.get(i);",
+                "for (Watch x : watched) if (x != w) x.art = null;", "if (w == null) {", "say(null, null, null);"),
+                "nothing playing: nothing; and only the song shown keeps its big picture (Codex's recheck: the others' stayed in memory)");
+        truth(ordered(upd, "if (coverSize <= 0) {", "say(w.title, w.artist, null);", "} else if (w.smallRev == w.rev && w.smallSize == coverSize) {",
+                "say(w.title, w.artist, w.small);", "} else if (w.makingRev == w.rev && w.makingSize == coverSize) {", "w.art = null;", "} else {",
+                "if (w.art == null && w.readRev != w.rev) {", "m = w.c.getMetadata();", "w.take(m);", "w.readRev = w.rev;",
+                "if (!eq(was, w.title) || !eq(by, w.artist)) {", "update();", "return;",
+                "Bitmap art = w.art;", "w.art = null;", "if (art == null) {", "say(w.title, w.artist, null);", "} else {", "make(w, art);"),
+                "the words alone; the cover once made for this song at this size; on its way: wait; let go of: read again once, the words "
+                        + "with it (Codex's second recheck: a song changed before its music app said so); its picture borrowed; no picture: the words");
+        truth(!upd.contains("cover(w.c.getMetadata())"), "a cover is never read apart from its words");
+        String mk = cut(np, "    private void make(final Watch w, final Bitmap art) {", "\n    }\n");
+        truth(ordered(mk, "final int rev = w.rev, size = coverSize, gen = coverGen;", "w.makingRev = rev;", "w.makingSize = size;", "U.IMG.execute(() -> {",
+                "Bitmap made = small(art, size);", "U.MAIN.post(() -> {",
+                "if (!on || !watched.contains(w) || w.rev != rev || coverSize != size || coverGen != gen) return;", "w.small = done;", "update();")
+                && !mk.contains("w.art"),
+                "the cover is made off the main thread, once, and dropped if the song, the size or the choice changed meanwhile; only the small copy stays");
+        String cv = cut(np, "    void covers(int size) {", "\n    }\n");
+        truth(ordered(cv, "if (size == coverSize) return;", "coverSize = size;", "coverGen++;", "w.small = null;", "w.smallRev = w.makingRev = -1;", "w.art = null;", "update();")
+                && !cv.contains("getMetadata"),
+                "a new size or choice: what was made or on its way is for the old one, and no session's cover is read here (Codex's recheck)");
+        truth(mk.contains("try { if (made.sameAs(old)) made = old; } catch (Throwable ignored) {}"), "the same cover again: no redraw, and a comparison that fails changes nothing");
+        String sm = cut(np, "    private static Bitmap small(Bitmap b, int size) {", "\n    }\n");
+        truth(ordered(sm, "if (b.isRecycled()", "Bitmap.Config.HARDWARE) {", "at = at.copy(Bitmap.Config.ARGB_8888, false);", "int[] q = square(at.getWidth(), at.getHeight());",
+                "while (at.getWidth() >= 4 * size) {", "Bitmap out = Bitmap.createScaledBitmap(at, size, size, true);",
+                "if (out == b) out = b.copy(Bitmap.Config.ARGB_8888, false);", "made.remove(out);", "} catch (Throwable t) {", "return null;", "} finally {",
+                "for (Bitmap x : made) if (x != b && !x.isRecycled()) x.recycle();"),
+                "a square of Vesper's own, the pill's size on both sides, smoothly made smaller; every copy on the way let go of; one Android can't copy: the words");
+        truth(ordered(cut(np, "    void stop() {", "\n    }\n"), "on = false;", "unregisterCallback(w)", "watched.clear();", "say(null, null, null);"),
+                "lets go of the music apps and their covers when it stops");
+        String wt = cut(np, "    private void watch(List<MediaController> list) {", "\n    }\n");
+        truth(ordered(wt, "if ((list == null || list.isEmpty()) && !allowed(app)) {", "stop();", "return;"),
+                "the access taken back (Android lets go of Vesper's listener): stopped, so it starts again once the access is back (Codex)");
+        truth(ordered(wt, "c.registerCallback(w, U.MAIN);", "next.add(w);", "w.take(c.getMetadata());"),
+                "listens before it reads, and a session it listens to is let go of later even if reading it fails (Codex)");
+        truth(wt.contains("if (same(w.c, c)) { had = w; break; }"), "a session already watched keeps its song and cover");
+        String st = cut(np, "    void start() {", "\n    }\n");
+        truth(ordered(st, "if (on && !allowed(app)) {", "stop();", "return;", "if (!allowed(app)) {", "say(null, null, null);", "return;",
+                "if (on && sessions != null) sessions.removeOnActiveSessionsChangedListener(listChanged);",
+                "sessions.addOnActiveSessionsChangedListener(listChanged, l, U.MAIN);", "on = true;", "watch(sessions.getActiveSessions(l));"),
+                "already watching: the access checked again (Home in front again), and Android asked again for the list: taken back and given again "
+                        + "quickly, Android had let go of it (Codex's recheck)");
+        // off until chosen, and on only with the access
+        truth(home.contains("prefs.getInt(U.P_SONG_TOP, NowPlaying.OFF)") && count(home, "U.P_SONG_TOP, ") == 1, "Home: off until chosen");
+        String set = code(readSource("SettingsActivity.java"));
+        truth(code(cut(set, "    private void buildLayoutWeather() {", "\n    }\n")).contains("songTopRow(SettingsIndex.NOW_PLAYING);"),
+                "the choice is with the clock and the weather");
+        truth(ordered(cut(set, "    private String[] songTopLabels() {", "\n    }\n"), "R.string.off", "R.string.song_top_words", "R.string.song_top_cover)",
+                "R.string.song_top_cover_only"), "the four names in the setting's order");
+        truth(cut(set, "    private int songTop() {", "\n    }\n").contains("return c != NowPlaying.OFF && NowPlaying.allowed(this) ? c : NowPlaying.OFF;"),
+                "the row shows a choice only with the access too (taken back in the TV's settings: Off)");
+        truth(cut(set, "    private View songTopRow(final SettingsIndex.Def d) {", "\n    }\n").contains(
+                "return choice(d.title(), d.help(), U.P_SONG_TOP, NowPlaying.OFF, this::songTop,"), "the usual choice row, not a copy of it (Codex)");
+        String ch = cut(set, "    private LinearLayout choice(final String title, final String subtitle, final String key, final int def, final Num now,", "\n    }\n");
+        truth(ch.contains("int v = now.get();") && ch.contains("int curIdx = indexOf(values, now.get(), def);") && ch.contains("glassMenu.show(title, opts, curIdx, pick);"),
+                "it shows what the setting allows, and hands the pick on");
+        truth(cut(set, "    private LinearLayout choice(final String title, final String subtitle, final String key, final int def,\n                                final int[] values,", "\n    }\n")
+                .contains("prefs.edit().putInt(key, values[which]).apply();"), "the other choice rows store as before");
+        String sw = cut(set, "    private void songTopPick(int which) {", "\n    }\n");
+        truth(ordered(sw, "final int ask = ++songAsk;", "songAfterPage = NowPlaying.OFF;", "if (choice == NowPlaying.OFF || NowPlaying.allowed(this)) {", "songTopSave(choice);",
+                "if (fireTv()) {", "R.string.now_playing_fire_tv", "return;",
+                "confirmRun(Tr.s(R.string.now_playing_allow_title), Tr.s(R.string.now_playing_allow),", "() -> NowPlaying.allowCommand(getPackageName()),",
+                "() -> NowPlaying.allowed(this),", "if (!songAskCurrent(ask) || !NowPlaying.allowed(this)) return;", "songTopSave(choice);",
+                "}, null, () -> songTopPage(ask, choice), true);"),
+                "Off at once; a Fire TV says it can't at once (Gemini); elsewhere it asks, switches the access on, and stores the choice only if the access took "
+                + "and nothing was picked since: Off stays off (Codex, P1); no answer: Android's own page");
+        equal(0, count(sw, "putInt("), "stored in one place only");
+        truth(ordered(cut(set, "    private void songTopSave(int choice) {", "\n    }\n"), "prefs.edit().putInt(U.P_SONG_TOP, choice).apply();", "refreshAll();",
+                "HomeActivity.songAccessChanged();"), "stored, and Home told: the same choice as before changes no setting");
+        String pg = cut(set, "    private void songTopPage(final int ask, final int choice) {", "\n    }\n");
+        truth(ordered(pg, "if (!songAskCurrent(ask)) return;", "new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);", "page.resolveActivity(getPackageManager()) == null",
+                "if (\"waiting\".equals(state)) say(Tr.s(R.string.adb_allow_prompt), Toast.LENGTH_LONG);",
+                "else if (\"ok\".equals(state)) say(Tr.s(R.string.apply_failed), Toast.LENGTH_LONG);", "networkDebuggingHelp(",
+                "R.string.now_playing_page_title", "if (!songAskCurrent(ask)) return;", "songAfterPage = choice;", "songAfterPageAsk = ask;",
+                "Apps.start(SettingsActivity.this, page)"),
+                "where the TV's debugging doesn't answer, its prompt wasn't allowed or the change didn't take: its own Notification access page, where it "
+                        + "has one (Google TV 13+, Gemini and Codex); without one, what fits what happened");
+        truth(ordered(cut(set, "    private void songTopBack() {", "\n    }\n"), "songAfterPage = NowPlaying.OFF;",
+                "if (choice == NowPlaying.OFF || !songAskCurrent(songAfterPageAsk)) return;", "if (NowPlaying.allowed(this)) {", "songTopSave(choice);"),
+                "back from the page: the choice only if the access is on now and nothing was picked since");
+        // the newest pick wins across Settings screens, and a closed screen stores nothing (Codex's recheck, P1)
+        truth(set.contains("private static int songAsk;"), "one count for every Settings screen: a pick on a newer one overrules an older one's access");
+        truth(ordered(cut(set, "    private boolean songAskCurrent(int ask) {", "\n    }\n"), "return ask == songAsk && !isFinishing() && !isDestroyed();"),
+                "and a closed screen's late answer stores nothing");
+        equal(5, count(set, "songAskCurrent("), "asked wherever a pick could still be stored or opened");
+        equal(1, count(set, "++songAsk"), "counted up in one place only");
+        String run8 = cut(set, "                            final Text whyFailed, final Runnable instead, final boolean insteadAlways) {", "static boolean isFireTv(");
+        truth(ordered(run8, "if (why == ADB_ALLOW && !(insteadAlways && instead != null)) {", "} else if (instead != null) {", "instead.run();",
+                "} else if (!succeeded && insteadAlways && instead != null) {", "if (!isFinishing() && !isDestroyed()) instead.run();", "} else if (!succeeded) {"),
+                "the song: its prompt not allowed, or the change didn't take: Android's own page all the same (Codex's recheck)");
+        equal(1, count(set, "songTopPage(ask, choice), true);"), "only the song asks for that");
+        truth(cut(set, "    @Override protected void onResume() {", "\n    }\n").contains("songTopBack();"), "looked at whenever Settings is back");
+        truth(!sw.contains("putBoolean(") && !pg.contains("putInt("), "nothing else stored");
+        // every language's card line names the setting as its Settings does
+        for (String lang : new String[] {"nl", "fr", "de", "it", "es", "pt", "pl"}) {
+            String xml = file("launcher/translations/values-" + lang + "/strings.xml");
+            java.util.regex.Matcher t = java.util.regex.Pattern.compile("<string name=\"set_layout_now_playing\">([^<]*)</string>").matcher(xml);
+            java.util.regex.Matcher w = java.util.regex.Pattern.compile("<string name=\"wn_song\">([^<]*)</string>").matcher(xml);
+            truth(t.find() && w.find() && w.group(1).contains(t.group(1)), lang + ": the song line names the switch");
+        }
+        equal("i", Backup.Policy.expectedType(U.P_SONG_TOP), "a backup keeps the choice as a number");
+        truth(Backup.Policy.expectedType("now_playing") == null, "the test copy's old on/off is gone");
+        // Home: watches only while it's up, lets go when it's away
+        String h = code(home);
+        truth(ordered(cut(h, "    @Override protected void onStart() {", "    @Override protected void onResume() {"), "started = true;", "songWatch();"),
+                "starts watching once Home is up");
+        truth(ordered(cut(h, "    @Override protected void onStop() {", "\n    }\n"), "started = false;", "songWatch();"), "lets go when Home is away");
+        truth(cut(h, "    @Override protected void onResume() {", "\n    }\n").contains("songWatch();"), "in front again: the access as it is now (Codex)");
+        truth(ordered(cut(h, "    static void songAccessChanged() {", "\n    }\n"), "startedCopy", "h.songWatch();"), "Settings can tell the copy of Home that's up");
+        String watch = cut(h, "    private void songWatch() {", "\n    }\n");
+        truth(watch.contains("if (started && songChoice != NowPlaying.OFF) nowPlaying.start();\n        else nowPlaying.stop();"),
+                "watching only while Home is up and a choice is made");
+        truth(ordered(watch, "songChoice = NowPlaying.choice(prefs.getInt(U.P_SONG_TOP, NowPlaying.OFF));",
+                "nowPlaying.covers(NowPlaying.wantsCover(songChoice) ? V.dp(SONG_COVER) : 0);", "nowPlaying.start();"),
+                "the cover asked for only with a choice that shows it, before watching");
+        truth(h.contains("} else if (U.P_SONG_TOP.equals(key)) {\n            songWatch();"), "chosen in Settings over Home: at once");
+        truth(watch.trim().endsWith("showSong();"), "another choice for the same song: the new look at once, not at the next song");
+        truth(h.contains("        buildAmbientOverlay();\n        showSong();"), "a rebuilt Home keeps the song: right after the new top bar and Ambient");
+        // Option A (Kristof, 21 Dec, song-pill-mockups.html): in the clock's capsule after a hairline, never focused,
+        // only where it fits; the line moves with Ambient's clock
+        String top = code(cut(home, "    private void buildTopBar() {", "    // ------------------------------------------------------------------ the song"));
+        truth(!top.contains("songPill") && !top.contains("bar.addView(song"), "no floating pill in the middle any more");
+        truth(ordered(top, "cap.setPadding(V.dp(13), 0, V.dp(CAP_END), 0);", "cap.addView(clock);", "cap.addView(weatherDivider, ",
+                "cap.addView(weatherText);", "cap.addView(atmoGreeting);", "songPart = U.row(this);", "songPart.setFocusable(false);",
+                "songDivider.setBackgroundColor(0x3DFFFFFF);", "songPart.addView(songDivider, lp(V.dp(1), V.dp(12), 10, 0, 9, 0));",
+                "V.round(songCover, SONG_COVER_R);", "songPart.addView(songCover, new LinearLayout.LayoutParams(V.dp(SONG_COVER), V.dp(SONG_COVER)));",
+                "songPart.addView(songText);", "songPart.setVisibility(View.GONE);", "cap.addView(songPart);", "songCap = cap;",
+                "left.addView(cap, "), "after the clock, the weather and the greeting, in the same capsule, behind the same hairline");
+        truth(top.contains("weatherDivider.setBackgroundColor(0x3DFFFFFF);") && top.contains("cap.addView(weatherDivider, lp(V.dp(1), V.dp(12), 10, 0, 9, 0));"),
+                "the same hairline as the weather's");
+        equal(1f + 10 + 9, HomeActivity.SONG_DIVIDER, "the hairline and its space, as the code makes it");
+        truth(top.contains("songCover.setScaleType(ImageView.ScaleType.CENTER_CROP);"), "the cover: a rounded square, filled");
+        truth(top.contains("final float barH = 28;"), "the bar is 28 high");
+        equal(28f, HomeActivity.SONG_COVER + 2 * HomeActivity.SONG_INSET, "the cover fills the bar's height but for a rim");
+        truth(Math.sqrt(2) * (HomeActivity.SONG_COVER / 2 - HomeActivity.SONG_COVER_R) + HomeActivity.SONG_COVER_R <= 28 / 2f - 1,
+                "the cover's corners stay clear of the capsule's round end (seen touching it at 22 dp)");
+        truth(HomeActivity.SONG_WORDS >= 260 && HomeActivity.SONG_WORDS <= 280, "the words: 260 to 280 dp at most (Option A)");
+        truth(HomeActivity.SONG_GAP >= 32, "the capsule stays well clear of the buttons");
+        String show = cut(h, "    private void showSong() {", "\n    }\n");
+        truth(show.contains("int look = has ? NowPlaying.look(songChoice, songArt != null) : NowPlaying.OFF;"), "the look follows the choice and the cover");
+        truth(show.contains("boolean show = look != NowPlaying.OFF && songFits(songRoom, V.dp(SONG_DIVIDER), V.dp(SONG_MIN), V.dp(SONG_COVER), words);"), "only where it fits");
+        truth(show.contains("boolean cover = look == NowPlaying.COVER || look == NowPlaying.COVER_ONLY, words = look != NowPlaying.COVER_ONLY;")
+                && show.contains("songCover.setVisibility(cover ? View.VISIBLE : View.GONE);") && show.contains("songText.setVisibility(words ? View.VISIBLE : View.GONE);"),
+                "the cover and the words each show only in their looks");
+        truth(show.contains("songCap.setPadding(songCap.getPaddingLeft(), 0, show && !words ? V.dp(SONG_INSET) : V.dp(CAP_END), 0);"),
+                "the cover alone: the capsule's end tightens to the rim around it; otherwise (and with no song) its usual end");
+        truth(ordered(show, "songPart.setAlpha(reducedMotion ? 1f : 0f);", "songPart.setVisibility(View.VISIBLE);", "songPart.setVisibility(View.GONE);"),
+                "the song's part fades in, and goes");
+        truth(show.contains("int wordsMax = songWordsMax(songRoom, V.dp(SONG_WORDS), V.dp(SONG_DIVIDER), V.dp(SONG_COVER), cover);")
+                && show.contains("songText.setMaxWidth(wordsMax);"), "a small capsule: a long title ends in … well before the buttons");
+        truth(show.contains("String fitted = NowPlaying.fit(songTitle, songArtist, wordsMax - (cover ? V.dp(SONG_COVER_GAP) : 0) - V.dp(2), songText.getPaint()::measureText);")
+                && show.contains("sb.append(fitted, 0, fitted.length() - rest.length());") && !show.contains("sb.append(songTitle);"),
+                "a long title gives way to the artist too, in the words' own room (less the gap to the cover)");
+        truth(show.contains("songText.setPadding(cover ? V.dp(SONG_COVER_GAP) : 0, 0, 0, 0);"),
+                "the gap between the cover and the words is really there (Codex's extra mistake)");
+        String surfaceShape = code(cut(readSource("Finish.java"), "        private void shape(int nw, int nh) {", "\n        }\n"));
+        truth(surfaceShape.contains("w = nw;\n            h = nh;\n            shadedAt = -1;") && surfaceShape.contains("shadedAt = -1;")
+                && ordered(surfaceShape, "h = nh;", "shadedAt = -1;", "measuredAt = -1;", "if (stone) {")
+                && !surfaceShape.contains("if (nw") && !surfaceShape.contains("if (nh"),
+                "Crystal: a capsule that grows with a song reads its edge's colours and the light behind it again, whatever changed (Codex)");
+        truth(Finish.resized(140, 40, 420, 40) && Finish.resized(420, 40, 140, 40), "wider or narrower: a new size (Codex's fourth recheck)");
+        truth(Finish.resized(140, 40, 140, 60) && !Finish.resized(140, 40, 140, 40), "taller too; the same size: read once");
+        truth(readSource("Finish.java").contains("if (resized(w, h, b.width(), b.height())) shape(b.width(), b.height());"),
+                "the surface asks that rule each time it draws");
+        truth(show.contains("ambientSong.setText(has ? NowPlaying.fit(songTitle, songArtist, ambientSong.getMaxWidth() - V.dp(2), ambientSong.getPaint()::measureText) : \"\");"),
+                "Ambient: the words in every choice, the film the only picture; a long title gives way to the artist");
+        equal(560, HomeActivity.songWordsMax(968, 560, 40, 41, false), "the words alone: at most 280 dp");
+        equal(460, HomeActivity.songWordsMax(500, 560, 40, 41, false), "the words alone: the room less the hairline");
+        equal(519, HomeActivity.songWordsMax(968, 560, 40, 41, true), "beside the cover: the cover comes off the most, the capsule no wider");
+        equal(219, HomeActivity.songWordsMax(300, 560, 40, 41, true), "beside the cover: the room less hairline and cover");
+        equal(0, HomeActivity.songWordsMax(-1, 560, 40, 41, true), "before the bar is laid out: none");
+        equal(1800 - 600 - 300 - 96, HomeActivity.songRoom(1800, 600, 300, 96), "its room: from the clock's side (without it) to the buttons, less the gap");
+        truth(HomeActivity.songFits(280, 40, 240, 41, true) && !HomeActivity.songFits(279, 40, 240, 41, true), "the words: the least room");
+        truth(HomeActivity.songFits(81, 40, 240, 41, false) && !HomeActivity.songFits(80, 40, 240, 41, false), "the cover alone: room for it");
+        truth(!HomeActivity.songFits(-1, 40, 240, 41, false), "before the bar is laid out: nothing");
+        truth(!HomeActivity.songFits(HomeActivity.songRoom(1800, 1500, 300, 96), 40, 240, 41, true), "a long clock side (sleep timer, greeting): no room, no song");
+        // the room never depends on the song itself; a new width (the sleep timer's chip comes, say) fits it again at once
+        String fit = code(cut(h, "    private void fitSong(FrameLayout bar, View left, View right) {", "\n    }\n"));
+        truth(ordered(fit, "int song = songPart == null || songPart.getVisibility() == View.GONE ? 0",
+                ": songPart.getWidth() + songCap.getPaddingRight() - V.dp(CAP_END);",
+                "int room = songRoom(bar.getWidth() - bar.getPaddingLeft() - bar.getPaddingRight(), left.getWidth() - song, right.getWidth(), V.dp(SONG_GAP));",
+                "if (room == songRoom) return;", "songRoom = room;", "U.MAIN.post(this::showSong);"),
+                "the clock's side measured as without the song, then fitted again at once, the song unchanged");
+        String fitIn = cut(h, "        final FrameLayout songBar = bar;", "\n    }\n");
+        truth(ordered(fitIn, "fitSong(songBar, songLeft, songRight);", "bar.addOnLayoutChangeListener(fit);", "left.addOnLayoutChangeListener(fit);",
+                "right.addOnLayoutChangeListener(fit);"), "the bar, the clock's side and the buttons' side each tell it of a new width");
+        truth(cut(h, "    private void buildAmbientOverlay() {", "\n    }\n").contains("ambientOverlay.addView(ambientSong, "),
+                "in Ambient, over the clock: it moves with it, so it never stays in one place");
+        truth(cut(h, "    private void buildAmbientOverlay() {", "\n    }\n").contains("ambientSong.setMaxWidth(Math.min(V.dp(SONG_MAX), Math.round(U.W * Tone.AMBIENT_SONG_W)));"),
+                "Ambient's line stays in the clock's corner, which the light-picture fade measures (Codex)");
+    }
+
+    /**
+     * 1.9.0's What's new card: the release's new things (the fixes go in the changelog), each on the TVs it's true
+     * for: no evening screensaver on a Fire TV (Amazon's stays), no second pictures without a TMDB key.
+     */
+    /** The name of a text's id, as its strings.xml writes it. */
+    private static String stringName(int id) throws Exception {
+        for (java.lang.reflect.Field f : R.string.class.getFields()) if (f.getInt(null) == id) return f.getName();
+        throw new AssertionError("no text with id " + id);
+    }
+
+    private static void v190WhatsNewChecks() throws Exception {
+        int[] titles = {R.string.wn_pictures_title, R.string.wn_light_title, R.string.wn_evening_title, R.string.wn_spotlight_title,
+                R.string.wn_music_title, R.string.wn_song_title};
+        equal(titles.length, WhatsNew.ITEMS.length, "six highlights");
+        for (int i = 0; i < titles.length; i++) equal(titles[i], WhatsNew.ITEMS[i].title, "in this order: " + Tr.en(titles[i]));
+        for (WhatsNew.Item it : WhatsNew.ITEMS) {
+            // a Fire TV keeps Amazon's screensaver, and can't switch Notification access on from the TV itself
+            int want = it.title == R.string.wn_evening_title || it.title == R.string.wn_song_title ? WhatsNew.NOT_FIRE_TV
+                    : it.title == R.string.wn_pictures_title ? WhatsNew.TMDB_KEY : WhatsNew.EVERY_TV;
+            equal(want, it.needs, "true on the TVs it's shown on: " + Tr.en(it.title));
+        }
+        WhatsNew.Item[][] tvs = {WhatsNew.items(false, true), WhatsNew.items(true, true), WhatsNew.items(false, false), WhatsNew.items(true, false)};
+        int[] sizes = {6, 4, 5, 3};
+        String[] names = {"a TV with a key", "a Fire TV with a key", "a TV without a key", "a Fire TV without a key"};
+        for (int k = 0; k < tvs.length; k++) {
+            equal(sizes[k], tvs[k].length, names[k]);
+            boolean fire = k == 1 || k == 3, key = k == 0 || k == 1;
+            for (WhatsNew.Item it : tvs[k]) {
+                truth(!(fire && it.title == R.string.wn_evening_title), names[k] + ": no evening screensaver line");
+                truth(!(fire && it.title == R.string.wn_song_title), names[k] + ": no song at the top");
+                truth(key || it.title != R.string.wn_pictures_title, names[k] + ": no second pictures");
+            }
+            boolean music = false;
+            for (WhatsNew.Item it : tvs[k]) music |= it.title == R.string.wn_music_title;
+            truth(music, names[k] + ": the music buttons on every TV");
+            truth(tvs[k].length > 0 && tvs[k][tvs[k].length - 1].title == (fire ? R.string.wn_music_title : R.string.wn_song_title),
+                    names[k] + ": the music last, the song after it where it's shown");
+        }
+        String card = cut(readSource("WhatsNew.java"), "final Item[] shown = items(", "for (int i = 0; i < shown.length; i += 2) {");
+        truth(card.contains("!android.text.TextUtils.isEmpty(Streaming.tmdbKey(act))"), "the card asks whether this TV has a key");
+        for (int t : titles) truth(!Tr.en(t).isEmpty(), "a title in English");
+        truth(!readSource("WhatsNew.java").contains("wn_shelves"), "1.8.2's highlight is gone from the card (it's in git, at v1.8.2)");
+        equal(Icon.NOTE, WhatsNew.ITEMS[5].icon, "the song: a music note, not a list (Gemini)");
+        // every language fits the card as English does (Gemini: two were a letter over)
+        for (String lang : new String[] {"nl", "fr", "de", "it", "es", "pt", "pl"}) {
+            String xml = file("launcher/translations/values-" + lang + "/strings.xml");
+            for (WhatsNew.Item it : WhatsNew.ITEMS) {
+                for (int k = 0; k < 2; k++) {
+                    String name = stringName(k == 0 ? it.title : it.text);
+                    java.util.regex.Matcher mt = java.util.regex.Pattern.compile("<string name=\"" + name + "\">([^<]*)</string>").matcher(xml);
+                    truth(mt.find(), lang + ": " + name + " is there");
+                    String shownText = mt.group(1).replace("\\'", "'").replace("\\\"", "\"").replace("&amp;", "&");
+                    truth(shownText.length() <= (k == 0 ? WhatsNew.MAX_TITLE : WhatsNew.MAX_TEXT), lang + " " + name + " fits the card: " + shownText.length());
+                }
+            }
+        }
+    }
+
+    /**
+     * Part 3: one extra clean picture per film in Ambient. Never the first time; when it comes around again, a TMDB
+     * backdrop with no language, 1,280 wide or more, widescreen, and not the first picture's file, the one with the most
+     * votes, then the best rating; else the normal picture. Both Ambients; the Spotlight keeps its one picture. And the
+     * picture cache gets one size limit, oldest first, never a download on its way, trimmed by the screensaver too.
+     */
+    private static void v190AlternatePictureChecks(String home, String dream) throws Exception {
+        // when: never the first time, then every other time; two pictures a film at most
+        equal(2, FilmPictures.PER_FILM, "two pictures a film at most: its normal one and one alternate");
+        truth(!FilmPictures.alternateTurn(0), "the first time, the normal picture");
+        truth(FilmPictures.alternateTurn(1), "when it comes around again, its alternate");
+        truth(!FilmPictures.alternateTurn(2), "then the normal one again");
+        truth(FilmPictures.alternateTurn(3), "and so on");
+        // which file: the size in the address doesn't count
+        equal("/abc.jpg", FilmPictures.tmdbFile("https://image.tmdb.org/t/p/original/abc.jpg"), "TMDB's file, original size");
+        equal("/abc.jpg", FilmPictures.tmdbFile("https://image.tmdb.org/t/p/w1280/abc.jpg"), "the same file at another size");
+        equal("/abc.jpg", FilmPictures.tmdbFile("https://image.tmdb.org/t/p/w780/abc.jpg?x=1"), "without what follows it");
+        equal(null, FilmPictures.tmdbFile("https://images.metahub.space/background/medium/tt0000001/img"), "not a TMDB picture");
+        equal(null, FilmPictures.tmdbFile("https://image.tmdb.org/t/p/original/"), "no file");
+        equal(null, FilmPictures.tmdbFile(null), "no address");
+        // the choice
+        String first = "https://image.tmdb.org/t/p/w1280/first.jpg";
+        java.util.List<FilmPictures.Backdrop> all = new java.util.ArrayList<>();
+        all.add(new FilmPictures.Backdrop("/first.jpg", null, 3840, 1.778, 99, 9.9)); // the first picture itself
+        all.add(new FilmPictures.Backdrop("/words.jpg", "en", 3840, 1.778, 90, 9.0)); // a title on it
+        all.add(new FilmPictures.Backdrop("/small.jpg", null, 1000, 1.778, 80, 8.0)); // too small
+        all.add(new FilmPictures.Backdrop("/tall.jpg", null, 1920, 1.5, 70, 8.0)); // not wide enough
+        all.add(new FilmPictures.Backdrop("/fewer.jpg", null, 1920, 1.778, 5, 9.5));
+        all.add(new FilmPictures.Backdrop("/more.jpg", null, 1280, 1.65, 7, 4.0));
+        all.add(new FilmPictures.Backdrop("/more-worse.jpg", null, 1920, 1.778, 7, 3.9));
+        all.add(new FilmPictures.Backdrop("nofile", null, 1920, 1.778, 50, 9.0));
+        all.add(null);
+        equal("/more.jpg", FilmPictures.choose(all, first), "the most votes among the clean, large, wide ones; the best rating between equals");
+        equal("/more.jpg", FilmPictures.choose(all, "https://image.tmdb.org/t/p/original/first.jpg"), "the first picture at another size is still the first");
+        equal(null, FilmPictures.choose(all, "https://images.metahub.space/background/medium/tt0000001/img"),
+                "a first picture that isn't TMDB's: no alternate (it can't be told apart)");
+        java.util.List<FilmPictures.Backdrop> none = new java.util.ArrayList<>();
+        none.add(new FilmPictures.Backdrop("/first.jpg", null, 3840, 1.778, 9, 9.0));
+        none.add(new FilmPictures.Backdrop("/fr.jpg", "fr", 3840, 1.778, 9, 9.0));
+        equal(null, FilmPictures.choose(none, first), "none fits: the normal picture");
+        equal(null, FilmPictures.choose(null, first), "no answer: the normal picture");
+        java.util.List<FilmPictures.Backdrop> empty = new java.util.ArrayList<>();
+        empty.add(new FilmPictures.Backdrop("/blank.jpg", "", 1920, 1.778, 1, 1.0));
+        equal("/blank.jpg", FilmPictures.choose(empty, first), "an empty language tag is no language");
+
+        // the lookup: the logo's own TMDB answer, only with a key and a sure TMDB id
+        String streaming = readSource("Streaming.java");
+        String alt = cut(streaming, "static String tmdbAlternate(", "// ---------------------------------------------------------------- Continue watching helpers");
+        String logo = cut(streaming, "static String tmdbLogo(", "static String tmdbAlternate(");
+        truth(alt.contains("TextUtils.isEmpty(k) || title == null"), "no key or no sure TMDB id: none");
+        truth(alt.contains("it.tmdbPath()"), "a sure TMDB id only (an id guessed by name has none)");
+        truth(alt.contains("\"/images?api_key=\" + k + \"&include_image_language=\" + LocaleCfg.logoLanguages(prefLang)")
+                && logo.contains("\"/images?api_key=\" + k + \"&include_image_language=\" + LocaleCfg.logoLanguages(prefLang)"),
+                "the same address as the logo's, so its cached answer serves both");
+        truth(alt.contains("cachedGet(c,") && alt.contains("\"backdrops\")"), "its backdrops, from the cache");
+        truth(alt.contains("o.isNull(\"iso_639_1\") ? null"), "TMDB's null language is no language (not the word null)");
+        truth(alt.contains("FilmPictures.choose(list, first)") && alt.contains("Art.backdrop("), "chosen by the one rule, at the backdrops' own size");
+
+        // the turn: the normal picture unless it's the alternate's turn; missing, offline or late: the normal one
+        String fp = readSource("FilmPictures.java");
+        String load = cut(fp, "    void load(", "    void stop()");
+        truth(load.contains("looking || it == null || it.tmdbPath() == null || !alternateTurn(times(it)) || android.text.TextUtils.isEmpty(Streaming.tmdbKey(app))"),
+                "the normal picture: a lookup still on its way (one at a time), no sure id, not its turn, or no key");
+        truth(load.contains("U.MAIN.postDelayed(plain, ALT_WAIT_MS)"), "late: the normal picture comes instead");
+        truth(load.contains("if (found == null) { plain.run(); return; }"), "none: the normal picture");
+        truth(load.contains("if (bm == null) { plain.run(); return; }"), "it didn't load: the normal picture");
+        truth(load.contains("Img.sized(alt, size)") && load.contains("final String normal = Img.sized(picture, size);"),
+                "the alternate at the size the normal one is asked for");
+        truth(count(load, "owner, target,") == 5, "one target for every load: only the newest is answered");
+        truth(load.contains("settled[0] || g != gen"), "an older turn's late answer is dropped");
+        truth(load.contains("final Img.Cb mine = bm -> { if (g == gen) cb.done(bm); };") && count(load, "target, mine);") == 2
+                && count(load, "target, cb") == 0 && count(load, ", plain, mine);") == 2,
+                "every answer of a turn, the normal picture's too, only while it's the newest turn (Codex: the last film's picture landed in the next turn)");
+        truth(ordered(load, "stop();", "lastTarget = target;", "final int g = gen;"), "the turn's picture place is known");
+        truth(ordered(cut(fp, "    void stop()", "    private void dropPlain()"), "gen++;", "dropPlain();", "if (lastTarget != null) Img.forget(lastTarget);"),
+                "a new turn, or Ambient ending, takes the place back at once, before a lookup has asked for anything");
+        truth(ordered(load, "String[] had = alternates.get(film);", "if (had != null && had[0].equals(normal)) {", "alternate(app, had[1],")
+                && load.contains("alternates.put(film, new String[] {normal, found});"),
+                "a film keeps the alternate it got while its normal picture stays (Codex: a third picture after TMDB's answer is asked again)");
+        truth(ordered(load, "U.MAIN.postDelayed(plain, ALT_WAIT_MS);", "String[] had = alternates.get(film);"), "the remembered one is late-proof too");
+        truth(load.indexOf("stop();") >= 0 && load.indexOf("stop();") < load.indexOf("final int g = gen;"), "a new turn drops the last one first");
+        truth(cut(fp, "    void stop()", "    private void dropPlain()").contains("gen++;"), "stop drops what's on its way");
+        truth(FilmPictures.ALT_WAIT_MS > 0 && FilmPictures.ALT_WAIT_MS < 60_000L, "late is sooner than the next picture");
+
+        // Home's Ambient: counted only when really shown; the Spotlight and your wallpapers untouched
+        String tick = cut(home, "private final Runnable ambientArtTick", "private void stopAmbientArt()");
+        String wallBranch = cut(tick, "if (wallpaperMode()) {", "if (ambientArt.isEmpty()) {");
+        String filmBranch = cut(tick, "final Nuvio.Item next = ambientArt.remove(0);", "U.MAIN.postDelayed(this, AMBIENT_ART_MS);\n        }");
+        truth(!wallBranch.contains("ambientPictures"), "your own wallpapers: nothing changes");
+        truth(filmBranch.contains("ambientPictures.load(HomeActivity.this, next, SpotSource.picture(next), tmdbWallSize(), WALL_W, HomeActivity.this, ambientSlot,"),
+                "Home's Ambient asks the film's picture for its turn, at today's size");
+        truth(ordered(filmBranch, "if (!ambient || token != ambientArtToken || turn != ambientTurn || bm == null || wall == null) return;",
+                "showOnWall(bm, AMBIENT_FADE_MS, next, () -> {", "ambientPictures.shown(next);", "ambientArtShown = true;"),
+                "counted only once it's really on the wall (after its fade was measured), with its own name, credit and OK");
+        truth(cut(home, "private void stopAmbientArt()", "static final int BACK_NOTHING").contains("ambientPictures.stop();"), "Ambient ends: what's on its way is dropped");
+        truth(count(home, "ambientPictures.") == 4 && count(home, "new FilmPictures()") == 1, "only Home's Ambient: the Spotlight keeps its one picture");
+        truth(ordered(cut(home, "        heroKey = null;\n        displayedHeroKey = null;", "V.artAccent = null;"), "ambient = false;", "ambientPictures.stop();"),
+                "a rebuild ends Ambient: what's on its way is dropped too (Codex)");
+        truth(home.contains("if (wall != null && prefs.getBoolean(U.P_AMBIENT_ART, true)) {"), "rotation off: no turns at all");
+
+        // the screensaver: the same
+        String next = cut(dream, "private void nextArt()", "private void followEvening(");
+        truth(next.contains("if (item != null) pictures.load(getApplicationContext(), item, uri, Ambient.tmdbSize(wallW), wallW, owner, slot, done);"),
+                "the screensaver asks the film's picture for its turn, at today's size");
+        truth(next.contains("else Img.load(getApplicationContext(), uri, wallW, Img.Lane.HERO, owner, slot, done);"), "your photos as today");
+        truth(ordered(dream, "private void putArt(Bitmap bm, Nuvio.Item item, float[] need) {", "pictures.shown(item);"), "counted when really shown");
+        truth(cut(dream, "    private void stop() {", "private void guarded(").contains("pictures.stop();"), "the screensaver ends: dropped");
+        truth(ordered(code(cut(dream, "    private void start() {", "U.MAIN.removeCallbacks(minute);")), "if (root == null) return;", "Img.trim(getApplicationContext());"),
+                "the screensaver trims the picture cache too");
+
+        // the cache's one size limit
+        long mb = 1024L * 1024, day = 24L * 3600 * 1000, now = 100L * day, max = Img.Disk.MAX;
+        equal(256L * mb, max, "one size limit for the picture cache");
+        boolean[] g = Img.Disk.plan(new String[] {"a", "b"}, new long[] {mb, mb}, new long[] {now - day, now}, new boolean[2], now, max);
+        truth(!g[0] && !g[1], "under the limit, young: everything stays");
+        g = Img.Disk.plan(new String[] {"old", "new"}, new long[] {mb, mb}, new long[] {now - 15 * day, now}, new boolean[2], now, max);
+        truth(g[0] && !g[1], "older than two weeks: gone");
+        g = Img.Disk.plan(new String[] {"c", "a", "b", "d"}, new long[] {100 * mb, 100 * mb, 100 * mb, 100 * mb}, // 400 MB: two must go for the rest to fit
+                new long[] {now - 3 * day, now - 5 * day, now - 4 * day, now}, new boolean[4], now, max);
+        truth(g[1] && g[2] && !g[0] && !g[3], "past the limit: the oldest go first, until the rest fits");
+        g = Img.Disk.plan(new String[] {"busy.part", "a", "b"}, new long[] {300 * mb, 10 * mb, 10 * mb},
+                new long[] {now - 20 * day, now - 2 * day, now - day}, new boolean[] {true, false, false}, now, max);
+        truth(!g[0], "a download on its way never goes, however old or big");
+        truth(g[1] && g[2], "the finished files make room for it instead");
+        g = Img.Disk.plan(new String[] {"stale.part", "young.part"}, new long[] {mb, mb}, new long[] {now - 6 * 60_000L, now - 60_000L},
+                new boolean[2], now, max);
+        truth(g[0] && !g[1], "a half-done download nobody's writing goes after five minutes, not before");
+        String trim = cut(readSource("Img.java"), "    static void trim(Context c) {", "    static final class Disk {");
+        truth(trim.contains("Disk.plan(names, sizes, modified, active, System.currentTimeMillis(), Disk.MAX)"), "the cache keeps to the plan");
+        truth(trim.contains("if (gone[i] && !activeParts.contains(names[i]) && fs[i].lastModified() == modified[i]) fs[i].delete();"),
+                "and asks again before a file goes: not one being written, nor one written again since it was looked at");
+        truth(ordered(trim, "U.IMG.execute(() -> {", "synchronized (DISK_LOCK) {", "dir.listFiles();", "Disk.plan("), "one trim at a time, never while a file takes its place");
+        String imgSrc = code(readSource("Img.java"));
+        truth(ordered(cut(imgSrc, "    private static void publish(File tmp, File out) {", "\n    }\n"), "synchronized (DISK_LOCK) {", "tmp.renameTo(out)"),
+                "a finished file takes its place under the same lock");
+        String fetchSrc = cut(imgSrc, "    private static void fetch(Context c, String uri, File out) throws Exception {", "\n    }\n");
+        truth(ordered(fetchSrc, "File.createTempFile(\"img_\", \".part\"", "activeParts.add(", "publish(tmp, out);", "trimSoon(c);") && !fetchSrc.contains("renameTo"),
+                "a download: through a .part file, then in place, then the store trimmed soon (Codex: it grew past its limit while the TV ran)");
+        String saveSrc = cut(imgSrc, "    static void save(Context c, File out, byte[] data) throws Exception {", "\n    }\n");
+        truth(ordered(saveSrc, "File.createTempFile(\"json_\", \".part\"", "activeParts.add(tmp.getName());", "os.write(data);", "publish(tmp, out);",
+                "activeParts.remove(tmp.getName());", "trimSoon(c);"), "TMDB's answers the same way: never half an answer, and counted in the limit");
+        truth(ordered(cut(imgSrc, "    static void trimSoon(Context c) {", "\n    }\n"), "if (!trimQueued.compareAndSet(false, true)) return;", "U.MAIN.postDelayed(",
+                "trimQueued.set(false);", "trim(app);", "TRIM_AFTER_MS"), "trimmed once however many writes come");
+        truth(Img.TRIM_AFTER_MS >= 10_000L && Img.TRIM_AFTER_MS <= 5 * 60_000L, "soon, not on every file");
+        String stream = code(readSource("Streaming.java"));
+        truth(cut(stream, "    private static JSONObject cachedObj(Context c, String url, long maxAgeMs) {", "\n    }\n").contains("Img.save(c, f, body.getBytes(\"UTF-8\"));")
+                && !stream.contains("new FileOutputStream("), "Streaming writes its answers only through Img.save");
+    }
+
+    /**
+     * Part 1: the clock keeps its last digit. Added bare to its column, the clock was as wide as the date (and weather)
+     * under it: Android measures such a column by its other lines and then fits the clock to that width, keeping its
+     * one-line height, so a time wider than "Friday, 18 December" lost its last digit ("09:4", the Shield, 18 Dec).
+     * Found and proved in the emulator (design/vesper-1.9/clock-cause.md). Both clocks carry their own width.
+     */
+    private static void v190ClockChecks(String home, String dream) {
+        String overlay = cut(home, "private void buildAmbientOverlay() {", "private void enterAmbient(");
+        truth(overlay.contains("ambientOverlay.addView(ambientClock, U.llp(U.WRAP, U.WRAP));"), "Home's Ambient: the clock has its own width, not the date's");
+        equal(0, count(overlay, "addView(ambientClock);"), "Home's Ambient: the clock isn't added bare (it would take the date's width again)");
+        String build = cut(dream, "private void build() {", "@Override public void onDreamingStarted()");
+        truth(build.contains("clockBox.addView(clock, U.llp(U.WRAP, U.WRAP));"), "the TV's screensaver: the clock has its own width, not the date's");
+        equal(0, count(build, "addView(clock);"), "the TV's screensaver: the clock isn't added bare");
+    }
+
+    /**
+     * Part 6: highlight on Live TV, Ambient changed the picture, Home wakes: Live TV's own picture comes back, not the
+     * last film's. Your wallpapers first, as today; a film's own picture as today. The small live channel starts again.
+     */
+    private static void v190LiveAfterAmbientChecks(String home) throws Exception {
+        for (boolean wp : new boolean[] {false, true}) for (boolean live : new boolean[] {false, true}) for (boolean film : new boolean[] {false, true}) {
+            equal(HomeActivity.BACK_NOTHING, HomeActivity.afterAmbient(false, wp, live, film), "Ambient never changed the picture: it stays (" + wp + live + film + ")");
+            equal(HomeActivity.BACK_WALLPAPER, HomeActivity.afterAmbient(true, true, live, film), "your wallpapers: a wallpaper again, also on Live TV");
+        }
+        equal(HomeActivity.BACK_LIVE, HomeActivity.afterAmbient(true, false, true, true), "highlight on Live TV: Live TV's picture, not the last film's");
+        equal(HomeActivity.BACK_LIVE, HomeActivity.afterAmbient(true, false, true, false), "highlight on Live TV, no film seen yet: Live TV's picture");
+        equal(HomeActivity.BACK_FILM, HomeActivity.afterAmbient(true, false, false, true), "a film's picture comes back as today");
+        equal(HomeActivity.BACK_NOTHING, HomeActivity.afterAmbient(true, false, false, false), "nothing to bring back: nothing");
+        // Live TV is up: on the dock and on the services row both show it as "svc:live", also while it's on its way
+        HomeActivity at = state(new ArrayList<Nuvio.Item>(), 0, null, true);
+        Method up = HomeActivity.class.getDeclaredMethod("liveHeroUp");
+        up.setAccessible(true);
+        for (String[] k : new String[][] {{"svc:live", null}, {null, "svc:live"}, {"trend:movie:1", "svc:live"}}) {
+            set(at, "heroKey", k[0]);
+            set(at, "pendingHeroKey", k[1]);
+            equal(Boolean.TRUE, up.invoke(at), "Live TV's hero: " + k[0] + " / " + k[1]);
+        }
+        for (String[] k : new String[][] {{null, null}, {"trend:movie:1", null}, {"svc:netflix", "trend:movie:2"}, {"greet", null},
+                {"svc:live", "trend:movie:1"}}) { // the last: Live TV's title on its way out, the highlight moved on (Codex)
+            set(at, "heroKey", k[0]);
+            set(at, "pendingHeroKey", k[1]);
+            equal(Boolean.FALSE, up.invoke(at), "not Live TV's hero: " + k[0] + " / " + k[1]);
+        }
+        // wired in (source: Android's own classes)
+        String stop = cut(home, "private void stopAmbientArt() {", "static final int BACK_NOTHING");
+        truth(ordered(stop, "ambientArtToken++;", "afterAmbient(ambientArtShown, wallpaperMode(), liveHeroUp(), lastArt != null && wall != null);",
+                "if (back == BACK_WALLPAPER) {", "showWallpaper(false);", "} else if (back == BACK_LIVE) {", "showLiveBackdrop();",
+                "} else if (back == BACK_FILM) {", "Img.load(this, lastArt,"), "wallpaper first, then Live TV's own picture, then the last film's");
+        truth(stop.contains("token == heroToken"), "the last film's picture, late: dropped once the highlight has moved");
+        String live = cut(home, "private void showLiveBackdrop() {", "private void queueLivePreview() {");
+        truth(ordered(live, "liveWallBitmap = bm;", "if (!liveHeroUp() || wallpaperMode()) return;", "showOnWall(bm, 0, null);"),
+                "Live TV's picture, late: kept for next time, shown only while Live TV is still the title or the one coming (Codex)");
+        truth(HomeActivity.liveHero("svc:live", null) && !HomeActivity.liveHero("svc:live", "card:x") && HomeActivity.liveHero("card:x", "svc:live"),
+                "the title coming counts first");
+        // Codex's recheck: onto Live TV and straight back to the dock, before Live TV's title came: it's called off, and
+        // the film comes back whole (its picture over the one Live TV put up); a late programme refresh follows the same rule
+        String back = code(cut(home, "    private void restoreSpotlightIfNeeded() {", "\n    }\n"));
+        truth(ordered(back, "if (callOffComing(heroKey, pendingHeroKey)) heroKey = null;",
+                "boolean onTrend = heroKey instanceof String && ((String) heroKey).startsWith(\"trend:\");", "if (!onTrend) {", "showTrend(trendIdx);"),
+                "back on the dock: Live TV still on its way is called off");
+        // Codex's second recheck: up from Live TV to More info before Live TV's title came, the same (the film's title
+        // was still up, so its picture wasn't put back over Live TV's)
+        String info = code(cut(home, "        btn.setOnFocusChangeListener((v, has) -> {\n            styleSpotBtn(has);", "\n        });\n"));
+        truth(ordered(info, "if (has) {", "if (callOffComing(heroKey, pendingHeroKey)) heroKey = null;", "showTrend(trendIdx);"),
+                "up to More info: Live TV still on its way is called off, and the film comes back whole");
+        truth(HomeActivity.callOffComing("trend:movie:1", "svc:live") && HomeActivity.callOffComing("trend:movie:1", "svc:netflix"),
+                "a film's title up, Live TV or a service coming: called off");
+        for (Object[] k : new Object[][] {{"trend:movie:1", null}, {"trend:movie:1", "trend:movie:2"}, {"svc:live", "svc:live"},
+                {"svc:live", "trend:movie:1"}, {null, "svc:live"}, {"greet", "svc:live"}, {"card:x", "svc:live"}})
+            truth(!HomeActivity.callOffComing(k[0], k[1]), "nothing to call off: " + k[0] + " / " + k[1]);
+        truth(ordered(code(cut(home, "    private void loadLiveNow(boolean force) {", "\n    }\n")), "liveNow = ln;", "if (liveHeroUp()) {", "heroKey = null;", "showLiveHero();")
+                && !home.contains("\"svc:live\".equals(heroKey) || \"svc:live\".equals(pendingHeroKey)"),
+                "what's on now, late: Live TV's title only while Live TV is still the title or the one coming, never over the dock's");
+        String exit = cut(home, "private void exitAmbient(boolean animate) {", "private void updateClock() {");
+        truth(ordered(exit, "ambient = false;", "stopAmbientArt();", "if (liveFocusView != null && liveFocusView.hasFocus() && liveHeroUp()) queueLivePreview();"),
+                "the small live channel starts again while Live TV keeps the highlight (after Ambient has ended)");
+        String start = cut(home, "private void startLivePreview() {", "JSONObject st = ln.streams.optJSONObject(0);");
+        truth(ordered(start, "!started || ambient", "Apps.liveTvApp(this) != null) return;", "!liveFocusView.hasFocus()) return;"),
+                "the live channel: only with Home in front, Vesper's own guide, and the highlight still on Live TV");
+    }
+
+    /**
+     * Part 7: the remote's music buttons in Home's Ambient reach the music app, press and release, and Ambient stays.
+     * OK still opens the title on screen, the arrows still wake Home, volume stays volume.
+     */
+    private static void v190MusicButtonChecks(String home) {
+        int[] music = {KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_NEXT,
+                KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_STOP};
+        int down = KeyEvent.ACTION_DOWN, upKey = KeyEvent.ACTION_UP;
+        for (int k : music) {
+            truth(Ambient.music(k), "a music button: " + k);
+            equal(Ambient.GOES_ON, Ambient.press(down, k, 0), "a music button's press reaches the music app, Ambient stays: " + k);
+            equal(Ambient.GOES_ON, Ambient.press(upKey, k, 0), "and its release too: " + k);
+            equal(Ambient.GOES_ON, Ambient.press(down, k, 3), "held (fast forward): its repeats too: " + k);
+        }
+        int[] others = {KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_VOLUME_UP,
+                KeyEvent.KEYCODE_VOLUME_MUTE, KeyEvent.KEYCODE_HOME, KeyEvent.KEYCODE_SEARCH, KeyEvent.KEYCODE_TV, KeyEvent.KEYCODE_MEDIA_RECORD,
+                KeyEvent.KEYCODE_MEDIA_EJECT, KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.KEYCODE_MUSIC, KeyEvent.KEYCODE_A};
+        for (int k : others) truth(!Ambient.music(k), "not one of the eight music buttons: " + k);
+        equal(Ambient.OPENS, Ambient.press(down, KeyEvent.KEYCODE_DPAD_CENTER, 0), "OK opens the title on screen");
+        equal(Ambient.OPENS, Ambient.press(down, KeyEvent.KEYCODE_ENTER, 0), "Enter opens it too");
+        equal(Ambient.OPENS, Ambient.press(down, KeyEvent.KEYCODE_NUMPAD_ENTER, 0), "and the number pad's Enter");
+        equal(Ambient.WAKES, Ambient.press(down, KeyEvent.KEYCODE_DPAD_CENTER, 1), "a held OK from before: only wakes Home");
+        for (int k : new int[] {KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_MENU})
+            equal(Ambient.WAKES, Ambient.press(down, k, 0), "this button wakes Home: " + k);
+        for (int k : new int[] {KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE})
+            equal(Ambient.GOES_ON, Ambient.press(down, k, 0), "volume stays volume, Ambient stays: " + k);
+        for (int k : new int[] {KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_BACK})
+            equal(Ambient.EATEN, Ambient.press(upKey, k, 0), "any other release in Ambient is eaten, as before: " + k);
+        // wired in: a music button never ends Ambient nor sets swallowUp, and reaches Android's own handling
+        String branch = cut(home, "        if (ambient) {\n            int press = Ambient.press(", "        // The button that ended Ambient, still held");
+        truth(ordered(branch, "int press = Ambient.press(e.getAction(), e.getKeyCode(), e.getRepeatCount());", "if (press == Ambient.GOES_ON) return super.dispatchKeyEvent(e);",
+                "if (press != Ambient.EATEN) {", "exitAmbient(true);", "swallowUp = true;", "return true;"),
+                "music and volume go on to Android before anything ends Ambient or eats the release");
+        equal(1, count(branch, "exitAmbient("), "Ambient ends in one place only");
+        truth(!home.contains("KEYCODE_MEDIA"), "Home reads no music button itself: Android hands them to the music app, as on ordinary Home");
+        String ambientSrc;
+        try { ambientSrc = readSource("Ambient.java"); } catch (Exception e) { throw new AssertionError(e); }
+        String list = cut(ambientSrc, "static boolean music(int keyCode) {", "static final int GOES_ON");
+        equal(8, count(list, "case android.view.KeyEvent.KEYCODE_MEDIA_"), "the eight music buttons, in one place next to Ambient.opens");
+    }
+
+    /**
+     * Part 5: the TV's screensaver takes Home's evening look (dimmer and warmer after sunset) before its first picture,
+     * checks each minute, fades only on a change, at once with Reduced motion, and stops the fade when it stops.
+     */
+    private static void v190EveningScreensaverChecks(String home, String dream) {
+        // wired in: from the first picture, and every minute after (a planted-mistake run found these unchecked)
+        truth(ordered(code(cut(dream, "    private void start() {", "U.IO.execute(")), "if (wall == null) return;", "followEvening(true);", "wall.resume();"),
+                "the screensaver takes the evening look as it starts, before the first picture");
+        truth(ordered(code(cut(dream, "private final Runnable minute = new Runnable()", "private final Runnable retry")), "placeClock(true);", "followEvening(false);", "nextArt();"),
+                "and checks it every minute: sunset can pass while it runs");
+        equal(-1, Ambient.toneFade(1f, 1f, false, false), "evening and still evening: nothing again each minute");
+        equal(-1, Ambient.toneFade(0f, 0f, false, false), "day and still day: nothing");
+        equal(-1, Ambient.toneFade(0f, 0f, false, true), "day at the start: nothing to set");
+        equal(0, Ambient.toneFade(0f, 1f, false, true), "evening at the start: set at once, before the first picture");
+        equal(Ambient.TONE_FADE_MS, Ambient.toneFade(0f, 1f, false, false), "sunset passes while it runs: a slow fade");
+        equal(Ambient.TONE_FADE_MS, Ambient.toneFade(1f, 0f, false, false), "sunrise passes: a slow fade back");
+        equal(0, Ambient.toneFade(0f, 1f, true, false), "Reduced motion: at once");
+        equal(0, Ambient.toneFade(1f, 0f, true, false), "Reduced motion, morning: at once");
+        equal(Ambient.TONE_FADE_MS, Ambient.toneFade(0.4f, 1f, false, false), "halfway, the evening again: on to the end");
+        truth(home.contains("toneAnim.setDuration(" + Ambient.TONE_FADE_MS + ");"), "the same fade as Home's evening look");
+        // wired in (source: Android's own classes)
+        String follow = cut(dream, "private void followEvening(boolean first) {", "private void showArt(");
+        truth(ordered(follow, "V.eveningNow(this) ? 1f : 0f;", "Ambient.toneFade(wall.tone(), target, prefs.getBoolean(U.P_REDUCED_MOTION, false), first);",
+                "if (fade < 0) return;", "toneAnim.cancel();", "if (fade == 0) {", "wall.setTone(target);", "ValueAnimator.ofFloat(wall.tone(), target);",
+                "a.setDuration(fade);"), "Home's own rule and switch decide, then at once or a fade");
+        String start = cut(dream, "@Override public void onDreamingStarted()", "private void nextArt(");
+        truth(ordered(start, "if (wall == null) return; // the clock alone", "followEvening(true);", "wall.resume();", "nextArt();"),
+                "the evening look is there before the first picture; the clock on black has no picture to tone");
+        truth(ordered(start, "step++;", "followEvening(false);", "nextArt();"), "each minute it looks again: sunset can pass while it runs");
+        String stop = cut(dream, "private void stop() {", "private void guarded(");
+        truth(ordered(stop, "toneAnim.cancel();", "toneAnim = null;"), "the fade stops when the screensaver stops");
+        truth(!follow.contains("clock") && !follow.contains("credit") && !follow.contains("art.") && follow.contains("wall.setTone("),
+                "only the pictures: the clock, the name and the credit stay as they are");
+    }
+
+    /**
+     * Part 4 (r/NuvioForks): the Spotlight's films also change while the highlight rests on one of your own apps in the
+     * closed Cinema Dock. One rule arms, restarts and fires the countdown. The walks are in shelf_stage_probe.py.
+     */
+    private static void v190SpotlightDockChecks(String home) {
+        // a fresh countdown whenever Home is back in front (a planted-mistake run found onResume's unchecked)
+        truth(ordered(code(cut(home, "    @Override protected void onResume() {", "    @Override protected void onPause() {")), "U.MAIN.post(ambientPick);", "spotArm(true);"),
+                "back in front (Settings closed, say): a fresh countdown");
+        truth(code(cut(home, "    @Override protected void onStart() {", "    @Override protected void onResume() {")).contains("spotArm(true);"), "back from a film or an app: a fresh countdown");
+        truth(code(cut(home, "    @Override public void onWindowFocusChanged(boolean has) {", "    private static String formatCredit(")).contains("if (has) spotArm(true);"),
+                "a panel over Home gone: a fresh countdown");
+        truth(code(cut(home, "    private void exitAmbient(boolean animate) {", "\n    }\n")).contains("spotArm(true);"), "woken from Ambient: a fresh countdown");
+        truth(code(cut(home, "    private void restoreSpotlightIfNeeded() {", "\n    }\n")).contains("spotArm(true);"), "moved along the dock: a fresh countdown");
+        // where the films change
+        for (boolean dock : new boolean[] {true, false}) for (boolean open : new boolean[] {true, false}) for (boolean moving : new boolean[] {true, false})
+            for (Object tag : new Object[] {null, "dock:com.app", "dock:live", "dock:all", "wl:switch"})
+                for (boolean bar : new boolean[] {true, false})
+                    equal(HomeActivity.SPOT_MORE_INFO, HomeActivity.spotPlace(true, tag, bar, dock, open, moving), "More info turns as before, in both layouts");
+        equal(HomeActivity.SPOT_DOCK_APP, HomeActivity.spotPlace(false, "dock:com.app", false, true, false, false), "one of your apps on the closed dock: they change");
+        equal(HomeActivity.SPOT_STILL, HomeActivity.spotPlace(false, "dock:com.app", false, false, false, false), "Classic stays as it was: only More info");
+        equal(HomeActivity.SPOT_STILL, HomeActivity.spotPlace(false, "dock:com.app", false, true, true, false), "shelves open (either mode): still");
+        equal(HomeActivity.SPOT_STILL, HomeActivity.spotPlace(false, "dock:com.app", false, true, false, true), "an app being moved: still");
+        equal(HomeActivity.SPOT_STILL, HomeActivity.spotPlace(false, "dock:live", false, true, false, false), "Live TV: still");
+        equal(HomeActivity.SPOT_STILL, HomeActivity.spotPlace(false, "dock:all", false, true, false, false), "All apps: still");
+        equal(HomeActivity.SPOT_STILL, HomeActivity.spotPlace(false, null, false, true, false, false), "a shelf card, anywhere else: still");
+        // the top bar too (asked on Reddit, 20 Dec): the clock, profiles, Search, HDMI, Settings
+        equal(HomeActivity.SPOT_TOP_BAR, HomeActivity.spotPlace(false, null, true, true, false, false), "a button of the top bar, dock closed: they change");
+        equal(HomeActivity.SPOT_STILL, HomeActivity.spotPlace(false, null, true, false, false, false), "Classic's top bar: still, as before");
+        equal(HomeActivity.SPOT_STILL, HomeActivity.spotPlace(false, null, true, true, true, false), "the top bar with shelves open: still");
+        equal(HomeActivity.SPOT_STILL, HomeActivity.spotPlace(false, null, true, true, false, true), "the top bar while an app is moved: still");
+        for (Object t : new Object[] {"dock:", "dock", "wl:switch", "c1", 7, null}) truth(!HomeActivity.dockAppTag(t), "not an app's tile: " + t);
+        truth(HomeActivity.dockAppTag("dock:com.example.tv") && HomeActivity.dockAppTag("dock:livetv.app"), "an app's tile, whatever its name");
+        // what a due countdown does
+        for (int place : new int[] {HomeActivity.SPOT_MORE_INFO, HomeActivity.SPOT_DOCK_APP, HomeActivity.SPOT_TOP_BAR}) {
+            equal(HomeActivity.TURN_NEXT, HomeActivity.spotTurn(true, place, false, false, false), "nothing in the way: the next film");
+            equal(HomeActivity.TURN_WAIT, HomeActivity.spotTurn(true, place, true, false, false), "something over Home: wait, no new picture behind it");
+            equal(HomeActivity.TURN_WAIT, HomeActivity.spotTurn(true, place, false, true, false), "no films yet: wait");
+            equal(HomeActivity.TURN_HOLD, HomeActivity.spotTurn(true, place, false, false, true), "OK down: held, so OK opens what's on screen");
+            equal(HomeActivity.TURN_WAIT, HomeActivity.spotTurn(true, place, true, false, true), "OK down under a menu: the menu's, wait");
+            equal(HomeActivity.TURN_STOP, HomeActivity.spotTurn(false, place, false, false, false), "Home not started: none (onStart starts one)");
+        }
+        for (boolean c : new boolean[] {true, false}) for (boolean ok : new boolean[] {true, false})
+            equal(HomeActivity.TURN_STOP, HomeActivity.spotTurn(true, HomeActivity.SPOT_STILL, c, false, ok), "where the films stay still: no countdown at all");
+        truth(HomeActivity.OK_HOLD_MS > 0 && HomeActivity.OK_HOLD_MS < 1000, "a held change looks again soon, not a whole countdown later");
+        // OK held: down, repeats, up
+        int down = KeyEvent.ACTION_DOWN, up = KeyEvent.ACTION_UP;
+        for (int k : new int[] {KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER}) {
+            truth(HomeActivity.okHeldAfter(false, down, k), "OK down: held " + k);
+            truth(HomeActivity.okHeldAfter(true, down, k), "its repeats: still held " + k);
+            truth(!HomeActivity.okHeldAfter(true, up, k), "its release: free " + k);
+        }
+        for (int k : new int[] {KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE})
+            for (boolean was : new boolean[] {true, false}) for (int a : new int[] {down, up}) equal(was, HomeActivity.okHeldAfter(was, a, k), "another button leaves it as it was: " + k);
+
+        // wired in (source: Android's own classes)
+        String tick = cut(home, "private final Runnable trendTick = new Runnable() {", "private boolean spotReady()");
+        truth(ordered(tick, "trendClock.stop();", "int turn = spotTurn(started, spotPlaceNow(), spotCovered(), trend.isEmpty(), okHeld);", "if (turn == TURN_STOP) return;",
+                "if (turn == TURN_WAIT) { armTrend(trendMs()); return; }", "if (turn == TURN_HOLD) { armTrend(OK_HOLD_MS); return; }", "showTrend(trendIdx + 1);"),
+                "the one rule fires the countdown");
+        equal(0, count(tick, "spotBtn"), "the tick asks the rule, not More info itself");
+        String covered = cut(home, "private boolean spotCovered() {", "private void spotArm(boolean restart) {");
+        truth(ordered(covered, "ambient", "sheetOpen()", "settingsOver", "!resumed", "!hasWindowFocus()"), "Ambient, every sheet and card, Settings, Home not in front or without the window's focus");
+        String sheets = cut(home, "private boolean sheetOpen() {", "static boolean ambientDue(");
+        for (String sheet : new String[] {"introUp()", "profileOverlay", "whatsNew", "glassMenu", "detailsSheet", "searchSheet"}) truth(sheets.contains(sheet), "sheetOpen still knows: " + sheet);
+        truth(cut(home, "private void maybeOfferUpdate() {", "final String latest").contains("glassMenu == null") && home.contains("glassMenu.offer("),
+                "the update notice is a glass menu: sheetOpen covers it");
+        String place = cut(home, "private int spotPlaceNow() {", "private boolean spotCovered() {");
+        truth(place.contains("f.getParent() == dockRow ? f.getTag() : null") && place.contains("spotBtn != null && spotBtn.hasFocus()")
+                && place.contains("f != null && topBarBtns.contains(f), cinemaDock, shelvesOpen, movingPkg != null"), "the highlight's place, read from Home as it is");
+        String barFocus = cut(home, "    private void topBarFocus(boolean has) {", "\n    }\n");
+        truth(code(barFocus).contains("if (has) spotArm(true);"), "the top bar's highlight starts a fresh countdown (where the films change, else none)");
+        equal(3, count(home, "            topBarFocus(has);\n        });"), "the clock's, the profile's and every round button's focus ask it (Search, HDMI, Settings)");
+        for (String maker : new String[] {"        sleepChip.setOnFocusChangeListener((v, has) -> {", "    private FrameLayout glassProfileButton(", "    private View glassIconButton("})
+            truth(cut(home, maker, "\n        });").contains("topBarFocus(has);"), "its focus starts the countdown: " + maker.trim());
+        String fill = cut(home, "private void fillDock() {", "/** Live TV dock icon");
+        truth(ordered(fill, "dockIconWrap(ic, a.label, this::restoreSpotlightIfNeeded);", "item.setTag(DOCK_TAG + a.pkg);", "item.setOnClickListener(v -> Apps.launch(this, a));"),
+                "an app's tile: tagged with its app, its focus asks the Spotlight, OK opens that app, whatever film is up");
+        truth(fill.contains("allItem.setTag(DOCK_TAG + \"all\");") && home.contains("liveItem.setTag(DOCK_TAG + \"live\");"), "All apps and Live TV carry the tags the rule keeps still");
+        String restore = cut(home, "private void restoreSpotlightIfNeeded() {", "/**\n     * The title is compact");
+        truth(ordered(restore, "if (!onTrend) {", "showTrend(trendIdx);", "} else {", "spotArm(true);"), "the highlight moving along the dock: a fresh countdown");
+        equal(0, count(restore, "disarmTrend()"), "the dock's apps no longer stop it (the rule does, on All apps)");
+        truth(cut(home, "@Override protected void onStart() {", "@Override protected void onResume() {").contains("spotArm(true);"), "back from an app: a fresh countdown");
+        truth(ordered(cut(home, "@Override protected void onResume() {", "\n    }\n"), "resumed = true;", "spotArm(true);"), "back in front from Settings: a fresh countdown");
+        truth(home.contains("spotArm(true); // a new speed starts a new countdown"), "a new speed: fresh");
+        truth(ordered(cut(home, "private void exitAmbient(boolean animate) {", "private void updateClock() {"), "ambient = false;", "spotArm(true);"), "Home woken from Ambient: fresh");
+        truth(ordered(cut(home, "@Override public void onWindowFocusChanged(boolean has) {", "private static String formatCredit("), "if (has) spotArm(true);", "else okHeld = false;"),
+                "a panel over Home gone: fresh; the window's focus lost: OK's release goes elsewhere");
+        truth(cut(home, "@Override protected void onPause() {", "\n    }").contains("okHeld = false;"), "Home leaving: OK isn't held here any more");
+        String keys = cut(home, "@Override public boolean dispatchKeyEvent(KeyEvent e) {", "if (U.isNetflixButton(e)) return true;");
+        truth(ordered(keys, "introKeys.swallow(", "intro.skip();", "okHeld = okHeldAfter(okHeld, e.getAction(), e.getKeyCode());", "if (ambient) {"),
+                "OK is noted after the welcome's own keys and before anything else can take it");
+        String show = cut(home, "private void showTrend(int i, boolean restart) {", "/** Prefetches TMDB wordmark");
+        String now = cut(home, "private void showTrendNow(int idx) {", "/** A title's backdrop for Home");
+        String hero = cut(home, "    private void setHeroNow(", "// ------------------------------------------------------------------ your wallpapers");
+        for (String part : new String[] {show, now, hero}) for (String move : new String[] {"requestFocus", "focusNow(", "focusDefault(", "fillDock("})
+            equal(0, count(part, move), "a new film never moves the highlight nor rebuilds the dock: " + move);
+        equal(0, count(home, "spotBtn != null && spotBtn.hasFocus()) armTrend"), "nothing arms it on More info alone any more");
+    }
+
+    /**
+     * Part 2: Ambient's text stays readable on a very light picture (the Shield, 16 December). Each picture is measured
+     * in Ambient's two bottom corners; only a light corner gets a soft dark fade behind its text, as much as it needs.
+     */
+    private static void v190LightPictureChecks(String home, String dream) {
+        // wired in: as Ambient comes in, with every picture, in both Ambients (a planted-mistake run found these unchecked)
+        truth(code(cut(home, "    private void enterAmbient() {", "\n    }\n")).contains("fadeFor(wall != null ? wall.current() : null, 900);"),
+                "Home's Ambient: the picture already up gets its fade as Ambient comes in");
+        truth(ordered(code(cut(home, "    private void showOnWall(final Bitmap picture, final int fadeMs, final Nuvio.Item title, final Runnable up, final int turn) {", "\n    }\n")),
+                "if (!ambient || ambientFade == null || picture == null) {", "putOnWall(picture, fadeMs, title, null);", "final int seq = ++ambientFadeSeq;",
+                "U.ART.execute(() -> {", "if (seq != ambientFadeSeq || (turn != 0 && turn != ambientTurn)) return;", "AmbientFade.measure(picture, U.W, U.H);",
+                "if (!ambient || seq != ambientFadeSeq || (turn != 0 && turn != ambientTurn) || wall == null) return;",
+                "putOnWall(picture, fadeMs, title, need);", "if (up != null) up.run();"),
+                "Home's Ambient: every next picture is measured first, then it and its fade start together; a newer picture, or a newer turn "
+                        + "whose picture hasn't come yet, drops it, before and after measuring (Codex, twice)");
+        // each turn counts from its start, film or wallpaper, and Ambient ending counts too (Codex's recheck: an older
+        // film still being measured went up, and counted as shown, after the next turn had begun)
+        String tick = code(cut(home, "    private final Runnable ambientArtTick = new Runnable() {", "    private void stopAmbientArt() {"));
+        truth(ordered(tick, "if (!ambient || wall == null) return;", "final int turn = ++ambientTurn;", "if (wallpaperMode()) {"), "a turn counts as it starts");
+        truth(ordered(tick, "if (!ambient || token != ambientArtToken || turn != ambientTurn || bm == null || wall == null || !wallpaperMode()) return;",
+                "showOnWall(bm, AMBIENT_FADE_MS, null, () -> {", "wpShownId = id;", "}, turn);"), "a wallpaper: only its own turn, noted once it's up");
+        truth(ordered(tick, "if (!ambient || token != ambientArtToken || turn != ambientTurn || bm == null || wall == null) return;",
+                "showOnWall(bm, AMBIENT_FADE_MS, next, () -> {", "ambientPictures.shown(next);", "}, turn);"), "a film: only its own turn, shown once it's up");
+        truth(code(cut(home, "    private void stopAmbientArt() {", "\n    }\n")).contains("ambientTurn++;"), "Ambient ending drops a turn still being measured");
+        truth(home.contains("private volatile int ambientFadeSeq;") && home.contains("private volatile int ambientTurn;"), "read on the picture worker too");
+        truth(ordered(code(cut(home, "    private void fadeFor(final Bitmap picture, final int ms) {", "\n    }\n")), "U.ART.execute(() -> {",
+                "if (seq != ambientFadeSeq) return;", "AmbientFade.measure(picture, U.W, U.H);"), "the first picture's measure is skipped once a newer one came");
+        truth(ordered(code(cut(home, "    private void putOnWall(Bitmap picture, int fadeMs, Nuvio.Item title, float[] need) {", "\n    }\n")), "wall.show(picture, fadeMs);",
+                "if (ambient) {", "ambientFade.show(need != null ? need : AmbientFade.NONE, fadeMs > 0 ? fadeMs : 700);"), "with the picture's own fade-in");
+        String art = code(cut(dream, "    private void showArt(final Bitmap bm, final Nuvio.Item item, final int turn) {", "\n    }\n"));
+        truth(ordered(art, "final int seq = ++fadeSeq;", "U.ART.execute(() -> {", "if (seq != fadeSeq || turn != artTurn) return;", "AmbientFade.measure(bm, U.W, U.H);",
+                "if (dreaming && seq == fadeSeq && turn == artTurn && wall != null) putArt(bm, item, need);"), "the screensaver: measured first, the same");
+        String nextArt = code(cut(dream, "    private void nextArt() {", "\n    }\n"));
+        truth(ordered(nextArt, "final int turn = ++artTurn;", "if (!dreaming || t != token || turn != artTurn || wall == null) return;", "showArt(bm, item, turn);"),
+                "the screensaver's turns count from their start too (Codex's recheck)");
+        truth(dream.contains("private volatile int fadeSeq;") && dream.contains("private volatile int artTurn;")
+                && dream.contains("fadeSeq++; // a measure still on its way is dropped\n        artTurn++;"), "and the screensaver ending drops one");
+        String put = code(cut(dream, "    private void putArt(Bitmap bm, Nuvio.Item item, float[] need) {", "\n    }\n"));
+        truth(ordered(put, "wall.show(bm, 1);", "fade.show(need, 0);", "} else {", "wall.show(bm, FADE_MS);", "fade.show(need, FADE_MS);"),
+                "the first picture and every next one, each with its fade");
+        int w = Tone.SAMPLE_W, h = Tone.SAMPLE_H;
+        int white = 0xFFF4F4F2, black = 0xFF101010, grey = 0xFF5A5A5A; // grey: about 0.35 bright
+        equal(0f, Tone.ambient(picture(black, black, 0, 0, 0, 0), w, h)[0] + Tone.ambient(picture(black, black, 0, 0, 0, 0), w, h)[1], "a dark picture: nothing extra, either corner");
+        float[] g = Tone.ambient(picture(grey, grey, 0, 0, 0, 0), w, h);
+        equal(0f, g[0] + g[1], "an ordinary mid-grey picture: nothing extra either");
+        float[] all = Tone.ambient(picture(white, white, 0, 0, 0, 0), w, h);
+        truth(all[0] > 0.95f && all[1] > 0.95f, "a white picture: the whole fade, both corners " + all[0] + "/" + all[1]);
+        float[] sky = Tone.ambient(picture(black, white, 0, 0, 1, 0.5f), w, h);
+        equal(0f, sky[0] + sky[1], "a white sky over a dark bottom: the text is on the dark, nothing extra");
+        float[] snowR = Tone.ambient(picture(black, white, 0.62f, 0.6f, 1, 1), w, h);
+        truth(snowR[0] == 0f && snowR[1] > 0.95f, "white only under the clock: that corner alone " + snowR[0] + "/" + snowR[1]);
+        float[] snowL = Tone.ambient(picture(black, white, 0, 0.78f, 0.5f, 1), w, h);
+        truth(snowL[0] > 0.95f && snowL[1] == 0f, "white only under the film's name: that corner alone " + snowL[0] + "/" + snowL[1]);
+        float last = -1f;
+        for (int i = 0; i <= 100; i++) { float n = Tone.ambientNeed(i / 100f); truth(n >= last && n >= 0f && n <= 1f, "the lighter, the more, never less: " + i); last = n; }
+        equal(0f, Tone.ambientNeed(Tone.AMBIENT_FROM), "up to its start: nothing");
+        equal(1f, Tone.ambientNeed(Tone.AMBIENT_FULL), "from its end: all");
+        truth(Tone.AMBIENT_FADE_MAX > 0.3f && Tone.AMBIENT_FADE_MAX < 0.8f, "strong enough to read on white, never a black box: " + Tone.AMBIENT_FADE_MAX);
+        // the corners cover the text wherever the wall's drift (1.08x, 3.5% left, 1.2% up) has the picture: screen to picture
+        for (float d : new float[] {0f, 0.5f, 1f}) {
+            float z = 1f + 0.08f * d;
+            // clock, weather and date at Large; the film's name; the song over the clock, at its longest (1.9.0, Codex)
+            float[][] text = {{0.74f, 0.69f, 0.97f, 0.95f}, {0.04f, 0.89f, 0.44f, 0.96f}, {0.97f - Tone.AMBIENT_SONG_W - 0.04f, 0.635f, 0.97f, 0.69f}};
+            float[][] region = {Tone.AMBIENT_RIGHT, Tone.AMBIENT_LEFT, Tone.AMBIENT_RIGHT};
+            for (int k = 0; k < 3; k++) {
+                float x0 = 0.5f + (text[k][0] - 0.5f + 0.035f * d) / z, x1 = 0.5f + (text[k][2] - 0.5f + 0.035f * d) / z;
+                float y0 = 0.5f + (text[k][1] - 0.5f + 0.012f * d) / z, y1 = 0.5f + (text[k][3] - 0.5f + 0.012f * d) / z;
+                truth(region[k][0] <= x0 && region[k][2] >= x1 && region[k][1] <= y0 && region[k][3] >= y1, "the measured corner holds its text at drift " + d + ": " + k);
+            }
+        }
+        // the picture as the screen shows it: its middle
+        equal("0,0,1920,1080", join(Tone.shown(1920, 1080, 1920, 1080)), "16:9 on 16:9: all of it");
+        equal("0,0,1280,720", join(Tone.shown(1280, 720, 3840, 2160)), "smaller: all of it, stretched");
+        equal("0,468,1000,1031", join(Tone.shown(1000, 1500, 1920, 1080)), "a tall picture: its middle band");
+        equal("267,0,1867,900", join(Tone.shown(2134, 900, 1920, 1080)), "a wider one: its middle");
+        // the fade itself: a soft vignette along the bottom, full behind its side's text, nothing at its top or past the middle
+        float top = 1f - Tone.FADE_BOX_H;
+        float[][] texts = {{0.74f, 0.71f, 0.97f, 0.95f}, {0.067f, 0.90f, 0.38f, 0.93f}}; // clock, weather and date at Large with their shift; a long name
+        int fw = Tone.FADE_PX_W, fh = Tone.FADE_PX_H;
+        for (int k = 0; k < 2; k++) {
+            boolean right = k == 0;
+            String side = right ? "towards the clock: " : "towards the film's name: ";
+            int[] px = Tone.fadePixels(fw, fh, right);
+            for (int x = 0; x < fw; x++) equal(0, px[x] >>> 24, side + "nothing along its top: " + x);
+            for (int y = 0; y < fh; y++) for (int x = 0; x < fw; x++) {
+                float sx = (x + 0.5f) / fw;
+                if (right ? sx < 0.30f : sx > 0.70f) equal(0, px[y * fw + x] >>> 24, side + "nothing on the far side");
+                if (y > 0) truth((px[y * fw + x] >>> 24) >= (px[(y - 1) * fw + x] >>> 24), side + "darker towards the bottom");
+                int next = x + 1 < fw ? px[y * fw + x + 1] >>> 24 : -1;
+                if (next >= 0) truth(right ? next >= (px[y * fw + x] >>> 24) : next <= (px[y * fw + x] >>> 24), side + "darker towards its own side");
+            }
+            truth(Tone.fadeAlpha(right ? 0.99f : 0.01f, 0.99f, right) >= 250, side + "full in its corner");
+            for (float tx : new float[] {texts[k][0], texts[k][2]}) for (float ty : new float[] {texts[k][1], texts[k][3]}) {
+                int al = Tone.fadeAlpha(tx, (ty - top) / Tone.FADE_BOX_H, right);
+                truth(al >= 150, side + "most of it behind every corner of its text: " + al + " at " + tx + "," + ty);
+            }
+            truth(Tone.fadeAlpha(0.86f, (0.83f - top) / Tone.FADE_BOX_H, true) >= 245, "nearly all of it behind the clock itself");
+        }
+        // both at once: lighter in the middle, where there is no text
+        float mid = 1f - (1f - Tone.fadeAlpha(0.5f, 0.95f, true) / 255f) * (1f - Tone.fadeAlpha(0.5f, 0.95f, false) / 255f);
+        truth(mid > 0.5f && mid < 0.9f, "both corners: the middle a little lighter, no gap: " + mid);
+        // wired in (source: Android's own classes)
+        String fadeSrc;
+        try { fadeSrc = readSource("AmbientFade.java"); } catch (Exception e) { throw new AssertionError(e); }
+        truth(ordered(cut(fadeSrc, "static float[] measure(", "void show("), "Tone.shown(bm.getWidth(), bm.getHeight(), sw, sh)",
+                "m.setScale(Tone.SAMPLE_W / (float) cw, Tone.SAMPLE_H / (float) ch);", "Bitmap.createBitmap(bm, r[0], r[1], cw, ch, m, true)",
+                "createScaledBitmap(small, Tone.SAMPLE_W, Tone.SAMPLE_H, true)", "return Tone.ambient(px,", "return NONE;")
+                && !fadeSrc.contains("Bitmap crop"), "measured as shown, made small in one step (no full-size copy first, Gemini); a picture let go: nothing");
+        truth(fadeSrc.contains("need[0] * Tone.AMBIENT_FADE_MAX") && fadeSrc.contains("need[1] * Tone.AMBIENT_FADE_MAX"), "the strength in one constant");
+        String wallSrc = cut(home, "private void putOnWall(Bitmap picture, int fadeMs, Nuvio.Item title, float[] need) {", "/** Ambient's corner: the name");
+        truth(ordered(wallSrc, "wall.show(picture, fadeMs);", "if (ambient) {", "ambientFade.show("), "Home's Ambient: every picture gets its own fade, with its own fade-in (wallpapers too)");
+        String ff = cut(home, "private void fadeFor(final Bitmap picture, final int ms) {", "/** Ambient's corner: the name");
+        truth(ordered(ff, "final int seq = ++ambientFadeSeq;", "U.ART.execute(", "AmbientFade.measure(picture, U.W, U.H)", "U.MAIN.post(",
+                "ambient && seq == ambientFadeSeq && wall != null && wall.current() == picture", "ambientFade.show(need, ms);"),
+                "measured off the main thread; only for the picture still up, only in Ambient");
+        truth(ordered(cut(home, "private void enterAmbient() {", "\n    }"), "fadeFor(wall != null ? wall.current() : null, 900);"), "the picture up when Ambient starts is measured too");
+        truth(ordered(cut(home, "private void exitAmbient(boolean animate) {", "private void updateClock() {"), "ambientFadeSeq++;", "ambientFade.hide(animate ? 300 : 0);"), "gone with Ambient");
+        truth(ordered(cut(home, "private void buildAmbientOverlay() {", "private void enterAmbient("), "ambientFade = new AmbientFade(this, root, root.getChildCount(), U.W, U.H);",
+                "root.addView(ambientOverlay, alp);", "root.addView(ambientCredit, clp);"), "under the clock and the name, over the picture");
+        String build = cut(dream, "private void build() {", "@Override public void onDreamingStarted()");
+        truth(ordered(build, "art.addView(shade,", "fade = new AmbientFade(this, art, art.getChildCount(), U.W, U.H);", "r.addView(art,"),
+                "the screensaver: inside the picture's own layer, over its shade, so never on black");
+        String show = cut(dream, "private void putArt(Bitmap bm, Nuvio.Item item, float[] need) {", "/** Over a picture: its corner");
+        truth(ordered(show, "wall.show(bm, 1);", "fade.show(need, 0);", "wall.show(bm, FADE_MS);", "fade.show(need, FADE_MS);"), "with the first picture as its layer fades in, then with each next one");
+        truth(!dream.contains("private void fadeFor("), "the screensaver measures before it shows, never after (Codex)");
+        truth(cut(dream, "private void stop() {", "private void guarded(").contains("fadeSeq++;"), "and dropped when it stops");
+        truth(cut(readSourceQuiet("HeroWall.java"), "Bitmap current()", "\n").contains("return currentBitmap;"), "the wall says which picture is up");
+    }
+
+    private static String join(int[] a) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < a.length; i++) b.append(i == 0 ? "" : ",").append(a[i]);
+        return b.toString();
+    }
+
+    private static String readSourceQuiet(String file) {
+        try { return readSource(file); } catch (Exception e) { throw new AssertionError(e); }
     }
 
     private static String readSource(String file) throws Exception {
