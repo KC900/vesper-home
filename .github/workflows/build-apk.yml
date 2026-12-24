@@ -6,7 +6,7 @@ on:
     paths: ["launcher/**", ".github/workflows/build-apk.yml"]
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read # it publishes nothing: each version's release is made by hand (1.9.1)
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -20,7 +20,9 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;34.0.0" "platforms;android-30" >/dev/null
       # The maintainer's release key comes from repository secrets (see README → Maintainers). Forks and pull
-      # requests don't have them: their builds are signed with a throwaway key and are never published as a release.
+      # requests don't have them: their builds are signed with a throwaway key. Nothing here publishes a release:
+      # each version gets its own release by hand (1.9.1), and the old "latest" one, which installed TVs on 1.9.0
+      # and older read, must never be deleted or renamed.
       - name: Release signing key
         env:
           KS: ${{ secrets.VESPER_RELEASE_KEYSTORE }}
@@ -40,14 +42,6 @@ jobs:
         run: BUILD_TOOLS=34.0.0 launcher/check.sh
       - uses: actions/upload-artifact@v4
         with: { name: VesperHome, path: launcher/build/VesperHome.apk }
-      - name: Publish as the "latest" release
-        if: env.RELEASE_SIGNED == '1' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        env: { GH_TOKEN: "${{ github.token }}" }
-        run: |
-          VN=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' launcher/AndroidManifest.xml)
-          gh release delete latest -y --cleanup-tag 2>/dev/null || true
-          gh release create latest launcher/build/VesperHome.apk -t "Vesper Home $VN (latest build)" \
-            -n "Vesper Home $VN, built automatically from commit ${GITHUB_SHA::7}. Install via mac/install-vesper.command or windows/install-vesper.bat."
       - name: Remove the release key
         if: always()
         run: rm -rf "$HOME/.config/vesper-kit/signing"

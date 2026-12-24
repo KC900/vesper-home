@@ -11,7 +11,7 @@ import android.view.View;
 final class Icon extends View {
     static final int HDMI = 4, GEAR = 5, SLIDERS = 6, WALL = 7, SEARCH = 8, PLAY = 9, INFO = 10, NEXT = 12, APPS = 14,
             CHECK = 15, SUN = 17, MOON = 18, MIC = 26, CLOSE = 27, GRID9 = 28, USER = 29, STORAGE = 31, BACKUP = 32,
-            VESPER_STAR = 33, NOTE = 38;
+            VESPER_STAR = 33, NOTE = 38, STAR_GRID = 39, LIVE_SET = 40;
 
     private final int type;
     private int color = 0xFFFFFFFF;
@@ -21,6 +21,15 @@ final class Icon extends View {
     private final RectF r = new RectF();
     private float shadowR, shadowDy;
     private int shadowColor;
+    /** STAR_GRID and LIVE_SET: the star's colour (the artwork's), how lit it is (0 to 1), and where the way back starts. */
+    private int accent = 0xFFFFFFFF;
+    private float lit, fromLit = 1f, fromScale = Light.STAR_REST, fromTurn = Light.STAR_TURN, fromOut = Light.DOTS_OUT, fromOn = 1f;
+    /** LIVE_SET: its screen while it's on. */
+    private int screen = 0xFF121018;
+    private boolean rising = true;
+    /** STAR_GRID: when the welcome's star lands here (uptime ms), 0: it isn't on its way; and how far it has settled. */
+    private long landsAt;
+    private float landed = 1f;
 
     Icon(Context c, int type) {
         super(c);
@@ -33,10 +42,64 @@ final class Icon extends View {
 
     void setColor(int c) { color = c; invalidate(); }
 
+    int type() { return type; }
+
+    /** STAR_GRID, LIVE_SET: the star's colour; the rest keeps {@link #setColor}'s. */
+    void setAccentColor(int c) { accent = c; screen = Light.screen(c); invalidate(); }
+
+    /** STAR_GRID, LIVE_SET: how lit the tile is, 0 (at rest) to 1 (with the highlight); see {@link Light}. */
+    float lit() { return lit; }
+
+    void setLit(float v) { lit = Math.max(0f, Math.min(1f, v)); invalidate(); }
+
+    /**
+     * STAR_GRID: the welcome's star is in the air and lands here at {@code at} (uptime ms; 0: it isn't after all). The
+     * tile waits empty until then, and shows its star again by the clock alone ({@link IntroSky#landed}): nothing
+     * that goes wrong with the welcome can leave All apps blank.
+     */
+    void landAt(long at) { landsAt = at; landed = 1f; invalidate(); }
+
+    /** The highlight came: from here on {@link #setLit} goes the way in (grow, turn, the dots out). */
+    void rise() { rising = true; }
+
+    /** The highlight left: from here on each part goes back in a straight line from where it is now. */
+    void fall() {
+        fromScale = starScale();
+        fromTurn = starTurn();
+        fromOut = dotsOut();
+        fromOn = on();
+        fromLit = lit;
+        rising = false;
+    }
+
+    private float starScale() { return (rising ? Light.starScale(lit) : Light.back(fromScale, 1f, lit, fromLit)) * (1f + 0.42f * settle()); }
+
+    private float starTurn() { return (rising ? type == LIVE_SET ? Light.screenTurn(lit) : Light.starTurn(lit) : Light.back(fromTurn, 0f, lit, fromLit)) + (settle() > 0f ? 180f * IntroSky.outCubic(landed) : 0f); }
+
+    private float dotsOut() { return (rising ? Light.dotsOut(lit) : Light.back(fromOut, 0f, lit, fromLit)) + 1.2f * settle(); }
+
+    /** LIVE_SET: how far the set is switched on, 0 to 1. */
+    private float on() { return rising ? Light.ease(lit) : Light.back(fromOn, 0f, lit, fromLit); }
+
     /** Soft drop shadow behind the glyph (pixels), so a white icon stays readable on bright art. */
     void setShadow(float radiusPx, float dyPx, int c) { shadowR = radiusPx; shadowDy = dyPx; shadowColor = c; invalidate(); }
 
+    /** The welcome's star has just landed: a small settle, unless the highlight is on the tile (that has its own movement). */
+    private float settle() { return lit > 0f ? 0f : IntroSky.settle(landed); }
+
+    /** False while the welcome's star is on its way to this tile. Asks for the next drawing itself. */
+    private boolean starHere() {
+        if (landsAt == 0) return true;
+        long left = landsAt - android.os.SystemClock.uptimeMillis();
+        landed = IntroSky.landed(left);
+        if (landed < 0f) postInvalidateDelayed(left - IntroSky.UNDER_MS);
+        else if (landed < 1f) postInvalidateOnAnimation();
+        else landsAt = 0;
+        return landed >= 0f;
+    }
+
     @Override protected void onDraw(Canvas c) {
+        if (!starHere()) return; // All apps, waiting for the welcome's star
         // Padding leaves room around the glyph (for its shadow) without changing the glyph's size.
         int pl = getPaddingLeft(), pt = getPaddingTop();
         int cw = getWidth() - pl - getPaddingRight(), ch = getHeight() - pt - getPaddingBottom();
@@ -180,16 +243,67 @@ final class Icon extends View {
                 c.drawPath(path, p);
                 break;
             case VESPER_STAR: // the brand mark, filled (same curve as branding/vesper-mark.svg)
-                path.reset();
-                path.moveTo(12, 3);
-                path.quadTo(13.26f, 10.74f, 18.84f, 12);
-                path.quadTo(13.26f, 13.26f, 12, 21);
-                path.quadTo(10.74f, 13.26f, 5.16f, 12);
-                path.quadTo(10.74f, 10.74f, 12, 3);
-                path.close();
+                star(path);
                 c.drawPath(path, fill);
                 break;
+            case STAR_GRID: { // All apps since 1.9.1: eight dots around Vesper's star, in the artwork's colour (Kristof, 22 Dec)
+                float out = dotsOut();
+                for (int gy = 0; gy < 3; gy++) for (int gx = 0; gx < 3; gx++) {
+                    if (gx == 1 && gy == 1) continue; // the star's place
+                    c.drawCircle(4.4f + gx * 7.6f + (gx - 1) * out, 4.4f + gy * 7.6f + (gy - 1) * out, 1.4f, fill);
+                }
+                float s = 0.5f * starScale(); // half the brand mark's size at rest
+                c.save();
+                c.translate(12, 12);
+                c.rotate(starTurn());
+                c.scale(s, s);
+                c.translate(-12, -12);
+                star(path);
+                fill.setColor(accent);
+                // lit, a faint light of its own colour close around it (about 2 dp; Android 9 and later draw it)
+                if (lit > 0f) fill.setShadowLayer(V.dpf(2) / (u * s) * lit, 0, 0, U.alpha(accent, 0.6f * lit));
+                c.drawPath(path, fill);
+                c.restore();
+                break;
+            }
+            case LIVE_SET: { // Live TV since 1.9.1: a small TV with Vesper's star, which switches on (Kristof, 22 Dec)
+                float on = on(), wide = Light.AERIALS * on;
+                p.setStrokeWidth(1.9f);
+                c.drawLine(12, 7.2f, 8 - wide, 2.4f + wide / 4, p);
+                c.drawLine(12, 7.2f, 16 + wide, 2.4f + wide / 4, p);
+                c.save();
+                if (on > 0f) { // the screen opens from a line in the middle, and the star shows as far as it's open
+                    float half = 6.1f * on, round = Math.min(3.4f, half);
+                    r.set(3, 14.15f - half, 21, 14.15f + half);
+                    fill.setColor(screen);
+                    c.drawRoundRect(r, round, round, fill);
+                    c.clipRect(r);
+                }
+                float s = on > 0f ? 0.62f : 0.56f;
+                c.translate(12, 14.15f);
+                c.rotate(starTurn()); // half a turn, as All apps' (Kristof, 23 Dec)
+                c.scale(s, s);
+                c.translate(-12, -12);
+                star(path);
+                fill.setColor(on > 0f ? 0xFFFFFFFF : accent);
+                c.drawPath(path, fill);
+                c.restore();
+                r.set(2.2f, 7.2f, 21.8f, 21.1f);
+                c.drawRoundRect(r, 4.2f, 4.2f, p);
+                break;
+            }
         }
         c.restore();
+    }
+
+    /** Vesper's star on the 24 grid, around 12, 12. */
+    private static void star(Path path) {
+        path.reset();
+        path.moveTo(12, 3);
+        path.quadTo(13.26f, 10.74f, 18.84f, 12);
+        path.quadTo(13.26f, 13.26f, 12, 21);
+        path.quadTo(10.74f, 13.26f, 5.16f, 12);
+        path.quadTo(10.74f, 10.74f, 12, 3);
+        path.close();
     }
 }

@@ -142,6 +142,9 @@
     <string name="set_layout_clock_24h">24-hour clock</string>
     <string name="set_layout_clock_24h_help">Show 13:00 instead of 1:00 PM</string>
     <string name="set_layout_clock_24h_words">time format am pm 12 hour</string>
+    <string name="set_layout_clock_date">Date</string>
+    <string name="set_layout_clock_date_help">The date next to the clock</string>
+    <string name="set_layout_clock_date_words">day weekday month calendar today</string>
     <!-- 1.7.0: only on a TV with HDMI inputs -->
     <string name="set_layout_hdmi">HDMI button</string>
     <string name="set_layout_hdmi_help">The HDMI button at the top of Home, for this TV\'s inputs</string>
@@ -223,7 +226,7 @@
     <string name="set_sources_cw_access_words">nuvio permission progress</string>
     <string name="set_sources_addons">Add-ons</string>
     <string name="set_sources_addons_help">Stremio-compatible add-ons: the links Stremio and Nuvio use, read by Vesper itself. TV add-ons add channels to Live TV, list add-ons fill the Watchlist shelf. Add them with Phone setup (QR)</string>
-    <string name="set_sources_addons_words">addons catalogs extensions</string>
+    <string name="set_sources_addons_words">addons catalogs extensions channels</string>
     <string name="set_livetv_guide">Open TV guide</string>
     <string name="set_livetv_guide_help">Channels and listings from your playlist or Live TV add-on</string>
     <string name="set_livetv_guide_words">epg channels listings</string>
@@ -234,14 +237,13 @@
     <string name="set_livetv_opens_help">Vesper\'s TV guide, or another app with its own guide, such as Nuvio or an IPTV app</string>
     <string name="set_livetv_opens_words">iptv app guide channels</string>
     <string name="set_needs_livetv_home">Turn on Live TV on Home first</string>
+    <string name="set_needs_livetv_opens">Set Live TV opens to Vesper\'s TV guide first</string>
+    <string name="set_needs_look_backdrop">Set Backdrop to Your wallpapers first</string>
     <string name="set_livetv_opens_vesper">Vesper\'s TV guide</string>
     <string name="set_livetv_opens_other">Another app…</string>
     <string name="set_livetv_playlist">My playlist</string>
     <string name="set_livetv_playlist_help">Your own M3U list as a source in the TV guide. Add it with Phone setup (QR)</string>
     <string name="set_livetv_playlist_words">m3u iptv channels xmltv epg</string>
-    <string name="set_livetv_addons">TV add-ons</string>
-    <string name="set_livetv_addons_help">Channel lists from your add-ons show up in the guide next to your playlist. Add them with Phone setup (QR)</string>
-    <string name="set_livetv_addons_words">addons channels</string>
     <string name="set_livetv_nuvio">Install Live TV in Nuvio</string>
     <string name="set_livetv_nuvio_help">Adds the add-on with the “TV GUIDE” link to the Nuvio profile in use</string>
     <string name="set_livetv_nuvio_words">addon</string>
@@ -402,7 +404,11 @@
     <string name="sec_livetv">Live TV</string>
     <string name="sec_hidden">Hidden</string>
     <string name="sec_home_remote">Home &amp; remote</string>
-    <string name="sec_tv_tweaks">TV tweaks &amp; system</string>
+    <string name="sec_tv_tweaks">System</string>
+    <string name="fold_spotlight">Spotlight filters</string>
+    <string name="fold_spotlight_help">What the spotlight picks from: films or series, lowest rating, how often it changes, and For you</string>
+    <string name="fold_tv">TV tweaks &amp; storage</string>
+    <string name="fold_tv_help">Storage and caches, ad &amp; tracker blocking, animation speed and network</string>
     <!-- The rail on the left (its headings are shown in capitals). %s in rail_for is a profile's name -->
     <string name="rail_brand">Vesper settings</string>
     <string name="rail_checking_nuvio">Checking Nuvio…</string>
@@ -525,7 +531,6 @@
     <string name="sec_four_steps">Four quick steps</string>
     <string name="sec_customize">Customize</string>
     <string name="sec_when_done">When you’re done</string>
-    <string name="sec_storage">Storage</string>
     <string name="sec_people">People on this TV</string>
     <string name="sec_switching">Switching</string>
     <!-- What the remote's keys do here -->
@@ -846,6 +851,10 @@
     <string name="hm_from_addon">from %s</string>
     <string name="hm_saved">saved</string>
     <string name="hm_ok_switch">OK to switch</string>
+    <!-- The last card of an add-on list's row on Home, where the list has more: opens all of it as a grid of posters (1.9.1) -->
+    <string name="hm_see_all">See all</string>
+    <string name="hm_pill_title">At the top left</string>
+    <string name="hm_pill_settings">Clock &amp; weather in Settings</string>
     <!-- While an app in the dock is moved; %s is its name -->
     <string name="hm_move_app">Move %s</string>
     <string name="hm_ok_done">OK when done</string>
@@ -896,6 +905,9 @@
     <string name="hm_quick_off">Turn off</string>
     <string name="hm_quick_wifi">Wi-Fi</string>
     <string name="hm_quick_sound">Sound</string>
+    <string name="hm_quick_bluetooth">Bluetooth</string>
+    <string name="hm_quick_night_dim">Night dim</string>
+    <string name="hm_last_opened">Last opened</string>
     <string name="hm_quick_recents">Recent apps</string>
     <!-- An app's menu on Home -->
     <string name="hm_app_move">Move left or right</string>
@@ -1582,28 +1594,27 @@
     <string name="upd_empty_redirect">Empty redirect</string>
     <string name="upd_redirects">Too many redirects</string>
     <string name="upd_http">GitHub answered HTTP %d</string>
-    <!-- What's new: the card Home shows once after an update (WhatsNew). Keep a title within 30 characters and a line within about 120, like the English, so the card fits a TV, 1.7.0 -->
-    <!-- The card's button, and the line under it. %s: where the card is in Settings, like Settings › Backup & updates -->
-    <string name="wn_continue">Continue</string>
+    <!-- Under Home for a moment after Later or Done. %s: where What's new is in Settings, like Settings › Backup & updates -->
     <string name="wn_find_again">Find this again under %s</string>
-    <!-- 1.9.0's highlights. In Ambient a film that comes around again can show a second, clean picture of it from TMDB (no words on it). Only on a TV with a TMDB key -->
-    <string name="wn_pictures_title">More artwork in Ambient</string>
-    <string name="wn_pictures">When a movie or show comes back up in Ambient, it can show another clean backdrop without text.</string>
-    <!-- On a light picture, Ambient puts a soft dark shade behind its clock, weather, date and the film’s name -->
-    <string name="wn_light_title">Readable on bright art</string>
-    <string name="wn_light">Bright backdrops in Ambient now get a subtle shade behind the clock and title so text stays clear.</string>
-    <!-- Evening mode (the switch, as Settings names it) now also dims and warms Vesper’s Ambient as the TV’s own screensaver. Not on a Fire TV -->
-    <string name="wn_evening_title">Evening mode screensaver</string>
-    <string name="wn_evening">With Evening mode on, Vesper’s Ambient screensaver also dims and warms after sunset.</string>
-    <!-- The spotlight (Home’s big title) goes on to its next title while an app in the dock has the focus, as it did on More info (the button) -->
-    <string name="wn_spotlight_title">Spotlight keeps rotating</string>
-    <string name="wn_spotlight">Spotlight now keeps rotating while you focus a Cinema Dock app or the top bar, not just More info.</string>
-    <!-- The remote’s Play/Pause, Next and Previous buttons now reach the music app that’s playing, without ending Ambient -->
-    <string name="wn_music_title">Your music in Ambient</string>
-    <string name="wn_music">Play, pause and skip on the remote now go on to Android, and Home’s Ambient stays on screen.</string>
-    <!-- Song at the top: the setting’s name (set_layout_now_playing) is in the line -->
-    <string name="wn_song_title">Song at the top</string>
-    <string name="wn_song">Turn on Song at the top in Settings to see what’s playing on Home and in Ambient.</string>
+    <!-- What's new, a walkthrough since 1.9.1 (WhatsNew, Tour): Home offers it once after an update. The offer's title, %s: the version; its line, %d: how many steps, 3 or 4; its first button (the second is Later) -->
+    <string name="wn_updated">Updated to %s</string>
+    <string name="wn_things">%d new things, shown one by one.</string>
+    <string name="wn_see">See what’s new</string>
+    <!-- The walkthrough's button to the next step (not "up next"); the last step's button is Done. Under it, small: Left goes a step back, the Back button closes -->
+    <string name="wn_next">Next</string>
+    <string name="wn_previous">← Previous</string>
+    <string name="wn_back_closes">Back closes</string>
+    <!-- The steps: a title within 30 characters and a line within about 140, so the card fits a TV. A name in a line is the one on screen: See all, Watchlist, All apps, Night dim (and Settings' Date). The Home here is Vesper's screen -->
+    <string name="wn_see_all">An add-on list on the Watchlist shelf can end with See all. OK there opens the list as a page of posters.</string>
+    <string name="wn_top_left">Go Left along the top bar to the clock and press OK. Choose what shows there, such as the date.</string>
+    <string name="wn_hold_title">Hold OK for more</string>
+    <string name="wn_hold">Some buttons do more when you hold OK. All apps offers the last app you opened that isn’t on Home.</string>
+    <string name="wn_night_dim">Hold OK on the gear and choose Night dim. Home stays darker until morning, even after a film.</string>
+    <!-- Small labels on the steps' drawn examples: the shelf on Home; the All apps button held down; a made-up add-on list's name; a made-up app's name (a file manager) -->
+    <string name="wn_on_home">On Home</string>
+    <string name="wn_hold_ok">Hold OK</string>
+    <string name="wn_sample_list">Your list</string>
+    <string name="wn_sample_app">Files</string>
     <!-- All apps (AllAppsActivity), 1.7.0 -->
     <!-- Under the All apps title: two hints, shown side by side -->
     <string name="aa_ok_open">OK to open</string>
@@ -1638,6 +1649,8 @@
     <!-- Under the service: %s in sv_catalog is a country code (US), in sv_key_needed a country as in a sentence (Belgium, the Netherlands) -->
     <string name="sv_catalog">%s catalog</string>
     <string name="sv_key_needed">TMDB key needed for %s</string>
+    <!-- At the end of See all's grid, when the add-on didn't send more (1.9.1); %s: the add-on -->
+    <string name="sa_more_failed">Couldn\'t load more from %s right now.</string>
     <!-- Continue watching and the Home hero: how far along a title is and what OK does (Nuvio), 1.7.0 -->
     <!-- Under a Continue watching card. %s: how long, like 1h 25m -->
     <string name="nv_left">%s left</string>

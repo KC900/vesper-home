@@ -1,6 +1,6 @@
 # Vesper Home · Help, setup & privacy
 
-Setup options, troubleshooting, privacy details and credits for Vesper Home 1.9.0. Back to the [README](../README.md), or see [Features & Live TV](features.md) and [Build & tools](build-and-tools.md).
+Setup options, troubleshooting, privacy details and credits for Vesper Home 1.9.1. Back to the [README](../README.md), or see [Features & Live TV](features.md) and [Build & tools](build-and-tools.md).
 
 ## Install from a computer
 
@@ -72,9 +72,11 @@ No Vesper account, no analytics, no crash reporting. Every network request Vespe
 | **Open-Meteo**; **ipapi.co**, **geojs.io**, **ipwho.is** | While Weather is enabled. IP lookups are skipped once you set a city (**Settings → Home & ambient → Weather location**). | Forecast and location |
 | Android speech recognition | When using voice search | Your TV's speech provider (Google on Shield) may send audio to its servers |
 | GitHub and Wikimedia | Showing service tiles | Service logos and artwork |
+| Metahub (Stremio's public pictures) | When a title has no wide picture of its own, mostly from an add-on list or your Watchlist | A wide picture for the background. The link holds only the title's IMDb id |
+| Picture sites that your player apps, add-ons, channel lists or the fallback catalogue link to (IMDb's or TheTVDB's, for example) | When Vesper shows one of their titles or channels, or is about to; also from your Watchlist | Posters, backgrounds and logos. The app, add-on or list supplies the link, which can include a key you set there (for rating posters or your own media server, for example) |
 | Your YouTube app (YouTube, SmartTube, TizenTube Cobalt…) | When opening a trailer | Playing the trailer |
 | GitHub Releases API | At most once a day while **Check for updates** is on (**Settings → Backup & updates**), or when opening **About & updates** | Checking for newer versions and downloading the verified APK on **Install now** |
-| GitHub (public Live TV lists & guide data) | When you open the built-in TV guide or preview public channels | Free public channels and EPG |
+| GitHub (public Live TV lists & guide data) | While **Live TV** is on Home and opens Vesper's own guide: when Home starts, and now and then while you use it. Also when you open the TV guide or preview public channels | Free public channels and EPG, and what's on now |
 | Each free channel's own stream and logo servers | When you watch or preview a public channel | Playing the channel |
 | Your Live TV worker | Only if configured | Self-hosted public channels and EPG |
 | **NextDNS** | Only while **Ad & tracker blocking** is on | Android sends the TV's DNS lookups to your NextDNS profile (Private DNS). Vesper itself doesn't contact NextDNS. |

@@ -16,6 +16,8 @@ import android.view.ViewTreeObserver;
 final class FocusRing extends View implements ViewTreeObserver.OnPreDrawListener {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float radius, stroke;
+    /** How far inside the card its picture is, px (0: the card is its own edge); the ring lies on that picture's edge. */
+    private int pad;
     private final RectF rect = new RectF(), from = new RectF(), live = new RectF();
     private final int[] me = new int[2], at = new int[2];
     private View target;
@@ -29,11 +31,9 @@ final class FocusRing extends View implements ViewTreeObserver.OnPreDrawListener
         setClickable(false);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         setWillNotDraw(false);
-        stroke = V.dpf(1.5f);
+        stroke = V.ring();
         radius = V.dpf(14f);
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(stroke);
-        paint.setColor(V.FOCUS);
         setAlpha(0f);
     }
 
@@ -59,12 +59,16 @@ final class FocusRing extends View implements ViewTreeObserver.OnPreDrawListener
         postDelayed(lost, LOSE_MS);
     }
 
-    /** To {@code card}: over {@code ms} from where the ring is now (0: there at once); it fades in if it was hidden. */
-    void glideTo(View card, int ms, boolean reduced) {
+    /**
+     * To {@code card}, with its picture {@code inside} px within it: over {@code ms} from where the ring is now (0: there
+     * at once); it fades in if it was hidden.
+     */
+    void glideTo(View card, int inside, int ms, boolean reduced) {
         removeCallbacks(lost);
         boolean was = isShowing();
         if (was) from.set(rect);
         target = card;
+        pad = inside;
         start = SystemClock.uptimeMillis();
         dur = was ? ms : 0;
         shown = true;
@@ -149,7 +153,7 @@ final class FocusRing extends View implements ViewTreeObserver.OnPreDrawListener
         return true;
     }
 
-    /** The card's outline as drawn (its zoom included), in this view's coordinates; inset so the line sits inside. */
+    /** The card's outline as drawn (its zoom included), in this view's coordinates; inset to where its ring lies. */
     private boolean measure(View card, RectF out) {
         if (!(card.getParent() instanceof View)) return false;
         View parent = (View) card.getParent();
@@ -161,14 +165,14 @@ final class FocusRing extends View implements ViewTreeObserver.OnPreDrawListener
         float px = l + card.getPivotX(), py = t + card.getPivotY();
         out.set(px - (px - l) * sx, py - (py - t) * sy,
                 px + (l + card.getWidth() - px) * sx, py + (t + card.getHeight() - py) * sy);
-        out.inset(stroke / 2f, stroke / 2f);
+        out.inset(V.ringIn(pad) * sx, V.ringIn(pad) * sy);
         return true;
     }
 
     @Override protected void onDraw(Canvas c) {
         if (rect.isEmpty()) return; // also drawn while it fades out
         if (target != null) zoom = target.getScaleX();
-        c.drawRoundRect(rect, radius * zoom, radius * zoom, paint);
+        EdgeRing.draw(c, rect, (radius - V.ringIn(pad)) * zoom, stroke, pad > 0, V.FOCUS, paint);
     }
 
     private float zoom = 1f;

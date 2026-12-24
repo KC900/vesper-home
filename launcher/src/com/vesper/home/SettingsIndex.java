@@ -163,8 +163,9 @@ final class SettingsIndex {
             R.string.set_look_atmosphere_help, R.string.set_look_atmosphere_words, null, 0, null));
     static final Def BACKDROP = def("look.backdrop", "look", R.string.set_look_backdrop,
             R.string.set_look_backdrop_help, R.string.set_look_backdrop_words);
-    static final Def WALLPAPERS = def("look.wallpapers", "look", R.string.set_look_wallpapers,
-            R.string.set_look_wallpapers_help, R.string.set_look_wallpapers_words);
+    static final Def WALLPAPERS = add(new Def("look.wallpapers", "look", R.string.set_look_wallpapers,
+            new int[] {R.string.set_look_wallpapers},
+            R.string.set_look_wallpapers_help, R.string.set_look_wallpapers_words, "look.backdrop", R.string.set_needs_look_backdrop, null));
     static final Def ART_COLOURS = def("layout.art_colours", "look", R.string.set_layout_art_colours,
             R.string.set_layout_art_colours_help, R.string.set_layout_art_colours_words);
     static final Def EVENING = def("layout.evening", "look", R.string.set_layout_evening,
@@ -194,6 +195,9 @@ final class SettingsIndex {
             R.string.set_layout_hdmi_help, R.string.set_layout_hdmi_words, null, 0, "hdmi"));
     static final Def CLOCK_24H = def("layout.clock_24h", "layout", R.string.set_layout_clock_24h,
             R.string.set_layout_clock_24h_help, R.string.set_layout_clock_24h_words);
+    /** 1.9.1: the date in the pill at the top left, off until chosen. */
+    static final Def CLOCK_DATE = def("layout.clock_date", "layout", R.string.set_layout_clock_date,
+            R.string.set_layout_clock_date_help, R.string.set_layout_clock_date_words);
     static final Def WEATHER = def("layout.weather", "layout", R.string.set_layout_weather,
             R.string.set_layout_weather_help, R.string.set_layout_weather_words);
     static final Def TEMP_UNIT = add(new Def("layout.temp_unit", "layout", R.string.set_layout_temp_unit, new int[] {R.string.set_layout_temp_unit},
@@ -258,12 +262,12 @@ final class SettingsIndex {
             R.string.set_livetv_opens_help, R.string.set_livetv_opens_words, "livetv.home", R.string.set_needs_livetv_home, null));
     static final Def GUIDE = def("livetv.guide", "sources", R.string.set_livetv_guide,
             R.string.set_livetv_guide_help, R.string.set_livetv_guide_words);
-    static final Def PLAYLIST = def("livetv.playlist", "sources", R.string.set_livetv_playlist,
-            R.string.set_livetv_playlist_help, R.string.set_livetv_playlist_words);
-    static final Def TV_ADDONS = def("livetv.addons", "sources", R.string.set_livetv_addons,
-            R.string.set_livetv_addons_help, R.string.set_livetv_addons_words);
-    static final Def NUVIO_LIVE = def("livetv.nuvio", "sources", R.string.set_livetv_nuvio,
-            R.string.set_livetv_nuvio_help, R.string.set_livetv_nuvio_words);
+    static final Def PLAYLIST = add(new Def("livetv.playlist", "sources", R.string.set_livetv_playlist,
+            new int[] {R.string.set_livetv_playlist},
+            R.string.set_livetv_playlist_help, R.string.set_livetv_playlist_words, "livetv.opens", R.string.set_needs_livetv_opens, null));
+    static final Def NUVIO_LIVE = add(new Def("livetv.nuvio", "sources", R.string.set_livetv_nuvio,
+            new int[] {R.string.set_livetv_nuvio},
+            R.string.set_livetv_nuvio_help, R.string.set_livetv_nuvio_words, "livetv.opens", R.string.set_needs_livetv_opens, null));
     static final Def HIDDEN_ITEMS = def("sources.hidden_items", "sources", R.string.set_sources_hidden_items,
             R.string.set_sources_hidden_items_help, R.string.set_sources_hidden_items_words);
 

@@ -51,7 +51,7 @@ import java.util.Set;
  * Full-screen TV guide for the Nuvio Live TV addon: a TiviMate-style grid (channels down the side,
  * time across), a live preview, full-screen playback with channel zapping and a see-through guide,
  * and a jump back to the channel's page in Nuvio. Opened from Nuvio's "TV GUIDE" link
- * (vesper://guide?cc=..&ch=..&src=..) or from the Live TV tile on the home screen.
+ * (vesper://guide?cc=..&ch=..) or from the Live TV tile on the home screen.
  */
 public class GuideActivity extends Activity {
     private static final String TAG = "VesperGuide";
@@ -602,10 +602,7 @@ public class GuideActivity extends Activity {
     private void handle(Intent i) {
         Uri d = i != null ? i.getData() : null;
         if (d == null) return;
-        String s = d.getQueryParameter("src");
-        // the add-on's own link only says which countries it offers: the channels on screen stay (sweep, 21 Dec: they
-        // were dropped from the list without a new one being read)
-        if (!TextUtils.isEmpty(s) && s.startsWith("https://") && !s.equals(src(this))) prefs.edit().putString(P_SRC, s).apply();
+        // Never saves an address (its src, which the add-on's own link carries): any web page or app can open this link.
         String cc = d.getQueryParameter("cc"), ch = d.getQueryParameter("ch");
         if (!validCc(cc)) cc = null; // any web page can open this link: only a country, your playlist or an add-on list
         // Only the newest channel asked for counts: one that waited for the add-ons to be read (a cold start) is

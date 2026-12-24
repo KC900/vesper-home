@@ -58,6 +58,7 @@ class Context {
     }
 }
 class Apps {
+    static final String ADD_ACCESSORY = "@ACCESSORY@";
 @APPS@
 }
 public class Probe {
@@ -83,6 +84,10 @@ public class Probe {
         eq(false, Apps.start(bare, new Intent(Settings.ACTION_SETTINGS)), "no settings at all: says so");
         eq(2, bare.tried.size(), "no settings at all: two tries, then it stops");
 
+        tv.has.add(Apps.ADD_ACCESSORY);
+        eq(true, Apps.start(tv, new Intent(Apps.ADD_ACCESSORY)), "a Shield: its page to add a remote or headphones opens");
+        eq(FRESH, tv.opened.flags, "and fresh, so Back is Vesper again");
+
         fire.pm.page(WIFI, null); fire.pm.page(SOUND, "amazon.only");
         eq(true, Apps.mayOpen(fire, WIFI), "a page for everyone is offered");
         eq(false, Apps.mayOpen(fire, SOUND), "a page Vesper may not open is left out");
@@ -92,7 +97,7 @@ public class Probe {
         System.out.println("PASS: " + n + " checks on opening the TV's settings pages");
     }
 }
-""".replace("@APPS@", "\n".join(
+""".replace("@ACCESSORY@", apps.split('ADD_ACCESSORY = "')[1].split('"')[0]).replace("@APPS@", "\n".join(
     block(apps, s) for s in ("static boolean start(Context c, Intent i) {", "static boolean ownPage(", "static boolean mayOpen(")))
 
 java = os.environ.get("JAVA_HOME")

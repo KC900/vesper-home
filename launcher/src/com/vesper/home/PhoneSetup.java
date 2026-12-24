@@ -995,7 +995,7 @@ final class PhoneSetup {
                 + "<input id=ndid type=text autocomplete=off autocapitalize=none autocorrect=off spellcheck=false value='" + nextId + "' placeholder='"
                 + html(Tr.s(R.string.ps_nextdns_example)) + "'>"
                 + "<div class=hint>" + html(Tr.s(R.string.ps_nextdns_hint, MARK1, MARK2, MARK3), link("https://my.nextdns.io", "my.nextdns.io"),
-                        bold(Tr.s(R.string.set_device_dns)), bold(path(R.string.search_rail_page, R.string.page_device))) + "</div>"
+                        bold(Tr.s(R.string.set_device_dns)), bold(path(R.string.search_rail_page, R.string.page_device, R.string.fold_tv))) + "</div>"
                 + "</details>"
                 + "<div style='margin-top:14px'><button id=savebtn onclick='saveCfg()'>" + html(Tr.s(R.string.ps_save)) + "</button></div>"
                 + "<div id=cmsg class=msg></div></div>"

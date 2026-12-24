@@ -606,8 +606,8 @@
     <!-- en: Stremio-compatible add-ons: the links Stremio and Nuvio use, read by Vesper itself. TV add-ons add channels to Live TV, list add-ons fill the Watchlist shelf. Add them with Phone setup (QR) -->
     <string name="set_sources_addons_help">Dodatki zgodne ze Stremio: te same linki, których używają Stremio i Nuvio, odczytywane przez samego Vespera. Dodatki TV dodają kanały do Telewizji na żywo, dodatki z listami wypełniają rząd Moja lista. Dodaj je w Konfiguracji przez telefon (QR)</string>
 
-    <!-- en: addons catalogs extensions -->
-    <string name="set_sources_addons_words">addony dodatki katalogi rozszerzenia addons</string>
+    <!-- en: addons catalogs extensions channels -->
+    <string name="set_sources_addons_words">addony dodatki katalogi rozszerzenia addons kanały</string>
 
     <!-- en: Open TV guide -->
     <string name="set_livetv_guide">Otwórz program TV</string>
@@ -639,6 +639,12 @@
     <!-- en: Turn on Live TV on Home first -->
     <string name="set_needs_livetv_home">Najpierw włącz Telewizję na żywo na ekranie głównym</string>
 
+    <!-- en: Set Live TV opens to Vesper\'s TV guide first -->
+    <string name="set_needs_livetv_opens">Najpierw ustaw „Telewizja na żywo otwiera” na „Program TV Vespera”</string>
+
+    <!-- en: Set Backdrop to Your wallpapers first -->
+    <string name="set_needs_look_backdrop">Najpierw ustaw „Tło” na „Twoje tapety”</string>
+
     <!-- en: Vesper\'s TV guide -->
     <string name="set_livetv_opens_vesper">Program TV Vespera</string>
 
@@ -653,15 +659,6 @@
 
     <!-- en: m3u iptv channels xmltv epg -->
     <string name="set_livetv_playlist_words">m3u iptv kanały xmltv epg lista</string>
-
-    <!-- en: TV add-ons -->
-    <string name="set_livetv_addons">Dodatki TV</string>
-
-    <!-- en: Channel lists from your add-ons show up in the guide next to your playlist. Add them with Phone setup (QR) -->
-    <string name="set_livetv_addons_help">Listy kanałów z twoich dodatków pojawiają się w programie TV obok playlisty. Dodaj je w Konfiguracji przez telefon (QR)</string>
-
-    <!-- en: addons channels -->
-    <string name="set_livetv_addons_words">addony dodatki kanały</string>
 
     <!-- en: Install Live TV in Nuvio -->
     <string name="set_livetv_nuvio">Dodaj Telewizję na żywo do Nuvio</string>
@@ -1101,8 +1098,20 @@
     <!-- en: Home & remote -->
     <string name="sec_home_remote">Ekran główny i pilot</string>
 
-    <!-- en: TV tweaks & system -->
-    <string name="sec_tv_tweaks">Ustawienia telewizora i system</string>
+    <!-- en: System -->
+    <string name="sec_tv_tweaks">System</string>
+
+    <!-- en: Spotlight filters -->
+    <string name="fold_spotlight">Filtry wyróżnionych</string>
+
+    <!-- en: What the spotlight picks from: films or series, lowest rating, how often it changes, and For you -->
+    <string name="fold_spotlight_help">Z czego wybierane są wyróżnione: filmy lub seriale, najniższa ocena, częstość zmian i Dla ciebie</string>
+
+    <!-- en: TV tweaks & storage -->
+    <string name="fold_tv">Ustawienia telewizora i pamięć</string>
+
+    <!-- en: Storage and caches, ad & tracker blocking, animation speed and network -->
+    <string name="fold_tv_help">Pamięć i cache, blokowanie reklam i trackerów, szybkość animacji i sieć</string>
 
     <!-- en: Vesper settings -->
     <string name="rail_brand">Ustawienia Vespera</string>
@@ -1425,9 +1434,6 @@
     <!-- en: When you’re done -->
     <string name="sec_when_done">Na koniec</string>
 
-    <!-- en: Storage -->
-    <string name="sec_storage">Pamięć</string>
-
     <!-- en: People on this TV -->
     <string name="sec_people">Osoby na tym telewizorze</string>
 
@@ -1484,6 +1490,7 @@
 
     <!-- en: Lookups are encrypted and filtered by your NextDNS profile again. -->
     <string name="dns_on_text">Zapytania DNS znów będą szyfrowane i filtrowane przez twój profil NextDNS.</string>
+
     <!-- en: This device uses another private DNS now (%1$s). Turning this on replaces it with your NextDNS profile. -->
     <string name="dns_replace_text">To urządzenie używa teraz innego prywatnego DNS (%1$s). Włączenie zastąpi go twoim profilem NextDNS.</string>
 
@@ -2270,6 +2277,19 @@
     <!-- en: OK to switch -->
     <string name="hm_ok_switch">OK: przełącz</string>
 
+    <!-- en: See all -->
+    <string name="hm_see_all">Zobacz wszystkie</string>
+    <!-- en: Date -->
+    <string name="set_layout_clock_date">Data</string>
+    <!-- en: The date next to the clock -->
+    <string name="set_layout_clock_date_help">Data obok zegara</string>
+    <!-- en: day weekday month calendar today -->
+    <string name="set_layout_clock_date_words">dzień tydzień miesiąc kalendarz dzisiaj</string>
+    <!-- en: At the top left -->
+    <string name="hm_pill_title">Lewy górny róg</string>
+    <!-- en: Clock & weather in Settings -->
+    <string name="hm_pill_settings">Zegar i pogoda w ustawieniach</string>
+
     <!-- en: Move %s -->
     <string name="hm_move_app">Przesuń: %s</string>
 
@@ -2389,6 +2409,12 @@
 
     <!-- en: Sound -->
     <string name="hm_quick_sound">Dźwięk</string>
+    <!-- en: Bluetooth -->
+    <string name="hm_quick_bluetooth">Bluetooth</string>
+    <!-- en: Night dim -->
+    <string name="hm_quick_night_dim">Przyciemnienie nocne</string>
+    <!-- en: Last opened -->
+    <string name="hm_last_opened">Ostatnio otwarta</string>
 
     <!-- en: Recent apps -->
     <string name="hm_quick_recents">Ostatnie aplikacje</string>
@@ -4010,47 +4036,53 @@
     <!-- en: GitHub answered HTTP %d -->
     <string name="upd_http">GitHub odpowiedział: HTTP %d</string>
 
-    <!-- en: Continue -->
-    <string name="wn_continue">Dalej</string>
-
     <!-- en: Find this again under %s -->
     <string name="wn_find_again">Znajdziesz to ponownie tutaj: %s</string>
 
-    <!-- en: More artwork in Ambient -->
-    <string name="wn_pictures_title">Więcej obrazów w Ambient</string>
+    <!-- en: Updated to %s -->
+    <string name="wn_updated">Zaktualizowano do %s</string>
 
-    <!-- en: When a movie or show comes back up in Ambient, it can show another clean backdrop without text. -->
-    <string name="wn_pictures">Gdy film lub serial wraca w Ambient, może pokazać inne czyste tło, bez napisów.</string>
+    <!-- en: %d new things, shown one by one. -->
+    <string name="wn_things">%d nowości, pokazane po kolei.</string>
 
-    <!-- en: Readable on bright art -->
-    <string name="wn_light_title">Czytelnie na jasnych obrazach</string>
+    <!-- en: See what’s new -->
+    <string name="wn_see">Zobacz, co nowego</string>
 
-    <!-- en: Bright backdrops in Ambient now get a subtle shade behind the clock and title so text stays clear. -->
-    <string name="wn_light">Jasne tła w Ambient dostają teraz delikatny cień za zegarem i tytułem, więc tekst pozostaje czytelny.</string>
+    <!-- en: Next -->
+    <string name="wn_next">Dalej</string>
 
-    <!-- en: Evening mode screensaver -->
-    <string name="wn_evening_title">Tryb wieczorny w wygaszaczu</string>
+    <!-- en: ← Previous -->
+    <string name="wn_previous">← Poprzednie</string>
 
-    <!-- en: With Evening mode on, Vesper’s Ambient screensaver also dims and warms after sunset. -->
-    <string name="wn_evening">Przy włączonym Trybie wieczornym wygaszacz Ambient Vespera też ciemnieje i ociepla się po zachodzie słońca.</string>
+    <!-- en: Back closes -->
+    <string name="wn_back_closes">Wstecz zamyka</string>
 
-    <!-- en: Spotlight keeps rotating -->
-    <string name="wn_spotlight_title">Wyróżnione dalej się zmieniają</string>
+    <!-- en: An add-on list on the Watchlist shelf can end with See all. OK there opens the list as a page of posters. -->
+    <string name="wn_see_all">Lista z dodatku w rzędzie Moja lista może kończyć się kartą Zobacz wszystkie. OK otwiera tam listę jako stronę plakatów.</string>
 
-    <!-- en: Spotlight now keeps rotating while you focus a Cinema Dock app or the top bar, not just More info. -->
-    <string name="wn_spotlight">Wyróżnione zmieniają się dalej na aplikacji w Cinema Dock lub na górnym pasku, nie tylko przy „Więcej informacji”.</string>
+    <!-- en: Go Left along the top bar to the clock and press OK. Choose what shows there, such as the date. -->
+    <string name="wn_top_left">Przejdź w lewo po górnym pasku do zegara i naciśnij OK. Wybierz, co tam widać, na przykład datę.</string>
 
-    <!-- en: Your music in Ambient -->
-    <string name="wn_music_title">Twoja muzyka w Ambient</string>
+    <!-- en: Hold OK for more -->
+    <string name="wn_hold_title">Przytrzymaj OK po więcej</string>
 
-    <!-- en: Play, pause and skip on the remote now go on to Android, and Home’s Ambient stays on screen. -->
-    <string name="wn_music">Odtwarzanie, pauza i dalej na pilocie trafiają teraz do Androida, a Ambient na ekranie głównym nie znika.</string>
+    <!-- en: Some buttons do more when you hold OK. All apps offers the last app you opened that isn’t on Home. -->
+    <string name="wn_hold">Niektóre przyciski robią więcej, gdy przytrzymasz OK. Wszystkie aplikacje podsuwa ostatnio otwartą, której nie ma na ekranie głównym.</string>
 
-    <!-- en: Song at the top -->
-    <string name="wn_song_title">Utwór u góry</string>
+    <!-- en: Hold OK on the gear and choose Night dim. Home stays darker until morning, even after a film. -->
+    <string name="wn_night_dim">Przytrzymaj OK na kole zębatym i wybierz Przyciemnienie nocne. Ekran główny pozostaje ciemniejszy do rana, także po filmie.</string>
 
-    <!-- en: Turn on Song at the top in Settings to see what’s playing on Home and in Ambient. -->
-    <string name="wn_song">Włącz „Utwór u góry” w Ustawieniach, aby widzieć, co gra, na ekranie głównym i w Ambient.</string>
+    <!-- en: On Home -->
+    <string name="wn_on_home">Na ekranie głównym</string>
+
+    <!-- en: Hold OK -->
+    <string name="wn_hold_ok">Przytrzymaj OK</string>
+
+    <!-- en: Your list -->
+    <string name="wn_sample_list">Twoja lista</string>
+
+    <!-- en: Files -->
+    <string name="wn_sample_app">Pliki</string>
 
     <!-- en: OK to open -->
     <string name="aa_ok_open">OK: otwórz</string>
@@ -4123,6 +4155,9 @@
 
     <!-- en: TMDB key needed for %s -->
     <string name="sv_key_needed">Potrzebny klucz TMDB (%s)</string>
+
+    <!-- en: Couldn\'t load more from %s right now. -->
+    <string name="sa_more_failed">Nie udało się teraz wczytać więcej tytułów z dodatku %s.</string>
 
     <!-- en: %s left -->
     <string name="nv_left">Zostało %s</string>

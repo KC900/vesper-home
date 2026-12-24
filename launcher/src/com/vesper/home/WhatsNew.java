@@ -4,8 +4,8 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
-import android.graphics.Canvas;
 import android.graphics.drawable.GradientDrawable;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -13,79 +13,23 @@ import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * "What's new": a glass card with the highlights of this release. Home shows it once after Vesper was updated on
- * the TV (a first install doesn't need it), and Settings › Backup &amp; updates opens it again. The notes, and when
- * they're due, are plain Java (the host checks run them); {@link Card} is the view.
+ * "What's new" (a walkthrough since 1.9.1): Home offers it once after Vesper was updated on the TV (a first install
+ * doesn't need it), and Settings › Backup &amp; updates opens it again. When it's due is plain Java here, what it shows
+ * and what its buttons do is {@link Tour}'s (the host checks run both); {@link Card} is the view.
  */
 final class WhatsNew {
     private WhatsNew() {}
 
-    /**
-     * One highlight: a line icon ({@link Icon}), its colour, a short title and a line or two (strings.xml ids), and
-     * which TVs it's true for ({@link #EVERY_TV}, or what it needs).
-     */
-    static final class Item {
-        final int icon, color, title, text, needs;
+    /** The release the walkthrough is about: Home offers it once per TV for this name. */
+    static final String RELEASE = "1.9.1";
 
-        Item(int icon, int color, int title, int text) {
-            this(icon, color, title, text, EVERY_TV);
-        }
-
-        Item(int icon, int color, int title, int text, int needs) {
-            this.icon = icon;
-            this.color = color;
-            this.title = title;
-            this.text = text;
-            this.needs = needs;
-        }
-    }
-
-    /** What a highlight needs to be true on a TV: nothing; not a Fire TV (it keeps Amazon's screensaver); a TMDB key. */
-    static final int EVERY_TV = 0, NOT_FIRE_TV = 1, TMDB_KEY = 2;
-
-    /** The release these notes are for: Home shows them once per TV for this name. */
-    static final String RELEASE = "1.9.0";
-
-    /**
-     * At most {@link #MAX_ITEMS}, so the card fits a TV screen as it is (it scrolls on a smaller one). The badges
-     * take the profile colours ({@link Profiles#PALETTE}).
-     */
-    static final Item[] ITEMS = {
-            // 1.9.0's new things, a proposal for Kristof (the fixes are in the changelog). 1.8.2's one highlight, the
-            // shelves all together, is in git at v1.8.2; 1.8.0's six at v1.8.0.
-            new Item(Icon.WALL, Profiles.PALETTE[3], R.string.wn_pictures_title, R.string.wn_pictures, TMDB_KEY),
-            new Item(Icon.SUN, Profiles.PALETTE[4], R.string.wn_light_title, R.string.wn_light),
-            new Item(Icon.MOON, Profiles.PALETTE[1], R.string.wn_evening_title, R.string.wn_evening, NOT_FIRE_TV),
-            new Item(Icon.NEXT, Profiles.PALETTE[2], R.string.wn_spotlight_title, R.string.wn_spotlight),
-            new Item(Icon.PLAY, Profiles.PALETTE[5], R.string.wn_music_title, R.string.wn_music),
-            // a Fire TV can't switch Notification access on from the TV itself (Settings says so there)
-            new Item(Icon.NOTE, Profiles.PALETTE[6], R.string.wn_song_title, R.string.wn_song, NOT_FIRE_TV),
-    };
-
-    static final int MAX_ITEMS = 6, MAX_TITLE = 30, MAX_TEXT = 120;
-
-    /**
-     * The highlights this TV gets: only what's true on it. A Fire TV keeps Amazon's screensaver, so it isn't promised
-     * Vesper's in the evening; a TV without a TMDB key gets no second pictures. Pure.
-     */
-    static Item[] items(boolean fireTv, boolean tmdbKey) {
-        java.util.List<Item> out = new java.util.ArrayList<>();
-        for (Item it : ITEMS) {
-            if (it.needs == NOT_FIRE_TV && fireTv) continue;
-            if (it.needs == TMDB_KEY && !tmdbKey) continue;
-            out.add(it);
-        }
-        return out.toArray(new Item[0]);
-    }
-
-    // ------------------------------------------------------------------ when Home shows it
+    // ------------------------------------------------------------------ when Home offers it
 
     /** What Home does with the notes: show them, only remember them as seen, or nothing. */
     static final int NOTHING = 0, SHOW = 1, MARK_SEEN = 2;
@@ -111,7 +55,7 @@ final class WhatsNew {
         return d == SHOW;
     }
 
-    /** Shown: not again for this release. */
+    /** Answered: not again for this release. */
     static void markSeen(Context c) {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(K_SEEN, RELEASE).apply();
     }
@@ -126,30 +70,79 @@ final class WhatsNew {
         }
     }
 
-    // ------------------------------------------------------------------ the card
+    interface Answer { void on(boolean seeAll); }
 
     /**
-     * The card over a dimmed screen, with a Continue button that has the focus: OK or Back closes it, Up and Down
-     * scroll the highlights when a screen is too small for all of them. Like the other overlays, the screen behind
-     * can't take the focus while it's open.
+     * Whether a list on the Watchlist shelf has the See all card, in the profile in use: from the TV's saved copies,
+     * as Home's shelf shows them, without asking an add-on. Read off the main thread, answered on it. Its own thread:
+     * the shared ones can all be waiting for a slow add-on.
+     */
+    static void seeAllHere(Context c, final Answer answer) {
+        final Context app = c.getApplicationContext();
+        new Thread(() -> {
+            boolean has = false;
+            try {
+                for (Addons.HomeList h : Addons.shelfLists(app)) {
+                    if (!Addons.shelfItems(app, h, false).isEmpty() && HomeActivity.seeAllOn(h)) has = true;
+                }
+            } catch (Throwable ignored) { // no step for it then
+            }
+            final boolean seeAll = has;
+            U.MAIN.post(() -> answer.on(seeAll));
+        }, "whats-new").start();
+    }
+
+    // ------------------------------------------------------------------ the card
+
+    /** Told by the card, on the screen it's over. */
+    interface Host {
+        /** You answered the offer ({@link Tour.Walk#answered}): it doesn't come back. Told before what the answer opens. */
+        void answered();
+        /** It's over ({@code taken}: something took over): the highlight goes back, while the card is still there. */
+        void closed(boolean taken);
+        /** Where the line goes that says where to find it again (only after the offer on Home). */
+        default FrameLayout lineOn() { return null; }
+    }
+
+    /**
+     * The offer at the top right of Home, then the walkthrough over a dimmed screen. Like the other overlays, the
+     * screen behind can't take the focus while it's open, nor can a screen reader wander off to it. It opens nothing
+     * and changes no setting, and never keeps the TV awake.
      */
     static final class Card {
+        private static final int VEIL = 0xC8060910;
+        /** How long the line that says where to find it again stays. */
+        private static final int LINE_MS = 5000;
+
         private final Activity act;
         private final FrameLayout host;
-        private final boolean inSettings;
-        private final Runnable onClosed;
+        private final Tour.Walk walk;
+        private final Host told;
+        private final boolean still;
         private FrameLayout scrim;
-        private ScrollView scroll;
+        /** The offer's card, then the walkthrough's. */
+        private LinearLayout card;
         private boolean open;
-        private final List<ViewGroup> blocked = new ArrayList<>();
-        private final List<Integer> savedFocus = new ArrayList<>();
+        /** Presses that began before this (uptime) do nothing: the rest of the one that opened it, or one meant for Home. */
+        private long armedAt;
+        private long backDown = -1;
+        // the offer's buttons
+        private TextView see, later;
+        // the walkthrough's parts that change with the step
+        private TextView count, title, line, next, hint;
+        private LinearLayout dots;
+        private FrameLayout stage;
+        private TourExample example;
+        private final List<View> blocked = new ArrayList<>();
+        private final List<Integer> savedFocus = new ArrayList<>(), savedReader = new ArrayList<>();
 
-        /** {@code inSettings}: opened from Settings (no "find this again" line); {@code onClosed} runs once it's gone. */
-        Card(Activity act, FrameLayout host, boolean inSettings, Runnable onClosed) {
+        /** {@code onHome}: starts with the offer; else (Settings) at the first step. {@code seeAll}: {@link #seeAllHere}. */
+        Card(Activity act, FrameLayout host, boolean onHome, boolean seeAll, Host told) {
             this.act = act;
             this.host = host;
-            this.inSettings = inSettings;
-            this.onClosed = onClosed;
+            this.told = told;
+            walk = new Tour.Walk(seeAll, onHome);
+            still = U.prefs(act).getBoolean(U.P_REDUCED_MOTION, false);
         }
 
         boolean isOpen() {
@@ -158,229 +151,403 @@ final class WhatsNew {
 
         boolean handleBack() {
             if (!open) return false;
-            dismiss();
+            pressed(Tour.BACK);
             return true;
         }
 
         void show() {
-            if (open) return;
-            final int accent = V.accent();
+            if (open || walk.over()) return;
             scrim = new FrameLayout(act) {
-                @Override public boolean dispatchKeyEvent(KeyEvent e) {
-                    int k = e.getKeyCode();
-                    boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
-                    if (k == KeyEvent.KEYCODE_BACK) {
-                        if (down) dismiss();
-                        return true;
-                    }
-                    if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) {
-                        // the focus stays on Continue; the highlights scroll if there are more than fit
-                        if (down && scroll != null) scroll.smoothScrollBy(0, (k == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : -1) * V.dp(96));
-                        return true;
-                    }
-                    if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) return true;
-                    return super.dispatchKeyEvent(e);
+                @Override public boolean dispatchKeyEvent(KeyEvent e) { return key(e) || super.dispatchKeyEvent(e); }
+                // another app, the TV's own panel, the screensaver, an installer: they take over
+                @Override public void onWindowFocusChanged(boolean has) {
+                    super.onWindowFocusChanged(has);
+                    if (!has) post(Card.this::takenOver); // after the change has gone round
                 }
             };
-            scrim.setBackgroundColor(0xC8060910);
             scrim.setClickable(true);
             scrim.setFocusable(false);
-            scrim.setAlpha(0f);
-
-            // Sized to fit a 16:9 TV (540 dp high) whole: the highlights scroll only on a smaller screen
-            final LinearLayout card = U.col(act);
-            card.setPadding(V.dp(32), V.dp(22), V.dp(32), V.dp(inSettings ? 22 : 14));
-            card.setBackground(Finish.panel(card, U.f(22f), new Glass.Panel(card, 22f, U.alpha(U.mix(0xFF0B0F18, accent, 0.08f), 0.82f), 235)));
-            card.setElevation(U.f(16));
-            card.setClipChildren(false);
-            card.setClipToPadding(false);
-
-            // The header, as in an app's own "What's new": the brand, a big title, the release in a pill
-            LinearLayout brand = U.row(act);
-            brand.setGravity(Gravity.CENTER_VERTICAL);
-            Icon star = new Icon(act, Icon.VESPER_STAR);
-            star.setColor(accent);
-            star.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            brand.addView(star, lp(15, 15, 0, 0, 7, 0));
-            TextView word = V.caps(act, "Vesper", 10.5f, 0xD9F4F5F7);
-            word.setLetterSpacing(0.26f);
-            brand.addView(word);
-            card.addView(brand, lp(U.WRAP, U.WRAP, 0, 0, 0, 9));
-
-            TextView title = V.text(act, Tr.s(R.string.set_backup_whats_new), 28, 800, V.TEXT);
-            title.setLetterSpacing(-0.02f);
-            card.addView(title, lp(U.WRAP, U.WRAP, 0, 0, 0, 9));
-
-            TextView pill = V.text(act, "Vesper " + RELEASE, 11, 700, U.mix(accent, 0xFFFFFFFF, 0.38f));
-            pill.setPadding(V.dp(11), V.dp(5), V.dp(11), V.dp(5));
-            pill.setBackground(V.shape(U.alpha(accent, 0.20f), 11, U.alpha(accent, 0.34f)));
-            card.addView(pill, lp(U.WRAP, U.WRAP, 0, 0, 0, 16));
-
-            // The highlights, two by two: a tinted round badge with its icon, a bold title, a line or two
-            scroll = new ScrollView(act) {
-                // Clips its own content: Home's unclip passes (and a parent that doesn't clip its children) would
-                // otherwise let scrolled highlights show over the header
-                @Override protected void dispatchDraw(Canvas c) {
-                    int save = c.save();
-                    c.clipRect(getScrollX(), getScrollY(), getScrollX() + getWidth(), getScrollY() + getHeight());
-                    super.dispatchDraw(c);
-                    c.restoreToCount(save);
-                }
-            };
-            scroll.setVerticalScrollBarEnabled(false);
-            scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-            scroll.setFocusable(false);
-            scroll.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-            LinearLayout grid = U.col(act);
-            final Item[] shown = items(SettingsActivity.isFireTv(android.os.Build.MANUFACTURER,
-                    act.getPackageManager().hasSystemFeature("amazon.hardware.fire_tv")), !android.text.TextUtils.isEmpty(Streaming.tmdbKey(act)));
-            for (int i = 0; i < shown.length; i += 2) {
-                LinearLayout row = U.row(act);
-                row.setBaselineAligned(false);
-                row.setGravity(Gravity.TOP); // two titles side by side start on one line, however long their texts are
-                row.addView(item(shown[i]), new LinearLayout.LayoutParams(0, U.WRAP, 1f));
-                if (i + 1 < shown.length) { // a highlight on its own takes the whole row (1.8.2 has one)
-                    LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(0, U.WRAP, 1f);
-                    rp.leftMargin = V.dp(30);
-                    row.addView(item(shown[i + 1]), rp);
-                }
-                grid.addView(row, lp(U.MATCH, U.WRAP, 0, i == 0 ? 0 : 14, 0, 0));
-            }
-            scroll.addView(grid, new FrameLayout.LayoutParams(U.MATCH, U.WRAP));
-            // weight: on a screen too small for the whole card the highlights give way (and scroll), not Continue
-            card.addView(scroll, new LinearLayout.LayoutParams(U.MATCH, U.WRAP, 1f));
-
-            // One wide glass pill, as the buttons in Details: frosted, with the focus ring while it has the focus
-            final TextView cont = V.text(act, Tr.s(R.string.wn_continue), 14, 700, V.TEXT);
-            cont.setGravity(Gravity.CENTER);
-            cont.setFocusable(true);
-            cont.setFocusableInTouchMode(true);
-            cont.setClickable(true);
-            final GradientDrawable off = V.shape(0x1FFFFFFF, 21, 0);
-            off.setStroke(Math.max(1, V.dp(0.9f)), 0x44FFFFFF);
-            final GradientDrawable on = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x30FFFFFF, 0x6E0C1018});
-            on.setCornerRadius(V.dpf(21));
-            on.setStroke(Math.max(1, V.dp(1.5f)), V.FOCUS);
-            cont.setBackground(off);
-            cont.setOnFocusChangeListener((v, has) -> {
-                cont.setBackground(has ? on : off);
-                cont.setTextColor(has ? V.TEXT : U.alpha(V.TEXT, 0.80f));
-                cont.animate().scaleX(has ? 1.02f : 1f).scaleY(has ? 1.02f : 1f).setDuration(V.FOCUS_MS).start();
-            });
-            cont.setOnClickListener(v -> dismiss());
-            card.addView(cont, lp(U.MATCH, 42, 0, 18, 0, 0));
-
-            if (!inSettings) {
-                TextView again = V.text(act, Tr.s(R.string.wn_find_again, Tr.s(R.string.search_rail_page) + " \u203a " + Tr.s(R.string.page_backup)), 10, 500, U.alpha(V.TEXT, 0.42f));
-                again.setGravity(Gravity.CENTER);
-                card.addView(again, lp(U.MATCH, U.WRAP, 0, 9, 0, 0));
-            }
-
-            FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(Math.min(V.dp(720), host.getWidth() > 0 ? host.getWidth() - V.dp(80) : V.dp(720)), U.WRAP, Gravity.CENTER);
-            cp.topMargin = cp.bottomMargin = V.dp(20);
-            scrim.addView(card, cp);
-
+            scrim.setClipChildren(false);
             blockSiblings();
             // Above anything raised on the screen (elevation draws over later children), as the other overlays do.
-            float topZ = 0f;
-            for (int i = 0; i < host.getChildCount(); i++) topZ = Math.max(topZ, host.getChildAt(i).getZ());
             scrim.setOutlineProvider(null);
-            scrim.setTranslationZ(topZ + 2f);
+            scrim.setTranslationZ(topZ(host) + 2f);
             host.addView(scrim, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
             scrim.bringToFront();
             open = true;
-            card.setScaleX(0.965f);
-            card.setScaleY(0.965f);
+            final long now = SystemClock.uptimeMillis();
+            if (walk.offer()) {
+                armedAt = Long.MAX_VALUE; // nothing counts until it's there to see
+                offer();
+                arrive(card);
+                waitSeen(scrim, now);
+            } else {
+                armedAt = now;
+                scrim.setBackgroundColor(VEIL);
+                steps();
+                arrive(card);
+            }
+        }
+
+        private static float topZ(FrameLayout over) {
+            float z = 0f;
+            for (int i = 0; i < over.getChildCount(); i++) z = Math.max(z, over.getChildAt(i).getZ());
+            return z;
+        }
+
+        private void arrive(View c) {
+            if (still) return;
+            scrim.setAlpha(0f);
             scrim.animate().alpha(1f).setDuration(200).start();
-            card.animate().scaleX(1f).scaleY(1f).setDuration(280).setInterpolator(new DecelerateInterpolator(1.6f)).start();
-            cont.post(cont::requestFocus);
+            grow(c);
         }
 
-        private View item(Item it) {
-            LinearLayout row = U.row(act);
-            row.setGravity(Gravity.TOP);
-            FrameLayout badge = new FrameLayout(act);
-            GradientDrawable bg = new GradientDrawable();
-            bg.setShape(GradientDrawable.OVAL);
-            bg.setColor(U.alpha(it.color, 0.17f));
-            bg.setStroke(Math.max(1, V.dp(1)), U.alpha(it.color, 0.30f));
-            badge.setBackground(bg);
-            Icon ic = new Icon(act, it.icon);
-            ic.setColor(it.color);
-            ic.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            badge.addView(ic, U.flp(V.dp(20), V.dp(20), Gravity.CENTER));
-            row.addView(badge, lp(42, 42, 0, 0, 15, 0));
-
-            LinearLayout words = U.col(act);
-            TextView t = V.text(act, Tr.t(it.title), 13.5f, 700, V.TEXT);
-            words.addView(t, lp(U.WRAP, U.WRAP, 0, 2, 0, 5));
-            TextView d = V.text(act, Tr.t(it.text), 11, 400, U.alpha(V.TEXT, 0.64f));
-            d.setLineSpacing(V.dpf(2.5f), 1f);
-            words.addView(d, lp(U.MATCH, U.WRAP, 0, 0, 0, 0));
-            row.addView(words, new LinearLayout.LayoutParams(0, U.WRAP, 1f));
-            return row;
+        private void grow(View c) {
+            if (still) return;
+            c.setScaleX(0.965f);
+            c.setScaleY(0.965f);
+            c.animate().scaleX(1f).scaleY(1f).setDuration(280).setInterpolator(new DecelerateInterpolator(1.6f)).start();
         }
 
-        void dismiss() {
-            if (!open) return;
-            open = false;
-            restoreSiblings(); // first, so the focus can go back to the screen behind
-            // onClosed hands the focus back while the card is still here: removing the focused Continue first would
-            // give it to the first view on screen (in Settings the top category, which switches the page and drops
-            // the row the focus should go back to)
-            if (onClosed != null) onClosed.run();
-            // Home takes its focus back in a post: the card goes right after that, or Search would flash first
-            final FrameLayout gone = scrim;
-            scrim = null;
-            scroll = null;
-            host.post(() -> {
-                if (gone != null) host.removeView(gone);
+        /**
+         * The offer's buttons work, and the Home button answers it, once its fade-in has really reached the screen (the
+         * rule of the update notice, {@link GlassMenu#seenAt}).
+         */
+        private void waitSeen(final FrameLayout s, final long openedAt) {
+            s.postOnAnimation(new Runnable() {
+                @Override public void run() {
+                    if (!open || scrim != s) return;
+                    long at = GlassMenu.seenAt(s.isShown() && s.hasWindowFocus(), openedAt, SystemClock.uptimeMillis(), s.getAlpha());
+                    if (at == GlassMenu.AWAY || at == Long.MAX_VALUE) {
+                        s.postOnAnimation(this);
+                        return;
+                    }
+                    armedAt = at;
+                }
             });
         }
 
-        /** Takes the card away without onClosed: the screen behind is being rebuilt, so there's nothing to focus. */
-        void discard() {
-            if (open) close();
-        }
+        // ---------------------------------------------------------------- the buttons
 
-        private void close() {
-            open = false;
-            restoreSiblings(); // first, so the focus can go back to the screen behind
-            removeCard();
-        }
-
-        private void removeCard() {
-            if (scrim != null) {
-                ViewGroup parent = (ViewGroup) scrim.getParent();
-                if (parent != null) parent.removeView(scrim);
+        /** True for a key that ends here. OK on a button of the card is the button's own click, on its release. */
+        private boolean key(KeyEvent e) {
+            int k = Tour.key(e.getKeyCode());
+            if (k == Tour.PASS) return false;
+            if (e.getDownTime() < armedAt) return true;
+            if (k == Tour.OK) return false;
+            boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+            if (k == Tour.BACK) { // on its release, so nothing of the press is left for the screen behind
+                if (down) {
+                    if (e.getRepeatCount() == 0) backDown = e.getDownTime();
+                } else if (!e.isCanceled() && backDown == e.getDownTime()) {
+                    pressed(Tour.BACK);
+                }
+                return true;
             }
+            if (down && e.getRepeatCount() == 0) pressed(k);
+            return true;
+        }
+
+        private void pressed(int key) {
+            if (!open) return;
+            boolean offered = walk.offer();
+            int did = walk.press(key);
+            if (offered) tell(); // first: if what comes next stops Vesper, the offer isn't what brings it back
+            if (did == Tour.ENDED) end();
+            else if (did == Tour.MOVED && walk.offer()) (walk.onLater() ? later : see).requestFocus();
+            else if (did == Tour.MOVED && offered) fromOffer();
+            else if (did == Tour.MOVED) step(true);
+        }
+
+        /** Passes on that the offer was answered, once it was there to see. */
+        private void tell() {
+            if (armedAt != Long.MAX_VALUE && walk.answered()) told.answered();
+        }
+
+        /** See what's new: the walkthrough's card takes the place of the offer, and the screen behind dims. */
+        private void fromOffer() {
+            final View gone = card;
+            steps(); // its button has the focus before the offer's goes
+            scrim.removeView(gone);
+            see = later = null;
+            if (still) {
+                scrim.setBackgroundColor(VEIL);
+                return;
+            }
+            final FrameLayout s = scrim;
+            android.animation.ValueAnimator dim = android.animation.ValueAnimator.ofFloat(0f, 1f);
+            dim.setDuration(220);
+            dim.addUpdateListener(a -> s.setBackgroundColor(U.alpha(VEIL, (Float) a.getAnimatedValue() * (VEIL >>> 24) / 255f)));
+            dim.start();
+            grow(card);
+        }
+
+        // ---------------------------------------------------------------- the offer
+
+        private void offer() {
+            card = panel(18, 19, 17, 19, 17);
+            card.addView(brand("Vesper", 10.5f));
+            TextView t = V.text(act, Tr.s(R.string.wn_updated, RELEASE), 19, 800, V.TEXT);
+            t.setLetterSpacing(-0.015f);
+            card.addView(t, lp(U.WRAP, U.WRAP, 11, 0));
+            TextView l = V.text(act, Tr.s(R.string.wn_things, walk.count()), 12, 400, U.alpha(V.TEXT, 0.82f));
+            l.setLineSpacing(V.dpf(2.5f), 1f);
+            card.addView(l, lp(U.WRAP, U.WRAP, 6, 0));
+            LinearLayout row = U.row(act);
+            row.setClipChildren(false);
+            see = button(Tr.s(R.string.wn_see), 12, 17);
+            later = button(Tr.s(R.string.later), 12, 17);
+            see.setOnClickListener(v -> picked(false));
+            later.setOnClickListener(v -> picked(true));
+            row.addView(see, new LinearLayout.LayoutParams(U.WRAP, V.dp(34), 1f)); // the longer words get the most room
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(U.WRAP, V.dp(34), 1f);
+            rp.leftMargin = V.dp(7);
+            row.addView(later, rp);
+            card.addView(row, lp(U.MATCH, U.WRAP, 13, 0));
+            FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(V.dp(320), U.WRAP, Gravity.TOP | Gravity.RIGHT);
+            cp.topMargin = V.dp(80);
+            cp.rightMargin = V.px(V.edge(act)); // in line with the top bar's buttons
+            scrim.addView(card, cp);
+            focus(see);
+            scrim.announceForAccessibility(t.getText() + ". " + l.getText());
+        }
+
+        private void picked(boolean onLater) {
+            walk.light(onLater); // a screen reader presses without moving the highlight
+            pressed(Tour.OK);
+        }
+
+        // ---------------------------------------------------------------- the steps
+
+        private void steps() {
+            card = panel(22, 28, 21, 28, 20);
+            LinearLayout top = U.row(act);
+            top.addView(brand(Tr.s(R.string.set_backup_whats_new), 10.5f));
+            count = V.text(act, "", 11, 500, U.alpha(V.TEXT, 0.60f));
+            count.setGravity(Gravity.END);
+            top.addView(count, new LinearLayout.LayoutParams(0, U.WRAP, 1f));
+            card.addView(top, lp(U.MATCH, U.WRAP, 0, 15));
+
+            LinearLayout body = U.row(act);
+            body.setClipChildren(false); // the button grows a little past its column
+            stage = new FrameLayout(act);
+            body.addView(stage, new LinearLayout.LayoutParams(V.dp(TourExample.W), V.dp(TourExample.H)));
+            LinearLayout words = U.col(act);
+            words.setClipChildren(false);
+            title = V.text(act, "", 23, 800, V.TEXT);
+            title.setLetterSpacing(-0.015f);
+            words.addView(title, lp(U.MATCH, U.WRAP, 0, 8));
+            line = V.text(act, "", 13, 400, U.alpha(V.TEXT, 0.82f));
+            line.setLineSpacing(V.dpf(3), 1f);
+            words.addView(line, lp(U.MATCH, U.WRAP, 0, 17));
+            next = button("", 13, 19);
+            next.setOnClickListener(v -> pressed(Tour.OK));
+            words.addView(next, lp(U.MATCH, V.dp(38), 0, 0));
+            dots = U.row(act);
+            dots.setGravity(Gravity.CENTER);
+            words.addView(dots, lp(U.MATCH, V.dp(4), 13, 0));
+            hint = V.text(act, "", 9.5f, 500, U.alpha(V.TEXT, 0.55f));
+            hint.setGravity(Gravity.CENTER);
+            words.addView(hint, lp(U.MATCH, U.WRAP, 7, 0));
+            LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(0, U.WRAP, 1f);
+            wp.leftMargin = V.dp(28);
+            body.addView(words, wp);
+            card.addView(body, lp(U.MATCH, U.WRAP, 0, 0));
+
+            int wide = host.getWidth() > 0 ? Math.min(V.dp(720), host.getWidth() - V.dp(40)) : V.dp(720);
+            scrim.addView(card, new FrameLayout.LayoutParams(wide, U.WRAP, Gravity.CENTER));
+            step(false);
+            focus(next);
+        }
+
+        /** The words, the example, the dots and the button of the step the walk is at. */
+        private void step(boolean moved) {
+            int s = walk.step();
+            String place = Tr.s(R.string.count_of_max, walk.place(), walk.count());
+            count.setText(place);
+            title.setText(Tr.t(Tour.title(s)));
+            line.setText(Tr.t(Tour.line(s)));
+            next.setText(walk.last() ? Tr.s(R.string.done) : Tr.s(R.string.wn_next));
+            String back = Tr.s(R.string.wn_back_closes);
+            hint.setText(walk.place() == 1 ? back : SettingsActivity.dot(Tr.s(R.string.wn_previous), back));
+            dots.removeAllViews();
+            for (int i = 1; i <= walk.count(); i++) {
+                boolean here = i == walk.place();
+                View d = new View(act);
+                GradientDrawable g = new GradientDrawable();
+                g.setColor(here ? V.accent() : U.alpha(V.TEXT, 0.40f));
+                g.setCornerRadius(V.dpf(2));
+                d.setBackground(g);
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(V.dp(here ? 13 : 3.5f), V.dp(here ? 4 : 3.5f));
+                if (i > 1) p.leftMargin = V.dp(4.5f);
+                dots.addView(d, p);
+            }
+            if (example != null) example.stop();
+            stage.removeAllViews();
+            example = new TourExample(act, s, still);
+            stage.addView(example, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+            if (moved && !still) {
+                example.setAlpha(0f);
+                example.animate().alpha(1f).setDuration(220).start();
+            }
+            scrim.announceForAccessibility(place + ". " + title.getText() + ". " + line.getText());
+        }
+
+        // ---------------------------------------------------------------- pieces
+
+        /** The glass of today's cards, in the finish in use. */
+        private LinearLayout panel(float radius, int l, int t, int r, int b) {
+            LinearLayout c = U.col(act);
+            c.setPadding(V.dp(l), V.dp(t), V.dp(r), V.dp(b));
+            c.setBackground(Finish.panel(c, U.f(radius), new Glass.Panel(c, radius, U.alpha(U.mix(0xFF0B0F18, V.accent(), 0.08f), 0.82f), 235)));
+            c.setElevation(U.f(16));
+            c.setClipChildren(false);
+            c.setClipToPadding(false);
+            return c;
+        }
+
+        private View brand(String word, float size) {
+            LinearLayout b = U.row(act);
+            Icon star = new Icon(act, Icon.VESPER_STAR);
+            star.setColor(V.accent());
+            star.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(V.dp(15), V.dp(15));
+            sp.rightMargin = V.dp(7);
+            b.addView(star, sp);
+            TextView w = V.caps(act, word, size, 0xD9F4F5F7);
+            w.setLetterSpacing(0.26f);
+            w.setMaxLines(1); // not setSingleLine: that undoes the capitals
+            b.addView(w);
+            return b;
+        }
+
+        /** A glass pill as the buttons in Details, with the ring while it has the focus. */
+        private TextView button(String s, float size, float radius) {
+            final TextView b = V.text(act, s, size, 700, V.TEXT);
+            b.setGravity(Gravity.CENTER);
+            b.setSingleLine(true);
+            b.setPadding(V.dp(12), 0, V.dp(12), 0);
+            b.setFocusable(true);
+            b.setFocusableInTouchMode(true);
+            b.setClickable(true);
+            final GradientDrawable off = V.shape(0x1FFFFFFF, radius, 0);
+            off.setStroke(Math.max(1, V.dp(0.9f)), 0x44FFFFFF);
+            final GradientDrawable on = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0x30FFFFFF, 0x6E0C1018});
+            on.setCornerRadius(V.dpf(radius));
+            on.setStroke(Math.max(1, V.dp(1.5f)), V.FOCUS);
+            b.setBackground(off);
+            b.setTextColor(U.alpha(V.TEXT, 0.80f));
+            b.setOnFocusChangeListener((v, has) -> {
+                b.setBackground(has ? on : off);
+                b.setTextColor(has ? V.TEXT : U.alpha(V.TEXT, 0.80f));
+                b.animate().scaleX(has ? 1.02f : 1f).scaleY(has ? 1.02f : 1f).setDuration(still ? 0 : V.FOCUS_MS).start();
+            });
+            return b;
+        }
+
+        /** Now, so the next key is the card's; a view just added can need its layout first. */
+        private void focus(final View v) {
+            if (!v.requestFocus()) v.post(v::requestFocus);
+        }
+
+        /** Width and height as they are (pixels, or U's), the room above and below in dp. */
+        private static LinearLayout.LayoutParams lp(int w, int h, float above, float below) {
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, h);
+            p.topMargin = V.dp(above);
+            p.bottomMargin = V.dp(below);
+            return p;
+        }
+
+        // ---------------------------------------------------------------- the end
+
+        /** You ended it: Back, Later or Done. */
+        private void end() {
+            final FrameLayout gone = scrim;
+            finish(false);
+            // the highlight can go back in a post: the card goes right after that, or Search would flash first
+            host.post(() -> host.removeView(gone));
+            if (walk.closingLine()) closingLine();
+        }
+
+        /**
+         * The Home button (Home closes the card right after): an answer to the offer, unlike whatever else takes over.
+         */
+        void homeButton() {
+            if (!open) return;
+            walk.homeButton();
+            tell();
+        }
+
+        /**
+         * Something took over: the Home button, a profile switch or restore, a rebuild of Home, sleep, the
+         * screensaver, another app, the installer. The card goes at once, and what took over decides what comes next.
+         * An offer nobody answered comes back when Home is next in front with nothing else open.
+         */
+        void takenOver() {
+            if (!open) return;
+            walk.takenOver();
+            final FrameLayout gone = scrim;
+            finish(true);
+            host.removeView(gone);
+        }
+
+        private void finish(boolean taken) {
+            open = false;
+            if (example != null) example.stop();
+            scrim.animate().cancel();
+            restoreSiblings(); // first, so the focus can go back to the screen behind
+            // the focus goes back while the card is still here: removing the focused button first would give it to the
+            // first view on screen (in Settings the top category, which switches the page and drops the row)
+            told.closed(taken);
             scrim = null;
-            scroll = null;
+            card = null;
+        }
+
+        /** Where to find it again, at the bottom of Home for a moment. Not to press, and not in the way. */
+        private void closingLine() {
+            final FrameLayout on = told.lineOn();
+            if (on == null) return;
+            final TextView t = V.text(act, Tr.s(R.string.wn_find_again, Tr.s(R.string.search_rail_page) + " \u203a " + Tr.s(R.string.page_backup)), 11.5f, 600, V.TEXT);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(V.dp(16), V.dp(8), V.dp(16), V.dp(8));
+            t.setBackground(V.shape(0xF2181820, 15, 0x40FFFFFF));
+            t.setOutlineProvider(null);
+            t.setTranslationZ(topZ(on) + 2f);
+            FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(U.WRAP, U.WRAP, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            p.bottomMargin = V.dp(14); // under the dock, over its caption: the highlight is back on Home
+            p.leftMargin = p.rightMargin = V.dp(40);
+            on.addView(t, p);
+            t.announceForAccessibility(t.getText());
+            if (!still) {
+                t.setAlpha(0f);
+                t.animate().alpha(1f).setDuration(200).start();
+            }
+            t.postDelayed(() -> {
+                if (still) on.removeView(t);
+                else t.animate().alpha(0f).setDuration(300).withEndAction(() -> on.removeView(t)).start();
+            }, LINE_MS);
         }
 
         private void blockSiblings() {
-            restoreSiblings();
             for (int i = 0; i < host.getChildCount(); i++) {
                 View ch = host.getChildAt(i);
-                if (ch instanceof ViewGroup) {
-                    ViewGroup vg = (ViewGroup) ch;
-                    blocked.add(vg);
-                    savedFocus.add(vg.getDescendantFocusability());
-                    vg.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-                }
+                blocked.add(ch);
+                savedReader.add(ch.getImportantForAccessibility());
+                savedFocus.add(ch instanceof ViewGroup ? ((ViewGroup) ch).getDescendantFocusability() : -1);
+                ch.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+                if (ch instanceof ViewGroup) ((ViewGroup) ch).setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
             }
         }
 
         private void restoreSiblings() {
-            for (int i = 0; i < blocked.size(); i++) blocked.get(i).setDescendantFocusability(savedFocus.get(i));
+            for (int i = 0; i < blocked.size(); i++) {
+                View ch = blocked.get(i);
+                ch.setImportantForAccessibility(savedReader.get(i));
+                if (ch instanceof ViewGroup) ((ViewGroup) ch).setDescendantFocusability(savedFocus.get(i));
+            }
             blocked.clear();
             savedFocus.clear();
-        }
-
-        private static LinearLayout.LayoutParams lp(int w, int h, float l, float t, float r, float b) {
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w < 0 ? w : V.dp(w), h < 0 ? h : V.dp(h));
-            p.setMargins(V.dp(l), V.dp(t), V.dp(r), V.dp(b));
-            return p;
+            savedReader.clear();
         }
     }
 }

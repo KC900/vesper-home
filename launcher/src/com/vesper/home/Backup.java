@@ -43,7 +43,9 @@ final class Backup {
             SettingsActivity.P_LAST_PAGE, // where Settings was left: this TV's, not a setting
             SettingsActivity.P_HIDE_SETUP, // this TV's own setup checklist, hidden or not (1.6.1, GitHub #5)
             SettingsActivity.P_DREAM_BEFORE, // the screensaver this TV had before Vesper's: no other TV's business
-            SettingsActivity.P_DREAM_WAS_OFF // and whether it was switched off
+            SettingsActivity.P_DREAM_WAS_OFF, // and whether it was switched off
+            U.P_HDMI_LAST, // this TV's own inputs (1.9.1)
+            U.P_NIGHT_DIM // until this TV's morning (1.9.1)
     ));
 
     private static final Set<String> MANUAL_CITY_KEYS = new HashSet<>(Arrays.asList("wx_lat", "wx_lon", Weather.P_CC));
@@ -84,16 +86,18 @@ final class Backup {
         static boolean shouldRestoreKey(String key) {
             return key != null && !SettingsActivity.P_LAST_PAGE.equals(key) && !key.startsWith("upd_")
                     && !SettingsActivity.P_HIDE_SETUP.equals(key) && !SettingsActivity.P_DREAM_BEFORE.equals(key)
-                    && !SettingsActivity.P_DREAM_WAS_OFF.equals(key);
+                    && !SettingsActivity.P_DREAM_WAS_OFF.equals(key)
+                    && !U.P_HDMI_LAST.equals(key) && !U.P_NIGHT_DIM.equals(key); // this TV's own too (1.9.1)
         }
 
         /**
          * This TV's own switches and records a restore leaves as they are: never in a backup, and not cleared by one.
          * 1.6.1: the setup checklist, hidden or not. 1.7.0: the screensaver it had before Vesper's, and whether it was
-         * off, so "give it back" still can after a restore.
+         * off, so "give it back" still can after a restore. 1.9.1: the input picked last, and Night dim's end (a restore
+         * at night doesn't make the TV bright).
          */
         static final String[] KEPT_ON_RESTORE = {SettingsActivity.P_HIDE_SETUP,
-                SettingsActivity.P_DREAM_BEFORE, SettingsActivity.P_DREAM_WAS_OFF};
+                SettingsActivity.P_DREAM_BEFORE, SettingsActivity.P_DREAM_WAS_OFF, U.P_HDMI_LAST, U.P_NIGHT_DIM};
 
         /**
          * Where a city picked by hand is (wx_lat, wx_lon, wx_cc) is part of that setting, so a backup keeps it.
@@ -111,7 +115,7 @@ final class Backup {
             if (key == null) return null;
             switch (key) {
                 case "ambient_art": case "ambient_clock": case "apps_first": case "art_colours":
-                case "auto_upd_check": case "bright_svc": case "cinema_dock": case "clock_24h":
+                case "auto_upd_check": case "bright_svc": case "cinema_dock": case "clock_24h": case "clock_date":
                 case "evening": case "fy_on": case "guide_home_v1": case "hero_fill":
                 case "hdmi_button": case "home_in_front": case "intro_on": case "live_home": case "one_shelf": case "profile_wake": case "quiet_netflix":
                 case "spot_mix_fy": case "temp_f": case "v41_artframe": case "v4_ambient_off":
@@ -122,12 +126,12 @@ final class Backup {
                 case "spot_batch_min": case "spot_min_rating": case "spot_refresh_min": case "spot_type":
                 case "sun_rise_min": case "sun_set_min": case "wp_rev": case "wx_code":
                 case "wx_rev": case "wx_temp": return "i";
-                case "pl_at": case "pl_guide_at": case "pl_guide_try": case "self_update_at":
+                case "night_dim_until": case "pl_at": case "pl_guide_at": case "pl_guide_try": case "self_update_at":
                 case "sleep_at": case "sleep_boot": case "sleep_end": case "sleep_skip": case "sleep_up": case "upd_checked_at":
                 case "wx_lat": case "wx_loc_at": case "wx_lon": return "l";
                 case "addon_shelf_side": case "addon_shelf_v1": case "addons_v1": case "cw_hidden_v1":
                 case "cw_owners_v1": case "apps_order": case "dock_order": case "fy_cache_v1": case "fy_hidden_v1":
-                case "guide_cc": case "guide_last": case "guide_src": case "guide_srcf":
+                case "guide_cc": case "guide_last": case "guide_src": case "guide_srcf": case "hdmi_last_input":
                 case "fill_off": case "icon_pack": case "last_seen_ver": case "live_opens": case "name": case "nextdns_id":
                 case "nextdns_key": case "nuvio_pkg": case "pl_err": case "pl_fp":
                 case "pl_guide_err": case "pl_guide_fp": case "pl_guide_url": case "pl_prev_cc":
@@ -587,6 +591,7 @@ final class Backup {
             Object v = prevAll.get(k);
             if (v instanceof Boolean) hed.putBoolean(k, (Boolean) v);
             else if (v instanceof String) hed.putString(k, (String) v);
+            else if (v instanceof Long) hed.putLong(k, (Long) v);
         }
         applyTypedObject(shared, hed);
 

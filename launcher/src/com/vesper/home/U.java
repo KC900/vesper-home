@@ -75,6 +75,10 @@ final class U {
     static final String P_QUIET_NETFLIX = "quiet_netflix";
     /** Home shows its HDMI button (on a TV with HDMI inputs); TV-wide, 1.7.0. */
     static final String P_HDMI_BUTTON = "hdmi_button";
+    /** The input last picked in the HDMI button's menu, for a held OK (1.9.1): this TV's, not a setting. */
+    static final String P_HDMI_LAST = "hdmi_last_input";
+    /** When Night dim ends (1.9.1): the next sunrise after it was switched on; 0 or none for off. This TV's only. */
+    static final String P_NIGHT_DIM = "night_dim_until";
     /** 1.7.0 (asked for on Reddit): what Live TV opens. Empty: Vesper's TV guide; else the package of the app chosen
      *  (one with its own guide). TV-wide, like Live TV on Home: the TV's apps, not a profile's. */
     static final String P_LIVE_OPENS = "live_opens";
@@ -102,6 +106,8 @@ final class U {
     /** Reduced motion (1.6.0, per profile): no gliding ring, card zoom, sliding shelves, smooth row scrolling or drifting backdrop. */
     static final String P_REDUCED_MOTION = "reduced_motion";
     static final String P_CLOCK_24H = "clock_24h";
+    /** The date in the pill at the top left (1.9.1), off until chosen. */
+    static final String P_CLOCK_DATE = "clock_date";
     /** The welcome when the TV starts (1.6.0, IntroSky). Shared by every profile: it shows before one is picked. */
     static final String P_INTRO = "intro_on";
     static final String P_TEMP_F = "temp_f";

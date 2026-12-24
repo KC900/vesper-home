@@ -62,6 +62,9 @@ Polish declines the names: *Vespera* (genitive), *Vesperowi*, *Vesperem*. Other 
 | Evening mode | Avondmodus | Mode soir | Abendmodus | Modalità sera | Modo noche | Modo noturno | Tryb wieczorny |
 | Theme | Thema | Thème | Design | Tema | Tema | Tema | Motyw |
 | Welcome (animation) | Welkom | Bienvenue | Willkommen | Benvenuto | Bienvenida | Boas-vindas | Powitanie |
+| top bar (Home's) | bovenbalk | barre du haut | obere Leiste | barra superiore | barra superior | barra superior | górny pasek |
+| Night dim | Nachtdimmen | Assombrir la nuit | Nachts abdunkeln | Attenuazione notturna | Atenuar de noche | Escurecer à noite | Przyciemnienie nocne |
+| Next (a walkthrough's button; "up next" in the TV guide is another word) | Volgende | Suivant | Weiter | Avanti | Siguiente | Próximo | Dalej |
 | What's new | Wat is er nieuw | Nouveautés | Neuigkeiten | Novità | Novedades | Novidades | Co nowego |
 | Search | Zoeken | Rechercher | Suchen | Cerca | Buscar | Buscar | Szukaj |
 | profile | profiel | profil | Profil | profilo | perfil | perfil | profil |

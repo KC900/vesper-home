@@ -101,12 +101,6 @@ final class Finish {
         return new GradientDrawable(o, c);
     }
 
-    /** The Live TV tile in the dock. */
-    static GradientDrawable live(int[] frost) {
-        return new GradientDrawable(GradientDrawable.Orientation.TL_BR, kind == CRYSTAL ? new int[] {0xD87A0E20, 0xC23A0810}
-                : kind == BASALT ? new int[] {0xFF4A1A20, 0xFF2B1215} : frost);
-    }
-
     /**
      * A surface drawn at a new size, wider or narrower as much as taller or shorter (the clock capsule grows with a song):
      * everything that depends on the size is made again, and the edge's colours and the light behind are read again.
@@ -455,7 +449,7 @@ final class Finish {
             box.set(0, 0, w, h);
             if (shadow != null && c.isHardwareAccelerated() && !clipped()) { mesh.setShader(null); mesh.setColorFilter(null); mesh.setAlpha(255); shadow.draw(c, mesh); }
             if (kind == BASALT) stone(c); else glass(c);
-            if (look == FOCUSED || ring) stroke(c, V.dpf(1.5f), null, V.FOCUS);
+            if (ring) stroke(c, V.ring(), null, V.FOCUS); // a focused button's ring lies over this: HomeActivity.focusGlass
             c.restoreToCount(s);
         }
 

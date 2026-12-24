@@ -1,5 +1,6 @@
 package com.vesper.home;
 
+import android.app.ActivityOptions;
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Context;
@@ -16,7 +17,9 @@ import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
 import android.provider.Settings;
+import android.view.View;
 import android.widget.Toast;
 
 import java.io.ByteArrayOutputStream;
@@ -389,12 +392,21 @@ final class Apps {
     }
 
     static boolean launch(Context c, App a) {
+        return launch(c, a, null, true);
+    }
+
+    /**
+     * Opens an app out of the tile that was pressed (1.9.1): the app grows out of it, where the TV shows that. Not
+     * with Reduced motion, and on any error the plain call, so no app opens slower or fails because of it.
+     */
+    static boolean launch(Context c, App a, View tile, boolean reduced) {
+        Bundle grow = grow(tile, reduced);
         Intent i = new Intent(Intent.ACTION_MAIN);
         i.setComponent(a.component);
         i.addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
         try {
-            c.startActivity(i);
+            start(c, i, grow);
             noteLaunch(c, a.pkg);
             return true;
         } catch (Throwable t) {
@@ -403,7 +415,7 @@ final class Apps {
             if (li != null) {
                 try {
                     li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    c.startActivity(li);
+                    start(c, li, grow);
                     noteLaunch(c, a.pkg);
                     return true;
                 } catch (Throwable ignored) {}
@@ -411,6 +423,31 @@ final class Apps {
             Toast.makeText(c, Tr.s(R.string.ap_open_failed, a.label), Toast.LENGTH_SHORT).show();
             return false;
         }
+    }
+
+    /** What makes a screen grow out of its tile (1.9.1), or null: no tile, Reduced motion, or the TV can't. */
+    static Bundle grow(View tile, boolean reduced) {
+        if (tile == null || reduced || tile.getWidth() <= 0 || tile.getHeight() <= 0) return null;
+        try {
+            return ActivityOptions.makeClipRevealAnimation(tile, 0, 0, tile.getWidth(), tile.getHeight()).toBundle();
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** Starts with {@code grow} when there is one; if the TV refuses that, plainly. An app that isn't there still fails. */
+    static void start(Context c, Intent i, Bundle grow) {
+        if (grow != null) {
+            try {
+                c.startActivity(i, grow);
+                return;
+            } catch (ActivityNotFoundException e) {
+                throw e;
+            } catch (Throwable t) {
+                // the growing, not the app: plainly below
+            }
+        }
+        c.startActivity(i);
     }
 
     /**
@@ -507,7 +544,19 @@ final class Apps {
 
     /** A page of Android's own settings: it starts fresh, or Back would go to the page left open there, not to Vesper. */
     static boolean ownPage(String action) {
-        return action != null && action.startsWith("android.settings.");
+        return action != null && (action.startsWith("android.settings.") || ADD_ACCESSORY.equals(action));
+    }
+
+    /** Google's page to add a remote or headphones: what a Shield has instead of Android's Bluetooth page. */
+    private static final String ADD_ACCESSORY = "com.google.android.intent.action.CONNECT_INPUT";
+
+    /** Where Bluetooth is, tried in this order: Android's own page, a Fire TV's (Controllers and Bluetooth), a Shield's. */
+    static final String[] BLUETOOTH = {Settings.ACTION_BLUETOOTH_SETTINGS, "android.settings.CONTROLLERS_SETTINGS", ADD_ACCESSORY};
+
+    /** The first of these pages this TV has and Vesper may open; null: none. */
+    static String firstToOpen(Context c, String... actions) {
+        for (String a : actions) if (mayOpen(c, a)) return a;
+        return null;
     }
 
     /** Whether this TV has a page for {@code action} that Vesper may open: a Fire TV keeps its sound page for Amazon's own apps. */
@@ -611,7 +660,7 @@ final class Apps {
             Drawable d = loadCustomIcon(c, pkg);
             int sz = 96;
             if (d == null && (ICON_LIVETV.equals(pkg) || ICON_ALLAPPS.equals(pkg) || ICON_SETTINGS.equals(pkg))) {
-                return defaultTilePng(pkg, sz);
+                return defaultTilePng(c, pkg, sz);
             }
             if (d == null) {
                 // the icon pack's, as Home shows it
@@ -643,28 +692,22 @@ final class Apps {
         }
     }
 
-    private static byte[] defaultTilePng(String pkg, int sz) {
+    /** Without an icon of your own: Home's own drawing for Live TV and All apps (1.9.1), a gear for Settings. */
+    private static byte[] defaultTilePng(Context c, String pkg, int sz) {
         Bitmap bm = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888);
         Canvas cv = new Canvas(bm);
         android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         android.graphics.RectF r = new android.graphics.RectF(2, 2, sz - 2, sz - 2);
-        if (ICON_LIVETV.equals(pkg)) {
-            p.setColor(0xFF5A1520);
-            cv.drawRoundRect(r, 20, 20, p);
-            p.setColor(0xFFFF7A7A);
-            p.setTextAlign(android.graphics.Paint.Align.CENTER);
-            p.setTextSize(18f);
-            cv.drawText("\u25cf LIVE", sz / 2f, 36f, p);
-            p.setColor(0xFFFFFFFF);
-            p.setFakeBoldText(true);
-            p.setTextSize(32f);
-            cv.drawText("TV", sz / 2f, 72f, p);
-        } else if (ICON_ALLAPPS.equals(pkg)) {
+        if (ICON_LIVETV.equals(pkg) || ICON_ALLAPPS.equals(pkg)) {
             p.setColor(0xFF232A38);
             cv.drawRoundRect(r, 20, 20, p);
-            p.setColor(0xFFFFFFFF);
-            float[] pts = {34f, 62f};
-            for (float y : pts) for (float x : pts) cv.drawCircle(x, y, 7.5f, p);
+            Icon icon = new Icon(c, ICON_LIVETV.equals(pkg) ? Icon.LIVE_SET : Icon.STAR_GRID);
+            icon.setColor(V.TEXT);
+            icon.setAccentColor(V.themeAccent); // the same whatever is on the TV just then
+            int in = sz / 8; // as on the dock: 30 of the tile's 40 dp
+            icon.layout(0, 0, sz - 2 * in, sz - 2 * in);
+            cv.translate(in, in);
+            icon.draw(cv);
         } else {
             p.setColor(0xFF232A38);
             cv.drawCircle(sz / 2f, sz / 2f, sz / 2f - 2, p);

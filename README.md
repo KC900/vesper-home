@@ -142,7 +142,7 @@ Playlist groups become categories in the guide. Only live channels are imported 
 Open any title and press **+ Watchlist** to save it to your profile. You can also pull in lists from Nuvio or Stremio-compatible add-ons without installing either app.
 
 1. On the phone page, paste the add-on's `manifest.json` link under **Add-ons** and tap **Add add-on** (keep the link private, since it may contain an API key or login).
-2. On the TV, go to **Settings → Spotlight & feeds → Lists from add-ons**, pick up to 3 lists for your profile, and select **Done**.
+2. On the TV, go to **Settings → Spotlight & feeds → Lists from add-ons**, pick up to 3 lists for your profile, and select **Done**. When an add-on has more titles than fit on the shelf, the list ends with **See all**.
 3. On Home, select **OK to switch** at the start of the Watchlist shelf to cycle between your Watchlist, For you, and your add-on lists.
 
 If a list stops updating, go to **Settings → Spotlight & feeds → Add-ons** and select it to check when it last worked or what failed.
@@ -273,7 +273,7 @@ Apps are grouped into Watch, Play, Listen and Tools. Use **Change order** to sor
 <details>
 <summary><b>Quick menu, remote buttons, Shield remote & HDMI</b></summary>
 
-Hold **OK** on the Settings gear on Home for a quick menu (**Turn off**, **Sleep timer**, **Wi-Fi**, **Sound**, **Recent apps**, and system settings). Items your TV doesn't support are automatically hidden (for example, **Recent apps** needs **Vesper Home button** running on a device that exposes Android TV recents like the Shield, and **Sound** is hidden on Shield and Fire OS 8 where apps can't open the sound panel).
+Hold **OK** on the Settings gear on Home for a quick menu (**Turn off**, **Sleep timer**, **Wi-Fi**, **Sound**, **Bluetooth**, **Night dim**, **Recent apps**, and system settings). **Night dim** makes Home about a quarter darker until the morning. Holding **OK** also does something on the profile picture, **Search**, **HDMI** and **All apps** ([what each one does](docs/features.md#home)). Items your TV doesn't support are automatically hidden (for example, **Recent apps** needs **Vesper Home button** running on a device that exposes Android TV recents like the Shield, and **Sound** is hidden on Shield and Fire OS 8 where apps can't open the sound panel).
 
 Under **Settings → Device & remote → Remote buttons**, you can assign spare remote buttons to launch an app, **All apps**, **Live TV**, Vesper settings, or disable the button completely. Core keys (Home, Back, D-pad, OK, volume, mute, power) stay untouched. Requires **Vesper Home button** enabled (see [What works on each TV](#what-works-on-each-tv) for Fire TV).
 
@@ -289,7 +289,7 @@ On TVs that expose HDMI inputs to Android, an **HDMI** button appears at the top
 On devices with **Network debugging**, Vesper can apply your NextDNS profile TV-wide. What gets blocked depends on your NextDNS profile.
 
 1. Copy your profile ID from your NextDNS account. On the phone page, open **Advanced (Live TV & NextDNS)**, paste it into **NextDNS Profile ID**, and save.
-2. On the TV, turn on **Settings → Device & remote → Ad & tracker blocking** and confirm. If the TV already uses another private DNS, Vesper names it and asks before replacing it. Use **Ad & tracker blocking** again to turn it off.
+2. On the TV, turn on **Settings → Device & remote → TV tweaks & storage → Ad & tracker blocking** and confirm. If the TV already uses another private DNS, Vesper names it and asks before replacing it. Use **Ad & tracker blocking** again to turn it off.
 
 Requires Network debugging (Wireless debugging alone won't work). [Device requirements](docs/features.md#nvidia-shield-controls) · [Privacy](docs/help-and-privacy.md#privacy)
 
@@ -300,7 +300,7 @@ Requires Network debugging (Wireless debugging alone won't work). [Device requir
 
 Use **Search settings** at the top of Settings (voice or keyboard) to jump straight to any option. System settings are always at the bottom of the left column.
 
-- Under **Settings → Device & remote**, check free space or open **Biggest apps**. With **Network debugging**, you can also clear app caches, adjust animation speed, and disable **Google TV recommendations** on supported TVs.
+- Under **Settings → Device & remote → TV tweaks & storage**, check free space or open **Biggest apps**. With **Network debugging**, you can also clear app caches, adjust animation speed, and disable **Google TV recommendations** on supported TVs.
 - Done with initial setup? Turn on **Hide setup checklist** at the bottom of the checklist to tuck it away under **Settings → Backup & updates → Setup checklist**.
 
 [Device help](docs/help-and-privacy.md#troubleshooting) · [Mac & Windows tools](docs/build-and-tools.md#mac-toolkit)

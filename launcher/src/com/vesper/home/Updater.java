@@ -39,8 +39,13 @@ import java.util.regex.Pattern;
  * installer — no Downloader app required).
  */
 final class Updater {
-    static final String RELEASE_API = "https://api.github.com/repos/KC900/vesper-home/releases/tags/latest";
-    static final String DEFAULT_APK_URL = "https://github.com/KC900/vesper-home/releases/download/latest/VesperHome.apk";
+    /**
+     * GitHub's Latest release (1.9.1): never a draft or a pre-release. From 1.9.1 on every version has a release of its
+     * own; the old one tagged "latest" still gets each version's title and APK, for the TVs on 1.9.0 and older, which
+     * ask for it by its tag. One address, no second request: the "latest" release is the fallback, for those TVs.
+     */
+    static final String RELEASE_API = "https://api.github.com/repos/KC900/vesper-home/releases/latest";
+    static final String DEFAULT_APK_URL = "https://github.com/KC900/vesper-home/releases/latest/download/VesperHome.apk";
     private static final long CHECK_INTERVAL_MS = 24 * 3600_000L, RETRY_MS = 3600_000L;
     private static final long MIN_APK_BYTES = 100_000L;
     private static final long MAX_APK_BYTES = 25L << 20;
@@ -565,8 +570,8 @@ final class Updater {
             String err = null;
             HttpURLConnection con = null;
             try {
-                // Refresh release metadata right before downloading so a newer publish to the mutable
-                // "latest" tag never fails integrity verification against an older cached checksum.
+                // Refresh release metadata right before downloading so a newer release (GitHub's Latest moves
+                // on) never fails integrity verification against an older cached checksum.
                 String dlUrl = cachedUrl;
                 String expectedSha = cachedSha;
                 String block = null;

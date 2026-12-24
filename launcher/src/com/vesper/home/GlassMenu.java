@@ -31,6 +31,8 @@ import java.util.List;
 final class GlassMenu {
     interface Pick { void onPick(int index); }
     interface Text { void onText(String text); }
+    /** What the rows say after OK on {@code index}, for a menu that stays open; null for a row that leaves it. */
+    interface Stay { String[] after(int index); }
     /** Search's results for what's typed so far, as the rows to show (at most a handful). */
     interface Finder { List<CharSequence> find(String query); }
 
@@ -38,6 +40,8 @@ final class GlassMenu {
     private final FrameLayout host;
     private final Runnable onStateChange;
     private FrameLayout overlay;
+    /** The menu on screen stays open while its values change ({@link #showStaying}); null: a pick closes it, as usual. */
+    private Stay stay;
     /** Runs once when the dialog on screen goes, however it goes; see {@link #onClose}. */
     private Runnable closeHook;
     private View returnFocus;
@@ -80,6 +84,16 @@ final class GlassMenu {
 
     void show(String title, String[] options, int initialFocus, final Pick pick) {
         showInternal(title, null, options, initialFocus, -1, pick);
+    }
+
+    /**
+     * A menu of values that stays open while they change: only the words change. Closing it and opening it again let
+     * Home light up behind it with every OK (1.9.1-beta.7; Kristof, 23 Dec). A row for which {@code changed} gives null
+     * closes it, and then {@code leave} runs, as in every other menu.
+     */
+    void showStaying(String title, String[] options, int initialFocus, Stay changed, final Pick leave) {
+        showInternal(title, null, options, initialFocus, -1, leave);
+        stay = changed;
     }
 
     /** A menu whose options each start with a colour dot ({@code colors[i]}, or 0 for none). */
@@ -181,6 +195,7 @@ final class GlassMenu {
                               final int[] swatches, final Pick pick) {
         dismissImmediate(false);
         armedAt = 0; // offer() arms its own after this
+        stay = null; // and showStaying() sets its own
         returnFocus = act.getCurrentFocus();
         blockSiblings();
         final FrameLayout ov = newOverlay();
@@ -211,10 +226,12 @@ final class GlassMenu {
         }
 
         View focusBtn = null;
+        final TextView[] rows = new TextView[options.length];
         int wantFocus = Math.max(0, Math.min(options.length - 1, initialFocus));
         for (int i = 0; i < options.length; i++) {
             final int idx = i;
             final TextView row = optionRow(options[i], i == danger);
+            rows[i] = row;
             if (swatches != null && i < swatches.length && swatches[i] != 0) {
                 GradientDrawable dot = new GradientDrawable();
                 dot.setShape(GradientDrawable.OVAL);
@@ -230,6 +247,12 @@ final class GlassMenu {
                             || early(code, ev.getDownTime(), armedAt)); // its press and its release: no pick
             row.setOnClickListener(v -> {
                 if (overlay != ov) return; // fading out (Back, or a quick second OK): no second pick (sweep, 21 Dec)
+                String[] now = stay == null ? null : stay.after(idx);
+                if (now != null) {
+                    for (int n = 0; n < rows.length; n++) rows[n].setText(now[n]);
+                    row.announceForAccessibility(now[idx]); // a screen reader said it when the menu opened again
+                    return;
+                }
                 View prev = returnFocus;
                 // Hand focus back before the overlay goes: when the focused button is removed, Android moves
                 // focus to the first focusable view on screen (in Settings, the back arrow).

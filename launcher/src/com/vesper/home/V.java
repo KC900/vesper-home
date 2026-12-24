@@ -39,6 +39,24 @@ final class V {
     static final int EDGE_LIGHT = 0x3DFFFFFF;
     static final int FOCUS = 0xE6F7F8FA;
     static final int FOCUS_MS = 160;
+    /**
+     * The highlight ring's thickness on Home and on the All apps page, for all of them (1.9.1). Kristof, 23 Dec: 1 was
+     * too thin on the TV; 24 Dec: a tenth thicker than 1.25. 1.375 is 2.75 pixels on a 1920 screen.
+     */
+    static final float RING_DP = 1.375f;
+    /** How far the ring lies over the edge of the picture it's around, so nothing shows between the two (1.9.1). */
+    static final float RING_OVER_DP = 0.25f;
+
+    static float ring() { return Math.max(1f, dpf(RING_DP)); }
+
+    /** The same in whole pixels, for an edge that Android's own shape draws. */
+    static int ringPx() { return Math.round(ring()); }
+
+    /**
+     * From a tile's own edge to the middle of its ring's line (1.9.1): with its picture {@code pad} px inside it, the ring
+     * lies around that picture, on its edge; with none (a button, a pill) just inside the tile's own edge.
+     */
+    static float ringIn(int pad) { return pad <= 0 ? ring() / 2f : pad - ring() / 2f + dpf(RING_OVER_DP); }
     /** One focus zoom for every card, tile and button on Home (it used to range from 3% to 7%). */
     static final float FOCUS_ZOOM = 1.06f;
     /** Pictures that arrive after their card is on screen fade in over this long (cached ones show at once). */

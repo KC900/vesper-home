@@ -9,7 +9,16 @@ at the same place. Which card that is on a TV is for the emulator and RefreshReg
 1.9.0: the Spotlight's films also change while the highlight rests on one of your own apps in the closed dock. Home's
 own rule (spotTurn, spotArm, trendTick, restoreSpotlightIfNeeded) runs here on a pretend clock, and every film change,
 in the walks and the random runs, must come where and when it may. All of it at Compact, Normal and Large (the cards
-grow, the screen doesn't); in Classic the rule leaves only More info."""
+grow, the screen doesn't); in Classic the rule leaves only More info.
+
+1.9.1: See all (GitHub #10), the last card of an add-on list's row on the Watchlist shelf, found by its tag. Right from
+the last title goes to it, Right on it stays, a refresh keeps the highlight on it, and coming back from its grid finds
+it where it was, the row as it was: both shelf modes and Classic, at every size, and in the random runs. Where the card
+sits in the row is HomeActivity.fillWatchlist's, checked by RefreshRegression; here the stand-in puts it there.
+
+1.9.1: What's new (openWhatsNew, returnTarget, backFromWhatsNew): opened over a card in a lower, scrolled row, a tile
+of the dock, More info, the top bar and the pill, ended by you or by something taking over, with the rows filled again
+behind it or not: the highlight and the row are where they were, or on what took the card's place."""
 from pathlib import Path
 import os
 import shutil
@@ -44,7 +53,7 @@ methods = "\n\n".join(method(s) for s in [
     "    private View firstShelfItem()", "    private boolean shelfKey(int code, View f)",
     "    private void moveShelf(boolean down)", "    private void showShelf(boolean down, boolean focus)",
     "    private void placeShelves()", "    private void shelvesChanged()", "    private void focusNow(View target)",
-    "    private void focusSoon(final View target)", "    private void menuChanged()", "    private View dockStart()", "    private boolean focusInPlace()",
+    "    private void focusSoon(final View target)", "    private void menuChanged()", "    private static void pillLetGo(View cap)", "    private View dockStart()", "    private boolean focusInPlace()",
     "    private void setShelvesOpen(boolean open, boolean animate)", "    private float shelfRise()",
     "    static int preservedIndex(List<String> keys, String selectedKey, int previousIndex)",
     "    private static List<View> focusableCards(LinearLayout row, List<String> tags)",
@@ -56,6 +65,8 @@ methods = "\n\n".join(method(s) for s in [
     # 1.9.0: when the Spotlight's films change
     "    private void restoreSpotlightIfNeeded()", "    static boolean callOffComing(", "    private static boolean isTrendKey(Object key)", "    static int spotPlace(", "    static boolean dockAppTag(Object tag)",
     "    static int spotTurn(", "    private int spotPlaceNow()", "    private boolean spotCovered()", "    private void spotArm(boolean restart)",
+    # 1.9.1: What's new and the way back from it
+    "    private void openWhatsNew(boolean seeAll)", "    private void backFromWhatsNew(View t)", "    private View returnTarget(", "    private void takePill()",
     "    private void armTrend(long delayMs)", "    private void disarmTrend()", "    static long trendLeft(", "    static final class Countdown",
 ])
 methods += "\n\n" + method("    private final Runnable trendTick = new Runnable() {") + ";"
@@ -71,6 +82,7 @@ def line(start):
 methods += "\n" + "\n".join(line(s) for s in [
     "    static final int SPOT_STILL = ", "    static final int TURN_STOP = ", "    static final long OK_HOLD_MS = ",
     "    private static final String DOCK_TAG = ", "    private final Countdown trendClock = ",
+    "    static final String SEE_ALL = ", # 1.9.1
 ])
 # From the focused view to where Classic's columns start: every key on the dock, the shelves and the top bar
 keys = part("            View f = getCurrentFocus();\n            if (f != null && f == focusPark",
@@ -105,6 +117,7 @@ public class HomeActivity {
         int getScrollX() { return scrollX; }
         void scrollTo(int x, int y) { scrollX = x; }
         boolean isFocusable() { return focusable; }
+        void setFocusableInTouchMode(boolean f) { if (f) focusable = true; }
         void setFocusable(boolean f) { focusable = f; if (!f && focused == this) fallback(); }
         int getVisibility() { return vis; }
         void setVisibility(int v) { vis = v; if (v != VISIBLE && focused != null && focused.within(this)) fallback(); }
@@ -154,6 +167,7 @@ public class HomeActivity {
         View getChildAt(int i) { return i < 0 || i >= kids.size() ? null : kids.get(i); }
         int indexOfChild(View v) { return kids.indexOf(v); }
         <T extends View> T add(T v) { kids.add(v); v.parent = this; return v; }
+        View findViewWithTag(Object t) { for (View k : kids) if (t.equals(k.tag)) return k; return null; }
         void removeAllViews() {
             boolean had = focused != null && focused != this && focused.within(this);
             for (View k : kids) k.parent = null;
@@ -245,6 +259,12 @@ public class HomeActivity {
     boolean spotReady() { return true; }
     String sideName(String side) { return "wl".equals(side) ? "Watchlist" : "For you"; }
     boolean dockMoveKey(int code, View f) { return false; }
+    // the pill at the top left (1.9.1): only in pillWalks (it's focusable only once Left reaches it); its rule is
+    // TopPill's, checked in RefreshRegression
+    View songCap, sleepChip;
+    View barFirst() { return search; }
+    boolean sleepShown() { return false; }
+    void pillKey(int to) { throw new AssertionError("the pill's keys ran without a pill"); }
     void nudge(View v, boolean right) {}
     void updateAtmospherePause() {}
     void syncHeroEyebrow(Object key) {}
@@ -255,6 +275,34 @@ public class HomeActivity {
     void setAccent(Integer raw) {}
     static final class Wall { void release() {} }
     Wall wall;
+
+    // ------------------------------------------------------------------ What's new (1.9.1): the card, as far as focus goes
+    static class FrameLayout extends ViewGroup {}
+    FrameLayout ui;
+    static class WhatsNew {
+        interface Host { void answered(); void closed(boolean taken); default FrameLayout lineOn() { return null; } }
+        static int marked;
+        static void markSeen(HomeActivity h) { marked++; }
+        static class Card {
+            final Host told;
+            Card(HomeActivity h, ViewGroup host, boolean onHome, boolean seeAll, Host told) { this.told = told; }
+            boolean isOpen() { return sheet; }
+            void show() { sheet = true; menu.vis = View.VISIBLE; menu.requestFocus(); }
+            /** As the real one: Home can take focus again, it's told, and only then the card goes. */
+            void end(boolean taken) {
+                sheet = false;
+                told.closed(taken);
+                final View gone = menu;
+                if (taken) gone.setVisibility(View.GONE); else posted.add(() -> gone.setVisibility(View.GONE));
+            }
+        }
+    }
+    ViewGroup root;
+    WhatsNew.Card whatsNew;
+    boolean whatsNewChecked;
+    int inputs, offers;
+    void noteInput() { inputs++; }
+    void offerUpdateSoon(long ms) { offers++; }
 
     // ------------------------------------------------------------------ the Spotlight (1.9.0), as far as its countdown goes
     static HomeActivity current;
@@ -283,14 +331,14 @@ public class HomeActivity {
         }
         else if (topBarBtns.contains(now)) spotArm(true); // a button of the top bar (asked on Reddit, 20 Dec)
     }
-    /** A film changes: only on More info, one of your apps on the closed dock or its top bar, nothing over Home, never under your thumb. */
+    /** A film changes: only on More info, one of your apps or All apps on the closed dock or its top bar, nothing over Home, never under your thumb. */
     void turned() {
         flips++;
         View f = focused;
         boolean info = f != null && f == spotBtn;
-        boolean app = f != null && dockRow != null && f.parent == dockRow && String.valueOf(f.tag).startsWith("dock:app.");
+        boolean app = f != null && dockRow != null && f.parent == dockRow && (String.valueOf(f.tag).startsWith("dock:app.") || "dock:all".equals(f.tag)); // All apps too (1.9.1), never Live TV
         boolean bar = f != null && topBarBtns.contains(f);
-        is(info || (cinemaDock && (app || bar) && !shelvesOpen && movingPkg == null), "the films change only on More info, or one of your apps or the top bar on the closed dock: " + where());
+        is(info || (cinemaDock && (app || bar) && !shelvesOpen && movingPkg == null), "the films change only on More info, or one of your apps, All apps or the top bar on the closed dock: " + where());
         is(!sheet && !ambient && !settingsOver && started && resumed && windowFocus, "and only with nothing over Home");
         is(!okHeld, "never while OK is down");
         is(clock - movedAt >= TREND, "never under your thumb: " + (clock - movedAt) + " ms after the highlight moved");
@@ -358,6 +406,7 @@ public class HomeActivity {
     // ------------------------------------------------------------------ a Home to run it in
     List<String> cw = new ArrayList<>(), wl = new ArrayList<>(), svc = new ArrayList<>();
     boolean twoLists = true;
+    boolean seeAll; // the side on screen is an add-on list with more to see: its row ends in See all (1.9.1)
 
     static LinearLayout box(ViewGroup in) { LinearLayout l = in.add(new LinearLayout()); l.focusable = false; return l; }
     static LinearLayout rowIn(LinearLayout block) { AnchoredRow a = block.add(new AnchoredRow()); LinearLayout r = a.add(new LinearLayout()); r.focusable = false; return r; }
@@ -411,6 +460,7 @@ public class HomeActivity {
         wlHas = !wl.isEmpty();
         shelvesChanged();
         if (wlHas) cards(wlRow, twoLists ? WL_SWITCH : null, wl);
+        if (wlHas && seeAll) wlRow.add(new View()).tag = SEE_ALL; // the row's last card, as fillWatchlist adds it
         if (had) releaseFocus(held);
     }
     void fillRows() {
@@ -674,6 +724,7 @@ public class HomeActivity {
 
     static void random(long seed, boolean all) {
         Random r = new Random(seed), still = new Random(seed * 31 + 7); // its own, so the keys come as in 1.8.2
+        Random more = new Random(seed * 17 + 3); // See all's own (1.9.1), for the same reason
         CARD = SIZES[(int) (seed % SIZES.length)];
         HomeActivity h = home(all);
         trail = "seed " + seed + ":";
@@ -704,7 +755,7 @@ public class HomeActivity {
                 trail += " fill" + which;
                 boolean wasFull = was == 0 ? !h.cw.isEmpty() : was == 1 ? !h.wl.isEmpty() : was != 2 || !h.svc.isEmpty();
                 if (which == 0 || which == 3) h.cw = some(r, "c", 8);
-                if (which == 1 || which == 3) { h.wl = some(r, "w", 8); h.twoLists = r.nextBoolean(); }
+                if (which == 1 || which == 3) { h.wl = some(r, "w", 8); h.twoLists = r.nextBoolean(); h.seeAll = more.nextBoolean(); }
                 if (which == 2 || which == 3) h.svc = some(r, "s", 6);
                 if (which == 0) { HeldFocus held = h.holdFocus(h.cwRow); h.fillContinue(); h.releaseFocus(held); }
                 if (which == 1) h.fillWatchlist();
@@ -717,10 +768,10 @@ public class HomeActivity {
                     List<String> mine = myRow == h.cwRow ? h.cw : myRow == h.wlRow ? h.wl : h.svc;
                     // (rows that only fill again after every one was empty for a moment may leave you on the dock, as with one shelf)
                     if (onShelf && !mine.isEmpty()) is(h.shelvesOpen, "a refresh never closes them while your row has something");
-                    if (onShelf && !sheet && refuse == 0 && mine.contains(tag)) { rest(); is(tag.equals(focused.tag), "nor moves you off your card: " + tag + " became " + h.where()); }
+                    if (onShelf && !sheet && refuse == 0 && (mine.contains(tag) || h.keepsSeeAll(tag, myRow))) { rest(); is(tag.equals(focused.tag), "nor moves you off your card: " + tag + " became " + h.where()); }
                 } else if (was >= 0 && !now.isEmpty()) {
                     is(h.stage.open() == was, "a refresh never changes a shelf that still has something");
-                    if (onShelf && !sheet && refuse == 0 && now.contains(tag)) { rest(); is(tag.equals(focused.tag), "nor the card you're on: " + tag + " became " + h.where()); }
+                    if (onShelf && !sheet && refuse == 0 && (now.contains(tag) || h.keepsSeeAll(tag, myRow))) { rest(); is(tag.equals(focused.tag), "nor the card you're on: " + tag + " became " + h.where()); }
                 }
             } else if (what < 93 && !sheet) { trail += " home"; h.homeButton(); is(!h.shelvesOpen, "the Home button leaves the shelves");
             } else if (what < 94) { trail += " build"; if (sheet) sheet = false; h.build(); is(!h.shelvesOpen, "built again: the dock");
@@ -738,6 +789,154 @@ public class HomeActivity {
         rest(); h.sane(true);
         CARD = 200;
     }
+
+    /** The highlight was on See all and the row still ends in it. */
+    boolean keepsSeeAll(String tag, LinearLayout row) { return SEE_ALL.equals(tag) && row == wlRow && seeAll && !wl.isEmpty(); }
+
+    /** On the Watchlist shelf's row, Right until its last title (the add-on list's titles are w1..wN). */
+    void toTitle(String tag) {
+        for (int i = 0; i < 20 && !(focused.parent == wlRow && tag.equals(focused.tag)); i++) press(focused.parent == wlRow && wl.indexOf(String.valueOf(focused.tag)) > wl.indexOf(tag) ? LEFT : RIGHT);
+        at("WL " + tag, "on the list's last title");
+    }
+
+    /** 1.9.1: See all at the end of an add-on list's row. */
+    static void seeAllWalks() {
+        for (int size = 0; size < SIZES.length; size++) for (boolean all : new boolean[] {false, true}) {
+            CARD = SIZES[size];
+            String m = SIZE_NAMES[size] + (all ? ", all shelves: " : ", one shelf: ");
+            HomeActivity h = home(all);
+            h.seeAll = true; h.fillWatchlist(); rest(); h.sane(true);
+            is(SEE_ALL.equals(h.wlRow.getChildAt(h.wlRow.getChildCount() - 1).tag), m + "the row ends in See all");
+            h.press(DOWN, DOWN); h.onRow("WL", m + "the Watchlist shelf");
+            h.toTitle("w8");
+            h.press(RIGHT); h.at("WL " + SEE_ALL, m + "Right from the last title: See all");
+            HorizontalScrollView hs = (HorizontalScrollView) h.wlRow.parent;
+            pause(400); is(hs.shows(focused), m + "on screen whole");
+            h.press(RIGHT); h.at("WL " + SEE_ALL, m + "Right on See all stays");
+            h.press(RIGHT, RIGHT); h.at("WL " + SEE_ALL, m + "however often");
+            int x = hs.scrollX;
+            h.wl = list("w", 3, 1, 2, 9, 4, 5, 6, 7, 8); h.fillWatchlist(); rest(); h.sane(true); pause(400);
+            h.at("WL " + SEE_ALL, m + "a refresh keeps the highlight on See all");
+            h.cw = list("c", 9, 3); h.refreshCw(); h.at("WL " + SEE_ALL, m + "another shelf refreshes: you stay");
+            h.fillRows(); rest(); h.sane(true); h.at("WL " + SEE_ALL, m + "every shelf refreshes: you stay");
+            is(hs.shows(focused), m + "and it's on screen");
+            h.press(LEFT); h.at("WL w8", m + "Left: the last title");
+            h.press(RIGHT); h.at("WL " + SEE_ALL, m + "Right: See all again");
+            x = hs.scrollX;
+            // OK: the grid opens over Home (an activity of its own); Home is stopped, its shelves may refresh meanwhile
+            h.started = false; h.disarmTrend();
+            h.cw = list("c", 1, 2, 3); h.refreshCw(); h.fillWatchlist(); rest(); h.fillRows(); rest();
+            h.started = true; h.backAt = clock; h.spotArm(true); rest(); h.sane(true); // Back: Home again (onStart)
+            h.at("WL " + SEE_ALL, m + "back from the grid: the highlight on See all");
+            is(hs.scrollX == x, m + "the row where it was: " + hs.scrollX + ", not " + x);
+            h.still((int) TREND * 2, m + "no film changes on See all");
+            // the list stops offering it (its first page shrank): the nearest title; then it comes back: you stay
+            h.seeAll = false; h.fillWatchlist(); rest(); h.sane(true); h.at("WL w8", m + "See all gone: the title before it");
+            h.seeAll = true; h.fillWatchlist(); rest(); h.sane(true); h.at("WL w8", m + "it comes back: you stay");
+            h.press(RIGHT); h.openMenu(); h.closeMenu(); rest(); h.sane(true); h.at("WL " + SEE_ALL, m + "a menu over it: back on it");
+            h.press(UP); h.press(DOWN);
+            if (!all) h.at("WL " + SEE_ALL, m + "Up and Down: back on See all, the card you left, as on any shelf");
+            else h.onRow("WL", m + "Up and Down: the same row");
+            h.back(); rest(); h.sane(true); h.at("DOCK", m + "Back: the dock");
+            sheet = false;
+        }
+        for (int size = 0; size < 2; size++) { // Classic (no Large): every shelf on screen, under the top row; the same keys in a row
+            CARD = SIZES[size];
+            String m = SIZE_NAMES[size] + ", Classic: ";
+            HomeActivity h = home();
+            h.cinemaDock = false; h.seeAll = true; h.fillWatchlist(); rest();
+            h.shelvesBox.vis = View.VISIBLE; h.cwBlock.vis = h.wlBlock.vis = h.svcBlock.vis = View.VISIBLE; h.dockArea.vis = View.GONE;
+            h.wlRow.getChildAt(h.wlRow.getChildCount() - 2).requestFocus(); rest(); h.at("WL w8", m + "the list's last title");
+            h.quick(RIGHT); rest(); h.at("WL " + SEE_ALL, m + "Right from the last title: See all");
+            h.quick(RIGHT); rest(); h.at("WL " + SEE_ALL, m + "Right on See all stays");
+            HorizontalScrollView hs = (HorizontalScrollView) h.wlRow.parent;
+            int x = hs.scrollX;
+            h.wl = list("w", 2, 1, 3, 4, 5, 6, 7, 8); h.fillWatchlist(); rest(); h.at("WL " + SEE_ALL, m + "a refresh keeps the highlight on See all");
+            h.started = false; h.fillWatchlist(); rest(); h.started = true; rest();
+            h.at("WL " + SEE_ALL, m + "back from the grid: on See all"); is(hs.scrollX == x, m + "the row where it was");
+            h.quick(LEFT); rest(); h.at("WL w8", m + "Left: the last title");
+        }
+        CARD = 200;
+    }
+
+    /** 1.9.1, Gemini's review: whichever menu comes up over the pill at the top left, once it's gone the pill lets go. */
+    static void pillWalks() {
+        for (boolean dock : new boolean[] {true, false}) {
+            String m = dock ? "the pill, dock: " : "the pill, Classic: ";
+            HomeActivity h = home();
+            h.cinemaDock = dock;
+            h.songCap = ((ViewGroup) search.parent).add(new View()); h.songCap.name = "PILL";
+            h.songCap.requestFocus(); rest(); is(focused == h.songCap, m + "on it");
+            h.openMenu(); rest(); is(h.songCap.focusable, m + "a menu over it: it can take the highlight back");
+            h.closeMenu(); rest(); is(focused == h.songCap && h.songCap.focusable, m + "Back: on it again");
+            h.openMenu(); rest(); // the update notice, say; then Home is pressed: it goes without giving the highlight back
+            sheet = false; h.menuChanged(); h.focusDefault(); rest();
+            is(focused != h.songCap && !h.songCap.focusable, m + "Home pressed with a menu over it: it lets go, " + h.where());
+            h.songCap = null; sheet = false;
+        }
+    }
+
+    /** Opens What's new over {@code from}, lets {@code behind} happen, ends it, and says where the highlight must be. */
+    void tour(boolean taken, Runnable behind, String want, String what) {
+        HorizontalScrollView hs = focused.parent.parent instanceof HorizontalScrollView ? (HorizontalScrollView) focused.parent.parent : null;
+        int x = hs == null ? 0 : hs.scrollX;
+        boolean open = shelvesOpen;
+        whatsNewChecked = false; WhatsNew.marked = 0;
+        openWhatsNew(true); rest();
+        is(focused == menu && sheet, what + ": the card has the highlight");
+        is(!whatsNewChecked && WhatsNew.marked == 0, what + ": only shown, it may come back");
+        if (!taken) { whatsNew.told.answered(); is(whatsNewChecked && WhatsNew.marked == 1, what + ": answered, no more offers"); }
+        still((int) TREND * 2, what + ": no film changes behind it");
+        behind.run(); rest();
+        is(focused == menu, what + ": what happens behind it leaves the highlight on the card");
+        int in = inputs, off = offers;
+        whatsNew.end(taken);
+        backAt = clock;
+        is(focused != search || want.equals("BAR"), what + ": never on Search on the way");
+        rest(); sane(true); pause(300);
+        at(want, what);
+        is(whatsNewChecked != taken && WhatsNew.marked == (taken ? 0 : 1), what + ": " + (taken ? "nobody answered, it may come back" : "answered, it stays away"));
+        is(shelvesOpen == open, what + ": the shelves as they were");
+        if (hs != null) is(hs.scrollX == x, what + ": the row where it was: " + hs.scrollX + ", not " + x);
+        is(inputs == in + 1 && offers == off + 1, what + ": Ambient counts from now, and the update notice gets its turn");
+    }
+
+    /** 1.9.1: What's new gives the highlight back where it was, however it ends. */
+    static void tourWalks() {
+        for (int size = 0; size < SIZES.length; size++) for (boolean all : new boolean[] {false, true}) for (boolean taken : new boolean[] {false, true}) {
+            CARD = SIZES[size];
+            String m = "What's new, " + SIZE_NAMES[size] + (all ? ", all shelves" : ", one shelf") + (taken ? ", taken over: " : ": ");
+            HomeActivity h = home(all);
+            Runnable nothing = () -> {};
+            h.tour(taken, nothing, "DOCK", m + "from the dock");
+            View tile = h.dockRow.getChildAt(1); tile.requestFocus(); rest();
+            h.tour(taken, nothing, "DOCK", m + "from your second app"); is(focused == tile, m + "that very tile");
+            h.tour(taken, h::refillDockQuietly, "DOCK", m + "the dock filled again"); is("dock:app.two".equals(focused.tag), m + "the same app");
+            h.press(UP); h.at("INFO", m + "More info"); h.tour(taken, nothing, "INFO", m + "from More info");
+            h.press(UP); h.at("BAR", m + "the top bar"); h.tour(taken, nothing, "BAR", m + "from the top bar");
+            h.dockRow.getChildAt(0).requestFocus(); rest();
+            // a lower row, some way along it
+            h.press(DOWN, DOWN); h.onRow("WL", m + "the Watchlist shelf"); h.toTitle("w5"); pause(400);
+            is(((HorizontalScrollView) h.wlRow.parent).scrollX > 0, m + "a scrolled row");
+            h.tour(taken, nothing, "WL w5", m + "from a card in a lower, scrolled row");
+            h.tour(taken, () -> h.fillRows(), "WL w5", m + "every shelf filled again");
+            h.tour(taken, () -> { h.wl = list("w", 2, 1, 3, 4, 5, 6, 7, 8); h.fillWatchlist(); }, "WL w5", m + "its row in another order");
+            h.tour(taken, () -> { h.wl = list("w", 2, 1, 3, 4, 6, 7, 8, 9); h.fillWatchlist(); }, "WL w6", m + "its title gone: the one in its place");
+            sheet = false;
+        }
+        for (boolean taken : new boolean[] {false, true}) { // the pill can take the highlight only once it's asked
+            HomeActivity h = home();
+            h.songCap = ((ViewGroup) search.parent).add(new View()); pillLetGo(h.songCap); h.takePill(); rest();
+            is(focused == h.songCap, "What's new: on the pill");
+            h.openWhatsNew(false); pillLetGo(h.songCap); rest(); h.whatsNew.end(taken); rest();
+            is(focused == h.songCap, "What's new from the pill: back on it, " + h.where());
+            h.songCap = null; sheet = false;
+        }
+        CARD = 200;
+    }
+
+    /** The dock's tiles made again while a card has the highlight. */
+    void refillDockQuietly() { dockRow.removeAllViews(); dockTiles(); }
 
     static final int[] SIZES = {174, 200, 234}; // a card at Compact (87%), Normal and Large (117%)
     static final String[] SIZE_NAMES = {"Compact", "Normal", "Large"};
@@ -763,7 +962,7 @@ public class HomeActivity {
             int f = h.flips; pause((int) TREND * 3); is(h.flips >= f + 2, m + "and on, every countdown: " + (h.flips - f));
             h.press(RIGHT); is("dock:app.two".equals(focused.tag), m + "the next app"); h.turnsAfter(h.movedAt, m + "moved: a fresh countdown");
             h.press(RIGHT); is("dock:live".equals(focused.tag), m + "Live TV"); h.still((int) TREND * 3, m + "on Live TV");
-            h.press(RIGHT); is("dock:all".equals(focused.tag), m + "All apps"); h.still((int) TREND * 3, m + "on All apps");
+            h.press(RIGHT); is("dock:all".equals(focused.tag), m + "All apps"); h.turnsAfter(h.movedAt, m + "All apps too (1.9.1): a fresh countdown");
             h.press(LEFT); h.still((int) TREND * 2, m + "Live TV again");
             h.press(LEFT); h.turnsAfter(h.movedAt, m + "back on an app");
             h.press(UP); h.at("INFO", m + "More info"); h.turnsAfter(h.movedAt, m + "More info, as before");
@@ -818,9 +1017,18 @@ public class HomeActivity {
         for (int i = 0; i < runs; i++) { random(100000 + i, true); sheet = false; refuse = 0; }
         int both = checks;
         spotWalks();
+        int spot = checks;
+        seeAllWalks();
+        int see = checks;
+        pillWalks();
+        int pill = checks;
+        tourWalks();
         System.out.println("PASS: one shelf at a time, " + one + " checks; all shelves at once, " + (both - one)
                 + " (walks at Compact, Normal and Large, and " + runs + " random runs of 120 steps each)");
-        System.out.println("PASS: the Spotlight on the dock, " + (checks - both) + " checks (both shelf modes at every size, Classic at Compact and Normal)");
+        System.out.println("PASS: the Spotlight on the dock, " + (spot - both) + " checks (both shelf modes at every size, Classic at Compact and Normal)");
+        System.out.println("PASS: See all, " + (see - spot) + " checks (both shelf modes at every size, Classic at Compact and Normal)");
+        System.out.println("PASS: the pill at the top left lets go, " + (pill - see) + " checks (dock and Classic)");
+        System.out.println("PASS: What's new gives the highlight back, " + (checks - pill) + " checks (both shelf modes at every size)");
     }
 }
 '''
@@ -836,5 +1044,6 @@ with tempfile.TemporaryDirectory(prefix="vesper-shelf-probe-") as work:
     folder = Path(work)
     (folder / "HomeActivity.java").write_text(code, encoding="utf-8")
     shutil.copy(src / "ShelfStage.java", folder)
-    subprocess.run([javac, "-nowarn", "-encoding", "UTF-8", "-d", ".", "HomeActivity.java", "ShelfStage.java"], cwd=folder, check=True)
+    shutil.copy(src / "TopPill.java", folder)
+    subprocess.run([javac, "-nowarn", "-encoding", "UTF-8", "-d", ".", "HomeActivity.java", "ShelfStage.java", "TopPill.java"], cwd=folder, check=True)
     subprocess.run([java, "-cp", ".", "com.vesper.home.HomeActivity", "3000"], cwd=folder, check=True)

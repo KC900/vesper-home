@@ -16,19 +16,22 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 
 import java.util.Random;
 
 /**
  * The welcome when the TV starts with Vesper as its home screen (1.6.0): a night sky in Vesper's colours with the
  * evening star, its two rings and the coloured stars of the Vesper brain, then "vesper" and "HOME". It builds up in
- * about three seconds, holds a moment (a shooting star goes by) and then fades into Home by itself: about five
- * seconds in all, with nothing to press (1.6.0 RC5; before, it waited for a button). A button skips it at once, and
- * that press goes no further than the welcome. The profile picker, What's new and an update notice come after it.
+ * about three seconds, holds a moment (a shooting star goes by) and then goes by itself: the evening star and its
+ * eight dots fly to Home's All apps button, which is that same star, while the sky fades (1.9.1; before, all of it
+ * faded together). About five seconds in all, with nothing to press (1.6.0 RC5; before, it waited for a button). A
+ * button skips it at once, and that press goes no further than the welcome. The profile picker, What's new and an
+ * update notice come after it.
  *
  * It has its own window over Home, so while it's up the TV draws only the sky. {@link Scene} says where everything
- * is at a given moment and {@link Frame} holds the answer (plain Java: the host checks run it, and so can a preview
- * renderer); {@link Sky} paints a frame.
+ * is at a given moment and {@link Frame} holds the answer, {@link Way} the same for the star on its way (plain Java:
+ * the host checks run them, and so can a preview renderer); {@link Sky} paints them.
  */
 final class IntroSky {
     private IntroSky() {}
@@ -42,7 +45,7 @@ final class IntroSky {
 
     // ------------------------------------------------------------------ timing (ms from the start)
 
-    static final int SKY_IN_MS = 700, DUST_IN_MS = 1100, DUST_FADE_MS = 600;
+    static final int SKY_IN_MS = 700, GLOW_AT = 200, GLOW_MS = 900, DUST_IN_MS = 1100, DUST_FADE_MS = 600;
     static final int COLOURS_AT = 300, COLOUR_STEP_MS = 45, POP_MS = 550;
     static final int LINES_AT = 950, LINE_STEP_MS = 70, LINE_MS = 520;
     static final int MARK_AT = 850, MARK_MS = 1000;
@@ -54,10 +57,20 @@ final class IntroSky {
     static final int SHOOT_FROM = 3050, SHOOT_EVERY = 6500, SHOOT_MS = 950;
     /** One turn of the coloured dots on the outer ring; the evening star's glow breathes in and out. */
     static final int ORBIT_MS = 80_000, BREATH_MS = 4200;
-    /** With no button it holds the built sky this long, then lifts off by itself over LIFT_MS: Home is there after about five seconds. */
-    static final int HOLD_MS = 1500, LIFT_AT = BUILT_MS + HOLD_MS, LIFT_MS = 1000;
-    /** A button skips it: it fades off from where it is, quicker than lifting by itself. */
+    /**
+     * The ending, with no button (1.9.1): the star leaves the sky at LEAVE_AT and is on Home's All apps button FLY_MS
+     * later. The words fade in the first WORDS_OUT_MS of that, the sky from LIFT_AT over LIFT_MS, so both are done
+     * together: Home is there after about five seconds. With no button to land on, the sky fades with its star.
+     */
+    static final int LEAVE_AT = 4050, FLY_MS = 1050, LIFT_AT = 4300, LIFT_MS = 800, WORDS_OUT_MS = 300;
+    /** Home's picture still on its way when the ending is due: the sky stays this much longer for it, at most. */
+    static final int WAIT_MS = 1500, WAIT_STEP_MS = 50;
+    /** The clock starts at the first picture on the screen (1.9.1). A TV that draws none within this gets Home without it. */
+    static final int GUARD_MS = 3000;
+    /** A button skips it: it fades off from where it is, quicker than going by itself. */
     static final int SKIP_MS = 600;
+    /** The star is on its button: a small settle there. The button shows its own star a moment before, under the one landing. */
+    static final int SETTLE_MS = 300, UNDER_MS = 50;
     /** Reduced motion: everything fades in together, holds and fades out again; nothing moves, scales or twinkles. */
     static final int FADE_REDUCED_MS = 400, LIFT_REDUCED_AT = 2400, LIFT_REDUCED_MS = 400, SKIP_REDUCED_MS = 300;
     /**
@@ -127,24 +140,52 @@ final class IntroSky {
         return boot + " " + at;
     }
 
-    static int liftAt(boolean reduced) { return reduced ? LIFT_REDUCED_AT : LIFT_AT; }
-    static int liftMs(boolean reduced) { return reduced ? LIFT_REDUCED_MS : LIFT_MS; }
+    static int leaveAt(boolean reduced) { return reduced ? LIFT_REDUCED_AT : LEAVE_AT; }
+    static int goMs(boolean reduced) { return reduced ? LIFT_REDUCED_MS : FLY_MS; }
     static int skipMs(boolean reduced) { return reduced ? SKIP_REDUCED_MS : SKIP_MS; }
 
     /**
-     * How far it has lifted off Home, from 0 (not yet) to 1 (gone), {@code t} ms after it started and {@code skipT}
-     * ms after a button skipped it (less than 0: none). Lifting by itself and a skip both count: whichever is further.
+     * Whether the ending begins, {@code t} ms after the first picture: on time, or up to {@link #WAIT_MS} later while
+     * Home's own picture is still on its way ({@code filmComing}), so Home doesn't come up without it.
      */
-    static float lifted(boolean reduced, float t, float skipT) {
-        float self = (t - liftAt(reduced)) / liftMs(reduced);
+    static boolean leaves(boolean reduced, long t, boolean filmComing) {
+        return t >= leaveAt(reduced) + (filmComing ? WAIT_MS : 0);
+    }
+
+    /**
+     * How far the sky has faded off Home, from 0 (not yet) to 1 (gone), {@code goT} ms after the ending began and
+     * {@code skipT} ms after a button skipped it (less than 0: not). Both count: whichever is further.
+     */
+    static float faded(boolean reduced, float goT, float skipT) {
+        float self = goT < 0 ? 0f : reduced ? goT / LIFT_REDUCED_MS : (goT - (LIFT_AT - LEAVE_AT)) / LIFT_MS;
         float skip = skipT < 0 ? 0f : skipT / skipMs(reduced);
         return clamp01(Math.max(self, skip));
     }
 
-    /** When it has lifted off completely (uptime ms): started at {@code startAt}, skipped at {@code skipAt} (less than 0: not). */
-    static long goneAt(boolean reduced, long startAt, long skipAt) {
-        long self = startAt + liftAt(reduced) + liftMs(reduced);
+    /** The sky comes a little closer while it fades by itself, as if Home were behind it. */
+    static float zoom(boolean reduced, float goT) {
+        return reduced ? 1f : 1f + 0.06f * outCubic(faded(false, goT, -1));
+    }
+
+    /** When it's gone (uptime ms): its ending began at {@code goAt}, a button skipped it at {@code skipAt} (less than 0: not). */
+    static long goneAt(boolean reduced, long goAt, long skipAt) {
+        long self = goAt < 0 ? Long.MAX_VALUE : goAt + goMs(reduced);
         return skipAt < 0 ? self : Math.min(self, skipAt + skipMs(reduced));
+    }
+
+    /**
+     * All apps while the star is on its way there: {@code left} is how long until it lands (less than 0: since). Under 0
+     * the button waits empty, from 0 to 1 it settles, 1 is the button as always. Only a landing still to come within a
+     * flight's time counts, so the button shows its star again by the clock alone, whatever else goes wrong.
+     */
+    static float landed(long left) {
+        if (left > UNDER_MS && left <= FLY_MS) return -1f;
+        return left > FLY_MS ? 1f : clamp01(-left / (float) SETTLE_MS);
+    }
+
+    /** The settle on the button: 0 at rest, up and back while {@code p} goes from 0 to 1. */
+    static float settle(float p) {
+        return p <= 0f || p >= 1f ? 0f : (float) Math.sin(Math.PI * p) * (1f - 0.35f * p);
     }
 
     /**
@@ -223,6 +264,13 @@ final class IntroSky {
         float c = 1.7f, q = p - 1f;
         return 1f + (c + 1f) * q * q * q + c * q * q;
     }
+    /** Slow at both ends (the star's way). */
+    static float glide(float p) {
+        p = clamp01(p);
+        float q = 2f - 2f * p;
+        return p < 0.5f ? 4f * p * p * p : 1f - q * q * q / 2f;
+    }
+    static float mix(float a, float b, float p) { return a + (b - a) * p; }
     /** 0 before {@code at}, 1 from {@code at + ms}, eased in between. */
     static float in(float t, float at, float ms) { return outCubic((t - at) / ms); }
 
@@ -407,15 +455,12 @@ final class IntroSky {
         Frame newFrame() { return new Frame(nd, nc, nl); }
 
         /**
-         * Fills {@code f} for {@code t} ms after the start; {@code skipT} is how long ago a button skipped it (or
-         * less than 0: none). Allocates nothing: the painter calls it every frame.
+         * Fills {@code f} for {@code t} ms after the start. Fading off Home isn't in it: the finished sky fades as one
+         * picture ({@link Intro}). Allocates nothing: the painter calls it every frame.
          */
-        void fill(Frame f, float t, float skipT) {
-            float rp = lifted(reduced, t, skipT);
+        void fill(Frame f, float t) {
             if (reduced) {
                 float a = in(t, 0, FADE_REDUCED_MS);
-                f.all = 1f - rp;
-                f.scale = 1f;
                 f.sky = a;
                 f.horizon = a;
                 for (int i = 0; i < nd; i++) f.dA[i] = dBase[i] * a;
@@ -433,11 +478,8 @@ final class IntroSky {
                 f.shootA = 0f;
                 return;
             }
-            // lifting off: the sky fades while it comes a little closer, as if Home were behind the evening star
-            f.all = 1f - inOut(rp);
-            f.scale = 1f + 0.08f * outCubic(rp);
             f.sky = in(t, 0, SKY_IN_MS);
-            f.horizon = in(t, 200, 900);
+            f.horizon = in(t, GLOW_AT, GLOW_MS);
             for (int i = 0; i < nd; i++) {
                 float tw = 0.55f + 0.45f * (float) Math.sin(2 * Math.PI * (t / dPeriod[i] + dPhase[i]));
                 f.dA[i] = dBase[i] * in(t, dIn[i], DUST_FADE_MS) * tw;
@@ -454,7 +496,7 @@ final class IntroSky {
             f.markScale = mp <= 0 ? 0f : outBack(mp);
             f.markRot = (1f - outCubic(mp)) * -35f;
             float breath = 0.9f + 0.1f * (float) Math.sin(2 * Math.PI * t / BREATH_MS);
-            f.haloA = outCubic(mp) * breath * (1f + 0.6f * (float) Math.sin(Math.PI * rp));
+            f.haloA = outCubic(mp) * breath;
             float rgp = outCubic((t - RINGS_AT) / RINGS_MS);
             f.rings = rgp;
             f.ringScale = 0.55f + 0.45f * rgp;
@@ -509,8 +551,6 @@ final class IntroSky {
 
     /** One moment of the scene: alphas 0..1, scales, positions in pixels. */
     static final class Frame {
-        /** The whole welcome (lifting off Home: down to 0) and its scale about the mark. */
-        float all, scale;
         float sky, horizon;
         final float[] dA, sA, sS, lP;
         float mark, markScale, markRot, haloA;
@@ -527,6 +567,81 @@ final class IntroSky {
         }
     }
 
+    /**
+     * The evening star's way from the sky to Home's All apps button, with its eight dots, its glow and its rings
+     * (1.9.1). The button is the same star with the same number of dots: they only get smaller and closer, and each dot
+     * goes to the nearest of the button's eight places. Over to the right first, then down, as a star sets.
+     */
+    static final class Way {
+        /** The button on Icon's 24 grid ({@link Icon#STAR_GRID}): the dots' step and size, half the star's height. */
+        static final float STEP = 7.6f, DOT_R = 1.4f, STAR_HALF = 4.5f;
+        private final Scene s;
+        private final float toX, toY, viaX, viaY, unit, toAlpha, halo0;
+        private final double[] from = new double[HUES.length], to = new double[HUES.length];
+        private final float[] far = new float[HUES.length];
+        /** Now ({@link #at}): the star's middle, half its height, and how far the colours have changed to the button's. */
+        float x, y, half, late, alpha;
+        float haloA, haloR, ringA, ring1, ring2, dotR, dotGlow, words;
+        final float[] dotX = new float[HUES.length], dotY = new float[HUES.length];
+
+        /**
+         * It leaves {@code t} ms after the start, for {@code spot}: the middle of the button's star on the screen (x, y),
+         * the size of one step of Icon's grid there, and how strongly the button shows (1: fully).
+         */
+        Way(Scene s, float t, float[] spot) {
+            this.s = s;
+            toX = spot[0];
+            toY = spot[1];
+            unit = spot[2];
+            toAlpha = spot[3];
+            viaX = mix(s.cx, toX, 0.82f);
+            viaY = mix(s.cy, toY, 0.20f);
+            Frame f = s.newFrame();
+            s.fill(f, t);
+            halo0 = f.haloA;
+            double eighth = Math.PI / 4, turn = 2 * Math.PI * t / ORBIT_MS;
+            // the ring turns as one, so the first dot's nearest place gives every dot a place of its own
+            double shift = Math.rint((Scene.dotAngle(0) + turn) / eighth) * eighth - (Scene.dotAngle(0) + turn);
+            for (int i = 0; i < HUES.length; i++) {
+                from[i] = Scene.dotAngle(i) + turn;
+                to[i] = from[i] + shift;
+                boolean corner = Math.abs(Math.sin(2 * to[i])) > 0.5;
+                far[i] = STEP * unit * (corner ? (float) Math.sqrt(2) : 1f);
+            }
+        }
+
+        /** Where everything is {@code e} ms after it left. Allocates nothing. */
+        void at(float e) {
+            float g = glide(e / FLY_MS), q = 1f - g;
+            x = q * q * s.cx + 2 * q * g * viaX + g * g * toX;
+            y = q * q * s.cy + 2 * q * g * viaY + g * g * toY;
+            half = mix(s.markHalf, STAR_HALF * unit, g);
+            late = inOut((g - 0.45f) / 0.55f);
+            alpha = mix(1f, toAlpha, late);
+            haloA = halo0 * clamp01(1f - 1.5f * g);
+            haloR = mix(s.halo, 24f * unit, g);
+            ringA = clamp01(1f - 1.7f * g);
+            ring1 = mix(s.ring1, 5.6f * unit, g);
+            ring2 = mix(s.ring2, 9.6f * unit, g);
+            dotR = mix(s.dotR, DOT_R * unit, g);
+            dotGlow = clamp01(1f - 1.6f * g);
+            words = 1f - clamp01(e / WORDS_OUT_MS);
+            for (int i = 0; i < HUES.length; i++) {
+                double an = from[i] + (to[i] - from[i]) * g;
+                float d = mix(s.ring2, far[i], g);
+                dotX[i] = x + (float) Math.cos(an) * d;
+                dotY[i] = y + (float) Math.sin(an) * d;
+            }
+        }
+    }
+
+    /** From one colour to another. */
+    static int blend(int a, int b, float p) {
+        int out = 0;
+        for (int sh = 0; sh <= 24; sh += 8) out |= Math.round(mix((a >>> sh) & 0xFF, (b >>> sh) & 0xFF, clamp01(p))) << sh;
+        return out;
+    }
+
     static int alpha(int color, float a) {
         int v = Math.round(((color >>> 24) & 0xFF) * clamp01(a));
         return (v << 24) | (color & 0x00FFFFFF);
@@ -534,7 +649,10 @@ final class IntroSky {
 
     // ------------------------------------------------------------------ painting (Android)
 
-    /** Paints the scene; drives its own frames while it's on screen. */
+    /**
+     * Paints the scene; drives its own frames while it's on screen. Behind it lies {@link Behind}, the sky's colour
+     * and the glow; over it, once the star has left, {@link Flight}.
+     */
     static final class Sky extends View {
         private final boolean reduced, low;
         private final long seed;
@@ -550,8 +668,16 @@ final class IntroSky {
         private final Matrix trailAt = new Matrix();
         private final Shader[] hueGlow = new Shader[HUES.length];
         private final Path star = new Path(), ground = new Path(), horizon = new Path(), diamond = new Path();
-        /** Uptime when it started, and when a button skipped it (-1: none). */
-        long startAt, skipAt = -1;
+        /** Uptime at the first picture on the screen (-1: none yet), and from when it stands still, to fade (-1: it lives). */
+        private long startAt = -1, stillAt = -1;
+        /** Called once, at that first picture. */
+        Runnable onFirst;
+        /** The star on its way to the All apps button, and since when (uptime); null: it's in the sky. */
+        private Way way;
+        private long wayAt;
+        final View behind, flight;
+        /** Below 1 with Night dim on: the star and what flies with it are above the sky's dark layer (see {@link Intro#show}). */
+        float light = 1f;
         /** The next frame of the slow part, on the screen's own beat (see {@link #HOLD_BEAT_MS}). */
         private final Runnable nextFrame = this::invalidate;
 
@@ -560,6 +686,8 @@ final class IntroSky {
             this.reduced = reduced;
             this.low = low;
             this.seed = seed;
+            behind = new Behind(c);
+            flight = new Flight(c);
             line.setStyle(Paint.Style.STROKE);
             line.setStrokeCap(Paint.Cap.ROUND);
             word.setTypeface(V.font(c, 500));
@@ -611,21 +739,49 @@ final class IntroSky {
             home.setTextSize(scene.homeSize);
         }
 
-        @Override protected void onDraw(Canvas c) {
-            if (scene == null) return;
+        /** The clock starts at the first picture, so a slow start of the TV doesn't eat the opening (1.9.1). */
+        private float time() {
             long now = SystemClock.uptimeMillis();
-            float t = now - startAt, st = skipAt < 0 ? -1f : now - skipAt;
-            scene.fill(frame, t, st);
+            if (startAt < 0) {
+                startAt = now;
+                if (onFirst != null) onFirst.run();
+            }
+            return (stillAt < 0 ? now : stillAt) - startAt;
+        }
+
+        /** How long it has been on the screen; less than 0: not yet. */
+        long shownFor() { return startAt < 0 ? -1 : SystemClock.uptimeMillis() - startAt; }
+
+        /** From now on it stands still, as the one picture that fades (its window sees to that). */
+        void still() {
+            stillAt = SystemClock.uptimeMillis();
+            removeCallbacks(nextFrame);
+            invalidate();
+        }
+
+        /** The star leaves for {@code spot} (see {@link Way}): the sky goes on without it, its dots and the words. */
+        void starLeaves(long at, float[] spot) {
+            if (scene == null) return;
+            way = new Way(scene, at - startAt, spot);
+            wayAt = at;
+            invalidate();
+            flight.setVisibility(VISIBLE);
+            flight.invalidate();
+        }
+
+        boolean starAway() { return way != null; }
+
+        @Override protected void onDraw(Canvas c) {
+            float t = time();
+            if (scene == null) return;
+            scene.fill(frame, t);
             paint(c, scene, frame);
-            // Drawing only shows it: lifting off and ending are timed by the window (Intro), not by frames
-            if (getWindowToken() == null || frame.all <= 0f) return;
-            int lift = liftAt(reduced);
-            boolean busy = reduced ? st >= 0 || t < FADE_REDUCED_MS + 50 || t >= lift - 20
-                    : st >= 0 || t < BUILT_MS + 200 || t >= lift - 20 || frame.shootA > 0f
+            // Drawing only shows it: the ending and the end are timed by the window (Intro), not by frames
+            if (getWindowToken() == null || stillAt >= 0) return;
+            boolean busy = reduced ? t < FADE_REDUCED_MS + 50 : t < BUILT_MS + 200 || frame.shootA > 0f
                     || (t >= SHOOT_FROM && (t - SHOOT_FROM) % SHOOT_EVERY > SHOOT_EVERY - 120);
             if (busy) postInvalidateOnAnimation();
-            else if (reduced) postInvalidateDelayed(Math.max(16, (long) (lift - 20 - t))); // still until it lifts off
-            else postOnAnimationDelayed(nextFrame, HOLD_BEAT_MS); // twinkling and turning: 30 frames a second is plenty
+            else if (!reduced) postOnAnimationDelayed(nextFrame, HOLD_BEAT_MS); // twinkling and turning: 30 frames a second is plenty
         }
 
         @Override protected void onDetachedFromWindow() {
@@ -634,19 +790,9 @@ final class IntroSky {
         }
 
         private void paint(Canvas c, Scene s, Frame f) {
-            float all = f.all;
-            if (all <= 0f) return;
-            c.drawColor(alpha(0xFF000000, all));
-            c.save();
-            c.scale(f.scale, f.scale, s.cx, s.cy);
-            skyPaint.setAlpha(Math.round(255 * f.sky * all));
-            c.drawRect(-s.w * 0.1f, -s.h * 0.1f, s.w * 1.1f, s.h * 1.1f, skyPaint);
-            glowPaint.setAlpha(Math.round(255 * f.horizon * all));
-            c.drawRect(-s.w * 0.1f, s.h * 0.3f, s.w * 1.1f, s.h * 1.1f, glowPaint);
-
             fill.setStyle(Paint.Style.FILL);
             for (int i = 0; i < s.nd; i++) {
-                float a = f.dA[i] * all;
+                float a = f.dA[i];
                 if (a <= 0.01f) continue;
                 fill.setColor(alpha(s.dColor[i], a));
                 c.drawCircle(s.dx[i], s.dy[i], s.dr[i], fill);
@@ -659,11 +805,11 @@ final class IntroSky {
                 trail.setLocalMatrix(trailAt);
                 line.setShader(trail);
                 line.setColor(WARM_WHITE);
-                line.setAlpha(Math.round(255 * clamp01(0.95f * f.shootA * all)));
+                line.setAlpha(Math.round(255 * clamp01(0.95f * f.shootA)));
                 line.setStrokeWidth(s.h * 0.003f);
                 c.drawLine(f.sx1, f.sy1, f.sx2, f.sy2, line);
                 line.setShader(null);
-                fill.setColor(alpha(WARM_WHITE, f.shootA * all));
+                fill.setColor(alpha(WARM_WHITE, f.shootA));
                 c.drawCircle(f.sx2, f.sy2, s.h * 0.0026f, fill);
             }
             line.setStrokeWidth(Math.max(1f, s.h * 0.0012f));
@@ -671,55 +817,52 @@ final class IntroSky {
                 float p = f.lP[i];
                 if (p <= 0f) continue;
                 int a = s.la[i], b = s.lb[i];
-                line.setColor(alpha(HUES[s.sHue[a]], 0.24f * p * all));
+                line.setColor(alpha(HUES[s.sHue[a]], 0.24f * p));
                 c.drawLine(s.sx[a], s.sy[a], s.sx[a] + (s.sx[b] - s.sx[a]) * p, s.sy[a] + (s.sy[b] - s.sy[a]) * p, line);
             }
             for (int i = 0; i < s.nc; i++) {
-                float a = f.sA[i] * all, k = f.sS[i];
+                float a = f.sA[i], k = f.sS[i];
                 if (a <= 0.01f || k <= 0f) continue;
-                drawColourStar(c, s.sx[i], s.sy[i], s.sr[i] * k, s.sHue[i], s.sStyle[i], a);
+                drawColourStar(c, s.sx[i], s.sy[i], s.sr[i] * k, HUES[s.sHue[i]], hueGlow[s.sHue[i]], s.sStyle[i], a, 1f);
+            }
+            if (way == null) {
+                paintMark(c, s, f);
+                paintWords(c, s, f, 1f);
             }
 
-            // the evening star's glow, its rings and the coloured dots going round
-            float ha = f.haloA * all;
-            if (ha > 0f) {
-                haloPaint.setAlpha(Math.round(255 * clamp01(ha)));
-                c.save();
-                c.translate(s.cx, s.cy);
-                c.scale(s.halo, s.halo);
-                c.drawCircle(0, 0, 1f, haloPaint);
-                c.restore();
-            }
+            // the ground and the horizon line, over the stars
+            groundPaint.setAlpha(Math.round(255 * 0.92f * f.horizon));
+            c.drawPath(ground, groundPaint);
+            line.setColor(alpha(HORIZON, 0.12f * f.horizon));
+            line.setStrokeWidth(s.horizonW * 5f);
+            c.drawPath(horizon, line);
+            line.setColor(alpha(HORIZON, 0.7f * f.horizon));
+            line.setStrokeWidth(s.horizonW);
+            c.drawPath(horizon, line);
+        }
+
+        /** The evening star's glow, its rings, the coloured dots going round, and the star. */
+        private void paintMark(Canvas c, Scene s, Frame f) {
+            if (f.haloA > 0f) drawGlow(c, s.cx, s.cy, s.halo, haloPaint, f.haloA);
             if (f.rings > 0f) {
-                line.setColor(alpha(0xFFFFFFFF, 0.08f * f.rings * all));
+                line.setColor(alpha(0xFFFFFFFF, 0.08f * f.rings));
                 line.setStrokeWidth(s.ringW);
                 c.drawCircle(s.cx, s.cy, s.ring1 * f.ringScale, line);
                 c.drawCircle(s.cx, s.cy, s.ring2 * f.ringScale, line);
             }
             for (int i = 0; i < HUES.length; i++) {
-                float a = f.dotA[i] * all;
+                float a = f.dotA[i];
                 if (a <= 0.01f) continue;
-                drawColourStar(c, f.dotX[i], f.dotY[i], s.dotR, i, DOT, a * 0.92f);
+                drawColourStar(c, f.dotX[i], f.dotY[i], s.dotR, HUES[i], hueGlow[i], DOT, a * 0.92f, 1f);
             }
             if (f.mark > 0f && f.markScale > 0f) {
-                markGlow.setAlpha(Math.round(255 * clamp01(f.haloA * all)));
-                c.save();
-                c.translate(s.cx, s.cy);
-                float g = s.markHalf * MARK_GLOW_R * f.markScale;
-                c.scale(g, g);
-                c.drawCircle(0, 0, 1f, markGlow);
-                c.restore();
-                c.save();
-                c.translate(s.cx, s.cy);
-                c.rotate(f.markRot);
-                float k = s.markHalf / 100f * f.markScale;
-                c.scale(k, k);
-                fill.setColor(alpha(WARM_WHITE, f.mark * all));
-                c.drawPath(star, fill);
-                c.restore();
+                drawGlow(c, s.cx, s.cy, s.markHalf * MARK_GLOW_R * f.markScale, markGlow, f.haloA);
+                drawStar(c, s.cx, s.cy, s.markHalf * f.markScale, f.markRot, alpha(WARM_WHITE, f.mark));
             }
+        }
 
-            // "vesper" and "HOME"
+        /** "vesper" and "HOME". */
+        private void paintWords(Canvas c, Scene s, Frame f, float all) {
             if (f.word > 0f) {
                 word.setColor(alpha(WARM_WHITE, f.word * all));
                 c.drawText("vesper", s.cx, s.wordY + f.wordDy, word);
@@ -728,28 +871,54 @@ final class IntroSky {
                 home.setColor(alpha(AMBER, 0.85f * f.home * all));
                 c.drawText("HOME", s.cx, s.homeY, home);
             }
+        }
 
-            // the ground and the horizon line
-            groundPaint.setAlpha(Math.round(255 * 0.92f * f.horizon * all));
-            c.drawPath(ground, groundPaint);
-            line.setColor(alpha(HORIZON, 0.12f * f.horizon * all));
-            line.setStrokeWidth(s.horizonW * 5f);
-            c.drawPath(horizon, line);
-            line.setColor(alpha(HORIZON, 0.7f * f.horizon * all));
-            line.setStrokeWidth(s.horizonW);
-            c.drawPath(horizon, line);
+        /** The star on its way: smaller and closer as it goes, and from its own colours to the button's. */
+        private void paintWay(Canvas c, Scene s, Way w) {
+            if (w.words > 0f) paintWords(c, s, frame, w.words * light);
+            if (w.haloA > 0f) drawGlow(c, w.x, w.y, w.haloR, haloPaint, w.haloA * light);
+            if (w.ringA > 0f) {
+                line.setColor(alpha(0xFFFFFFFF, 0.08f * w.ringA * light));
+                line.setStrokeWidth(s.ringW);
+                c.drawCircle(w.x, w.y, w.ring1, line);
+                c.drawCircle(w.x, w.y, w.ring2, line);
+            }
+            float dots = mix(0.92f, 1f, w.late) * w.alpha;
+            for (int i = 0; i < HUES.length; i++) {
+                drawColourStar(c, w.dotX[i], w.dotY[i], w.dotR, night(blend(HUES[i], V.TEXT, w.late)), hueGlow[i], DOT, dots, w.dotGlow * light);
+            }
+            if (w.haloA > 0f) drawGlow(c, w.x, w.y, w.half * MARK_GLOW_R, markGlow, w.haloA * light);
+            drawStar(c, w.x, w.y, w.half, 0f, alpha(night(blend(WARM_WHITE, V.cinemaAccent(), w.late)), w.alpha));
+        }
+
+        /** The colour as Home's own things show it: a little darker with Night dim on. */
+        private int night(int colour) { return light < 1f ? blend(0xFF000000, colour, light) : colour; }
+
+        private static void drawGlow(Canvas c, float x, float y, float r, Paint p, float a) {
+            p.setAlpha(Math.round(255 * clamp01(a)));
+            c.save();
+            c.translate(x, y);
+            c.scale(r, r);
+            c.drawCircle(0, 0, 1f, p);
             c.restore();
         }
 
-        private void drawColourStar(Canvas c, float x, float y, float r, int hue, int style, float a) {
-            int col = HUES[hue];
-            dotGlow.setShader(hueGlow[hue]);
-            dotGlow.setAlpha(Math.round(255 * clamp01(a)));
+        private void drawStar(Canvas c, float x, float y, float half, float turn, int colour) {
             c.save();
             c.translate(x, y);
-            c.scale(r * 4.5f, r * 4.5f);
-            c.drawCircle(0, 0, 1f, dotGlow);
+            c.rotate(turn);
+            c.scale(half / 100f, half / 100f);
+            fill.setStyle(Paint.Style.FILL);
+            fill.setColor(colour);
+            c.drawPath(star, fill);
             c.restore();
+        }
+
+        private void drawColourStar(Canvas c, float x, float y, float r, int col, Shader glow, int style, float a, float glowA) {
+            if (glowA > 0f) {
+                dotGlow.setShader(glow);
+                drawGlow(c, x, y, r * 4.5f, dotGlow, a * glowA);
+            }
             fill.setStyle(Paint.Style.FILL);
             line.setStrokeWidth(Math.max(1f, r * 0.34f));
             switch (style) {
@@ -784,35 +953,91 @@ final class IntroSky {
                     c.drawCircle(x, y, r, fill);
             }
         }
+
+        /**
+         * The sky's colour and the glow behind the horizon, under the stars. They stand still once they've faded in:
+         * from then on the graphics chip keeps them as one picture (a layer) instead of working out two gradients the
+         * size of the screen for every frame (1.9.1).
+         */
+        private final class Behind extends View {
+            private boolean kept;
+
+            Behind(Context c) { super(c); }
+
+            @Override protected void onDraw(Canvas c) {
+                float t = time();
+                if (scene == null) return;
+                float a = reduced ? in(t, 0, FADE_REDUCED_MS) : in(t, 0, SKY_IN_MS), g = reduced ? a : in(t, GLOW_AT, GLOW_MS);
+                if (a < 1f) c.drawColor(0xFF000000); // Home is under it
+                skyPaint.setAlpha(Math.round(255 * a));
+                c.drawRect(0, 0, scene.w, scene.h, skyPaint);
+                glowPaint.setAlpha(Math.round(255 * g));
+                c.drawRect(0, scene.h * 0.3f, scene.w, scene.h, glowPaint);
+                if (getWindowToken() == null || stillAt >= 0 || kept) return;
+                if (a < 1f || g < 1f) { postInvalidateOnAnimation(); return; }
+                kept = true;
+                post(() -> { if (stillAt < 0) setLayerType(LAYER_TYPE_HARDWARE, null); }); // not once the whole sky is one (Intro.go)
+            }
+        }
+
+        /** The star on its way to the All apps button, over the fading sky. */
+        private final class Flight extends View {
+            Flight(Context c) {
+                super(c);
+                setVisibility(INVISIBLE);
+            }
+
+            @Override protected void onDraw(Canvas c) {
+                if (way == null) return;
+                way.at(SystemClock.uptimeMillis() - wayAt); // once there it stays there, until the window goes
+                paintWay(c, scene, way);
+                if (getWindowToken() != null) postInvalidateOnAnimation();
+            }
+        }
     }
 
     // ------------------------------------------------------------------ the window over Home
 
+    /** What the welcome asks of Home, and tells it. */
+    interface Under {
+        /** Home's own picture is still on its way: the sky stays a moment longer for it. */
+        boolean filmComing();
+        /** Where the All apps button's star is (see {@link Way}); null when there's none to land on, or it isn't all in sight. */
+        float[] landing();
+        /** The star is in the air and lands on that button at {@code at} (uptime ms); 0: it isn't after all. */
+        void starLands(long at);
+        /** It has gone (not when it was taken away with {@link Intro#dismissNow()}). */
+        void gone();
+    }
+
     /**
-     * The welcome's window: full screen, see-through where the sky has faded, no animation of its own. It lifts off
-     * by itself ({@link #goneAt}); a button skips it (volume keys still work), and so does the remote's Home, through
-     * {@link #skip()}. Its end is timed by the main thread, not by frames: a TV that stops drawing it still gets Home.
+     * The welcome's window: full screen, see-through where the sky has faded, no animation of its own. It goes by
+     * itself; a button skips it (volume keys still work), and so does the remote's Home, through {@link #skip()}. Once
+     * the star is in the air a button changes nothing: it lands within the second. Its end is timed by the main
+     * thread, not by frames: a TV that stops drawing it, or never starts, still gets Home.
      */
     static final class Intro {
         private final Activity act;
-        private final Runnable onGone;
+        private final Under under;
         private final Sky sky;
         private final boolean reduced;
         private final KeyGate keys;
-        private final Runnable finish = this::finish;
+        private final Runnable finish = this::finish, leave = this::leave, fade = this::fade;
         private Dialog dialog;
+        /** The sky, which fades as one picture; the star on its way is above it. */
+        private FrameLayout stage;
+        /** Uptime when its ending began, and when a button skipped it (-1: not). */
+        private long goAt = -1, skipAt = -1;
         private boolean done;
 
-        /**
-         * {@code onGone} runs once it has lifted off Home (not when it's taken away with {@link #dismissNow()}).
-         * {@code keys} hears of the button that skips it, for Home to drop that button's repeats and release.
-         */
-        Intro(Activity act, boolean reduced, boolean low, KeyGate keys, Runnable onGone) {
+        /** {@code keys} hears of the button that skips it, for Home to drop that button's repeats and release. */
+        Intro(Activity act, boolean reduced, boolean low, KeyGate keys, Under under) {
             this.act = act;
-            this.onGone = onGone;
+            this.under = under;
             this.reduced = reduced;
             this.keys = keys;
             sky = new Sky(act, reduced, low, SKY_SEED);
+            sky.onFirst = this::first;
         }
 
         boolean show() {
@@ -834,10 +1059,21 @@ final class IntroSky {
                     win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
                     win.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
                 }
-                sky.startAt = SystemClock.uptimeMillis();
-                dialog.setContentView(sky);
+                stage = new FrameLayout(act);
+                stage.addView(sky.behind, U.flp(U.MATCH, U.MATCH, 0));
+                stage.addView(sky, U.flp(U.MATCH, U.MATCH, 0));
+                if (NightDim.on(U.prefs(act))) { // its layer is on Home's window, under this one: the sky has its own, and it fades with it
+                    View dark = new View(act);
+                    dark.setBackgroundColor(NightDim.ALPHA << 24);
+                    stage.addView(dark, U.flp(U.MATCH, U.MATCH, 0));
+                    sky.light = 1f - NightDim.ALPHA / 255f;
+                }
+                FrameLayout all = new FrameLayout(act);
+                all.addView(stage, U.flp(U.MATCH, U.MATCH, 0));
+                all.addView(sky.flight, U.flp(U.MATCH, U.MATCH, 0));
+                dialog.setContentView(all);
                 dialog.show();
-                U.MAIN.postAtTime(finish, goneAt(reduced, sky.startAt, -1));
+                U.MAIN.postAtTime(finish, SystemClock.uptimeMillis() + GUARD_MS); // until the first picture sets the clock
                 return true;
             } catch (Throwable e) {
                 done = true;
@@ -848,27 +1084,78 @@ final class IntroSky {
 
         boolean isShowing() { return dialog != null && !done; }
 
-        /** A button, or the remote's Home: it fades off from where it is, quicker than lifting by itself. */
-        void skip() {
-            if (done || sky.skipAt >= 0) return;
-            sky.skipAt = SystemClock.uptimeMillis();
+        /** Its first picture is on the screen: from here on everything is timed. */
+        private void first() {
+            if (done || skipAt >= 0) return; // skipped before anything was seen: already ending
             U.MAIN.removeCallbacks(finish);
-            U.MAIN.postAtTime(finish, goneAt(reduced, sky.startAt, sky.skipAt));
-            sky.invalidate();
+            U.MAIN.postAtTime(leave, SystemClock.uptimeMillis() + leaveAt(reduced));
         }
 
-        /** It has lifted off: gone, then what comes after it (once, and never after {@link #dismissNow()}). */
+        /** The ending: the star leaves for the All apps button, or with none to land on the sky fades with its star. */
+        private void leave() {
+            if (done || skipAt >= 0 || goAt >= 0) return;
+            if (!leaves(reduced, sky.shownFor(), under.filmComing())) {
+                U.MAIN.postDelayed(leave, WAIT_STEP_MS);
+                return;
+            }
+            goAt = SystemClock.uptimeMillis();
+            U.MAIN.postAtTime(finish, goneAt(reduced, goAt, -1));
+            float[] spot = reduced ? null : under.landing();
+            if (spot != null) {
+                sky.starLeaves(goAt, spot);
+                if (sky.starAway()) under.starLands(goAt + FLY_MS);
+            }
+            go();
+        }
+
+        /** A button, or the remote's Home: it fades off from where it is, quicker than going by itself. */
+        void skip() {
+            if (done || skipAt >= 0 || sky.starAway()) return;
+            skipAt = SystemClock.uptimeMillis();
+            U.MAIN.removeCallbacks(leave);
+            U.MAIN.removeCallbacks(finish);
+            U.MAIN.postAtTime(finish, goneAt(reduced, goAt, skipAt));
+            if (goAt < 0) go();
+        }
+
+        /**
+         * The sky stands still and fades as one picture, evenly. Until 1.9.0 its colour, glow and ground each faded
+         * by themselves, one over the other, so Home stayed hidden for most of it and then came up at once.
+         */
+        private void go() {
+            sky.still();
+            sky.behind.setLayerType(View.LAYER_TYPE_NONE, null); // it's in the one below now: not two the size of the screen
+            stage.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+            fade();
+        }
+
+        private void fade() {
+            if (done || stage == null) return;
+            long now = SystemClock.uptimeMillis();
+            float goT = goAt < 0 ? -1f : now - goAt, p = faded(reduced, goT, skipAt < 0 ? -1f : now - skipAt), z = zoom(reduced, goT);
+            stage.setAlpha(1f - inOut(p));
+            stage.setPivotX(stage.getWidth() / 2f);
+            stage.setPivotY(stage.getHeight() * 0.38f); // about the star's place
+            stage.setScaleX(z);
+            stage.setScaleY(z);
+            if (p < 1f) stage.postOnAnimation(fade);
+        }
+
+        /** It has gone: then what comes after it (once, and never after {@link #dismissNow()}). */
         private void finish() {
             if (done) return;
             done = true;
+            U.MAIN.removeCallbacks(leave);
             close();
-            if (onGone != null) onGone.run();
+            under.gone();
         }
 
-        /** Takes it away at once, without onGone: Home is going away (the TV sleeps, Home is rebuilt). */
+        /** Takes it away at once, without what comes after it: Home is going away (the TV sleeps, Home is rebuilt). */
         void dismissNow() {
             done = true;
             U.MAIN.removeCallbacks(finish);
+            U.MAIN.removeCallbacks(leave);
+            under.starLands(0);
             close();
         }
 

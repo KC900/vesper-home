@@ -604,8 +604,8 @@
     <!-- en: Stremio-compatible add-ons: the links Stremio and Nuvio use, read by Vesper itself. TV add-ons add channels to Live TV, list add-ons fill the Watchlist shelf. Add them with Phone setup (QR) -->
     <string name="set_sources_addons_help">Add-ons die met Stremio werken: de links die Stremio en Nuvio gebruiken, door Vesper zelf gelezen. Tv-add-ons voegen zenders toe aan Live tv, lijst-add-ons vullen de rij Kijklijst. Voeg ze toe met Instellen met je telefoon (QR)</string>
 
-    <!-- en: addons catalogs extensions -->
-    <string name="set_sources_addons_words">addons add-ons catalogi extensies uitbreidingen</string>
+    <!-- en: addons catalogs extensions channels -->
+    <string name="set_sources_addons_words">addons add-ons catalogi extensies uitbreidingen zenders kanalen</string>
 
     <!-- en: Open TV guide -->
     <string name="set_livetv_guide">Tv-gids openen</string>
@@ -637,6 +637,12 @@
     <!-- en: Turn on Live TV on Home first -->
     <string name="set_needs_livetv_home">Zet eerst Live tv op het startscherm aan</string>
 
+    <!-- en: Set Live TV opens to Vesper\'s TV guide first -->
+    <string name="set_needs_livetv_opens">Zet eerst Live tv opent op Tv-gids van Vesper</string>
+
+    <!-- en: Set Backdrop to Your wallpapers first -->
+    <string name="set_needs_look_backdrop">Zet eerst Achtergrond op Je wallpapers</string>
+
     <!-- en: Vesper\'s TV guide -->
     <string name="set_livetv_opens_vesper">Tv-gids van Vesper</string>
 
@@ -651,15 +657,6 @@
 
     <!-- en: m3u iptv channels xmltv epg -->
     <string name="set_livetv_playlist_words">m3u iptv zenders kanalen xmltv epg afspeellijst</string>
-
-    <!-- en: TV add-ons -->
-    <string name="set_livetv_addons">Tv-add-ons</string>
-
-    <!-- en: Channel lists from your add-ons show up in the guide next to your playlist. Add them with Phone setup (QR) -->
-    <string name="set_livetv_addons_help">Zenderlijsten van je add-ons verschijnen in de gids naast je afspeellijst. Voeg ze toe met Instellen met je telefoon (QR)</string>
-
-    <!-- en: addons channels -->
-    <string name="set_livetv_addons_words">addons add-ons zenders kanalen</string>
 
     <!-- en: Install Live TV in Nuvio -->
     <string name="set_livetv_nuvio">Live tv in Nuvio installeren</string>
@@ -1093,8 +1090,20 @@
     <!-- en: Home & remote -->
     <string name="sec_home_remote">Startscherm en afstandsbediening</string>
 
-    <!-- en: TV tweaks & system -->
-    <string name="sec_tv_tweaks">Tv-aanpassingen en systeem</string>
+    <!-- en: System -->
+    <string name="sec_tv_tweaks">Systeem</string>
+
+    <!-- en: Spotlight filters -->
+    <string name="fold_spotlight">Spotlightfilters</string>
+
+    <!-- en: What the spotlight picks from: films or series, lowest rating, how often it changes, and For you -->
+    <string name="fold_spotlight_help">Waaruit de spotlight kiest: films of series, laagste score, hoe vaak hij wisselt, en Voor jou</string>
+
+    <!-- en: TV tweaks & storage -->
+    <string name="fold_tv">Tv-aanpassingen en opslag</string>
+
+    <!-- en: Storage and caches, ad & tracker blocking, animation speed and network -->
+    <string name="fold_tv_help">Opslag en caches, advertenties en trackers blokkeren, animatiesnelheid en netwerk</string>
 
     <!-- en: Vesper settings -->
     <string name="rail_brand">Instellingen van Vesper</string>
@@ -1415,9 +1424,6 @@
     <!-- en: When you’re done -->
     <string name="sec_when_done">Als je klaar bent</string>
 
-    <!-- en: Storage -->
-    <string name="sec_storage">Opslag</string>
-
     <!-- en: People on this TV -->
     <string name="sec_people">Mensen op deze tv</string>
 
@@ -1474,6 +1480,7 @@
 
     <!-- en: Lookups are encrypted and filtered by your NextDNS profile again. -->
     <string name="dns_on_text">DNS-verzoeken worden weer versleuteld en gefilterd door je NextDNS-profiel.</string>
+
     <!-- en: This device uses another private DNS now (%1$s). Turning this on replaces it with your NextDNS profile. -->
     <string name="dns_replace_text">Dit apparaat gebruikt nu een andere privé-DNS (%1$s). Aanzetten vervangt die door je NextDNS-profiel.</string>
 
@@ -2250,6 +2257,19 @@
     <!-- en: OK to switch -->
     <string name="hm_ok_switch">OK om te wisselen</string>
 
+    <!-- en: See all -->
+    <string name="hm_see_all">Alles bekijken</string>
+    <!-- en: Date -->
+    <string name="set_layout_clock_date">Datum</string>
+    <!-- en: The date next to the clock -->
+    <string name="set_layout_clock_date_help">De datum naast de klok</string>
+    <!-- en: day weekday month calendar today -->
+    <string name="set_layout_clock_date_words">dag weekdag maand kalender vandaag</string>
+    <!-- en: At the top left -->
+    <string name="hm_pill_title">Linksboven</string>
+    <!-- en: Clock & weather in Settings -->
+    <string name="hm_pill_settings">Klok en weer in Instellingen</string>
+
     <!-- en: Move %s -->
     <string name="hm_move_app">%s verplaatsen</string>
 
@@ -2369,6 +2389,12 @@
 
     <!-- en: Sound -->
     <string name="hm_quick_sound">Geluid</string>
+    <!-- en: Bluetooth -->
+    <string name="hm_quick_bluetooth">Bluetooth</string>
+    <!-- en: Night dim -->
+    <string name="hm_quick_night_dim">Nachtdimmen</string>
+    <!-- en: Last opened -->
+    <string name="hm_last_opened">Laatst geopend</string>
 
     <!-- en: Recent apps -->
     <string name="hm_quick_recents">Recente apps</string>
@@ -3952,47 +3978,53 @@
     <!-- en: GitHub answered HTTP %d -->
     <string name="upd_http">GitHub antwoordde HTTP %d</string>
 
-    <!-- en: Continue -->
-    <string name="wn_continue">Doorgaan</string>
-
     <!-- en: Find this again under %s -->
     <string name="wn_find_again">Je vindt dit terug onder %s</string>
 
-    <!-- en: More artwork in Ambient -->
-    <string name="wn_pictures_title">Meer beelden in Ambient</string>
+    <!-- en: Updated to %s -->
+    <string name="wn_updated">Bijgewerkt naar %s</string>
 
-    <!-- en: When a movie or show comes back up in Ambient, it can show another clean backdrop without text. -->
-    <string name="wn_pictures">Komt een film of serie in Ambient terug, dan kan hij een andere, schone achtergrond zonder tekst tonen.</string>
+    <!-- en: %d new things, shown one by one. -->
+    <string name="wn_things">%d nieuwe dingen, één voor één getoond.</string>
 
-    <!-- en: Readable on bright art -->
-    <string name="wn_light_title">Leesbaar op lichte beelden</string>
+    <!-- en: See what’s new -->
+    <string name="wn_see">Bekijk wat nieuw is</string>
 
-    <!-- en: Bright backdrops in Ambient now get a subtle shade behind the clock and title so text stays clear. -->
-    <string name="wn_light">Lichte achtergronden in Ambient krijgen nu een zachte schaduw achter de klok en de titel, zodat alles leesbaar blijft.</string>
+    <!-- en: Next -->
+    <string name="wn_next">Volgende</string>
 
-    <!-- en: Evening mode screensaver -->
-    <string name="wn_evening_title">Avondmodus in de screensaver</string>
+    <!-- en: ← Previous -->
+    <string name="wn_previous">← Vorige</string>
 
-    <!-- en: With Evening mode on, Vesper’s Ambient screensaver also dims and warms after sunset. -->
-    <string name="wn_evening">Met Avondmodus aan wordt de Ambient-screensaver van Vesper na zonsondergang ook gedimd en warmer.</string>
+    <!-- en: Back closes -->
+    <string name="wn_back_closes">Terug sluit</string>
 
-    <!-- en: Spotlight keeps rotating -->
-    <string name="wn_spotlight_title">De spotlight blijft draaien</string>
+    <!-- en: An add-on list on the Watchlist shelf can end with See all. OK there opens the list as a page of posters. -->
+    <string name="wn_see_all">Een add-on-lijst op de rij Kijklijst kan eindigen met Alles bekijken. OK daarop opent de lijst als een pagina vol posters.</string>
 
-    <!-- en: Spotlight now keeps rotating while you focus a Cinema Dock app or the top bar, not just More info. -->
-    <string name="wn_spotlight">De spotlight blijft nu draaien op een app in het Cinema Dock of op de bovenbalk, niet alleen op Meer info.</string>
+    <!-- en: Go Left along the top bar to the clock and press OK. Choose what shows there, such as the date. -->
+    <string name="wn_top_left">Ga op de bovenbalk naar links tot de klok en druk op OK. Kies wat er staat, zoals de datum.</string>
 
-    <!-- en: Your music in Ambient -->
-    <string name="wn_music_title">Je muziek in Ambient</string>
+    <!-- en: Hold OK for more -->
+    <string name="wn_hold_title">Houd OK ingedrukt voor meer</string>
 
-    <!-- en: Play, pause and skip on the remote now go on to Android, and Home’s Ambient stays on screen. -->
-    <string name="wn_music">Afspelen, pauze en volgende op de afstandsbediening gaan nu naar Android, en Ambient op het startscherm blijft staan.</string>
+    <!-- en: Some buttons do more when you hold OK. All apps offers the last app you opened that isn’t on Home. -->
+    <string name="wn_hold">Sommige knoppen doen meer als je OK ingedrukt houdt. Alle apps biedt de laatst geopende app die niet op het startscherm staat.</string>
 
-    <!-- en: Song at the top -->
-    <string name="wn_song_title">Nummer bovenaan</string>
+    <!-- en: Hold OK on the gear and choose Night dim. Home stays darker until morning, even after a film. -->
+    <string name="wn_night_dim">Houd OK ingedrukt op het tandwiel en kies Nachtdimmen. Het startscherm blijft donkerder tot de ochtend, ook na een film.</string>
 
-    <!-- en: Turn on Song at the top in Settings to see what’s playing on Home and in Ambient. -->
-    <string name="wn_song">Zet Nummer bovenaan aan in Instellingen om op het startscherm en in Ambient te zien wat er speelt.</string>
+    <!-- en: On Home -->
+    <string name="wn_on_home">Op het startscherm</string>
+
+    <!-- en: Hold OK -->
+    <string name="wn_hold_ok">OK ingedrukt</string>
+
+    <!-- en: Your list -->
+    <string name="wn_sample_list">Je lijst</string>
+
+    <!-- en: Files -->
+    <string name="wn_sample_app">Bestanden</string>
 
     <!-- en: OK to open -->
     <string name="aa_ok_open">OK om te openen</string>
@@ -4065,6 +4097,9 @@
 
     <!-- en: TMDB key needed for %s -->
     <string name="sv_key_needed">TMDB-sleutel nodig (%s)</string>
+
+    <!-- en: Couldn\'t load more from %s right now. -->
+    <string name="sa_more_failed">Kan nu niet meer laden van %s.</string>
 
     <!-- en: %s left -->
     <string name="nv_left">Nog %s</string>

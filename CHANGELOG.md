@@ -3,10 +3,11 @@
 Release history for **Vesper Home** (`com.vesper.home`).
 
 > [!TIP]
-> Each release replaces the APK on the permanent [`latest`](https://github.com/KC900/vesper-home/releases/tag/latest) release, so Downloader code **`4975548`** always grabs the newest build. Your settings stay intact.
+> The newest version is always at [releases/latest](https://github.com/KC900/vesper-home/releases/latest), and Downloader code **`4975548`** always grabs it too. Your settings stay intact.
 
 | Version | Date | Summary |
 |---|---|---|
+| [v1.9.1](#v191) | 24 Dec 2026 | See all for add-on lists, new All apps and Live TV icons, a menu on the clock, more under a held OK, Night dim, What's new one by one, a shorter Settings, service page fix |
 | [v1.9.0](#v190) | 21 Dec 2026 | More artwork and music buttons in Ambient, Song at the top, Evening mode in the screensaver, a second country, HDMI button and held Volume fixes |
 | [v1.8.2](#v182) | 20 Dec 2026 | Toggle to show all shelves together again, on-time Bedtime support for Android 12/13, shelf-scroll fix, GPL-3.0 licence |
 | [v1.8.1](#v181) | 19 Dec 2026 | Android 12/13 sleep timer crash fix, Compact Classic Down navigation fix |
@@ -30,6 +31,75 @@ Release history for **Vesper Home** (`com.vesper.home`).
 | [v1.1.1](#v111) | 5 Dec 2026 | Custom icons for Vesper tiles, safe uninstall, setup checklist, update check |
 | [v1.1.0](#v110) | 5 Dec 2026 | Phone setup (QR), °C / °F, Nuvio fork detection |
 | [v1.0.0](#v100) | 3 Dec 2026 | First release |
+
+---
+
+## v1.9.1
+
+*24 December 2026*
+
+Lists from your add-ons now open in full, the clock has a menu of its own, and a held **OK** does more on Home's buttons. All apps and Live TV get new icons, the highlight is thinner with a light that runs around it once, and Night dim darkens Home for late evenings.
+
+### See all ([#10](https://github.com/KC900/vesper-home/issues/10))
+
+A list from an add-on on the Watchlist shelf can end with a **See all** card. **OK** opens the whole list as a page of posters, six in a row, up to 500 titles. **OK** on a poster opens its details, and holding **OK** gives the same choices as on Home.
+
+The card only shows when there is more to see: the add-on sends its list in pages, or its first page holds more than the 30 titles on the shelf.
+
+### The look of Home
+
+- **All apps** is now a star among dots, in the colour of the artwork.
+- **Live TV** on the Cinema Dock is a small TV with the same star. An icon you uploaded yourself stays.
+- **The highlight** is thinner and sits right against the icon. When it lands on the Cinema Dock, **More info** or a button at the top, a light in the artwork's colour runs around it once.
+- **Apps and All apps** open out of their own tile where the TV allows it. When you come back, one soft ring shows where you were.
+- **The welcome** ends on Home: its star flies to **All apps** and becomes that button. In Classic, or with your own All apps icon, it fades into Home.
+- **The Spotlight** now also keeps rotating while you rest on **All apps**. On **Live TV** it stays put.
+- With **Reduced motion** on, nothing flies, runs or grows.
+
+### The clock at the top left
+
+**Up** from **More info** now goes to the clock instead of Search. Search is to the **Right** of it. Press **OK** on the clock for **Date** (new, off by default), **Weather**, **Song at the top** and **24-hour clock**. The date is also in **Settings → Home & ambient**.
+
+### Hold OK for more
+
+A short press does what it always did. Holding **OK** adds:
+
+- **Profile picture:** switches to the other profile, or lists the names when there are three or more.
+- **Search:** starts listening straight away. The first time, Android asks whether Vesper may use the microphone.
+- **HDMI:** goes to the input you last picked in Vesper.
+- **All apps:** offers the last app you opened that isn't on the Cinema Dock.
+- **The gear:** two new rows. **Night dim** makes Home about a quarter darker until the morning, also after a film. **Bluetooth** opens the TV's page for remotes and headphones, on TVs that let Vesper open it.
+
+Night dim covers Home, Search, All apps, the service pages and Ambient. The TV guide, Settings and other apps keep their own brightness.
+
+### What's new, one by one
+
+After updating, a small card on Home offers to show what's new, one thing at a time. It stays until you answer it. Later, it's under **Settings → Backup & updates → What's new**.
+
+### A shorter Settings
+
+- Rows that don't apply are hidden. **Your wallpapers** only shows with that backdrop, for example, and **Install Live TV in Nuvio** only while Live TV opens Vesper's own guide.
+- **Spotlight filters** and **TV tweaks & storage** are closed until you press **OK** on them. **Search settings** opens them for you.
+- Going back to a page puts you on the row you left.
+- **TV add-ons** is gone, because it opened the same menu as **Add-ons**.
+
+### Updates
+
+Each version now has its own release on GitHub, and Vesper looks for the newest one. The permanent [`latest`](https://github.com/KC900/vesper-home/releases/tag/latest) release keeps getting every version too, for TVs on 1.9.0 and older and for Downloader code **`4975548`**.
+
+### Fixes
+
+- **Service pages:** Rows moved up over the title and the picture when you scrolled down (since 1.8.0, reported on Reddit). They now stop below the title.
+- **Service pages:** A poster without a year under it sat slightly lower than the ones beside it.
+- **Live TV links from other apps** (`vesper://guide`) could replace your saved Live TV address. Now a link can't change it.
+- **Device & remote** in Settings measured the storage of every app as soon as you opened the page. It now waits until you open **TV tweaks & storage**.
+- **The privacy page** missed three connections, and names them now: Home fetches the public Live TV lists from GitHub while Live TV is on Home, Vesper asks Metahub (Stremio's public pictures) for a wide picture when a title has none, and posters and logos also come straight from the picture sites your player apps, add-ons and channel lists link to. The app itself didn't change here.
+
+### Not fixed yet
+
+- **Holding Volume** still moves one step on some TVs while the **Vesper Home button** is on. The fix in 1.9.0 didn't help on a Hisense TV and a Google TV with Android 14 ([#5](https://github.com/KC900/vesper-home/issues/5)), and most likely doesn't on a Xiaomi either ([#19](https://github.com/KC900/vesper-home/issues/19)). With the Vesper Home button off, holding works as usual.
+
+*Tried as betas on an NVIDIA Shield (Android 11), a Fire TV Stick 4K (Fire OS 8.1) and a Chromecast with Google TV (Android 14). The Bluetooth row works on the Shield and the Fire TV, and the Chromecast doesn't show it. Not tried on a TV: holding **OK** on HDMI, since none of the three has an HDMI input, and on the profile picture.*
 
 ---
 

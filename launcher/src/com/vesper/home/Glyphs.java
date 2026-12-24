@@ -118,6 +118,24 @@ final class Glyphs {
         return d;
     }
 
+    /** Six small posters, three across and two down, for See all (1.9.1). */
+    static Drawable grid(final int size, final int color) {
+        final float gap = size * 0.14f, h = (size - gap) / 2f, w = h * 0.7f;
+        final int width = Math.round(3 * w + 2 * gap);
+        Drawable d = new Base() {
+            @Override public void draw(Canvas c) {
+                p.setColor(color);
+                p.setStyle(Paint.Style.FILL);
+                for (int y = 0; y < 2; y++) for (int x = 0; x < 3; x++) {
+                    float l = x * (w + gap), t = y * (h + gap);
+                    c.drawRoundRect(new RectF(l, t, l + w, t + h), w * 0.2f, w * 0.2f, p);
+                }
+            }
+        };
+        d.setBounds(0, 0, width, size);
+        return d;
+    }
+
     /** A four-point sparkle with a small companion, for For you. */
     static Drawable sparkle(final int size, final int color) {
         Drawable d = new Base() {

@@ -36,6 +36,31 @@ public class AllAppsActivity extends Activity {
         if (U.isNetflixButton(e)) return true;
         return super.dispatchKeyEvent(e);
     }
+
+    /** A press you can see (1.9.1, as on Home): while OK is down a tile dips a little, and comes back up on release. */
+    private void pressDip(View v, int code, KeyEvent ev) {
+        if (code != KeyEvent.KEYCODE_DPAD_CENTER && code != KeyEvent.KEYCODE_ENTER && code != KeyEvent.KEYCODE_NUMPAD_ENTER) return;
+        if (ev.getRepeatCount() > 0 || prefs.getBoolean(U.P_REDUCED_MOTION, false)) return;
+        boolean down = ev.getAction() == KeyEvent.ACTION_DOWN;
+        if (!down && ev.getAction() != KeyEvent.ACTION_UP) return;
+        dipped = down ? v : null;
+        dipTo(v, down);
+    }
+
+    /** The tile that dipped, to come back up also when its release goes to another window (Home pressed with OK held). */
+    private View dipped;
+
+    private void dipBack() {
+        View v = dipped;
+        dipped = null;
+        if (v != null) dipTo(v, false);
+    }
+
+    private static void dipTo(View v, boolean down) {
+        float to = Light.dip(v.isFocused() ? 1.06f : 1f, down, false);
+        v.animate().scaleX(to).scaleY(to).setDuration(down ? Light.DIP_IN_MS : Light.DIP_OUT_MS)
+                .setInterpolator(new DecelerateInterpolator()).start();
+    }
     private ScrollView scroll;
     private TextView dockOrderHint;
     private GlassMenu glassMenu;
@@ -119,9 +144,20 @@ public class AllAppsActivity extends Activity {
      */
     @Override protected void onResume() {
         super.onResume();
+        NightDim.apply(this, prefs.getBoolean(U.P_REDUCED_MOTION, false)); // Home's Night dim, on this window too (1.9.1)
         if (!Apps.changedSince(this, appsSeen)) return;
         if (moving()) readAfterMove = true; // never rebuilt under a move
         else load(focusKey());
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        dipBack();
+    }
+
+    @Override public void onWindowFocusChanged(boolean has) {
+        super.onWindowFocusChanged(has);
+        if (!has) dipBack();
     }
 
     /** What has the focus: an app's tile (its package) or a dock chip ({@link #DOCK_TAG} and its package); else null. */
@@ -272,6 +308,7 @@ public class AllAppsActivity extends Activity {
                 t.setOnKeyListener((v, code, ev) -> {
                     int at = group.tiles.indexOf(v);
                     if (v == movingTile) return moveKey(group, at, code, ev);
+                    pressDip(v, code, ev);
                     // Left/Right stop at the ends of a row instead of jumping to a tile in another section.
                     return (code == KeyEvent.KEYCODE_DPAD_LEFT && at % per == 0)
                             || (code == KeyEvent.KEYCODE_DPAD_RIGHT && (at % per == per - 1 || at == group.tiles.size() - 1));
@@ -450,7 +487,7 @@ public class AllAppsActivity extends Activity {
                     GradientDrawable fg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                             new int[] {isMoving ? U.alpha(V.accent(), 0.36f) : 0x26FFFFFF, 0x6E0C1018});
                     fg.setCornerRadius(V.dpf(11));
-                    fg.setStroke(Math.max(1, V.dp(1.5f)), isMoving ? V.accent() : V.FOCUS);
+                    fg.setStroke(V.ringPx(), isMoving ? V.accent() : V.FOCUS);
                     chip.setBackground(fg);
                 } else {
                     chip.setBackground(idleBg);
@@ -554,12 +591,11 @@ public class AllAppsActivity extends Activity {
 
         // Concentric outer neutral focus ring (zero clipping)
         final View ring = new View(this);
-        GradientDrawable rg = V.shape(0, 15, 0), mg = V.shape(0, 15, 0);
-        rg.setStroke(V.dp(1.5f), V.FOCUS);
+        GradientDrawable mg = V.shape(0, 15, 0);
         mg.setStroke(V.dp(2.5f), V.accent()); // while it's being moved
         StateListDrawable rings = new StateListDrawable();
         rings.addState(new int[] {android.R.attr.state_activated}, mg);
-        rings.addState(new int[0], rg);
+        rings.addState(new int[0], new EdgeRing(V.dpf(15), pad));
         ring.setBackground(rings);
         ring.setAlpha(0f);
         wrap.addView(ring, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
@@ -573,7 +609,7 @@ public class AllAppsActivity extends Activity {
         });
         wrap.setOnClickListener(v -> {
             if (v == movingTile) endTileMove();
-            else Apps.launch(this, a);
+            else Apps.launch(this, a, v, prefs.getBoolean(U.P_REDUCED_MOTION, false)); // out of its tile (1.9.1)
         });
         wrap.setOnLongClickListener(v -> {
             if (v == movingTile) { endTileMove(); return true; }

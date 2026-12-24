@@ -71,6 +71,12 @@ final class Addons {
     static final class HomeList {
         String key, name, addonName, base;
         Stremio.Catalog catalog;
+        /**
+         * How many titles the add-on's first page of this list held when its copy was saved (the shelf keeps
+         * {@link #SHELF_ITEMS}): See all (1.9.1). -1 when not known, as for a copy saved before 1.9.1. Set when the
+         * saved copy is read.
+         */
+        int firstPage = -1;
     }
 
     private static final Object LOCK = new Object();
@@ -944,9 +950,8 @@ final class Addons {
      * thread when {@code network} is true.
      */
     static List<Nuvio.Item> shelfItems(Context c, HomeList h, boolean network) {
-        // starts with the add-on's fingerprint, so removing the add-on deletes it too (see remove)
         String addonFp = h.key.substring(0, h.key.indexOf('|'));
-        File f = new File(c.getCacheDir(), "addon_shelf_" + addonFp + "_" + PlaylistParser.fingerprint(h.key).substring(0, 12) + ".json");
+        File f = shelfFile(c, h);
         String body = null;
         final int reload = RELOADS.count(addonFp); // before asking: see Reloads
         try {
@@ -965,8 +970,14 @@ final class Addons {
                     throw fail;
                 }
                 JSONArray keep = new JSONArray();
-                for (int i = 0; i < a.length() && keep.length() < SHELF_ITEMS; i++) if (a.optJSONObject(i) != null) keep.put(a.optJSONObject(i));
-                body = keep.toString();
+                int first = 0; // all the titles on the first page: See all is offered when it held more than the shelf keeps (1.9.1)
+                for (int i = 0; i < a.length(); i++) {
+                    JSONObject o = a.optJSONObject(i);
+                    if (o == null) continue;
+                    first++;
+                    if (keep.length() < SHELF_ITEMS) keep.put(o);
+                }
+                body = new JSONObject().put(SAVED_FIRST, first).put(SAVED_METAS, keep).toString();
                 File tmp = new File(f.getPath() + "." + Thread.currentThread().getId() + ".tmp");
                 try (FileOutputStream o = new FileOutputStream(tmp)) { o.write(body.getBytes(StandardCharsets.UTF_8)); }
                 RELOADS.save(tmp, f, addonFp, reload);
@@ -979,13 +990,49 @@ final class Addons {
         List<Nuvio.Item> out = new ArrayList<>();
         if (body == null) return out;
         try {
-            JSONArray a = new JSONArray(body);
+            JSONArray a = savedMetas(body, h);
             for (int i = 0; i < a.length() && out.size() < SHELF_ITEMS; i++) {
                 Nuvio.Item it = shelfItem(a.optJSONObject(i), h);
                 if (it != null) out.add(it);
             }
         } catch (Throwable ignored) {}
         return out;
+    }
+
+    /** A list's saved copy: its titles ("metas") and, from 1.9.1 on, how many its first page held ("first"). */
+    private static final String SAVED_METAS = "metas", SAVED_FIRST = "first";
+
+    /** A list's saved copy. Starts with the add-on's fingerprint, so removing the add-on deletes it too (see remove). */
+    private static File shelfFile(Context c, HomeList h) {
+        String addonFp = h.key.substring(0, h.key.indexOf('|'));
+        return new File(c.getCacheDir(), "addon_shelf_" + addonFp + "_" + PlaylistParser.fingerprint(h.key).substring(0, 12) + ".json");
+    }
+
+    /**
+     * The titles in a saved copy, as the add-on sent them; notes in {@code h} how many its first page held
+     * ({@link HomeList#firstPage}). A copy saved before 1.9.1 is the titles alone: that number isn't known then.
+     */
+    private static JSONArray savedMetas(String body, HomeList h) throws org.json.JSONException {
+        if (!body.startsWith("{")) {
+            h.firstPage = -1;
+            return new JSONArray(body);
+        }
+        JSONObject o = new JSONObject(body);
+        h.firstPage = o.optInt(SAVED_FIRST, -1);
+        JSONArray a = o.optJSONArray(SAVED_METAS);
+        return a == null ? new JSONArray() : a;
+    }
+
+    /**
+     * See all's first paint (1.9.1): the list's saved copy as the add-on sent it, however old, without asking the
+     * add-on; empty when there's none. Notes {@link HomeList#firstPage} too. Not on the main thread.
+     */
+    static JSONArray savedMetas(Context c, HomeList h) {
+        try {
+            File f = shelfFile(c, h);
+            if (f.exists()) return savedMetas(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8), h);
+        } catch (Throwable ignored) {}
+        return new JSONArray();
     }
 
     private static final java.util.regex.Pattern IMDB_ID = java.util.regex.Pattern.compile("(tt\\d{1,12})(?::\\d{1,5}:\\d{1,5})?");
