@@ -40,6 +40,8 @@ import java.util.concurrent.TimeUnit;
  * Temporary local-Wi-Fi web server for phone-based setup (TMDB key, Weather city, Live TV URL,
  * your own playlist, Stremio add-ons, NextDNS, and custom app icons). Runs only while the Setup from phone dialog is open, gated by a
  * per-session random URL token, and never exposes keys outside your home network.
+ *
+ * It also serves Search's own page (1.9.2, {@link PhoneSearch}), made with that instead of the setup: then only that answers.
  */
 final class PhoneSetup {
     interface Listener {
@@ -78,6 +80,7 @@ final class PhoneSetup {
 
     private final Context app;
     private final Listener listener;
+    private final PhoneSearch search; // null: Setup from phone
     private final Set<Socket> activeSockets = new HashSet<>();
     private volatile ServerSocket server;
     private volatile ThreadPoolExecutor pool;
@@ -90,6 +93,14 @@ final class PhoneSetup {
     PhoneSetup(Context ctx, Listener listener) {
         this.app = ctx.getApplicationContext();
         this.listener = listener;
+        this.search = null;
+    }
+
+    /** Type on your phone: only {@code search} answers, and there's no Context here for anything else. */
+    PhoneSetup(PhoneSearch search) {
+        this.app = null;
+        this.listener = null;
+        this.search = search;
     }
 
     static ThreadPoolExecutor newConnPool(String namePrefix) {
@@ -178,7 +189,8 @@ final class PhoneSetup {
             Head head = readHead(in);
             if (head == null) return;
             if (head.tooLarge) {
-                sendJson(out, 413, error(isRestore(head.target) ? Tr.s(R.string.ps_err_backup_too_large) : Tr.s(R.string.ps_err_file_too_large)));
+                if (search != null) sendText(out, 413, "text/plain", ""); // none of the setup's own words there (1.9.2)
+                else sendJson(out, 413, error(isRestore(head.target) ? Tr.s(R.string.ps_err_backup_too_large) : Tr.s(R.string.ps_err_file_too_large)));
                 return;
             }
             if (head.contentLen > 0) sock.setSoTimeout(BODY_TIMEOUT_MS);
@@ -195,11 +207,15 @@ final class PhoneSetup {
                 if ("/favicon.ico".equals(path) || "/apple-touch-icon.png".equals(path)) {
                     sendText(out, 404, "text/plain", "Not found");
                 } else {
-                    sendText(out, 404, "text/html; charset=utf-8", expiredPage());
+                    sendText(out, 404, "text/html; charset=utf-8", search != null ? PhoneSearch.expiredPage() : expiredPage());
                 }
                 return;
             }
             String sub = path.length() == prefix.length() ? "/" : path.substring(prefix.length());
+            if (search != null) { // nothing below answers then: no keys, backup, photos or apps
+                search.answer(out, token, method, sub, query, contentLen > PhoneSearch.MAX_BODY ? null : readBody(in, contentLen));
+                return;
+            }
 
             if ("GET".equals(method) && "/".equals(sub)) {
                 if (!phoneConnected) {
@@ -278,6 +294,19 @@ final class PhoneSetup {
                 } else {
                     sendJson(out, 404, error(Tr.s(R.string.ps_err_wp_gone)));
                 }
+            } else if ("POST".equals(method) && "/collections".equals(sub)) {
+                byte[] body = readBody(in, contentLen);
+                try {
+                    String state = Folders.state(Folders.save(app, new String(body, StandardCharsets.UTF_8)));
+                    emit(state);
+                    sendJson(out, 200, new JSONObject().put("state", state).put("note", Tr.s(R.string.ps_saved_done)).toString());
+                } catch (Folders.Bad b) { // what was there stays
+                    sendJson(out, 400, error(b.getMessage()));
+                }
+            } else if ("POST".equals(method) && "/collections-remove".equals(sub)) {
+                Folders.remove(app);
+                emit(Tr.s(R.string.ps_col_removed));
+                sendJson(out, 200, new JSONObject().put("state", "").put("note", Tr.s(R.string.ps_col_removed)).toString());
             } else if ("GET".equals(method) && "/profiles".equals(sub)) {
                 sendJson(out, 200, buildProfilesJson());
             } else if ("GET".equals(method) && "/profile-photo".equals(sub)) {
@@ -904,20 +933,21 @@ final class PhoneSetup {
         String weatherCity = p.getBoolean("wx_manual", false) ? escHtml(p.getString("wx_city", "")) : "";
         // Playlist and guide links often hold a login: never put them back into the page, only say they're saved.
         boolean plSet = Playlist.configured(app), guideSet = !Playlist.guideUrl(app).isEmpty();
-        return page(token, tmdbHint, liveTv, nextId, weatherCity, plSet, guideSet, Playlist.label(app), addonListHtml(), HomeUnlock.card(app));
+        return page(token, tmdbHint, liveTv, nextId, weatherCity, plSet, guideSet, Playlist.label(app), addonListHtml(), HomeUnlock.card(app),
+                Folders.state(Folders.load(app)));
     }
 
     static final String TMDB_KEYS = "https://www.themoviedb.org/settings/api";
-    static final String LIVE_TV_GUIDE = "https://github.com/KC900/vesper-home#live-tv-optional";
+    static final String LIVE_TV_GUIDE = "https://github.com/KC900/vesper-home/blob/main/docs/features.md#live-tv-optional";
 
     /**
      * The setup page (1.7.0: in the language of Vesper's texts). Every text is made safe for HTML, or for the script in
      * T; links and bold names go in where a text has a placeholder for them, so no translation carries markup.
      * {@code liveTv}, {@code nextId} and {@code weatherCity} come escaped; {@code addonsHtml} and {@code homeCard} are
-     * markup. Plain Java, so the checks build it.
+     * markup; {@code collections} is plain text ("" without any). Plain Java, so the checks build it.
      */
     static String page(String token, String tmdbHint, String liveTv, String nextId, String weatherCity, boolean plSet,
-            boolean guideSet, String plLabel, String addonsHtml, String homeCard) {
+            boolean guideSet, String plLabel, String addonsHtml, String homeCard, String collections) {
         String plHint = plSet ? Tr.s(R.string.ps_replace) : Tr.s(R.string.ps_pl_example);
         String guideHint = guideSet ? Tr.s(R.string.ps_replace) : plSet ? Tr.s(R.string.ps_guide_example) : Tr.s(R.string.ps_guide_first);
         boolean advOpen = !liveTv.isEmpty() || !nextId.isEmpty() || plSet;
@@ -941,8 +971,8 @@ final class PhoneSetup {
                 + "summary::before{content:'\u25b8 ';color:#ffb36b}details[open]>summary::before{content:'\u25be '}"
                 + "ol.steps{margin:8px 0 2px;padding-left:18px;font-size:12.5px;color:#b4bdd0;line-height:1.55}"
                 + "ol.steps li{margin-bottom:3px}"
-                + "button{background:#ffb36b;color:#111520;border:0;border-radius:10px;padding:11px 16px;font-weight:700;font-size:14px;cursor:pointer}"
-                + "button.ghost{background:rgba(255,255,255,.1);color:#eef2fa;font-weight:600;padding:7px 11px;font-size:12px}"
+                + "button,.filebtn{background:#ffb36b;color:#111520;border:0;border-radius:10px;padding:11px 16px;font-weight:700;font-size:14px;cursor:pointer}"
+                + ".ghost{background:rgba(255,255,255,.1);color:#eef2fa;font-weight:600;padding:7px 11px;font-size:12px}"
                 + ".msg{margin-top:10px;font-size:13px;color:#8be29b;min-height:18px;line-height:1.4}.err{color:#ff8686}"
                 + ".msg.warn{color:#ffcf8a;background:rgba(255,179,107,.10);border:1px solid rgba(255,179,107,.28);border-radius:10px;padding:10px 12px}"
                 + ".ok{display:inline-block;font-size:11px;font-weight:700;padding:2px 7px;border-radius:6px;background:rgba(139,226,155,.16);color:#8be29b;margin-left:8px;vertical-align:1px}"
@@ -952,7 +982,9 @@ final class PhoneSetup {
                 + ".app:first-child{border-top:0}.app img{width:42px;height:42px;border-radius:10px;background:#161c2a;object-fit:contain}"
                 + ".meta{flex:1;min-width:0}.name{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
                 + ".badge{display:inline-block;font-size:10px;padding:2px 6px;border-radius:6px;background:rgba(255,179,107,.2);color:#ffb36b;margin-left:6px;vertical-align:middle}"
-                + ".acts{display:flex;gap:6px;align-items:center}.filebtn{position:relative;overflow:hidden}"
+                + ".acts{display:flex;gap:6px;align-items:center}"
+                // a label: a file field inside a button isn't allowed, and a browser may not open it
+                + ".filebtn{position:relative;overflow:hidden;display:inline-block;margin:0;line-height:normal}.filebtn:focus-within{outline:2px solid #fff}"
                 + ".filebtn input{position:absolute;inset:0;opacity:0;cursor:pointer}"
                 + ".aoi{font-size:13px;color:#c9d1e0;padding:3px 0}"
                 + ".wpgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:4px 0 12px}"
@@ -1012,13 +1044,24 @@ final class PhoneSetup {
                 + "<div class=hint>" + html(Tr.s(R.string.ps_addon_remove_hint,
                         path(R.string.search_rail_page, R.string.page_spotlight, R.string.set_sources_addons))) + "</div>"
                 + "<div id=aomsg class=msg></div></div>"
+                // your Nuvio collections (1.9.2, {@link Folders})
+                + "<div class=card><h2>" + html(Tr.s(R.string.ps_col_title)) + "</h2>"
+                + "<p class=sub style='margin-bottom:10px'>" + html(Tr.s(R.string.ps_col_intro))
+                + " " + html(Tr.s(R.string.ps_col_needs, MARK1), bold(path(R.string.search_rail_page, R.string.page_layout, R.string.set_layout_dock))) + "</p>"
+                + "<div id=colst class=hint style='margin:0 0 12px" + (collections.isEmpty() ? ";display:none" : "") + "'>" + escHtml(collections) + "</div>"
+                + "<div style='display:flex;gap:10px;flex-wrap:wrap'>"
+                + "<label class=filebtn>" + html(Tr.s(R.string.ps_col_pick))
+                + "<input type=file accept='.json,application/json' onchange='if(this.files[0])cols(\"/collections\",this.files[0]);this.value=\"\"'></label>"
+                + "<button id=colx type=button class=ghost" + (collections.isEmpty() ? " style='display:none'" : "") + " onclick='cols(\"/collections-remove\")'>"
+                + html(Tr.s(R.string.remove)) + "</button></div>"
+                + "<div id=colmsg class=msg></div></div>"
                 + "<div class=card><h2>" + html(Tr.s(R.string.ps_card_wallpapers)) + "</h2>"
                 + "<p class=sub style='margin-bottom:10px'>" + html(Tr.s(R.string.ps_wp_intro, Wallpapers.MAX, MARK1),
                         bold(path(R.string.search_rail_page, R.string.page_look, R.string.set_look_backdrop))) + "</p>"
                 + "<div id=wps class=wpgrid></div>"
-                + "<button type=button class='filebtn'>" + html(Tr.s(R.string.ps_wp_add))
+                + "<label class=filebtn>" + html(Tr.s(R.string.ps_wp_add))
                 + "<input type=file accept='image/png,image/jpeg,image/webp' multiple "
-                + "onchange='addWps(this.files);this.value=\"\"'></button>"
+                + "onchange='addWps(this.files);this.value=\"\"'></label>"
                 + "<div id=wpmsg class=msg></div></div>"
                 + "<div class=card><h2>" + html(Tr.s(R.string.ps_card_profiles)) + "</h2>"
                 + "<p class=sub style='margin-bottom:10px'>" + html(Tr.s(R.string.ps_profiles_intro)) + "</p>"
@@ -1036,8 +1079,8 @@ final class PhoneSetup {
                 + "<div style='display:flex;gap:10px;flex-wrap:wrap'>"
                 + "<button type=button onclick='downloadBackup()'>" + html(Tr.s(R.string.ps_backup_download)) + "</button>"
                 // this.value="": after Cancel (or an error) the same file can be picked again; otherwise no onchange.
-                + "<button type=button class='ghost filebtn'>" + html(Tr.s(R.string.ps_restore_file))
-                + "<input id=rstfile type=file accept='.json,application/json' onchange='restoreBackup(this.files[0]);this.value=\"\"'></button>"
+                + "<label class='ghost filebtn'>" + html(Tr.s(R.string.ps_restore_file))
+                + "<input id=rstfile type=file accept='.json,application/json' onchange='restoreBackup(this.files[0]);this.value=\"\"'></label>"
                 + "</div><div id=rspw style='display:none;margin-top:12px'>"
                 + "<input id=rspw1 type=password autocomplete=off maxlength=256 placeholder='" + html(Tr.s(R.string.ps_pass_restore))
                 + "' style='margin:0 0 8px'>"
@@ -1099,6 +1142,12 @@ final class PhoneSetup {
                 + "try{const r=await fetch(B+'/home-button',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({digits:i.value})});"
                 + "const d=await r.json();i.value='';if(r.ok)homeSay('\u2713 '+T.homeDone+(d.note?' '+d.note:''));else homeSay(d.error||T.failed,1);}"
                 + "catch(e){homeSay(T.noTv,1);}finally{btn.disabled=false;btn.style.opacity='';}}"
+                // a collections file sent, or the ones here taken away
+                + "async function cols(to,file){const m=document.getElementById('colmsg');m.className='msg';m.textContent=file?T.uploading:T.removing;"
+                + "try{const r=await fetch(B+to,{method:'POST',body:file});const d=await r.json();"
+                + "if(!r.ok){m.className='msg err';m.textContent=d.error||T.failed;return;}"
+                + "colst.textContent=d.state;colst.style.display=colx.style.display=d.state?'':'none';m.textContent=d.note;}"
+                + "catch(e){m.className='msg err';m.textContent=T.noTv;}}"
                 + "async function loadApps(){"
                 + "const box=document.getElementById('apps');try{const list=await (await fetch(B+'/apps')).json();box.innerHTML='';"
                 + "list.forEach(a=>{const row=document.createElement('div');row.className='app';"
@@ -1109,7 +1158,7 @@ final class PhoneSetup {
                 + "const rmsg=document.createElement('div');rmsg.className='rmsg';"
                 + "meta.appendChild(nm);meta.appendChild(rmsg);"
                 + "const acts=document.createElement('div');acts.className='acts';"
-                + "const up=document.createElement('button');up.className='ghost filebtn';up.textContent=T.change;"
+                + "const up=document.createElement('label');up.className='ghost filebtn';up.textContent=T.change;"
                 + "const inp=document.createElement('input');inp.type='file';inp.accept='image/png,image/jpeg,image/webp';"
                 + "inp.onchange=()=>uploadIcon(a.pkg,a.label,inp.files[0],img,rst,rmsg);up.appendChild(inp);acts.appendChild(up);"
                 + "const rst=document.createElement('button');rst.className='ghost';rst.textContent=T.reset;rst.style.display=a.custom?'':'none';"
@@ -1145,7 +1194,7 @@ final class PhoneSetup {
                 + "const d=await r.json();if(!r.ok){rmsg.className='rmsg err';rmsg.textContent=d.error||T.failed;return;}"
                 + "p.name=d.name;nm.textContent=d.name;p.initial=d.name[0].toUpperCase();if(!p.hasPhoto)renderAv(false);rmsg.textContent=T.renamed;}"
                 + "catch(e){rmsg.className='rmsg err';rmsg.textContent=T.failed;}};acts.appendChild(ren);"
-                + "const up=document.createElement('button');up.className='ghost filebtn';up.textContent=T.photo;"
+                + "const up=document.createElement('label');up.className='ghost filebtn';up.textContent=T.photo;"
                 + "const inp=document.createElement('input');inp.type='file';inp.accept='image/png,image/jpeg,image/webp';"
                 + "inp.onchange=()=>uploadProfilePhoto(p,inp.files[0],renderAv,clr,rmsg);up.appendChild(inp);acts.appendChild(up);"
                 + "const clr=document.createElement('button');clr.className='ghost';clr.textContent=T.remove;clr.style.display=p.hasPhoto?'':'none';"
@@ -1393,15 +1442,15 @@ final class PhoneSetup {
         return trim;
     }
 
-    private static void sendText(OutputStream out, int code, String type, String body) throws Exception {
+    static void sendText(OutputStream out, int code, String type, String body) throws Exception {
         sendBytes(out, code, type, body.getBytes(StandardCharsets.UTF_8));
     }
 
-    private static void sendJson(OutputStream out, int code, String json) throws Exception {
+    static void sendJson(OutputStream out, int code, String json) throws Exception {
         sendBytes(out, code, "application/json; charset=utf-8", json.getBytes(StandardCharsets.UTF_8));
     }
 
-    private static void sendBytes(OutputStream out, int code, String type, byte[] data) throws Exception {
+    static void sendBytes(OutputStream out, int code, String type, byte[] data) throws Exception {
         String status = code == 200 ? "OK" : code == 400 ? "Bad Request" : code == 409 ? "Conflict" : code == 413 ? "Payload Too Large"
                 : code == 500 ? "Internal Server Error" : "Not Found";
         String hdr = "HTTP/1.1 " + code + " " + status + "\r\n"

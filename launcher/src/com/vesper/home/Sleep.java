@@ -107,6 +107,11 @@ final class Sleep {
 
     static String label(Context c) { return U.prefs(c).getString(P_LABEL, "").replace(END, clock(c, at(c))); }
 
+    /** "done by 23:10", for a film that takes {@code ms} from now, on the clock you chose (Home and Details say it). */
+    static String doneBy(Context c, long ms) {
+        return Tr.s(R.string.hm_done_by, clock(c, System.currentTimeMillis() + ms));
+    }
+
     static String clock(Context c, long ms) {
         Date d = new Date(ms);
         return U.prefs(c).getBoolean(U.P_CLOCK_24H, true) ? DateFormat.format("HH:mm", d).toString()

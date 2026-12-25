@@ -11,7 +11,7 @@ import android.view.View;
 final class Icon extends View {
     static final int HDMI = 4, GEAR = 5, SLIDERS = 6, WALL = 7, SEARCH = 8, PLAY = 9, INFO = 10, NEXT = 12, APPS = 14,
             CHECK = 15, SUN = 17, MOON = 18, MIC = 26, CLOSE = 27, GRID9 = 28, USER = 29, STORAGE = 31, BACKUP = 32,
-            VESPER_STAR = 33, NOTE = 38, STAR_GRID = 39, LIVE_SET = 40;
+            VESPER_STAR = 33, NOTE = 38, STAR_GRID = 39, LIVE_SET = 40, PHONE = 41;
 
     private final int type;
     private int color = 0xFFFFFFFF;
@@ -206,6 +206,11 @@ final class Icon extends View {
                 c.drawArc(r, 0, 180, false, p);
                 c.drawLine(12, 17, 12, 20.5f, p);
                 c.drawLine(9, 20.5f, 15, 20.5f, p);
+                break;
+            case PHONE:
+                r.set(7, 2.8f, 17, 21.2f);
+                c.drawRoundRect(r, 2.6f, 2.6f, p);
+                c.drawLine(11, 18, 13, 18, p);
                 break;
             case USER:
                 c.drawCircle(12, 8.2f, 3.6f, p);

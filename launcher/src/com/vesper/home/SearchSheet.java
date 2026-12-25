@@ -27,6 +27,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -44,6 +45,8 @@ final class SearchSheet {
         void onOpenTitle(Nuvio.Item item);
         void onOpenPerson(long id, String name, String photoUrl, String role);
         void onDismiss();
+        /** Your phone typed something, or opened a film (1.9.2): you're there. */
+        void onPhone();
     }
 
     private static final String PREF_RECENT = "recent_searches_v1";
@@ -71,6 +74,16 @@ final class SearchSheet {
     /** The result last opened from here; Search comes back focused on it after Back. */
     private View lastPicked;
     private final Runnable runSearch = this::performSearch;
+    // Type on your phone (1.9.2): OK on Phone starts its page and shows the code to scan, in the results' place
+    private PhoneSetup phone;
+    /** Another number each time it starts or stops: what the phone asked an earlier one does nothing any more. */
+    private volatile int phoneSession;
+    private final LinearLayout phoneBtn, phoneBox;
+    private final ScrollView found;
+    private final ImageView phoneCode;
+    private final Runnable phoneIdle = this::phoneStop;
+    private static final long PHONE_IDLE_MS = 10 * 60_000L;
+    private static final int PHONE_CODE = 224; // dp: to be scanned from the sofa
 
     SearchSheet(Activity a, FrameLayout host, Callbacks cb) {
         this.act = a;
@@ -123,6 +136,8 @@ final class SearchSheet {
         voiceBtn = pill(Icon.MIC, Tr.s(R.string.sr_voice), v -> cb.onVoiceRequest());
         voiceLabel = (TextView) voiceBtn.getChildAt(1);
         bar.addView(voiceBtn, new LinearLayout.LayoutParams(U.WRAP, V.dp(36)));
+        phoneBtn = pill(Icon.PHONE, Tr.s(R.string.sr_phone_btn), v -> phonePressed());
+        bar.addView(phoneBtn, lp(U.WRAP, V.dp(36), 8, 0, 0, 0));
 
         LinearLayout inputBox = U.row(a);
         inputBox.setGravity(Gravity.CENTER_VERTICAL);
@@ -195,6 +210,7 @@ final class SearchSheet {
             @Override public void onTextChanged(CharSequence s, int st, int b, int c) {}
             @Override public void afterTextChanged(Editable s) {
                 clearBtn.setVisibility(s != null && s.length() > 0 ? View.VISIBLE : View.GONE);
+                codeAway(); // the first letter, from your phone too
                 U.MAIN.removeCallbacks(runSearch);
                 U.MAIN.postDelayed(runSearch, 420);
             }
@@ -230,6 +246,7 @@ final class SearchSheet {
             return true;
         };
         voiceBtn.setOnKeyListener(barKeys);
+        phoneBtn.setOnKeyListener(barKeys);
         input.setOnKeyListener(downToResults);
         clearBtn.setOnKeyListener(barKeys);
         closeBtn.setOnKeyListener(barKeys);
@@ -240,10 +257,10 @@ final class SearchSheet {
         content.addView(div, lp(U.MATCH, Math.max(1, V.dp(1)), 0, 14, 0, 10));
 
         // Scrollable Results Area
-        ScrollView sv = new ScrollView(a);
-        sv.setVerticalScrollBarEnabled(false);
-        sv.setClipChildren(false);
-        sv.setClipToPadding(false);
+        found = new ScrollView(a);
+        found.setVerticalScrollBarEnabled(false);
+        found.setClipChildren(false);
+        found.setClipToPadding(false);
 
         LinearLayout results = U.col(a);
         results.setClipChildren(false);
@@ -287,8 +304,22 @@ final class SearchSheet {
         peopleSec.setVisibility(View.GONE);
         results.addView(peopleSec, lp(U.MATCH, U.WRAP, 0, 0, 0, 4));
 
-        sv.addView(results, new FrameLayout.LayoutParams(U.MATCH, U.WRAP));
-        content.addView(sv, new LinearLayout.LayoutParams(U.MATCH, 0, 1f));
+        found.addView(results, new FrameLayout.LayoutParams(U.MATCH, U.WRAP));
+        FrameLayout under = new FrameLayout(a);
+        under.addView(found, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
+        phoneBox = U.col(a); // nothing in it takes the highlight: that stays on Phone
+        phoneBox.setGravity(Gravity.CENTER_HORIZONTAL);
+        phoneBox.setVisibility(View.GONE);
+        phoneCode = new ImageView(a);
+        phoneCode.setBackground(V.shape(0xFFFFFFFF, 12, 0)); // the code has its own white edge
+        phoneCode.setClipToOutline(true);
+        phoneCode.setScaleType(ImageView.ScaleType.CENTER); // its own size: sharp edges
+        phoneBox.addView(phoneCode, new LinearLayout.LayoutParams(V.dp(PHONE_CODE), V.dp(PHONE_CODE)));
+        phoneBox.addView(V.text(a, Tr.s(R.string.sr_phone), 14, 700, V.TEXT), lp(U.WRAP, U.WRAP, 0, 12, 0, 0));
+        phoneBox.addView(V.text(a, Tr.s(R.string.sr_phone_how), 11, 400, U.alpha(V.TEXT, 0.72f)), lp(U.WRAP, U.WRAP, 0, 3, 0, 0));
+        under.addView(phoneBox, U.flp(U.WRAP, U.WRAP, Gravity.CENTER));
+        content.addView(under, new LinearLayout.LayoutParams(U.MATCH, 0, 1f));
+
         card.addView(content, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
 
         FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(V.panel(960 * 0.82f), V.panelTall(426), Gravity.CENTER);
@@ -311,6 +342,7 @@ final class SearchSheet {
         hs.setClipChildren(false);
         hs.setClipToPadding(false);
         LinearLayout row = U.row(a);
+        row.setGravity(Gravity.TOP); // pictures on one line, whatever stands under them
         row.setPadding(V.dp(4), V.dp(8), V.dp(24), V.dp(6));
         row.setClipChildren(false);
         hs.addView(row);
@@ -343,9 +375,122 @@ final class SearchSheet {
     void reopen() {
         if (open) return;
         showOverlay();
+        final String q = input.getText().toString().trim();
+        if (!q.equals(shownQuery) || !tmdbShown) { // your phone went on typing meanwhile (1.9.2): that search
+            performSearch();
+            voiceBtn.post(voiceBtn::requestFocus);
+            return;
+        }
         final View f = lastPicked;
         if (f != null && f.getParent() != null) f.post(f::requestFocus);
         else voiceBtn.post(voiceBtn::requestFocus);
+    }
+
+    /** OK on Phone: the code, or away with it again. Its page goes on answering the phone that scanned it. */
+    private void phonePressed() {
+        stopVoiceListening();
+        if (codeAway()) return;
+        if (phoneCode.getDrawable() != null) codeShow();
+        else phoneStart();
+    }
+
+    /** The code where the results are, as long as the highlight stays on Phone. */
+    private void codeShow() {
+        if (!open || !phoneBtn.hasFocus()) return; // you went on meanwhile
+        found.setAlpha(0f);
+        phoneBox.setVisibility(View.VISIBLE);
+    }
+
+    /** The code away, the results back: OK again, Back, the highlight elsewhere, something typed. Whether it was there. */
+    private boolean codeAway() {
+        if (phoneBox.getVisibility() != View.VISIBLE) return false;
+        phoneBox.setVisibility(View.GONE);
+        found.setAlpha(1f);
+        return true;
+    }
+
+    /** Type on your phone: from here the page answers, and the code shows. Only the button starts it. */
+    private void phoneStart() {
+        if (phone != null || !HomeActivity.inFront) return;
+        final Context app = act.getApplicationContext();
+        final int session = ++phoneSession;
+        final PhoneSetup p = new PhoneSetup(new PhoneSearch(new PhoneSearch.Tv() {
+            @Override public void typed(String text) { U.MAIN.post(() -> { if (session == phoneSession) phoneTyped(text); }); }
+            @Override public List<Nuvio.Item> search(String text) { return Streaming.searchMulti(app, text).titles; }
+            @Override public byte[] poster(Nuvio.Item it) { return Img.bytes(app, posterOf(it)); }
+            @Override public void open(Nuvio.Item it, String text) { U.MAIN.post(() -> { if (session == phoneSession) phoneOpen(it, text); }); }
+            @Override public void asked() {
+                if (session != phoneSession) return;
+                U.MAIN.removeCallbacks(phoneIdle);
+                U.MAIN.postDelayed(phoneIdle, PHONE_IDLE_MS);
+            }
+            @Override public boolean hasKey() { return !Streaming.tmdbKey(app).isEmpty(); }
+        }));
+        phone = p;
+        final int px = V.dp(PHONE_CODE);
+        U.IO.execute(() -> {
+            Bitmap code = null;
+            try {
+                String url = p.start();
+                if (url != null) code = QrCode.toBitmap(url, px);
+            } catch (Throwable ignored) {}
+            final Bitmap qr = code;
+            U.MAIN.post(() -> {
+                if (phone != p) { p.stop(); return; } // Search closed before it was up
+                if (qr == null) { // no network: said, and OK tries again
+                    phoneStop();
+                    Say.show(act, Tr.s(R.string.phone_needs_network), Toast.LENGTH_LONG);
+                    return;
+                }
+                phoneCode.setImageBitmap(qr);
+                phoneIdleFromNow();
+                codeShow();
+            });
+        });
+    }
+
+    private void phoneIdleFromNow() {
+        U.MAIN.removeCallbacks(phoneIdle);
+        U.MAIN.postDelayed(phoneIdle, PHONE_IDLE_MS);
+    }
+
+    /** Search has closed, Home isn't in front, or the phone has been still for ten minutes: the address is worth nothing now. */
+    void phoneStop() {
+        U.MAIN.removeCallbacks(phoneIdle);
+        if (phone == null) return;
+        PhoneSetup p = phone;
+        phone = null;
+        phoneSession++; // what it still had on its way does nothing
+        p.stop();
+        phoneCode.setImageDrawable(null);
+        codeAway();
+    }
+
+    /** The phone's text in the field; the search follows by itself, as for a keyboard. Behind Details it waits for reopen. */
+    private void phoneTyped(String text) {
+        if (phone == null) return;
+        cb.onPhone();
+        if (text.equals(input.getText().toString().trim())) return;
+        stopVoiceListening();
+        if (open && !voiceBtn.hasFocus() && !phoneBtn.hasFocus()) { // off the results that go, and out of the field: that would bring up the TV's keyboard
+            hideKeyboard();
+            voiceBtn.requestFocus();
+        }
+        input.setText(text);
+        input.setSelection(input.length());
+    }
+
+    /** A film tapped on the phone: as OK on it here, also from Details of the one before. */
+    private void phoneOpen(Nuvio.Item it, String text) {
+        if (phone == null) return;
+        cb.onPhone();
+        saveRecent(text);
+        dismiss(false);
+        cb.onOpenTitle(it);
+    }
+
+    private static String posterOf(Nuvio.Item it) {
+        return !TextUtils.isEmpty(it.posterTall) ? it.posterTall : it.cardArt();
     }
 
     private void showOverlay() {
@@ -353,6 +498,7 @@ final class SearchSheet {
         if (bl != null) cardArt.setImageBitmap(bl);
         if (!open) {
             open = true;
+            Streaming.dropOpening(); // you went on to Search (1.9.2)
             blockedSiblings.clear();
             savedFocusability.clear();
             for (int i = 0; i < host.getChildCount(); i++) {
@@ -424,6 +570,7 @@ final class SearchSheet {
             return;
         }
         if (!open) show();
+        codeAway();
         hideKeyboard();
         try {
             if (speech == null) {
@@ -552,6 +699,7 @@ final class SearchSheet {
             stopVoiceListening();
             return true;
         }
+        if (codeAway()) return true;
         dismiss();
         return true;
     }
@@ -565,8 +713,10 @@ final class SearchSheet {
         if (!open) return;
         stopVoiceListening();
         open = false;
-        if (notifyDismiss) searchToken++; // a hand-off keeps the results (and their posters) for reopen()
-        else lastPicked = act.getCurrentFocus();
+        if (notifyDismiss) {
+            searchToken++; // a hand-off keeps the results (and their posters) for reopen()
+            phoneStop();
+        } else lastPicked = act.getCurrentFocus();
         U.MAIN.removeCallbacks(runSearch);
         hideKeyboard();
         for (int i = 0; i < blockedSiblings.size(); i++) {
@@ -597,6 +747,7 @@ final class SearchSheet {
     }
 
     private void performSearch() {
+        if (!open) return; // the phone types behind Details (1.9.2): reopen looks at it
         final String q = input.getText().toString().trim();
         final int token = ++searchToken;
         emptyRow(appsRow);
@@ -750,7 +901,7 @@ final class SearchSheet {
                 fb.setMaxLines(3);
                 fb.setPadding(V.dp(4), 0, V.dp(4), 0);
                 inner.addView(fb, new FrameLayout.LayoutParams(U.MATCH, U.WRAP, Gravity.CENTER));
-                String artUrl = !TextUtils.isEmpty(it.posterTall) ? it.posterTall : it.cardArt();
+                String artUrl = posterOf(it);
                 if (!TextUtils.isEmpty(artUrl)) {
                     Img.load(act, artUrl, pw, bm -> {
                         if (token == searchToken && bm != null) { iv.setImageBitmap(bm); fb.setVisibility(View.GONE); }
@@ -765,7 +916,9 @@ final class SearchSheet {
                 ring.setAlpha(0f);
                 wrap.addView(ring, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
 
+                final TextView t = V.text(act, it.title, 9.5f, 600, V.TEXT);
                 wrap.setOnFocusChangeListener((v, has) -> {
+                    V.marquee(t, has); // a cut-off name passes by
                     wrap.animate().scaleX(has ? 1.07f : 1f).scaleY(has ? 1.07f : 1f).setDuration(140).start();
                     ring.animate().alpha(has ? 1f : 0f).setDuration(130).start();
                 });
@@ -779,7 +932,6 @@ final class SearchSheet {
                 col.setClipChildren(false);
                 col.setGravity(Gravity.CENTER_HORIZONTAL);
                 col.addView(wrap, new LinearLayout.LayoutParams(pw + pad * 2, ph + pad * 2));
-                TextView t = V.text(act, it.title, 9.5f, 600, V.TEXT);
                 t.setSingleLine(true);
                 t.setEllipsize(TextUtils.TruncateAt.END);
                 t.setGravity(Gravity.CENTER);
@@ -836,8 +988,9 @@ final class SearchSheet {
 
                 final TextView nm = V.text(act, pm.name, 9.5f, 600, V.TEXT);
                 nm.setGravity(Gravity.CENTER);
-                nm.setSingleLine(true);
+                nm.setMaxLines(2); // as the cast on Details
                 nm.setEllipsize(TextUtils.TruncateAt.END);
+                V.fitWords(nm, V.dp(72));
                 c.addView(nm, lp(V.dp(72), U.WRAP, 0, 4, 0, 0));
                 if (!TextUtils.isEmpty(pm.role)) {
                     TextView rl = V.text(act, pm.role, 8, 400, U.alpha(V.TEXT, 0.56f));
@@ -939,6 +1092,7 @@ final class SearchSheet {
         p.addView(V.text(act, label, 11, 700, V.TEXT), lp(U.WRAP, U.WRAP, iconType >= 0 ? 6 : 0, 0, 0, 0));
         V.tint(p, U.alpha(V.TEXT, 0.84f));
         p.setOnFocusChangeListener((v, has) -> {
+            if (p == phoneBtn && !has) codeAway();
             if (p == voiceBtn && listening) {
                 updateVoicePill();
             } else if (has) {

@@ -90,6 +90,18 @@ final class Finish {
     /** How strongly a card's own picture shows: more through Crystal, not through stone. */
     static float art(float frost) { return kind == CRYSTAL ? Math.min(1f, frost * 1.5f) : kind == BASALT ? 0f : frost; }
 
+    /**
+     * Over an app's picture, on the dock and in All apps: in Frost a thin light edge and nothing else (1.9.2; the pale
+     * shine across the top made the pictures look washed out, a request). Crystal and Basalt draw their own.
+     */
+    static Drawable tile(View host, float radiusDp, float edgeDp, int edge) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0);
+        g.setCornerRadius(V.dpf(radiusDp));
+        g.setStroke(Math.max(1, V.dp(edgeDp)), edge);
+        return cap(host, V.dpf(radiusDp), g);
+    }
+
     /** The dark veil over that picture, lighter for Crystal and gone for Basalt (there's no picture under it). */
     static Drawable veil(GradientDrawable.Orientation o, int[] frost) {
         if (kind == BASALT) return null;

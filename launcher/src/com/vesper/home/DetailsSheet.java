@@ -254,7 +254,7 @@ final class DetailsSheet {
 
         // TMDB Score Glass Badge
         scoreBox = U.col(a);
-        scoreBox.setGravity(Gravity.END);
+        scoreBox.setGravity(Gravity.START); // all three start on one line, also where the votes are the widest (1.9.2)
         scoreBox.setPadding(V.dp(14), V.dp(9), V.dp(14), V.dp(9));
         GradientDrawable sb = V.shape(0x16FFFFFF, 14, 0);
         sb.setStroke(Math.max(1, V.dp(0.8f)), 0x33FFFFFF);
@@ -613,6 +613,8 @@ final class DetailsSheet {
     private void openWith(NavNode node) {
         history.clear();
         closedByBack = false;
+        playerMenu.dismissImmediate(false); // "Open with…" of the film before: another one was tapped on your phone (1.9.2)
+        textReturnFocus = null;
         closeFullText();
         if (!open) {
             open = true;
@@ -707,6 +709,8 @@ final class DetailsSheet {
         if (!open) return;
         open = false;
         loadToken++;
+        Streaming.dropOpening();
+        U.MAIN.removeCallbacks(showFacts);
         Img.cancel(this); // pictures still on their way for this title
         if (playerMenu != null) playerMenu.dismiss(false);
         closeFullText();
@@ -745,7 +749,9 @@ final class DetailsSheet {
     }
 
     private void bindNode(NavNode node) {
+        Streaming.dropOpening(); // the one before, if it was still being looked up (1.9.2)
         current = node;
+        facts = null; // the line's clock stops with the title it was about
         if (node.isPerson()) {
             titlePage.setVisibility(View.GONE);
             personPage.setVisibility(View.VISIBLE);
@@ -755,6 +761,16 @@ final class DetailsSheet {
             titlePage.setVisibility(View.VISIBLE);
             bindTitle(node.item);
         }
+    }
+
+    /** The film's logo in place of its name. A black one can't be read on this dark panel: then the name stays, as in Ambient (1.9.2). */
+    private void loadLogo(String url, final int token) {
+        Img.load(act, url, V.dp(340), Img.Lane.HERO, this, null, bm -> {
+            if (token != loadToken || bm == null || GuideActivity.darkLogo(bm)) return;
+            logoView.setImageBitmap(bm);
+            logoView.setVisibility(View.VISIBLE);
+            titleText.setVisibility(View.GONE);
+        });
     }
 
     // ---------------------------------------------------------------- TITLE VIEW
@@ -812,15 +828,7 @@ final class DetailsSheet {
             });
         }
 
-        if (!TextUtils.isEmpty(it.logo)) {
-            Img.load(act, it.logo, V.dp(340), Img.Lane.HERO, this, null, bm -> {
-                if (token == loadToken && bm != null) {
-                    logoView.setImageBitmap(bm);
-                    logoView.setVisibility(View.VISIBLE);
-                    titleText.setVisibility(View.GONE);
-                }
-            });
-        }
+        if (!TextUtils.isEmpty(it.logo)) loadLogo(it.logo, token);
 
         playBtnText.setText(Nuvio.Resume.useOwnLink(it.watchNext, it.positionMs, it.intentUri)
                 ? Nuvio.Resume.label(it.watchNextType, it.positionMs, U.nuvioLabel(act, it.pkg))
@@ -844,14 +852,7 @@ final class DetailsSheet {
                 if (l != null) {
                     it.logo = l;
                     U.MAIN.post(() -> {
-                        if (token != loadToken || !open) return;
-                        Img.load(act, l, V.dp(340), Img.Lane.HERO, this, null, bm -> {
-                            if (token == loadToken && bm != null) {
-                                logoView.setImageBitmap(bm);
-                                logoView.setVisibility(View.VISIBLE);
-                                titleText.setVisibility(View.GONE);
-                            }
-                        });
+                        if (token == loadToken && open) loadLogo(l, token);
                     });
                 }
             }
@@ -941,6 +942,7 @@ final class DetailsSheet {
 
     private void showPlayerChooser(final Nuvio.Item it) {
         final int token = loadToken, ask = ++chooserAsk;
+        Streaming.dropOpening(); // you want another player: Open's own film doesn't come up over the list (1.9.2, Codex)
         final Context app = act.getApplicationContext();
         U.IO.execute(() -> { // every installed app's name and icon is read: never on the main thread
             final List<String> pkgs = new ArrayList<>();
@@ -967,6 +969,34 @@ final class DetailsSheet {
         });
     }
 
+    /** What the line under the title says, and about which title; null until TMDB answered. */
+    private Streaming.Details facts;
+    private Nuvio.Item factsOf;
+
+    /** Writes that line; again as each minute begins while it says "done by" (1.9.2). */
+    private final Runnable showFacts = new Runnable() {
+        @Override public void run() {
+            U.MAIN.removeCallbacks(this);
+            if (!open || facts == null || factsOf == null) return;
+            long takes = facts.minutes > 0 ? factsOf.toWatchMs(facts.minutes) : 0;
+            String line = factLine(facts, takes > 0 ? Sleep.doneBy(act, takes) : null);
+            if (!line.isEmpty() && !line.contentEquals(metaText.getText())) metaText.setText(line);
+            if (takes > 0) U.MAIN.postDelayed(this, 60_000 - System.currentTimeMillis() % 60_000 + 20);
+        }
+    };
+
+    /** The line under the title: year, date note, age, how long, {@code doneBy} (null: not said) and genres. */
+    static String factLine(Streaming.Details d, String doneBy) {
+        StringBuilder line = new StringBuilder();
+        // dateNote: "At home since 14 Oct", "New episode …" (see Dates); the age rating is the content region's, else the US one
+        for (String part : new String[] {d.year, d.dateNote, d.ageRating, d.runtimeText, d.minutes > 0 ? doneBy : null, d.genres}) {
+            if (part == null || part.isEmpty()) continue;
+            if (line.length() > 0) line.append("  \u00b7  ");
+            line.append(part);
+        }
+        return line.toString();
+    }
+
     private void applyDetails(Nuvio.Item it, Streaming.Details d, Streaming.Collection col, final int token) {
         String baseType = "series".equals(it.type) ? Tr.s(R.string.one_series) : Tr.s(R.string.film);
         eyebrow.setText(baseType);
@@ -982,13 +1012,9 @@ final class DetailsSheet {
             }
         }
 
-        List<String> parts = new ArrayList<>();
-        if (!TextUtils.isEmpty(d.year)) parts.add(d.year);
-        if (!TextUtils.isEmpty(d.dateNote)) parts.add(d.dateNote); // "At home since 14 Oct", "New episode …" (see Dates)
-        if (!TextUtils.isEmpty(d.ageRating)) parts.add(d.ageRating); // the content region's, else the US one
-        if (!TextUtils.isEmpty(d.runtimeText)) parts.add(d.runtimeText);
-        if (!TextUtils.isEmpty(d.genres)) parts.add(d.genres);
-        if (!parts.isEmpty()) metaText.setText(TextUtils.join("  \u00b7  ", parts));
+        facts = d;
+        factsOf = it;
+        showFacts.run();
 
         if (!TextUtils.isEmpty(d.overview)) {
             fullSynopsis = d.overview;
@@ -1056,16 +1082,17 @@ final class DetailsSheet {
 
                 final TextView nm = V.text(act, cm.name, 9, 600, U.alpha(V.TEXT, 0.90f));
                 nm.setGravity(Gravity.CENTER);
-                nm.setSingleLine(true);
+                nm.setMaxLines(2); // first name and last name: one line cut most of them (1.9.2)
                 nm.setEllipsize(TextUtils.TruncateAt.END);
-                c.addView(nm, lp(V.dp(60), U.WRAP, 0, 3, 0, 0));
+                V.fitWords(nm, V.dp(64));
+                c.addView(nm, lp(V.dp(64), U.WRAP, 0, 3, 0, 0));
 
                 if (!TextUtils.isEmpty(cm.role)) {
                     TextView rl = V.text(act, cm.role, 8, 400, U.alpha(V.TEXT, 0.55f));
                     rl.setGravity(Gravity.CENTER);
                     rl.setSingleLine(true);
                     rl.setEllipsize(TextUtils.TruncateAt.END);
-                    c.addView(rl, lp(V.dp(60), U.WRAP, 0, 1, 0, 0));
+                    c.addView(rl, lp(V.dp(64), U.WRAP, 0, 1, 0, 0));
                 }
 
                 c.setOnFocusChangeListener((v, has) -> {
@@ -1128,7 +1155,7 @@ final class DetailsSheet {
         for (int i = 0; i < items.size(); i++) {
             final Nuvio.Item rec = items.get(i);
             if (lblMode == 0) {
-                row.addView(posterTile(rec, pw, ph, pad, null, token), lp(pw + pad * 2, ph + pad * 2, i == 0 ? 0 : 6, 0, 0, 0));
+                row.addView(posterTile(rec, pw, ph, pad, null, false, token), lp(pw + pad * 2, ph + pad * 2, i == 0 ? 0 : 6, 0, 0, 0));
             } else {
                 LinearLayout col = U.col(act);
                 col.setClipChildren(false);
@@ -1139,7 +1166,7 @@ final class DetailsSheet {
                 cap.setEllipsize(TextUtils.TruncateAt.END);
                 cap.setGravity(Gravity.CENTER);
                 cap.setAlpha(lblMode == 2 || note != null ? 0.85f : 0f);
-                FrameLayout tile = posterTile(rec, pw, ph, pad, lblMode == 1 && note == null ? cap : null, token);
+                FrameLayout tile = posterTile(rec, pw, ph, pad, cap, lblMode == 1 && note == null, token);
                 col.addView(tile, new LinearLayout.LayoutParams(pw + pad * 2, ph + pad * 2));
                 col.addView(cap, lp(pw + pad * 2, U.WRAP, 0, 2, 0, 0));
                 row.addView(col, lp(U.WRAP, U.WRAP, i == 0 ? 0 : 6, 0, 0, 0));
@@ -1300,12 +1327,12 @@ final class DetailsSheet {
             if ("directing".equals(personFilter) && !cr.directed) continue;
             String sub = !TextUtils.isEmpty(cr.year) ? cr.year + (!TextUtils.isEmpty(cr.rating) ? " \u00b7 " + cr.rating : "")
                     : (!TextUtils.isEmpty(cr.rating) ? cr.rating : cr.channel);
-            View cardView = posterTile(cr, pw, ph, pad, null, token);
             LinearLayout col = U.col(act);
             col.setClipChildren(false);
             col.setGravity(Gravity.CENTER_HORIZONTAL);
-            col.addView(cardView, new LinearLayout.LayoutParams(pw + pad * 2, ph + pad * 2));
             TextView t = V.text(act, cr.title, 9.5f, 600, V.TEXT);
+            View cardView = posterTile(cr, pw, ph, pad, t, false, token);
+            col.addView(cardView, new LinearLayout.LayoutParams(pw + pad * 2, ph + pad * 2));
             t.setSingleLine(true);
             t.setEllipsize(TextUtils.TruncateAt.END);
             t.setGravity(Gravity.CENTER);
@@ -1329,7 +1356,8 @@ final class DetailsSheet {
 
     // ---------------------------------------------------------------- shared pieces
 
-    private FrameLayout posterTile(final Nuvio.Item rec, int pw, int ph, int pad, final TextView focusCaption, final int token) {
+    /** A poster; its {@code caption} (or null) passes by when it's cut off and you're on it, and only shows then if it {@code fades}. */
+    private FrameLayout posterTile(final Nuvio.Item rec, int pw, int ph, int pad, final TextView caption, final boolean fades, final int token) {
         final FrameLayout wrap = new FrameLayout(act);
         wrap.setFocusable(true);
         wrap.setFocusableInTouchMode(true);
@@ -1364,7 +1392,8 @@ final class DetailsSheet {
         wrap.setOnFocusChangeListener((v, has) -> {
             wrap.animate().scaleX(has ? POSTER_ZOOM : 1f).scaleY(has ? POSTER_ZOOM : 1f).setDuration(150).start();
             ring.animate().alpha(has ? 1f : 0f).setDuration(140).start();
-            if (focusCaption != null) focusCaption.animate().alpha(has ? 1f : 0f).setDuration(140).start();
+            if (fades) caption.animate().alpha(has ? 1f : 0f).setDuration(140).start();
+            if (caption != null) V.marquee(caption, has);
         });
         wrap.setTag(RET + "t:" + rec.type + ":" + (rec.tmdbId > 0 ? Long.toString(rec.tmdbId) : rec.title));
         wrap.setOnClickListener(v -> navigateTo(new NavNode(rec)));

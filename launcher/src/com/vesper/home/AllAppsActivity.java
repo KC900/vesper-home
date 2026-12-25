@@ -1,7 +1,10 @@
 package com.vesper.home;
 
 import android.app.Activity;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.drawable.GradientDrawable;
@@ -23,7 +26,9 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * All apps, v4.0 Liquid Glass: floats over your live blurred cinema backdrop with translucent
@@ -74,6 +79,8 @@ public class AllAppsActivity extends Activity {
     private boolean readAfterMove;
     /** A dock chip's tag: this before its app, so the focus can go back to the chip rather than the app's tile. */
     static final String DOCK_TAG = "dock:";
+    /** The room around a tile's picture, in dp: its ring lies in it. */
+    private static final float TILE_PAD = 3;
     /** Android's count of app changes when this list was read ({@link Apps#changeCount}), and which read is newest. */
     private int appsSeen = -1;
     private int loadGen;
@@ -128,9 +135,18 @@ public class AllAppsActivity extends Activity {
         mhp.bottomMargin = V.dp(12);
         root.addView(moveHint, mhp);
         glassMenu = new GlassMenu(this, root);
+        glassMenu.near = new GlassMenu.Near() { // next to what you hold (1.9.2)
+            @Override public boolean now() { return true; }
+            @Override public float corner(View item) { return V.dpf(15); }
+            @Override public float ring() { return V.ring(); }
+            @Override public int pad(View item) { return V.dp(TILE_PAD); }
+        };
         setContentView(root);
         V.unclipAll(root);
 
+        IntentFilter f = new IntentFilter(Intent.ACTION_PACKAGE_REMOVED);
+        f.addDataScheme("package");
+        registerReceiver(gone, f);
         load(null);
     }
 
@@ -145,9 +161,28 @@ public class AllAppsActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         NightDim.apply(this, prefs.getBoolean(U.P_REDUCED_MOTION, false)); // Home's Night dim, on this window too (1.9.1)
-        if (!Apps.changedSince(this, appsSeen)) return;
+        if (Apps.changedSince(this, appsSeen)) readAgain();
+    }
+
+    private void readAgain() {
         if (moving()) readAfterMove = true; // never rebuilt under a move
         else load(focusKey());
+    }
+
+    /** An app was uninstalled, here or elsewhere: Android can say so only after its question closed and this page was back (1.9.2). */
+    private final BroadcastReceiver gone = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            if (!i.getBooleanExtra(Intent.EXTRA_REPLACING, false)) readAgain(); // an update takes it away for a moment only
+        }
+    };
+
+    @Override protected void onDestroy() {
+        super.onDestroy();
+        try {
+            unregisterReceiver(gone);
+        } catch (IllegalArgumentException e) {
+            // never registered: the page closed as it opened
+        }
     }
 
     @Override protected void onPause() {
@@ -214,6 +249,7 @@ public class AllAppsActivity extends Activity {
     }
 
     private void build(List<Apps.App> apps, String refocusKey) {
+        if (refocusKey != null) refocusKey = stillThere(apps, refocusKey);
         list.removeAllViews();
         final boolean onDock = refocusKey != null && refocusKey.startsWith(DOCK_TAG);
         final String refocusPkg = onDock ? refocusKey.substring(DOCK_TAG.length()) : refocusKey;
@@ -284,7 +320,7 @@ public class AllAppsActivity extends Activity {
         String[] names = {Tr.s(R.string.aa_watch), Tr.s(R.string.aa_play), Tr.s(R.string.aa_listen), Tr.s(R.string.aa_tools), Tr.s(R.string.aa_other)};
         List<View> tiles = new ArrayList<>();
         List<String> tilePkgs = new ArrayList<>();
-        int pad = V.dp(3);
+        int pad = V.dp(TILE_PAD);
         int edge = V.edge(this);
         List<String> order = Apps.order(prefs);
         for (int c = 0; c < cats.length; c++) {
@@ -324,6 +360,36 @@ public class AllAppsActivity extends Activity {
             final View target = tiles.get(at);
             target.post(target::requestFocus);
         }
+    }
+
+    /**
+     * Where the focus goes once the page is built again with {@code apps}: {@code key} itself ({@link #focusKey}) while
+     * its app is still there, else the tile or dock chip next to it (1.9.2, Uninstall). Read from the page as it is.
+     */
+    private String stillThere(List<Apps.App> apps, String key) {
+        Set<String> there = new HashSet<>();
+        for (Apps.App a : apps) there.add(a.pkg);
+        boolean dock = key.startsWith(DOCK_TAG);
+        String pkg = dock ? key.substring(DOCK_TAG.length()) : key;
+        if (there.contains(pkg)) return key;
+        List<String> row = new ArrayList<>();
+        if (dock) for (Apps.App d : dockApps) row.add(d.pkg);
+        else for (int i = 0; i < list.getChildCount() && !row.contains(pkg); i++) {
+            if (!(list.getChildAt(i) instanceof Group)) continue;
+            row.clear();
+            for (View t : ((Group) list.getChildAt(i)).tiles) row.add((String) t.getTag());
+        }
+        String next = beside(row, pkg, there);
+        return next == null ? null : dock ? DOCK_TAG + next : next;
+    }
+
+    /** {@code pkg} is gone from {@code row}: who takes its place there, the next one that's still {@code there}, else the one before; null: none. */
+    static String beside(List<String> row, String pkg, Set<String> there) {
+        int at = row.indexOf(pkg);
+        if (at < 0) return null;
+        for (int i = at + 1; i < row.size(); i++) if (there.contains(row.get(i))) return row.get(i);
+        for (int i = at - 1; i >= 0; i--) if (there.contains(row.get(i))) return row.get(i);
+        return null;
     }
 
     /**
@@ -552,8 +618,7 @@ public class AllAppsActivity extends Activity {
             iv.setImageDrawable(a.banner);
             t.addView(iv, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
         } else {
-            t.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                    new int[] {U.alpha(U.mix(a.color, 0xFFFFFFFF, 0.14f), 0.72f), U.alpha(U.mix(a.color, 0xFF000000, 0.55f), 0.78f)}));
+            t.setBackground(a.tint());
             ImageView iv = V.image(this, ImageView.ScaleType.FIT_CENTER);
             iv.setImageDrawable(a.icon);
             int is = Math.round(h * 0.42f);
@@ -566,14 +631,10 @@ public class AllAppsActivity extends Activity {
         t.setAlpha(0.80f);
         wrap.addView(t, new FrameLayout.LayoutParams(w, h, Gravity.CENTER));
 
-        // Subtle Liquid Glass sheen + fine edge rim over each tile
-        final View sheen = new View(this);
-        GradientDrawable sg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[] {0x22FFFFFF, 0x04FFFFFF, 0x00FFFFFF, 0x0DFFFFFF});
-        sg.setCornerRadius(V.dpf(12));
-        sg.setStroke(Math.max(1, V.dp(0.8f)), 0x33FFFFFF);
-        sheen.setBackground(Finish.cap(sheen, V.dpf(12), sg));
-        wrap.addView(sheen, new FrameLayout.LayoutParams(w, h, Gravity.CENTER));
+        // A thin light edge over each tile, no shine over the picture (1.9.2)
+        final View rim = new View(this);
+        rim.setBackground(Finish.tile(rim, 12, 0.8f, 0x33FFFFFF));
+        wrap.addView(rim, new FrameLayout.LayoutParams(w, h, Gravity.CENTER));
 
         // Subtle accent dot in top-right corner when pinned in the Cinema Dock
         boolean inDock = false;
@@ -614,18 +675,19 @@ public class AllAppsActivity extends Activity {
         wrap.setOnLongClickListener(v -> {
             if (v == movingTile) { endTileMove(); return true; }
             final boolean pinnedNow = isInDock(a.pkg);
-            // Menu labels and what each one does (0 dock, 1-4 move to a group, 5 hide, 6 app info, 7 change order).
+            // Menu labels and what each one does (0 dock, 1-4 move to a group, 5 hide, 6 app info, 7 change order, 8 uninstall).
             // "Move to" leaves out the group the app is already in.
             final List<String> labels = new ArrayList<>();
             final List<Integer> actions = new ArrayList<>();
-            labels.add(pinnedNow ? Tr.s(R.string.aa_unpin) : Tr.s(R.string.aa_pin)); actions.add(0);
+            labels.add(pinnedNow ? Tr.s(R.string.hm_app_dock_remove) : Tr.s(R.string.hm_app_dock_add)); actions.add(0);
             if (((Group) wrap.getParent()).tiles.size() > 1) { labels.add(Tr.s(R.string.aa_change_order)); actions.add(7); }
             String[][] groups = {{Apps.WATCH, Tr.s(R.string.aa_watch)}, {Apps.PLAY, Tr.s(R.string.aa_play)}, {Apps.LISTEN, Tr.s(R.string.aa_listen)}, {Apps.TOOLS, Tr.s(R.string.aa_tools)}};
             for (int g = 0; g < groups.length; g++) {
                 if (!groups[g][0].equals(a.category)) { labels.add(Tr.s(R.string.aa_move_to, groups[g][1])); actions.add(g + 1); }
             }
-            labels.add(Tr.s(R.string.aa_hide)); actions.add(5);
+            labels.add(Tr.s(R.string.hm_app_hide)); actions.add(5);
             labels.add(Tr.s(R.string.hm_app_info)); actions.add(6);
+            if (Apps.removable(this, a.pkg)) { labels.add(Tr.s(R.string.aa_uninstall)); actions.add(8); }
             glassMenu.show(a.label, labels.toArray(new String[0]), pick -> {
                 final int which = actions.get(pick);
                 SharedPreferences.Editor e = prefs.edit();
@@ -636,7 +698,7 @@ public class AllAppsActivity extends Activity {
                         for (Apps.App d : dockApps) if (!d.pkg.equals(a.pkg)) order.add(d.pkg);
                         if (!pinnedNow) {
                             if (order.size() >= Apps.DOCK_MAX) {
-                                Toast.makeText(this, Tr.s(R.string.aa_dock_full), Toast.LENGTH_SHORT).show();
+                                Say.show(this, Tr.s(R.string.hm_dock_full), Toast.LENGTH_SHORT);
                                 return;
                             }
                             order.add(a.pkg); // at the end, as on Home; move it from there if you like
@@ -659,6 +721,7 @@ public class AllAppsActivity extends Activity {
                         break;
                     }
                     case 7: startTileMove(wrap); return;
+                    case 8: Apps.uninstall(this, a.pkg); return; // its tile goes once Android says it's gone (gone)
                     case 6: Apps.start(this, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + a.pkg))); return;
                 }
                 if (which >= 1 && which <= 4) { // in its new group it has no place of its own yet

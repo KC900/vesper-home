@@ -17,7 +17,9 @@ import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.View;
 import android.widget.Toast;
@@ -49,6 +51,12 @@ final class Apps {
         Drawable icon;
         String category;
         int color = 0xFF2A2F3A;
+
+        /** A tile in its own colour, under the icon of an app without a wide picture: in All apps and the dock's wide shapes. */
+        GradientDrawable tint() {
+            return new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[] {U.alpha(U.mix(color, 0xFFFFFFFF, 0.14f), 0.72f), U.alpha(U.mix(color, 0xFF000000, 0.55f), 0.78f)});
+        }
     }
 
     private static final Map<String, String> KNOWN = new HashMap<>();
@@ -386,6 +394,7 @@ final class Apps {
     }
 
     static void noteLaunch(Context c, String pkg) {
+        FireHome.opening(pkg, SystemClock.uptimeMillis());
         SharedPreferences p = U.prefs(c);
         p.edit().putLong("last_" + pkg, System.currentTimeMillis())
                 .putInt("count_" + pkg, p.getInt("count_" + pkg, 0) + 1).apply();
@@ -420,7 +429,7 @@ final class Apps {
                     return true;
                 } catch (Throwable ignored) {}
             }
-            Toast.makeText(c, Tr.s(R.string.ap_open_failed, a.label), Toast.LENGTH_SHORT).show();
+            Say.show(c, Tr.s(R.string.ap_open_failed, a.label), Toast.LENGTH_SHORT);
             return false;
         }
     }
@@ -528,7 +537,30 @@ final class Apps {
         }
     }
 
+    /**
+     * Whether the hold-OK menu offers to uninstall it: not what came with the TV (Android can't remove that, only take
+     * back its updates), and not Vesper itself ({@code own}), which gives the Home button back first, in Settings (1.9.2).
+     */
+    static boolean removable(int flags, String pkg, String own) {
+        return (flags & ApplicationInfo.FLAG_SYSTEM) == 0 && !own.equals(pkg);
+    }
+
+    static boolean removable(Context c, String pkg) {
+        try {
+            return removable(c.getPackageManager().getApplicationInfo(pkg, 0).flags, pkg, c.getPackageName());
+        } catch (Exception e) {
+            return false; // gone already
+        }
+    }
+
+    /** Android's own question whether to uninstall it, or its App info when that doesn't open. Vesper removes nothing itself. */
+    static void uninstall(Context c, String pkg) {
+        Uri app = Uri.parse("package:" + pkg);
+        if (!start(c, new Intent(Intent.ACTION_DELETE, app))) start(c, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app));
+    }
+
     static boolean start(Context c, Intent i) {
+        FireHome.opening(i.getAction(), SystemClock.uptimeMillis());
         // Fire OS (seen on 8) opens its settings through Amazon's home screen, and Back ended there. Asked for by name, Back
         // is Vesper again. Other TVs don't have this page and go on with the ordinary request.
         if (Settings.ACTION_SETTINGS.equals(i.getAction()) && start(c, new Intent().setClassName("com.amazon.tv.launcher",

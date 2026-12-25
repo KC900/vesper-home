@@ -181,7 +181,7 @@ public class SettingsActivity extends Activity {
     /** Right-hand summary on the Remote buttons row, including Shield's Netflix toggle when quieted. Pure. */
     static String remoteSummary(int count, boolean shield, boolean netflixOff) {
         String base = count <= 0 ? Tr.s(R.string.remote_none) : Tr.n(R.plurals.remote_count, count);
-        return (shield && netflixOff ? dot(base, Tr.s(R.string.remote_netflix_off)) : base) + " \u203a";
+        return shield && netflixOff ? dot(base, Tr.s(R.string.remote_netflix_off)) : base;
     }
 
     private FrameLayout rootView, phoneOverlay, avatarOverlay, railProfileHost;
@@ -264,12 +264,12 @@ public class SettingsActivity extends Activity {
         brandMark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         brandRow.addView(brandMark, U.llp(V.dp(12), V.dp(12), 0, 0, 6, 0));
         TextView brand = V.caps(this, Tr.s(R.string.rail_brand), 8.5f, 0x99F4F5F7);
-        brand.setLetterSpacing(0.16f);
+        brand.setLetterSpacing(0.08f); // German, the longest, still fits one line beside "v1.9.2"
         brandRow.addView(brand, new LinearLayout.LayoutParams(0, U.WRAP, 1));
         TextView verPill = V.text(this, "v" + version(), 8f, 600, 0xB8F4F5F7);
         verPill.setPadding(V.dp(6), V.dp(2), V.dp(6), V.dp(2));
         verPill.setBackground(V.shape(0x16FFFFFF, 6, 0x1EFFFFFF));
-        brandRow.addView(verPill);
+        brandRow.addView(verPill, U.llp(U.WRAP, U.WRAP, 8, 0, 0, 0));
         railHeader.addView(brandRow, U.llp(U.MATCH, U.WRAP, 0, 0, 0, 10));
 
         railProfileHost = new FrameLayout(this);
@@ -305,10 +305,11 @@ public class SettingsActivity extends Activity {
         railFooter.addView(railSystemBtn, U.llp(U.MATCH, V.dp(V.still(30)), 0, 0, 0, 2));
         railSleepBtn = buildRailSleepButton();
         railFooter.addView(railSleepBtn, U.llp(U.MATCH, V.dp(V.still(30)), 0, 0, 0, 6));
-        connectionLabel = V.text(this, Tr.s(R.string.rail_checking_nuvio), 8f, 400, U.alpha(V.TEXT, 0.56f));
+        connectionLabel = V.text(this, "", 8f, 400, U.alpha(V.TEXT, 0.56f));
         connectionLabel.setSingleLine(true);
         connectionLabel.setEllipsize(TextUtils.TruncateAt.END);
         connectionLabel.setPadding(V.dp(8), 0, V.dp(4), 0);
+        connectionLabel.setVisibility(View.GONE); // only when something is wrong (1.9.2); the row Continue watching access tells the rest
         railFooter.addView(connectionLabel, new LinearLayout.LayoutParams(U.MATCH, U.WRAP));
         railCol.addView(railFooter, new LinearLayout.LayoutParams(U.MATCH, U.WRAP));
 
@@ -383,13 +384,7 @@ public class SettingsActivity extends Activity {
         // Messages ("You're on the latest version") take the help text's place for a moment.
         FrameLayout helpFrame = new FrameLayout(this);
         helpFrame.addView(helpText, new FrameLayout.LayoutParams(U.MATCH, U.WRAP, Gravity.CENTER_VERTICAL));
-        sayPill = V.text(this, "", 10f, 600, V.TEXT);
-        sayPill.setMaxLines(2);
-        sayPill.setEllipsize(TextUtils.TruncateAt.END);
-        sayPill.setPadding(V.dp(12), V.dp(6), V.dp(12), V.dp(6));
-        sayPill.setBackground(V.shape(0xF0141925, 10, 0x40FFFFFF));
-        sayPill.setAlpha(0f);
-        sayPill.setVisibility(View.INVISIBLE);
+        sayPill = new Say.Pill(this);
         helpFrame.addView(sayPill, new FrameLayout.LayoutParams(U.WRAP, U.WRAP, Gravity.CENTER_VERTICAL | Gravity.START));
         helpBar.addView(helpFrame, new LinearLayout.LayoutParams(0, U.MATCH, 1));
         paneHint = V.text(this, Tr.s(R.string.hint_edit), 8.2f, 500, U.alpha(V.TEXT, 0.62f));
@@ -478,37 +473,23 @@ public class SettingsActivity extends Activity {
     }
 
     // Settings' messages show in the help bar under the detail pane, so they never cover a row of settings.
-    private TextView sayPill;
-    private final Runnable sayHide = () -> {
-        if (sayPill == null) return;
-        final TextView pill = sayPill;
-        pill.animate().cancel();
-        pill.animate().alpha(0f).setDuration(180).withEndAction(() -> pill.setVisibility(View.INVISIBLE)).start();
-        if (helpText != null) helpText.animate().alpha(1f).setDuration(180).start();
-    };
+    private Say.Pill sayPill;
 
-    /** Shows a short message in the help bar; Android's own toast when Settings is closing or a full-screen overlay is up. */
     /** Parts of one line, separated the way Settings does it; the separator stays out of the translations. */
     static String dot(String... parts) {
         return String.join("  \u00b7  ", parts);
     }
 
+    /** Shows a short message in the help bar; at the bottom of the screen while something covers that. */
     private void say(CharSequence msg, int duration) {
         if (TextUtils.isEmpty(msg)) return;
         boolean covered = phoneOverlay != null || avatarOverlay != null || (glassMenu != null && glassMenu.isOpen())
                 || (whatsNew != null && whatsNew.isOpen());
         if (sayPill == null || covered || isFinishing() || isDestroyed() || !hasWindowFocus()) {
-            Toast.makeText(getApplicationContext(), msg, duration).show();
+            Say.show(this, msg, duration);
             return;
         }
-        sayPill.setText(msg);
-        sayPill.animate().cancel();
-        helpText.animate().cancel();
-        sayPill.setVisibility(View.VISIBLE);
-        sayPill.animate().alpha(1f).setDuration(160).start();
-        helpText.animate().alpha(0f).setDuration(120).start();
-        U.MAIN.removeCallbacks(sayHide);
-        U.MAIN.postDelayed(sayHide, duration == Toast.LENGTH_LONG ? 4000 : 2500);
+        sayPill.say(msg, duration, helpText);
     }
 
     private boolean isDescendantOf(View v, ViewGroup parent) {
@@ -528,18 +509,14 @@ public class SettingsActivity extends Activity {
     private void showWhatsNew() {
         if (whatsNew != null && whatsNew.isOpen()) return;
         final View back = getCurrentFocus();
-        WhatsNew.seeAllHere(this, seeAll -> {
-            // gone on to something else in that moment, or a second OK
-            if (isFinishing() || isDestroyed() || !hasWindowFocus() || overlayOpen() || getCurrentFocus() != back) return;
-            whatsNew = new WhatsNew.Card(this, rootView, false, seeAll, new WhatsNew.Host() {
-                @Override public void answered() {}
-                @Override public void closed(boolean taken) {
-                    // now, before the card goes; the row is there unless the page was drawn again behind it
-                    if (back == null || !back.isAttachedToWindow() || !back.requestFocus()) focusRailCategory(page);
-                }
-            });
-            whatsNew.show();
+        whatsNew = new WhatsNew.Card(this, rootView, false, new WhatsNew.Host() {
+            @Override public void answered() {}
+            @Override public void closed(boolean taken) {
+                // now, before the card goes; the row is there unless the page was drawn again behind it
+                if (back == null || !back.isAttachedToWindow() || !back.requestFocus()) focusRailCategory(page);
+            }
         });
+        whatsNew.show();
     }
 
     @Override public void onBackPressed() {
@@ -558,7 +535,6 @@ public class SettingsActivity extends Activity {
     @Override protected void onDestroy() {
         cancelPendingFocus();
         stopAskingForButton();
-        U.MAIN.removeCallbacks(sayHide);
         closeAvatarOverlay();
         closePhoneSetup();
         super.onDestroy();
@@ -577,6 +553,7 @@ public class SettingsActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        HomeActivity.underSettings();
         if (behind != null) behind.invalidate(); // Home may have come back behind it (back from the TV's settings)
         songTopBack(); // back from Android's Notification access page (1.9.0)
         if (remeasureOnResume) {
@@ -652,7 +629,7 @@ public class SettingsActivity extends Activity {
             i.removeExtra(EXTRA_PHONE_SETUP);
         }
         // what was just said ("Switched to…") would go with this screen: say it over the new one
-        if (sayPill != null && sayPill.getVisibility() == View.VISIBLE) Toast.makeText(getApplicationContext(), sayPill.getText(), Toast.LENGTH_SHORT).show();
+        if (sayPill != null && sayPill.getVisibility() == View.VISIBLE) Toast.makeText(getApplicationContext(), sayPill.text.getText(), Toast.LENGTH_SHORT).show();
         recreate();
         return true;
     }
@@ -711,7 +688,7 @@ public class SettingsActivity extends Activity {
             v.setBackground(has ? V.cinemaSurface(true, 10) : V.shape(0, 10, 0));
             if (has) {
                 helpText.setText(SettingsIndex.SLEEP.help());
-                paneHint.setText(dot(Tr.s(R.string.hint_ok_cycle), Tr.s(R.string.hint_back_close)));
+                paneHint.setText(Tr.s(R.string.hint_ok_cycle));
             }
         });
         row.setOnClickListener(v -> {
@@ -750,7 +727,7 @@ public class SettingsActivity extends Activity {
             ic.setColor(has ? accent : U.alpha(V.TEXT, 0.72f));
             if (has) {
                 helpText.setText(Tr.s(R.string.rail_system_help, systemSettingsHelp()));
-                paneHint.setText(dot(Tr.s(R.string.hint_ok_open), Tr.s(R.string.hint_back_close)));
+                paneHint.setText(Tr.s(R.string.hint_ok_open));
             }
         });
         row.setOnClickListener(v -> Apps.start(this, new Intent(Settings.ACTION_SETTINGS)));
@@ -902,7 +879,7 @@ public class SettingsActivity extends Activity {
             lab.setTextColor(has ? 0xFFFFFFFF : U.alpha(V.TEXT, 0.72f));
             if (has) {
                 helpText.setText(Tr.s(R.string.search_help));
-                paneHint.setText(dot(Tr.s(R.string.hint_ok_search), Tr.s(R.string.hint_back_close)));
+                paneHint.setText(Tr.s(R.string.hint_ok_search));
             }
         });
         row.setOnClickListener(v -> openSearch(false));
@@ -1137,8 +1114,8 @@ public class SettingsActivity extends Activity {
                 } else {
                     updateRailSelectionStyle();
                 }
-                helpText.setText(c.subtitle);
-                paneHint.setText(dot(Tr.s(R.string.hint_edit), Tr.s(R.string.hint_back_close)));
+                helpText.setText(""); // the page's own line says it, under its title
+                paneHint.setText(Tr.s(R.string.hint_edit));
             } else {
                 updateRailSelectionStyle();
             }
@@ -1673,7 +1650,7 @@ public class SettingsActivity extends Activity {
     /** Spotlight & feeds: Spotlight, For you, language & region side by side, and add-ons (1.8.0). */
     private void buildSpotlight() {
         section(Tr.s(R.string.sec_spotlight_fy));
-        action(SettingsIndex.SPOT_SOURCE, () -> SpotSource.name(this) + "  \u203a", this::pickSpotSource);
+        action(SettingsIndex.SPOT_SOURCE, () -> SpotSource.name(this), this::pickSpotSource);
         final int[] types = {0, 1, 2}, ratings = {0, 60, 65, 70, 75}, speeds = {8, 12, 20, 30, 60};
         final String[] typeNames = {Tr.s(R.string.films_series), Tr.s(R.string.films), Tr.s(R.string.series)};
         final String[] ratingNames = {Tr.s(R.string.rating_any), "6.0+ \u2605", "6.5+ \u2605", "7.0+ \u2605", "7.5+ \u2605"};
@@ -1718,6 +1695,10 @@ public class SettingsActivity extends Activity {
         final boolean dock = prefs.getBoolean(U.P_CINEMA_DOCK, true);
         toggle(SettingsIndex.DOCK, U.P_CINEMA_DOCK, true);
         final View oneShelf = toggle(SettingsIndex.ONE_SHELF, U.P_ONE_SHELF, true); // 1.8.2: only with the dock, kept while it's off
+        final View listShelves = toggle(SettingsIndex.LIST_SHELVES, U.P_LIST_SHELVES, false); // 1.9.2: only with one shelf at a time
+        toggle(SettingsIndex.SERVICES, U.P_SERVICES, true); // 1.9.2: the whole shelf, GitHub #21
+        final View dockShape = choice(SettingsIndex.DOCK_SHAPE, U.P_DOCK_SHAPE, Dock.SQUARE, new int[] {Dock.SQUARE, Dock.ROUND, Dock.WIDE, Dock.PILL},
+                new String[] {Tr.s(R.string.dock_square), Tr.s(R.string.dock_round), Tr.s(R.string.dock_wide), Tr.s(R.string.dock_pill)}); // 1.9.2
         final View appsFirst = toggle(SettingsIndex.APPS_FIRST, U.P_APPS_FIRST, true);
         choice(SettingsIndex.UI_SIZE, V.P_SIZE, V.NORMAL, V.sizes(dock), dock
                 ? new String[] {Tr.s(R.string.size_compact), Tr.s(R.string.size_normal), Tr.s(R.string.size_large)}
@@ -1746,6 +1727,8 @@ public class SettingsActivity extends Activity {
             boolean dockNow = prefs.getBoolean(U.P_CINEMA_DOCK, true);
             appsFirst.setVisibility(dockNow ? View.GONE : View.VISIBLE);
             oneShelf.setVisibility(dockNow ? View.VISIBLE : View.GONE);
+            dockShape.setVisibility(dockNow ? View.VISIBLE : View.GONE);
+            listShelves.setVisibility(dockNow && prefs.getBoolean(U.P_ONE_SHELF, true) ? View.VISIBLE : View.GONE);
             if (dockNow != dock) U.MAIN.post(() -> { // Large comes or goes
                 // another size first, while the switch still has the focus to come back to
                 if (page.equals("layout") && !isFinishing() && !isDestroyed() && !rebuilt()) build(false);
@@ -1766,14 +1749,15 @@ public class SettingsActivity extends Activity {
         action(SettingsIndex.PLAYER, () -> Glyphs.with(Glyphs.appIcon(this, U.playerPkg(this), U.s(15)), playerChoiceLabel()), this::pickPlayerChoice);
         toggle(SettingsIndex.FILL, U.P_HERO_FILL, true);
         final View fillApps = action(SettingsIndex.FILL_APPS, this::fillAppsLabel, this::pickFillApps); // 1.7.0
+        toggle(SettingsIndex.OPENED, U.P_OPENED, true); // 1.9.2
         buildNuvioStatus();
         section(Tr.s(R.string.sec_livetv));
         toggle(SettingsIndex.LIVE_HOME, U.P_LIVE_HOME, true);
         final View liveOpens = action(SettingsIndex.LIVE_OPENS, this::liveOpensLabel, this::pickLiveOpens); // 1.7.0
-        action(SettingsIndex.GUIDE, () -> "\u203a", () -> startActivity(new Intent(this, GuideActivity.class)));
+        action(SettingsIndex.GUIDE, null, () -> startActivity(new Intent(this, GuideActivity.class)));
         // never shows the link itself: playlist links usually contain a login
         final LinearLayout plRow = action(SettingsIndex.PLAYLIST.title(), playlistHelp(), this::playlistValue, this::playlistMenu);
-        final View nuvioLive = action(SettingsIndex.NUVIO_LIVE, () -> "\u203a", this::installLiveTv);
+        final View nuvioLive = action(SettingsIndex.NUVIO_LIVE, null, this::installLiveTv);
         section(Tr.s(R.string.sec_hidden));
         action(SettingsIndex.HIDDEN_ITEMS, this::hiddenItemsLabel, this::openHiddenItemsMenu);
         refreshers.add(() -> {
@@ -1791,7 +1775,7 @@ public class SettingsActivity extends Activity {
 
     private CharSequence hiddenItemsLabel() {
         int n = totalHidden(hiddenCwCount(), ForYou.hiddenCount(this), hiddenCount(), hiddenServicesCount());
-        return n == 0 ? Tr.s(R.string.none) : Tr.n(R.plurals.hidden_count, n) + " \u203a";
+        return n == 0 ? Tr.s(R.string.none) : Tr.n(R.plurals.hidden_count, n);
     }
 
     private void openHiddenItemsMenu() {
@@ -2054,7 +2038,7 @@ public class SettingsActivity extends Activity {
         final boolean fireTv = fireTv();
         section(Tr.s(R.string.sec_home_remote));
         action(SettingsIndex.HOME_SCREEN.title(), rowHelp(SettingsIndex.HOME_SCREEN),
-                () -> homeScreenLabel(vesperIsHome(), vesperA11yOn(), fireTv) + " \u203a", this::homeScreenMenu);
+                () -> homeScreenLabel(vesperIsHome(), vesperA11yOn(), fireTv), this::homeScreenMenu);
         action(SettingsIndex.REMOTE.title(), rowHelp(SettingsIndex.REMOTE), this::remoteButtonsValue, this::remoteButtons);
 
         section(U.isXgimi() ? Tr.s(R.string.sec_projector_changes) : Tr.s(R.string.sec_tv_tweaks));
@@ -2062,7 +2046,7 @@ public class SettingsActivity extends Activity {
         fold(FOLD_TV, Tr.s(R.string.fold_tv), Tr.s(R.string.fold_tv_help), () -> Tr.s(R.string.storage_free_of,
                 Formatter.formatShortFileSize(this, freeBytes()), Formatter.formatShortFileSize(this, Math.max(1L, totalBytes()))), this::buildTweaks);
         action(SettingsIndex.UNINSTALL.title(), rowHelp(SettingsIndex.UNINSTALL),
-                () -> "\u203a", fireTv ? this::uninstallOnFireTv : this::uninstallVesperSafely);
+                null, fireTv ? this::uninstallOnFireTv : this::uninstallVesperSafely);
     }
 
     /** In the fold: storage, and what Vesper can change on the TV itself. */
@@ -2118,7 +2102,7 @@ public class SettingsActivity extends Activity {
                         null);
             });
         }
-        action(SettingsIndex.NETWORK, () -> "\u203a", () -> {
+        action(SettingsIndex.NETWORK, null, () -> {
             if (!Apps.start(this, new Intent(Settings.ACTION_WIFI_SETTINGS))) Apps.start(this, new Intent(Settings.ACTION_SETTINGS));
         });
     }
@@ -2128,23 +2112,56 @@ public class SettingsActivity extends Activity {
         final boolean fireTv = fireTv();
         final boolean goBack = offersGoBack(vesperIsHome(), vesperA11yOn());
         String defVal = vesperChosenHome() ? "Vesper" : Tr.s(R.string.value_set);
-        String btnVal = fireTv ? getString(R.string.homebtn_firetv_value) : (vesperA11yOn() ? Tr.s(R.string.on) : Tr.s(R.string.value_open));
+        String btnVal = amazonKeepsHome() ? getString(R.string.homebtn_firetv_value) : (vesperA11yOn() ? Tr.s(R.string.on) : Tr.s(R.string.value_open));
         String adbLabel = goBack ? Tr.s(R.string.home_menu_adb_back) : Tr.s(R.string.home_menu_adb_make);
-        String[] opts = {
+        List<String> opts = new ArrayList<>(Arrays.asList(
                 dot(Tr.s(R.string.set_device_default_home), defVal),
-                dot(Tr.s(R.string.set_device_home_button), btnVal),
-                adbLabel,
-        };
-        glassMenu.show(SettingsIndex.HOME_SCREEN.title(), rowHelp(SettingsIndex.HOME_SCREEN), opts, -1, which -> {
+                dot(Tr.s(R.string.set_device_home_button), btnVal)));
+        final boolean adbRow = !(fireTv && goBack); // a Fire TV has no Google TV home screen to go back to
+        if (adbRow) opts.add(adbLabel);
+        // 1.9.2: only here, and only on a TV where Home still ends in Vesper with it (or where it's on already)
+        if (volumeFixOffered(vesperA11yOn(), fireTv, HomeActivity.hasHdmiInput(this), U.isShield(), defaultHomeHere(), getPackageName(), volumeFixOn()))
+            opts.add(dot(Tr.s(R.string.volume_fix), volumeFixOn() ? Tr.s(R.string.on) : Tr.s(R.string.off)));
+        glassMenu.show(SettingsIndex.HOME_SCREEN.title(), rowHelp(SettingsIndex.HOME_SCREEN), opts.toArray(new String[0]), -1, which -> {
             if (which == 0) {
                 requestDefaultHomeRole();
             } else if (which == 1) {
                 if (fireTv) fireTvHomeButton();
                 else openGuidedAccessibility();
-            } else if (which == 2) {
+            } else if (which == 2 && adbRow) {
                 toggleAdbHomeScreen();
+            } else {
+                if (volumeFixOn()) setVolumeFix(false);
+                else glassMenu.confirm(Tr.s(R.string.volume_fix), fireTv ? Tr.s(R.string.volume_fix_firetv_text) : Tr.s(R.string.volume_fix_text), Tr.s(R.string.check_turn_on), () -> setVolumeFix(true));
             }
         });
+    }
+
+    // ---- "Fix for holding Volume" (1.9.2, GitHub #5 and #19): the Home button service leaves every button to the TV
+
+    private boolean volumeFixOn() { return prefs.getBoolean(U.P_NO_KEYS, false); }
+
+    /**
+     * Whether the Home screen menu has it. Without the buttons, the service brings Vesper back when it sees Google's
+     * home screen open, so Home must open that one, or Vesper itself: on a TV with a maker's own home screen you'd
+     * stay there. On a Fire TV Home is always Amazon's, and Vesper goes over it without the buttons too ({@link FireHome});
+     * only not on one with {@code inputs} of its own: its Input button opens Amazon's home as well, and without seeing that
+     * button Vesper would go over the inputs. Not on a Shield (its Netflix button needs the service to see it, and
+     * nobody has reported the volume there). Once on, always there, so it can be switched off. Pure.
+     */
+    static boolean volumeFixOffered(boolean serviceOn, boolean fireTv, boolean inputs, boolean shield, String defaultHome, String pkg, boolean on) {
+        if (on) return true;
+        if (fireTv) return serviceOn && !inputs;
+        String home = pkgOf(defaultHome);
+        return serviceOn && !shield && home != null
+                && (home.equals(pkg) || HomeButtonService.isStockHomeScreen(home, defaultHome));
+    }
+
+    /** The service follows the setting by itself. */
+    private void setVolumeFix(boolean on) {
+        prefs.edit().putBoolean(U.P_NO_KEYS, on).apply();
+        refreshAll();
+        say(dot(Tr.s(R.string.volume_fix), on ? Tr.s(R.string.on) : Tr.s(R.string.off)), Toast.LENGTH_SHORT);
     }
 
     private void toggleAdbHomeScreen() {
@@ -2153,7 +2170,7 @@ public class SettingsActivity extends Activity {
         if (offersGoBack(vesperIsHome(), vesperA11yOn())) {
             final String home = googleHomeHere();
             if (home == null) {
-                say(fireTv() ? getString(R.string.homebtn_firetv_text)
+                say(fireTv() ? getString(vesperA11yOn() ? R.string.homebtn_firetv_on : R.string.homebtn_firetv_text)
                         : Tr.s(R.string.home_no_google),
                         Toast.LENGTH_LONG);
                 return;
@@ -2215,13 +2232,13 @@ public class SettingsActivity extends Activity {
         copy.addView(desc, U.llp(U.MATCH, U.WRAP, 0, 2, 0, 0));
         card.addView(copy, new LinearLayout.LayoutParams(0, U.WRAP, 1));
 
-        final TextView qrLab = V.text(this, TextUtils.isEmpty(prefs.getString("tmdb_key", "")) ? Tr.s(R.string.value_set_up) : Tr.s(R.string.value_qr),
+        final TextView qrLab = V.text(this, TextUtils.isEmpty(prefs.getString("tmdb_key", "")) ? Tr.s(R.string.value_set_up) + "  \u203a" : Tr.s(R.string.value_qr) + "  \u203a",
                 10.5f, 600, accent);
         card.addView(qrLab, U.llp(U.WRAP, U.WRAP, 10, 0, 0, 0));
         refreshers.add(() -> {
             ic.setColor(accent);
             qrLab.setTextColor(accent);
-            qrLab.setText(TextUtils.isEmpty(prefs.getString("tmdb_key", "")) ? Tr.s(R.string.value_set_up) : Tr.s(R.string.value_qr));
+            qrLab.setText(TextUtils.isEmpty(prefs.getString("tmdb_key", "")) ? Tr.s(R.string.value_set_up) + "  \u203a" : Tr.s(R.string.value_qr) + "  \u203a");
         });
         rowHelp.put(card, SettingsIndex.BACKUP_CARD.help());
         card.setOnFocusChangeListener((v, has) -> {
@@ -2243,9 +2260,9 @@ public class SettingsActivity extends Activity {
         section(Tr.s(R.string.sec_updates_about));
         toggle(SettingsIndex.AUTO_UPDATE, U.P_AUTO_UPD_CHECK, true);
         action(SettingsIndex.WHATS_NEW.title(), Tr.s(R.string.whats_new_help, WhatsNew.RELEASE),
-                () -> "v" + WhatsNew.RELEASE + "  \u203a", this::showWhatsNew);
+                () -> "v" + WhatsNew.RELEASE, this::showWhatsNew);
         // TMDB's API terms ask every app that uses it to show this notice (in the row's help).
-        final LinearLayout aboutRow = action(SettingsIndex.ABOUT.title(), aboutSubtitle(), this::aboutValue, this::onAboutClick);
+        final LinearLayout aboutRow = action(SettingsIndex.ABOUT.title(), aboutSubtitle(), this::aboutValue, this::onAboutClick, false, false); // no arrow: it looks for an update at once
         refreshers.add(() -> {
             String h = aboutSubtitle();
             rowHelp.put(aboutRow, h);
@@ -2274,15 +2291,14 @@ public class SettingsActivity extends Activity {
                 () -> !TextUtils.isEmpty(prefs.getString("tmdb_key", "")) ? Tr.s(R.string.check_saved) : Tr.s(R.string.check_scan_qr), this::showPhoneSetup);
         action(Tr.s(R.string.check_2), Tr.s(R.string.check_2_help),
                 () -> vesperChosenHome() ? "\u2713 Vesper" : Tr.s(R.string.check_set_default), this::requestDefaultHomeRole);
-        final boolean fireTv = fireTv();
-        action(Tr.s(R.string.check_3), fireTv ? getString(R.string.homebtn_firetv_help) : Tr.s(R.string.check_3_help),
-                () -> fireTv ? getString(R.string.homebtn_firetv_value) : vesperA11yOn() ? Tr.s(R.string.check_on) : Tr.s(R.string.check_turn_on),
+        action(Tr.s(R.string.check_3), amazonKeepsHome() ? getString(R.string.homebtn_firetv_help) : Tr.s(R.string.check_3_help),
+                () -> amazonKeepsHome() ? getString(R.string.homebtn_firetv_value) : vesperA11yOn() ? Tr.s(R.string.check_on) : Tr.s(R.string.check_turn_on),
                 this::openGuidedAccessibility);
         action(Tr.s(R.string.check_4), Tr.s(R.string.check_4_help),
                 this::watchNextChecklistLabel, this::requestWatchNextAccess);
         // 1.7.1: Ambient is off until someone finds it, so a new TV is asked here what it shows when nobody's using
-        // it. Not one of the four steps: nothing needs it. Not on a Fire TV that always shows Amazon's screensaver.
-        if (screensaverRow(ambientIsScreensaver(), amazonAmbientHere()) != SAVER_FIRE_TV) {
+        // it. Not one of the four steps: nothing needs it. Not on a Fire TV: that takes a computer.
+        if (!fireTv()) {
             section(Tr.s(R.string.sec_customize));
             action(SettingsIndex.SCREENSAVER.title(), Tr.s(R.string.check_saver_help), this::screensaverValue, this::tvScreensaver);
         }
@@ -2295,7 +2311,7 @@ public class SettingsActivity extends Activity {
     }
 
     private void openGuidedAccessibility() {
-        // A Fire TV's Accessibility page doesn't list Vesper's service, and Amazon keeps Home: say so, from every
+        // A Fire TV's Accessibility page doesn't list Vesper's service: say how Home works there, from every
         // path that leads here (the checklist, the Home button row; Codex's last 1.7.0 review, F1)
         if (fireTv()) {
             fireTvHomeButton();
@@ -2331,6 +2347,7 @@ public class SettingsActivity extends Activity {
     }
 
     private CharSequence remoteButtonsValue() {
+        if (volumeFixOn() && vesperA11yOn()) return Tr.s(R.string.off);
         return remoteSummary(remoteJobs().size(), U.isShield(), U.isShield() && netflixButtonOff());
     }
 
@@ -2364,9 +2381,9 @@ public class SettingsActivity extends Activity {
      */
     private String deviceHelp(SettingsIndex.Def d) {
         boolean fire = fireTv();
-        if (d == SettingsIndex.HOME_SCREEN && fire) return getString(R.string.homebtn_firetv_help);
+        if (d == SettingsIndex.HOME_SCREEN && fire) return amazonKeepsHome() ? getString(R.string.homebtn_firetv_help) : Tr.s(R.string.check_3_help);
         if (d == SettingsIndex.REMOTE && remoteHelp(fire, vesperA11yOn())) return getString(R.string.remote_firetv_help);
-        if (d == SettingsIndex.SCREENSAVER && amazonAmbientHere()) return getString(R.string.screensaver_firetv_help);
+        if ((d == SettingsIndex.SCREENSAVER || d == SettingsIndex.AMBIENT) && amazonAmbientHere()) return getString(R.string.screensaver_firetv_help);
         if (d == SettingsIndex.UNINSTALL && fire) return getString(R.string.uninstall_firetv_help);
         return null;
     }
@@ -2377,9 +2394,17 @@ public class SettingsActivity extends Activity {
         return own != null ? own : d.help();
     }
 
-    /** A Fire TV's Home button row: Amazon keeps the button, so it only says so. */
+    /**
+     * On a Fire TV, Home stays Amazon's until Vesper's Home button service is on, and that takes a computer. With it on,
+     * Vesper opens over Amazon's home screen (1.9.2, {@link FireHome}).
+     */
+    private boolean amazonKeepsHome() { return fireTv() && !vesperA11yOn(); }
+
+    /** A Fire TV's Home button row: the TV has no switch to go to, so it says how Home works. */
     private void fireTvHomeButton() {
-        glassMenu.show(getString(R.string.homebtn_firetv_title), getString(R.string.homebtn_firetv_text),
+        boolean kept = amazonKeepsHome();
+        glassMenu.show(getString(kept ? R.string.homebtn_firetv_title : R.string.set_device_home_button),
+                getString(kept ? R.string.homebtn_firetv_text : R.string.homebtn_firetv_on),
                 new String[] {getString(R.string.ok)}, -1, pick -> { });
     }
 
@@ -2399,6 +2424,11 @@ public class SettingsActivity extends Activity {
         }
         final boolean shield = U.isShield();
         final boolean a11yOn = vesperA11yOn();
+        if (a11yOn && volumeFixOn()) { // the service sees no button then (1.9.2); the list is kept
+            glassMenu.confirm(Tr.s(R.string.volume_fix_remote_title), Tr.s(R.string.volume_fix_remote_text),
+                    Tr.s(R.string.volume_fix_remote_off), () -> setVolumeFix(false));
+            return;
+        }
         if (!shield && !a11yOn) {
             remoteNeedsService();
             return;
@@ -2761,8 +2791,13 @@ public class SettingsActivity extends Activity {
 
     /** Android's screensaver setting, or null where it can't be read. */
     private String screensaverSetting() {
+        return secure(Ambient.SETTING);
+    }
+
+    /** One of the TV's secure settings; null where it isn't set or can't be read. */
+    private String secure(String key) {
         try {
-            return Settings.Secure.getString(getContentResolver(), Ambient.SETTING);
+            return Settings.Secure.getString(getContentResolver(), key);
         } catch (Throwable t) {
             return null;
         }
@@ -2770,29 +2805,27 @@ public class SettingsActivity extends Activity {
 
     /** Whether Android's screensaver is switched off; false where that can't be read (then it's left as it is). */
     private boolean screensaverOff() {
-        try {
-            return Ambient.wasOff(Settings.Secure.getString(getContentResolver(), Ambient.SETTING_ON));
-        } catch (Throwable t) {
-            return false;
-        }
+        return Ambient.wasOff(secure(Ambient.SETTING_ON));
     }
 
     private boolean ambientIsScreensaver() {
         return Ambient.isOurs(screensaverSetting(), getPackageName());
     }
 
-    /** Amazon's Ambient Experience: on a Fire TV that has it, it's the screensaver whatever Android's setting says. */
+    /** Amazon's Ambient Experience: on a Fire TV that has it, it's the screensaver whatever Android's setting says... */
     static final String FTV_AMBIENT = "com.amazon.tv.ftvambient";
+    /** ...until someone puts this at 0 from a computer (1.9.2, tried on our Fire TV Stick 4K Max on 25 December). */
+    static final String FTV_AMBIENT_ON = "amazon_ambient_enabled";
 
     private boolean amazonAmbientHere() {
-        return fireTv() && enabled(FTV_AMBIENT);
+        return fireTv() && enabled(FTV_AMBIENT) && !Ambient.wasOff(secure(FTV_AMBIENT_ON));
     }
 
     /** What the TV screensaver row shows (1.7.0). */
     static final int SAVER_SET = 0, SAVER_OURS = 1, SAVER_FIRE_TV = 2;
 
     /**
-     * Seen on a Fire TV Stick 4K (Fire OS 8, 13 Dec): with Amazon's Ambient Experience there, Android's screensaver
+     * Seen on a Fire TV Stick 4K Max (Fire OS 8, 13 Dec): with Amazon's Ambient Experience there, Android's screensaver
      * setting is ignored, Vesper's included, so the row says it's Fire TV's own rather than offer what can't work.
      */
     static int screensaverRow(boolean ours, boolean amazonAmbient) {
@@ -2803,20 +2836,23 @@ public class SettingsActivity extends Activity {
         switch (screensaverRow(ambientIsScreensaver(), amazonAmbientHere())) {
             case SAVER_FIRE_TV: return getString(R.string.screensaver_firetv_value);
             case SAVER_OURS: return "Vesper";
-            default: return getString(R.string.screensaver_set) + " \u203a";
+            default: return getString(R.string.screensaver_set);
         }
     }
 
     /**
      * Hands the TV's screensaver to Vesper's Ambient, or back. The TV's own screensaver page can do it where it
-     * lists other screensavers (Android TV does); where it doesn't (Google TV, Fire TV), local ADB changes
-     * Android's setting itself, like the Home screen tweaks. A Fire TV with Amazon's Ambient Experience ignores
-     * that setting: there it only says so.
+     * lists other screensavers (Android TV does); where it doesn't (Google TV), local ADB changes Android's setting
+     * itself, like the Home screen tweaks. A Fire TV answers no app on the TV itself: there a computer does it, both
+     * ways, and this only says what it shows and where the steps are.
      */
     private void tvScreensaver() {
         final boolean ours = ambientIsScreensaver();
-        if (screensaverRow(ours, amazonAmbientHere()) == SAVER_FIRE_TV) {
-            glassMenu.show(getString(R.string.screensaver_title), getString(R.string.screensaver_firetv_text),
+        if (fireTv()) {
+            final int row = screensaverRow(ours, amazonAmbientHere());
+            final String now = row == SAVER_OURS ? getString(R.string.screensaver_is_ours) : row == SAVER_FIRE_TV ? getString(R.string.screensaver_firetv_text) : null;
+            final String how = row == SAVER_OURS ? Tr.s(R.string.screensaver_firetv_back) : Tr.s(R.string.screensaver_firetv_how);
+            glassMenu.show(getString(R.string.screensaver_title), now == null ? how : now + "\n\n" + how,
                     new String[] {getString(R.string.ok)}, -1, pick -> { });
             return;
         }
@@ -2898,7 +2934,8 @@ public class SettingsActivity extends Activity {
     /**
      * A Fire TV keeps Amazon's home screen whatever Vesper does (Vesper is Home there only through its Home button
      * service), so there's no Google home screen to put back and none is needed: straight to Android's uninstall
-     * screen. Unless Amazon's home was switched off from a computer: then the TV would be left without one.
+     * screen. Unless Amazon's home was switched off from a computer: then the TV would be left without one. The same
+     * goes for its screensaver, but that's no reason to stop you: it's only said.
      */
     private void uninstallOnFireTv() {
         if (!enabled(AMAZON_HOME)) {
@@ -2906,26 +2943,23 @@ public class SettingsActivity extends Activity {
                     new String[] {getString(R.string.ok)}, -1, pick -> { });
             return;
         }
-        glassMenu.confirm(getString(R.string.uninstall_firetv_title), getString(R.string.uninstall_firetv_text),
+        glassMenu.confirm(getString(R.string.uninstall_firetv_title),
+                screensaverRow(ambientIsScreensaver(), amazonAmbientHere()) == SAVER_OURS ? Tr.s(R.string.uninstall_firetv_saver)
+                        : getString(R.string.uninstall_firetv_text),
                 getString(R.string.uninstall_firetv_yes), this::openUninstall);
     }
 
     /** Android's uninstall screen for Vesper, or its App info when that doesn't open. */
     private void openUninstall() {
-        final String pkg = getPackageName();
-        Intent del = new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + pkg));
-        if (!Apps.start(SettingsActivity.this, del)) {
-            Apps.start(SettingsActivity.this, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg)));
-        }
+        Apps.uninstall(this, getPackageName());
     }
 
     private boolean hasTvListingsPerm() {
-        return checkSelfPermission("com.android.providers.tv.permission.READ_EPG_DATA") == PackageManager.PERMISSION_GRANTED
-                || checkSelfPermission("android.permission.READ_TV_LISTINGS") == PackageManager.PERMISSION_GRANTED;
+        return Opened.allowed(this);
     }
 
     private String watchNextChecklistLabel() {
-        if (!hasTvListingsPerm()) return Tr.s(R.string.value_allow);
+        if (!hasTvListingsPerm()) return Tr.s(R.string.value_allow_plain);
         return connectionTotalCount > 0 ? Tr.n(R.plurals.check_allowed_titles, connectionTotalCount) : Tr.s(R.string.check_allowed);
     }
 
@@ -3151,12 +3185,12 @@ public class SettingsActivity extends Activity {
         if (!Playlist.configured(this)) return Tr.s(R.string.value_add);
         if (plReloading) return Tr.s(R.string.pl_reloading);
         if (!Playlist.lastError(this).isEmpty()) {
-            android.text.SpannableString sp = new android.text.SpannableString(Tr.s(R.string.pl_reload_failed_short) + "  \u203a");
+            android.text.SpannableString sp = new android.text.SpannableString(Tr.s(R.string.pl_reload_failed_short));
             sp.setSpan(new android.text.style.ForegroundColorSpan(0xFFFFB25C), 0, sp.length(), 0);
             return sp;
         }
         String sum = Playlist.summary(this);
-        return (sum.isEmpty() ? Tr.s(R.string.pl_not_loaded) : sum) + "  \u203a";
+        return sum.isEmpty() ? Tr.s(R.string.pl_not_loaded) : sum;
     }
 
     /** The help line under the playlist row: when it was updated, or why the last reload didn't work. */
@@ -3849,10 +3883,22 @@ public class SettingsActivity extends Activity {
         return row;
     }
 
+    /** The arrow at the end of a row that opens something. */
+    private TextView arrow() {
+        TextView a = settingsText(this, "\u203a", 13, 0xB3FFFFFF, U.REG);
+        a.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return a;
+    }
+
     private void focusStyle(final View row, final TextView value) {
+        focusStyle(row, value, null);
+    }
+
+    private void focusStyle(final View row, final TextView value, final TextView arrow) {
         row.setOnFocusChangeListener((v, has) -> {
             v.setBackground(has ? V.cinemaSurface(true, 10) : V.shape(0, 10, 0));
             if (value != null) value.setTextColor(has ? 0xFFFFFFFF : 0xB3FFFFFF);
+            if (arrow != null) arrow.setTextColor(has ? 0xFFFFFFFF : 0xB3FFFFFF);
             if (has) {
                 helpText.setText(rowHelp.get(row));
                 paneHint.setText(dot(Tr.s(R.string.hint_ok_select), Tr.s(R.string.hint_left_categories)));
@@ -3862,7 +3908,7 @@ public class SettingsActivity extends Activity {
 
     // Rows that Search settings can find: title and help come from their SettingsIndex definition.
     private LinearLayout choice(SettingsIndex.Def d, String key, int def, int[] values, String[] labels) {
-        return choice(d.title(), d.help(), key, def, values, labels, isPersonalRow(d.id));
+        return choice(d.title(), rowHelp(d), key, def, values, labels, isPersonalRow(d.id));
     }
 
     private View boolChoice(SettingsIndex.Def d, String key, boolean def, String offLabel, String onLabel) {
@@ -3938,7 +3984,7 @@ public class SettingsActivity extends Activity {
         final Runnable refresh = () -> {
             boolean on = prefs.getBoolean(key, def);
             boolean focused = row.hasFocus();
-            val.setText((on ? onLabel : offLabel) + "  \u203a");
+            val.setText(on ? onLabel : offLabel); // no arrow: OK changes it at once
             val.setTextColor(focused ? 0xFFFFFFFF : 0xCCFFFFFF);
         };
         refreshers.add(refresh);
@@ -4289,11 +4335,11 @@ public class SettingsActivity extends Activity {
     }
 
     /**
-     * 1.7.0: on a Fire TV, Home goes to Amazon's home screen unless Android itself opens Vesper. Vesper's Home button
-     * service never sees Home there: Amazon opens its home before any app gets the key (Fire TV test, 14 Dec).
+     * On a Fire TV too, since 1.9.2: Amazon opens its home before any app gets the key (Fire TV test, 14 Dec), but with
+     * the Home button service on, Vesper goes over it.
      */
     static String homeScreenLabel(boolean opensVesper, boolean homeButton, boolean fireTv) {
-        return opensVesper ? "Vesper" : fireTv ? "Fire TV" : homeButton ? Tr.s(R.string.home_label_button) : "Google TV";
+        return opensVesper ? "Vesper" : homeButton ? Tr.s(R.string.home_label_button) : fireTv ? "Fire TV" : "Google TV";
     }
 
     /**
@@ -4506,6 +4552,14 @@ public class SettingsActivity extends Activity {
     }
 
     private LinearLayout action(String title, String subtitle, final Text value, final Runnable onClick, boolean personal) {
+        return action(title, subtitle, value, onClick, personal, onClick != null);
+    }
+
+    /**
+     * {@code opens}: OK opens something (a menu, a question, a page, an app), so the row ends in an arrow. Its own
+     * view (1.9.2): a long value is cut short before it, and no value has to bring its own.
+     */
+    private LinearLayout action(String title, String subtitle, final Text value, final Runnable onClick, boolean personal, boolean opens) {
         final LinearLayout row = rowBase(title, subtitle, personal);
         final TextView val = settingsText(this, "", 13, 0xB3FFFFFF, U.REG);
         val.setSingleLine(true);
@@ -4513,9 +4567,11 @@ public class SettingsActivity extends Activity {
         val.setMaxWidth(U.s(220));
         val.setGravity(Gravity.END);
         row.addView(val, U.llp(U.WRAP, U.WRAP, 12, 0, 0, 0));
+        final TextView arrow = opens ? arrow() : null;
+        if (arrow != null) row.addView(arrow, U.llp(U.WRAP, U.WRAP, 6, 0, 0, 0));
         final Runnable refresh = () -> val.setText(value == null ? "" : value.get());
         refreshers.add(refresh);
-        focusStyle(row, val);
+        focusStyle(row, val, arrow);
         if (onClick != null) row.setOnClickListener(v -> { onClick.run(); refresh.run(); });
         refresh.run();
         return row;
@@ -4523,7 +4579,7 @@ public class SettingsActivity extends Activity {
 
     private void buildNuvioStatus() {
         final LinearLayout row = rowBase(SettingsIndex.CW_ACCESS.title(), connectionDetail);
-        final TextView value = V.text(this, connectionReady ? Tr.s(R.string.cw_allowed) : Tr.s(R.string.value_allow), 10, 400, 0xB3FFFFFF);
+        final TextView value = V.text(this, connectionReady ? Tr.s(R.string.cw_allowed) : Tr.s(R.string.value_allow_plain) + "  \u203a", 10, 400, 0xB3FFFFFF);
         row.addView(value, U.llp(U.WRAP, U.WRAP, 12, 0, 0, 0));
         statusRow = row;
         statusValue = value;
@@ -4558,26 +4614,23 @@ public class SettingsActivity extends Activity {
                 connectionTotalCount = total;
                 connectionReady = permOk;
 
+                connectionLabel.setVisibility(permOk ? View.GONE : View.VISIBLE);
                 if (!permOk) {
                     connectionDetail = Tr.s(R.string.cw_select_allow);
                     connectionLabel.setText(dot(Tr.s(R.string.cw_continue_watching), Tr.s(R.string.cw_permission_needed)));
                 } else if (total == 0) {
                     connectionDetail = Tr.s(R.string.cw_allowed_nothing);
-                    connectionLabel.setText("\u25cf  " + dot(Tr.s(R.string.cw_allowed_label), Tr.s(R.string.cw_no_active)));
                 } else if (nuvioCount > 0 && otherCw > 0) {
                     connectionDetail = Tr.s(R.string.cw_detail_both, nuvioCount, app, otherCw);
-                    connectionLabel.setText("\u25cf  " + Tr.n(R.plurals.cw_label_both, otherCw, app, nuvioCount));
                 } else if (nuvioCount > 0) {
                     connectionDetail = Tr.n(R.plurals.cw_detail_app, nuvioCount, result.nuvioContinue, app);
-                    connectionLabel.setText("\u25cf  " + dot(Tr.s(R.string.cw_app_connected, app), Tr.n(R.plurals.titles_count, nuvioCount)));
                 } else {
                     connectionDetail = Tr.n(R.plurals.cw_detail_other, otherCw);
-                    connectionLabel.setText("\u25cf  " + dot(Tr.s(R.string.cw_continue_watching), Tr.n(R.plurals.titles_count, otherCw)));
                 }
                 if (statusRow != null) {
                     rowHelp.put(statusRow, connectionDetail);
                     statusValue.setText(connectionReady ? (total > 0 ? Tr.s(R.string.cw_allowed_count, total) : Tr.s(R.string.cw_allowed))
-                            : Tr.s(R.string.value_allow));
+                            : Tr.s(R.string.value_allow_plain) + "  \u203a");
                     if (statusRow.hasFocus()) helpText.setText(connectionDetail);
                 }
                 refreshAll();
@@ -4618,17 +4671,7 @@ public class SettingsActivity extends Activity {
     private void afterWatchNextRequest() {
         if (isFinishing() || isDestroyed()) return;
         boolean fireTv = fireTv();
-        boolean grantable;
-        try {
-            int base = getPackageManager().getPermissionInfo("android.permission.READ_TV_LISTINGS", 0).protectionLevel
-                    & android.content.pm.PermissionInfo.PROTECTION_MASK_BASE;
-            grantable = base == android.content.pm.PermissionInfo.PROTECTION_DANGEROUS
-                    && getPackageManager().resolveContentProvider(android.media.tv.TvContract.AUTHORITY, 0) != null;
-        } catch (PackageManager.NameNotFoundException e) { // an Android without it
-            grantable = false;
-        } catch (Throwable t) {
-            grantable = true;
-        }
+        boolean grantable = Opened.grantable(getPackageManager());
         boolean asksAgain;
         try {
             asksAgain = shouldShowRequestPermissionRationale("android.permission.READ_TV_LISTINGS");
@@ -4852,7 +4895,7 @@ public class SettingsActivity extends Activity {
         int shown = Math.min(6, bigApps.size());
         long sum = 0L;
         for (int i = 0; i < shown; i++) sum += bigApps.get(i).total;
-        return Formatter.formatShortFileSize(this, sum) + " \u203a";
+        return Formatter.formatShortFileSize(this, sum);
     }
 
     private void openBiggestAppsMenu() {
@@ -5218,15 +5261,16 @@ public class SettingsActivity extends Activity {
             av.bind(this, p);
             av.setRing(true);
             row.addView(av, 0, U.llp(V.dp(28), V.dp(28), 0, 0, 12, 0));
-            String rightTxt = isActive ? Tr.s(R.string.prof_active) : "\u203a";
-            final TextView val = settingsText(this, rightTxt, 13, isActive ? accent : 0xB3FFFFFF, U.REG);
+            final TextView val = settingsText(this, isActive ? Tr.s(R.string.prof_active) : "", 13, isActive ? accent : 0xB3FFFFFF, U.REG);
             val.setSingleLine(true);
             row.addView(val, U.llp(U.WRAP, U.WRAP, 12, 0, 0, 0));
-            focusStyle(row, val);
+            final TextView arrow = arrow();
+            row.addView(arrow, U.llp(U.WRAP, U.WRAP, 6, 0, 0, 0));
+            focusStyle(row, val, arrow);
             row.setOnClickListener(v -> openProfileActions(p));
         }
         if (all.size() < Profiles.MAX_PROFILES) {
-            action(SettingsIndex.ADD_PROFILE.tag(), SettingsIndex.ADD_PROFILE.help(), () -> "\u203a", this::startAddProfile);
+            action(SettingsIndex.ADD_PROFILE.tag(), SettingsIndex.ADD_PROFILE.help(), null, this::startAddProfile);
         }
         if (all.size() > 1) {
             section(Tr.s(R.string.sec_switching));

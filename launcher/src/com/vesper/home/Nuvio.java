@@ -119,6 +119,17 @@ final class Nuvio {
         }
 
         /**
+         * How long watching it takes from now, for "done by" on Details (1.9.2): what's left of it when it's half
+         * watched, as Home says, else the whole film's {@code minutes}. 0: not known, so nothing is said; also when only
+         * the share watched is known, because Home says nothing then either.
+         */
+        long toWatchMs(int minutes) {
+            if (shareOnly && progress() > 0f) return 0;
+            if (positionMs > 0 && minutesKnown()) return leftMs();
+            return Math.max(0, minutes) * 60_000L;
+        }
+
+        /**
          * Found on TMDB as {@code id}, a series or a film. Its kind goes with that id, also when its row called it the
          * other kind (a TV film a row calls a series, say): Details, a Watchlist save and For you look it up by both.
          */
@@ -141,6 +152,8 @@ final class Nuvio {
         final List<Item> continueWatching = new ArrayList<>();
         int nuvioPicks, nuvioContinue;
         String error;
+        /** The TV's own Continue watching list was really read, or this TV can't share one: an empty one is empty then (1.9.2). */
+        boolean looked;
         final Set<String> channels = new HashSet<>();
     }
 
@@ -287,12 +300,15 @@ final class Nuvio {
         }
 
         List<Item> nuvioNext = new ArrayList<>(), otherNext = new ArrayList<>();
+        boolean failed = false;
+        final Set<String> sharing = new HashSet<>(); // also the apps left out below: Recently opened never comes for one of these (1.9.2)
         try {
             cur = c.getContentResolver().query(TvContract.WatchNextPrograms.CONTENT_URI, null, null, null, null);
             if (cur != null) {
                 while (cur.moveToNext()) {
                     Item it = read(cur, true);
                     if (it == null) continue;
+                    if (it.pkg != null) sharing.add(it.pkg);
                     final boolean mine = active.equals(it.pkg);
                     if (!mine && U.isNuvioPkg(it.pkg)) continue;
                     if (!mine && !mayFill(it.pkg, fillOff)) continue;
@@ -301,12 +317,16 @@ final class Nuvio {
                 }
             }
         } catch (SecurityException se) {
+            failed = true;
             if (r.error == null) r.error = "permission";
         } catch (Throwable t) {
+            failed = true;
             Log.w(TAG, "watch next", t);
         } finally {
             if (cur != null) cur.close();
         }
+        r.looked = Opened.looked(Opened.listHere(c), Opened.allowed(c), failed);
+        Opened.noteSharing(c, sharing);
         Collections.sort(nuvioNext, (a, b) -> Long.compare(b.engaged, a.engaged));
         Collections.sort(otherNext, (a, b) -> Long.compare(b.engaged, a.engaged));
 
@@ -488,6 +508,7 @@ final class Nuvio {
         if (it == null) return false;
         // Claimed for the profile once per open: here, or in Streaming.openIn when the player link is used.
         if (!TextUtils.isEmpty(it.intentUri) && openOwnLink(c, it)) {
+            Streaming.dropOpening(); // not the one before it too (1.9.2)
             Profiles.claimCwOnOpen(c, it);
             return true;
         }

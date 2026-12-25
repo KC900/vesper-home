@@ -7,6 +7,7 @@ Release history for **Vesper Home** (`com.vesper.home`).
 
 | Version | Date | Summary |
 |---|---|---|
+| [v1.9.2](#v192) | 26 Dec 2026 | Nuvio collections as shelves on Home, the Home button and the screensaver on a Fire TV, See all on the streaming pages, dock shapes, typing on your phone in Search, a shelf for each list, a switch for the streaming services, films straight to their streams in Nuvio, Recently opened, menus next to what you hold, larger small print, a VPN mark |
 | [v1.9.1](#v191) | 24 Dec 2026 | See all for add-on lists, new All apps and Live TV icons, a menu on the clock, more under a held OK, Night dim, What's new one by one, a shorter Settings, service page fix |
 | [v1.9.0](#v190) | 21 Dec 2026 | More artwork and music buttons in Ambient, Song at the top, Evening mode in the screensaver, a second country, HDMI button and held Volume fixes |
 | [v1.8.2](#v182) | 20 Dec 2026 | Toggle to show all shelves together again, on-time Bedtime support for Android 12/13, shelf-scroll fix, GPL-3.0 licence |
@@ -34,6 +35,95 @@ Release history for **Vesper Home** (`com.vesper.home`).
 
 ---
 
+## v1.9.2
+
+*26 December 2026*
+
+Your Nuvio collections on Home, each on a shelf of its own. The rows of Netflix and the others no longer stop at 20 titles. Four shapes for your dock, a phone to type on, and a shelf for every list you keep. Menus open next to the film you hold, so its picture stays in view.
+
+### Your Nuvio collections on Home ([#21](https://github.com/KC900/vesper-home/issues/21))
+
+Every collection becomes a shelf, with a tile for each folder. **OK** on a folder opens its lists as rows, and a long list ends with **See all**, up to 500 titles.
+
+Export your collections in Nuvio, then pick that file on Vesper's phone page: **Settings → Backup & updates → Phone setup & backup (QR) → Nuvio collections**. The add-ons that fill the lists have to be in Vesper too. If one is missing, the folder says which.
+
+- With **One shelf at a time** off, three shelves are on screen, and **Down** past the last one brings the next. At the Large size there are two.
+- It works on the **Cinema Dock**. Classic doesn't show collections.
+- Only lists from add-ons can be shown for now. A folder without one is left out, and the phone page says how many there are.
+- Vesper doesn't sign in to Nuvio. After a change there, export and pick the file again.
+
+### Home on a Fire TV
+
+With Vesper's Home button service on, **Home** opens Vesper over Amazon's home screen. You may see Amazon's for a moment first. To stay there, press **Home** again as soon as Vesper is there. Switching the service on takes a computer, once ([how](docs/help-and-privacy.md#fire-tv-with-a-computer)). If you switched it on for **Remote buttons**, you get this too. Tried on a Fire TV Stick 4K Max with Fire OS 8.
+
+### Ambient as a Fire TV's screensaver
+
+A Fire TV shows Amazon's screensaver, whatever is set. With a computer, you can now put Vesper's Ambient in its place, over other apps too ([how](docs/help-and-privacy.md#vespers-ambient-as-its-screensaver)). **TV screensaver** in Settings says which of the two you have. It worked on our Fire TV Stick 4K Max with Fire OS 8.1, the only one we tried. It may not work on every Fire TV, and the way back hasn't been tried yet.
+
+### Hide the streaming services
+
+Turn off **Settings → Home & ambient → Streaming services shelf** and Netflix, Disney+ and the rest are gone from Home. In Classic, the Live TV tile next to them stays.
+
+### See all on the streaming pages ([#10](https://github.com/KC900/vesper-home/issues/10))
+
+The rows of Netflix, Disney+ and the other services stopped at 20 titles. A row that has more now ends with **See all**. **OK** opens it as a page of posters, up to 500 titles, and **Back** returns to the row. It needs your TMDB key. The Top 10 stays as it is.
+
+Every **See all** page now shows as many posters in a row as fit across the screen. It used to stop at six and leave the right side empty.
+
+### Dock shape
+
+The apps on the Cinema Dock can be **Square** (as before), **Round**, **Wide** or **Pill**: **Settings → Home & ambient → Dock shape**. Wide and Pill show an app's own wide picture, or its icon if it has none. When many wide apps don't fit, they all get a little smaller together.
+
+### Type on your phone
+
+**Search** has a new button, **Phone**. **OK** shows a code. Scan it with your phone, on the same Wi-Fi, and type there: the results show on both, and a tap on your phone opens the title on the TV. The page comes from the TV itself. It only starts when you press the button, and stops when Search closes. It needs your TMDB key, as Search on the TV does.
+
+### Each list on its own shelf
+
+With **Settings → Home & ambient → Each list on its own shelf**, the Watchlist, For you and each add-on list get their own shelf, instead of one with a switch. It's off by default and works with **One shelf at a time** on the Cinema Dock.
+
+### Films straight to their streams
+
+In Nuvio (1.1.1 or later) and Nuvio Arc (1.2.0-arc.6 or later), **Open** on a film goes straight to its list of streams, where you pick one. Series still open on their own page, and so does a film when Vesper can't find its IMDb number in time.
+
+### Recently opened
+
+Some players, such as Stremio, don't tell the TV what you're watching. Then the last 12 films and series you opened from Vesper take the place of Continue watching. It has no progress, because the player doesn't share that. Hold **OK** on a card to remove it or clear them all, or switch it off under **Settings → Apps & Live TV**.
+
+### Around the screen
+
+- **Menus** open next to the card or app you hold, instead of in the middle.
+- **Small print** is larger at the Normal and Large sizes, and names of the cast get two lines.
+- **Details** says when a film would be done if you started it now.
+- **Ambient** shows the film's own logo, bottom left and top left by turns, and its picture no longer drifts the same way every time.
+- **Frost:** the pale shine across the top of your apps' pictures is gone, on the dock and in All apps. Their thin edge stays.
+- **Lists with only posters** get a wide picture on their cards where there is one, instead of the middle of the poster.
+- **Continue watching:** the line that added up how long you'd need to catch up is gone. With more profiles, one row in the menu asks whose title it is, instead of three.
+- **All apps:** hold **OK** on an app you installed for **Uninstall**.
+- **VPN:** a small mark next to the clock while a VPN is on ([#20](https://github.com/KC900/vesper-home/issues/20)).
+- **Messages** look like the rest of Vesper, instead of Android's grey bubble.
+
+### Holding Volume: not solved yet ([#5](https://github.com/KC900/vesper-home/issues/5), [#19](https://github.com/KC900/vesper-home/issues/19))
+
+On some TVs a held Volume button still moves only one step while the **Vesper Home button** is on. That isn't solved yet, and we're still working on it. **Settings → Device & remote → Home screen & button** already has a first try, **Fix for holding Volume**, off by default. With the real remote of our Fire TV Stick 4K Max it made no difference, so don't expect much of it yet.
+
+### Fixes
+
+- A film's logo in black couldn't be read on Vesper's dark screens. Its name shows instead.
+- On Details, the number in the rating box stood to the right while the rest stood left.
+- In Search, a film without a year stood slightly lower than the ones beside it.
+- The streaming pages and **See all** didn't follow **Screen edge margin**. Now they do.
+- On Android 14, Settings could say that Continue watching was allowed when it wasn't.
+- On the streaming pages and in **See all**, a film's big picture and logo waited behind all the posters. They now go ahead of posters still waiting to load.
+- In **See all**, going down very fast could move the highlight sideways while more titles were loading. It now stays in its column and waits for them.
+- On a Fire TV, Vesper said its Ambient comes on by itself over Home. Amazon's own screensaver can start first, and on our Fire TV Stick 4K Max it does. Vesper now says so.
+- In Classic in German, "TV-Programm" was a hair too wide for the Live TV tile.
+- In Polish, "Zobacz wszystkie" (See all) didn't fit on its card. It gets two lines.
+
+*Tried as betas on an NVIDIA Shield (Android 11), a Chromecast with Google TV (Android 14) and a Fire TV Stick 4K Max (Fire OS 8.1). The VPN mark was tried with a real VPN on the Shield.*
+
+---
+
 ## v1.9.1
 
 *24 December 2026*
@@ -44,7 +134,7 @@ Lists from your add-ons now open in full, the clock has a menu of its own, and a
 
 A list from an add-on on the Watchlist shelf can end with a **See all** card. **OK** opens the whole list as a page of posters, six in a row, up to 500 titles. **OK** on a poster opens its details, and holding **OK** gives the same choices as on Home.
 
-The card only shows when there is more to see: the add-on sends its list in pages, or its first page holds more than the 30 titles on the shelf.
+The card shows when the add-on sends its list in pages, or when its first page holds more than the 30 titles on the shelf.
 
 ### The look of Home
 
@@ -53,7 +143,7 @@ The card only shows when there is more to see: the add-on sends its list in page
 - **The highlight** is thinner and sits right against the icon. When it lands on the Cinema Dock, **More info** or a button at the top, a light in the artwork's colour runs around it once.
 - **Apps and All apps** open out of their own tile where the TV allows it. When you come back, one soft ring shows where you were.
 - **The welcome** ends on Home: its star flies to **All apps** and becomes that button. In Classic, or with your own All apps icon, it fades into Home.
-- **The Spotlight** now also keeps rotating while you rest on **All apps**. On **Live TV** it stays put.
+- **The Spotlight** now also keeps rotating while you rest on **All apps** in the Cinema Dock. On **Live TV** it stays put.
 - With **Reduced motion** on, nothing flies, runs or grows.
 
 ### The clock at the top left
@@ -91,7 +181,7 @@ Each version now has its own release on GitHub, and Vesper looks for the newest 
 
 - **Service pages:** Rows moved up over the title and the picture when you scrolled down (since 1.8.0, reported on Reddit). They now stop below the title.
 - **Service pages:** A poster without a year under it sat slightly lower than the ones beside it.
-- **Live TV links from other apps** (`vesper://guide`) could replace your saved Live TV address. Now a link can't change it.
+- **Live TV links from other apps** (`vesper://guide`) could replace your saved Live TV address. Now a link can't change it. If one already did, clear the address under **Advanced** on the phone page and save.
 - **Device & remote** in Settings measured the storage of every app as soon as you opened the page. It now waits until you open **TV tweaks & storage**.
 - **The privacy page** missed three connections, and names them now: Home fetches the public Live TV lists from GitHub while Live TV is on Home, Vesper asks Metahub (Stremio's public pictures) for a wide picture when a title has none, and posters and logos also come straight from the picture sites your player apps, add-ons and channel lists link to. The app itself didn't change here.
 

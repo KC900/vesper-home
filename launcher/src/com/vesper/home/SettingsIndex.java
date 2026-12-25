@@ -184,6 +184,14 @@ final class SettingsIndex {
     /** Only with the Cinema Dock (1.8.2): off, Down shows all the shelves together, as in 1.7.2. */
     static final Def ONE_SHELF = add(new Def("layout.one_shelf", "layout", R.string.set_layout_one_shelf, new int[] {R.string.set_layout_one_shelf},
             R.string.set_layout_one_shelf_help, R.string.set_layout_one_shelf_words, "layout.dock", R.string.set_needs_layout_dock_on, null));
+    /** Only with one shelf at a time (1.9.2), off until chosen. */
+    static final Def LIST_SHELVES = add(new Def("layout.list_shelves", "layout", R.string.set_layout_list_shelves, new int[] {R.string.set_layout_list_shelves},
+            R.string.set_layout_list_shelves_help, R.string.set_layout_list_shelves_words, "layout.one_shelf", R.string.set_needs_layout_one_shelf, null));
+    /** The streaming services' shelf (1.9.2, GitHub #21): in both layouts. */
+    static final Def SERVICES = def("layout.services", "layout", R.string.set_layout_services, R.string.set_layout_services_help, R.string.set_layout_services_words);
+    /** Only with the Cinema Dock (1.9.2): Square, as it always was, Round, Wide or Pill. */
+    static final Def DOCK_SHAPE = add(new Def("layout.dock_shape", "layout", R.string.set_layout_dock_shape, new int[] {R.string.set_layout_dock_shape},
+            R.string.set_layout_dock_shape_help, R.string.set_layout_dock_shape_words, "layout.dock", R.string.set_needs_layout_dock_on, null));
     static final Def APPS_FIRST = add(new Def("layout.apps_first", "layout", R.string.set_layout_apps_first, new int[] {R.string.set_layout_apps_first},
             R.string.set_layout_apps_first_help, R.string.set_layout_apps_first_words, "layout.dock", R.string.set_needs_layout_dock, null));
     static final Def UI_SIZE = def("layout.ui_size", "layout", R.string.set_layout_ui_size,
@@ -253,6 +261,8 @@ final class SettingsIndex {
     static final Def FILL_APPS = add(new Def("sources.fill_apps", "sources", R.string.set_sources_fill_apps,
             new int[] {R.string.set_sources_fill_apps},
             R.string.set_sources_fill_apps_help, R.string.set_sources_fill_apps_words, "sources.fill", R.string.set_needs_sources_fill, null));
+    static final Def OPENED = def("sources.opened", "sources", R.string.hm_opened,
+            R.string.set_sources_opened_help, R.string.set_sources_opened_words);
     static final Def CW_ACCESS = def("sources.cw_access", "sources", R.string.set_sources_cw_access,
             R.string.set_sources_cw_access_help, R.string.set_sources_cw_access_words);
     static final Def LIVE_HOME = def("livetv.home", "sources", R.string.set_livetv_home,

@@ -23,6 +23,9 @@ java -Dfile.encoding=UTF-8 -cp "launcher/build/test-classes:launcher/build/class
 python3 launcher/tests/settings_navigation_probe.py
 python3 launcher/tests/sleep_timer_probe.py
 python3 launcher/tests/title_ids_probe.py
+python3 launcher/tests/streaming_rows_probe.py
 python3 launcher/tests/settings_pages_probe.py
 python3 launcher/tests/shelf_stage_probe.py
 python3 launcher/tests/now_playing_probe.py
+python3 launcher/tests/vpn_probe.py
+python3 launcher/tests/moved_on_probe.py

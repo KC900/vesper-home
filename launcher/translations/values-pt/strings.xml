@@ -58,6 +58,9 @@
     <!-- en: On a Fire TV, Amazon opens its own home screen before any app sees the Home button, so Vesper can\'t take it. Open Vesper from your apps on Amazon\'s home screen. -->
     <string name="homebtn_firetv_text">Num Fire TV, a Amazon abre a própria tela inicial antes que qualquer app veja o botão Início, então o Vesper não consegue assumi-lo. Abra o Vesper pelos seus apps na tela inicial da Amazon.</string>
 
+    <!-- en: On a Fire TV, Amazon\'s home screen can show for a moment, then Vesper opens over it. To stay on Amazon\'s home screen, press Home again as soon as Vesper is there. -->
+    <string name="homebtn_firetv_on">Num Fire TV, a tela inicial da Amazon pode aparecer por um instante e depois o Vesper abre por cima. Para ficar na tela inicial da Amazon, pressione o botão Início de novo assim que o Vesper aparecer.</string>
+
     <!-- en: Not on Fire TV yet: it doesn\'t list Vesper\'s Home button service under Accessibility -->
     <string name="remote_firetv_help">Ainda não no Fire TV: ele não mostra o serviço do botão Início do Vesper em Acessibilidade</string>
 
@@ -316,14 +319,44 @@
     <!-- en: One shelf at a time -->
     <string name="set_layout_one_shelf">Uma fileira por vez</string>
 
-    <!-- en: Turn off to show all available shelves together when you press Down from the dock -->
-    <string name="set_layout_one_shelf_help">Desative para ver todas as fileiras juntas ao apertar para baixo no dock</string>
+    <!-- en: Turn off to show up to three shelves together when you press Down from the dock -->
+    <string name="set_layout_one_shelf_help">Desative para ver até três fileiras juntas ao apertar para baixo no dock</string>
 
     <!-- en: rows all together stacked three shelves continue watchlist services -->
     <string name="set_layout_one_shelf_words">fileiras todas juntas três empilhadas continuar lista serviços</string>
 
+    <!-- en: Each list on its own shelf -->
+    <string name="set_layout_list_shelves">Cada lista na própria fileira</string>
+
+    <!-- en: The Watchlist, For you and each add-on list get their own shelf, instead of one with a switch -->
+    <string name="set_layout_list_shelves_help">Minha lista, Para você e cada lista de complementos têm a própria fileira, em vez de dividir uma</string>
+
+    <!-- en: own row rows separate split watchlist for you add-on lists shelves switch tile -->
+    <string name="set_layout_list_shelves_words">fileira própria fileiras separadas minha lista para você complementos listas</string>
+
+    <!-- en: Streaming services shelf -->
+    <string name="set_layout_services">Fileira de serviços de streaming</string>
+
+    <!-- en: Turn off to hide the streaming services on Home -->
+    <string name="set_layout_services_help">Desative para ocultar os serviços de streaming na tela inicial</string>
+
+    <!-- en: hide remove streaming services row shelf off home -->
+    <string name="set_layout_services_words">ocultar remover serviços de streaming fileira tela inicial</string>
+
+    <!-- en: Dock shape -->
+    <string name="set_layout_dock_shape">Formato do dock</string>
+
+    <!-- en: How the apps in the dock look. Wide and Pill show an app\'s own wide picture -->
+    <string name="set_layout_dock_shape_help">A aparência dos apps no dock. Largo e Pílula mostram a imagem larga do app</string>
+
+    <!-- en: apps app icon icons round circle square wide landscape banner pill rounded look -->
+    <string name="set_layout_dock_shape_words">apps app ícone ícones redondo círculo quadrado largo horizontal banner pílula arredondado aparência</string>
+
     <!-- en: Turn on Cinema Dock layout first -->
     <string name="set_needs_layout_dock_on">Ative o layout Cinema Dock antes</string>
+
+    <!-- en: Turn on One shelf at a time first -->
+    <string name="set_needs_layout_one_shelf">Ative Uma fileira por vez antes</string>
 
     <!-- en: Apps row first -->
     <string name="set_layout_apps_first">Fileira de apps primeiro</string>
@@ -369,6 +402,15 @@
 
     <!-- en: time format am pm 12 hour -->
     <string name="set_layout_clock_24h_words">hora formato am pm 12 horas</string>
+
+    <!-- en: Date -->
+    <string name="set_layout_clock_date">Data</string>
+
+    <!-- en: The date next to the clock -->
+    <string name="set_layout_clock_date_help">A data ao lado do relógio</string>
+
+    <!-- en: day weekday month calendar today -->
+    <string name="set_layout_clock_date_words">dia semana mês calendário hoje</string>
 
     <!-- en: HDMI button -->
     <string name="set_layout_hdmi">Botão HDMI</string>
@@ -562,6 +604,12 @@
     <!-- en: No other app shares titles with this TV right now -->
     <string name="set_sources_fill_apps_none">Nenhum outro app compartilha títulos com esta TV agora</string>
 
+    <!-- en: For a player that doesn\'t share what you\'re watching: the last titles you opened from Vesper, in Continue watching\'s place -->
+    <string name="set_sources_opened_help">Para um player que não compartilha o que você assiste: os últimos títulos abertos pelo Vesper, no lugar de Continuar assistindo</string>
+
+    <!-- en: history continue watching stremio -->
+    <string name="set_sources_opened_words">histórico continuar assistindo stremio</string>
+
     <!-- en: Turn on Fill in from other apps first -->
     <string name="set_needs_sources_fill">Ative primeiro Completar com outros apps</string>
 
@@ -602,7 +650,7 @@
     <string name="set_sources_addons">Complementos</string>
 
     <!-- en: Stremio-compatible add-ons: the links Stremio and Nuvio use, read by Vesper itself. TV add-ons add channels to Live TV, list add-ons fill the Watchlist shelf. Add them with Phone setup (QR) -->
-    <string name="set_sources_addons_help">Complementos compatíveis com o Stremio: os links que o Stremio e o Nuvio usam, lidos pelo próprio Vesper. Complementos de TV adicionam canais à TV ao vivo; complementos de listas preenchem a fileira Minha lista. Adicione-os com a Configuração pelo celular (QR)</string>
+    <string name="set_sources_addons_help">Complementos compatíveis com o Stremio, lidos pelo próprio Vesper. Os de TV adicionam canais à TV ao vivo; os de listas preenchem a fileira Minha lista. Adicione com Configuração pelo celular (QR)</string>
 
     <!-- en: addons catalogs extensions channels -->
     <string name="set_sources_addons_words">complementos addons add-ons catálogos extensões stremio canais</string>
@@ -691,8 +739,8 @@
     <!-- en: Default home app, Home button (Accessibility) and switching back to Google TV -->
     <string name="set_device_home_screen_help">App inicial padrão, botão Início (Acessibilidade) e volta ao Google TV</string>
 
-    <!-- en: launcher default google tv accessibility remote boot home button -->
-    <string name="set_device_home_screen_words">launcher padrão google tv acessibilidade controle remoto inicialização botão início</string>
+    <!-- en: launcher default google tv accessibility remote boot home button hold volume fix -->
+    <string name="set_device_home_screen_words">launcher padrão google tv acessibilidade controle remoto inicialização botão início volume segurar correção</string>
 
     <!-- en: Make Vesper your home screen (Network debugging) -->
     <string name="home_menu_adb_make">Definir Vesper como tela inicial (depuração de rede)</string>
@@ -895,8 +943,12 @@
     <!-- en: Fire TV\'s own -->
     <string name="screensaver_firetv_value">O do Fire TV</string>
 
-    <!-- en: This Fire TV shows Amazon\'s Ambient Experience as its screensaver, whatever screensaver is set, so Vesper\'s Ambient can\'t take its place. Over Vesper\'s Home, Vesper\'s Ambient still comes on by itself: set Ambient mode after. -->
-    <string name="screensaver_firetv_text">Este Fire TV mostra o Ambient Experience da Amazon como protetor de tela, seja qual for o configurado, então o Ambient do Vesper não pode tomar o lugar dele. Na tela inicial do Vesper, o Ambient do Vesper ainda aparece sozinho: ajuste “Modo Ambient após”.</string>
+    <!-- en: This Fire TV shows Amazon\'s Ambient Experience as its screensaver, also on Vesper\'s Home when it starts sooner. With Ambient mode after set, Back on Home starts Vesper\'s at once. -->
+    <string name="screensaver_firetv_text">Este Fire TV mostra o Ambient Experience da Amazon como protetor de tela, também na tela inicial do Vesper se ele começar antes. Com “Modo Ambient após” definido, Voltar na tela inicial abre o Ambient do Vesper na hora.</string>
+    <!-- en: Vesper\'s Ambient can be this TV\'s screensaver after a setup with a computer, though maybe not on every Fire TV. The steps are on Vesper\'s help page on GitHub, under “Fire TV with a computer”. -->
+    <string name="screensaver_firetv_how">Com um computador, dá para definir o Ambient do Vesper como protetor de tela desta TV, mas talvez não em todos os Fire TV. Os passos estão em inglês na página de ajuda do Vesper no GitHub, em “Fire TV with a computer”.</string>
+    <!-- en: You can put Amazon\'s back from a computer. The steps are on Vesper\'s help page on GitHub, under “Fire TV with a computer”. -->
+    <string name="screensaver_firetv_back">Com um computador, dá para voltar ao da Amazon. Os passos estão em inglês na página de ajuda do Vesper no GitHub, em “Fire TV with a computer”.</string>
 
     <!-- en: Fire TV doesn\'t allow this -->
     <string name="firetv_no_tweaks_title">O Fire TV não permite isso</string>
@@ -907,8 +959,8 @@
     <!-- en: This tweak uses ADB debugging on the TV itself:\n1. Settings → My Fire TV → Developer options (not there? About → press your Fire TV\'s name 7 times)\n2. Turn on ADB debugging\n3. Try again and pick \"Always allow\" if a prompt appears\n\nNewer Fire TVs only let a computer use it; Vesper then says so. -->
     <string name="firetv_debugging_steps">Este ajuste usa a depuração ADB na própria TV:\n1. Configurações → Meu Fire TV → Opções do desenvolvedor (não aparece? Sobre → aperte 7 vezes o nome do seu Fire TV)\n2. Ative a depuração ADB\n3. Tente de novo e escolha “Sempre permitir” se aparecer um aviso\n\nFire TVs mais novos só deixam um computador usar isso; aí o Vesper avisa.</string>
 
-    <!-- en: Fire TV shows Amazon\'s Ambient Experience as its screensaver -->
-    <string name="screensaver_firetv_help">O Fire TV mostra o Ambient Experience da Amazon como protetor de tela</string>
+    <!-- en: Fire TV shows Amazon\'s Ambient Experience as its screensaver, also over Vesper\'s Ambient -->
+    <string name="screensaver_firetv_help">O Fire TV mostra o Ambient Experience da Amazon como protetor de tela, também por cima do Ambient do Vesper</string>
 
     <!-- en: Opens Android\'s uninstall screen. Amazon\'s home screen stays on a Fire TV -->
     <string name="uninstall_firetv_help">Abre a tela de desinstalação do Android. A tela inicial da Amazon continua num Fire TV</string>
@@ -918,6 +970,8 @@
 
     <!-- en: Amazon\'s home screen stays on a Fire TV, so nothing needs to be put back first. Android\'s uninstall screen opens next. -->
     <string name="uninstall_firetv_text">A tela inicial da Amazon continua num Fire TV, então nada precisa ser devolvido antes. Em seguida abre a tela de desinstalação do Android.</string>
+    <!-- en: Vesper\'s Ambient is this TV\'s screensaver. Put Amazon\'s back from a computer first, or this TV may be left without one. The steps are on Vesper\'s help page on GitHub, under “Fire TV with a computer”. -->
+    <string name="uninstall_firetv_saver">O Ambient do Vesper é o protetor de tela desta TV. Antes, volte ao da Amazon com um computador, senão esta TV pode ficar sem nenhum. Os passos estão em inglês na página de ajuda do Vesper no GitHub, em “Fire TV with a computer”.</string>
 
     <!-- en: Uninstall -->
     <string name="uninstall_firetv_yes">Desinstalar</string>
@@ -964,8 +1018,8 @@
     <!-- en: Not installed -->
     <string name="value_not_installed">Não instalado</string>
 
-    <!-- en: Pick › -->
-    <string name="value_pick">Escolher ›</string>
+    <!-- en: Pick -->
+    <string name="value_pick">Escolher</string>
 
     <!-- en: %1$d of %2$d -->
     <string name="count_of_max">%1$d de %2$d</string>
@@ -1003,8 +1057,8 @@
     <!-- en: Setup checklist -->
     <string name="page_setup">Lista de configuração</string>
 
-    <!-- en: Finish TMDB key, default home, Home button and Continue watching in one place. -->
-    <string name="page_setup_about">Configure a chave do TMDB, a tela inicial padrão, o botão Início e Continuar assistindo num só lugar.</string>
+    <!-- en: TMDB key, default home, Home button and Continue watching. -->
+    <string name="page_setup_about">Chave do TMDB, tela inicial padrão, botão Início e Continuar assistindo.</string>
 
     <!-- en: Look & feel -->
     <string name="page_look">Aparência</string>
@@ -1108,9 +1162,6 @@
     <!-- en: Vesper settings -->
     <string name="rail_brand">Configurações do Vesper</string>
 
-    <!-- en: Checking Nuvio… -->
-    <string name="rail_checking_nuvio">Verificando o Nuvio…</string>
-
     <!-- en: Checking Continue watching access… -->
     <string name="cw_checking">Verificando o acesso a Continuar assistindo…</string>
 
@@ -1126,17 +1177,14 @@
     <!-- en: Add -->
     <string name="rail_badge_add">Adicionar</string>
 
-    <!-- en: Live backdrop preview -->
-    <string name="peek_badge">Prévia ao vivo do plano de fundo</string>
+    <!-- en: Live preview -->
+    <string name="peek_badge">Prévia ao vivo</string>
 
     <!-- en: Close settings -->
     <string name="close_settings">Fechar configurações</string>
 
     <!-- en: → Edit -->
     <string name="hint_edit">→ Editar</string>
-
-    <!-- en: Back Close -->
-    <string name="hint_back_close">Voltar Fechar</string>
 
     <!-- en: OK Cycle -->
     <string name="hint_ok_cycle">OK Alternar</string>
@@ -1183,7 +1231,7 @@
     <!-- en: Say a setting, like weather or clock -->
     <string name="voice_prompt_settings">Diga uma configuração, como clima ou relógio</string>
 
-    <!-- en: Search movies, series, actors or apps -->
+    <!-- en: Search films, series, actors or apps -->
     <string name="voice_prompt_home">Busque filmes, séries, atores ou apps</string>
 
     <!-- en: Page -->
@@ -1289,6 +1337,18 @@
     <!-- en: Extra large -->
     <string name="size_extra_large">Extra grande</string>
 
+    <!-- en: Square -->
+    <string name="dock_square">Quadrado</string>
+
+    <!-- en: Round -->
+    <string name="dock_round">Redondo</string>
+
+    <!-- en: Wide -->
+    <string name="dock_wide">Largo</string>
+
+    <!-- en: Pill -->
+    <string name="dock_pill">Pílula</string>
+
     <!-- en: %1$d / %2$d done -->
     <string name="check_done">%1$d / %2$d concluídos</string>
 
@@ -1379,26 +1439,23 @@
     <!-- en: Open App info -->
     <string name="open_app_info">Abrir informações do app</string>
 
-    <!-- en: Set › -->
-    <string name="value_set">Definir ›</string>
+    <!-- en: Set -->
+    <string name="value_set">Definir</string>
 
-    <!-- en: Open › -->
-    <string name="value_open">Abrir ›</string>
+    <!-- en: Open -->
+    <string name="value_open">Abrir</string>
 
-    <!-- en: Add › -->
-    <string name="value_add">Adicionar ›</string>
-
-    <!-- en: Allow › -->
-    <string name="value_allow">Permitir ›</string>
+    <!-- en: Add -->
+    <string name="value_add">Adicionar</string>
 
     <!-- en: Allow -->
     <string name="value_allow_plain">Permitir</string>
 
-    <!-- en: QR › -->
-    <string name="value_qr">QR ›</string>
+    <!-- en: QR -->
+    <string name="value_qr">QR</string>
 
-    <!-- en: Set up › -->
-    <string name="value_set_up">Configurar ›</string>
+    <!-- en: Set up -->
+    <string name="value_set_up">Configurar</string>
 
     <!-- en: Auto (%s) -->
     <string name="auto_value">Automático (%s)</string>
@@ -1462,6 +1519,23 @@
 
     <!-- en: Vesper is already the default home app -->
     <string name="home_already">O Vesper já é a tela inicial padrão</string>
+
+    <!-- en: Fix for holding Volume -->
+    <string name="volume_fix">Correção para segurar o volume</string>
+
+    <!-- en: For a TV where holding Volume moves it only one step while Vesper\'s Home button is on. Vesper then leaves every button to the TV. Home still opens Vesper, but the TV\'s own home screen can show for a moment.\n\nYou lose: holding Home for All apps, pressing Home twice for recent apps, and the jobs you gave under Remote buttons. -->
+    <string name="volume_fix_text">Para uma TV em que segurar o volume só muda um nível enquanto o botão Início do Vesper está ativado. O Vesper deixa então todos os botões para a TV. Início ainda abre o Vesper, mas a tela inicial da própria TV pode aparecer por um instante.\n\nVocê perde: segurar Início para Todos os apps, apertar Início duas vezes para os apps recentes e as funções dadas em Botões do controle remoto.</string>
+    <!-- en: For a TV where holding Volume moves it only one step while Vesper\'s Home button is on. Vesper then leaves every button to the TV. Home still opens Vesper.\n\nYou lose: the jobs you gave under Remote buttons. And going back from one of Amazon\'s own pages to its home screen opens Vesper. -->
+    <string name="volume_fix_firetv_text">Para uma TV em que segurar o volume só muda um nível enquanto o botão Início do Vesper está ativado. O Vesper deixa então todos os botões para a TV. Início ainda abre o Vesper.\n\nVocê perde: as funções dadas em Botões do controle remoto. E voltar de uma página da Amazon para a tela inicial dela abre o Vesper.</string>
+
+    <!-- en: Remote buttons are off -->
+    <string name="volume_fix_remote_title">Botões do controle remoto desativados</string>
+
+    <!-- en: The fix for holding Volume leaves every button to the TV, so none can have a job of its own. The jobs you gave are kept. -->
+    <string name="volume_fix_remote_text">A correção para segurar o volume deixa todos os botões para a TV, então nenhum pode ter uma função própria. As funções que você deu continuam salvas.</string>
+
+    <!-- en: Turn the fix off -->
+    <string name="volume_fix_remote_off">Desativar a correção</string>
 
     <!-- en: On · NextDNS -->
     <string name="dns_on">Ativado · NextDNS</string>
@@ -1587,7 +1661,7 @@
     <string name="upd_ready">A atualização v%s está pronta. Aperte OK para baixar e instalar aqui. O Android pede para confirmar a instalação; suas configurações continuam (ou digite 4975548 no Downloader).</string>
 
     <!-- en: Ad-free home for %s. Open source (GPL-3.0). Press OK to check for updates. Film and series data and images come from TMDB: this product uses the TMDB API but is not endorsed or certified by TMDB. -->
-    <string name="about_text">Tela inicial sem anúncios para %s. Código aberto (GPL-3.0). Aperte OK para procurar atualizações. Os dados e imagens de filmes e séries vêm do TMDB: este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB.</string>
+    <string name="about_text">Tela inicial sem anúncios para %s. Código aberto (GPL-3.0). OK busca atualizações. Dados e imagens do TMDB: este produto usa a API do TMDB, mas não é endossado ou certificado pelo TMDB.</string>
 
     <!-- en: Update is already downloading… -->
     <string name="upd_already">A atualização já está sendo baixada…</string>
@@ -1652,8 +1726,8 @@
     <!-- en: 3. Home button (Accessibility) -->
     <string name="check_3">3. Botão Início (Acessibilidade)</string>
 
-    <!-- en: Makes the remote\'s Home button always open Vesper while keeping double-press and hold -->
-    <string name="check_3_help">Faz o botão Início do controle remoto sempre abrir o Vesper; apertar duas vezes e segurar continuam funcionando</string>
+    <!-- en: Makes the remote\'s Home button always open Vesper -->
+    <string name="check_3_help">Faz o botão Início do controle remoto sempre abrir o Vesper</string>
 
     <!-- en: 4. Continue watching access -->
     <string name="check_4">4. Acesso a Continuar assistindo</string>
@@ -1664,17 +1738,17 @@
     <!-- en: ✓ Saved -->
     <string name="check_saved">✓ Salva</string>
 
-    <!-- en: Scan QR › -->
-    <string name="check_scan_qr">Ler QR ›</string>
+    <!-- en: Scan QR -->
+    <string name="check_scan_qr">Ler QR</string>
 
-    <!-- en: Set default › -->
-    <string name="check_set_default">Definir padrão ›</string>
+    <!-- en: Set default -->
+    <string name="check_set_default">Definir padrão</string>
 
     <!-- en: ✓ On -->
     <string name="check_on">✓ Ativado</string>
 
-    <!-- en: Turn on › -->
-    <string name="check_turn_on">Ativar ›</string>
+    <!-- en: Turn on -->
+    <string name="check_turn_on">Ativar</string>
 
     <!-- en: ✓ Allowed -->
     <string name="check_allowed">✓ Permitido</string>
@@ -1725,22 +1799,6 @@
     <!-- en: Permission needed -->
     <string name="cw_permission_needed">Permissão necessária</string>
 
-    <!-- en: Continue watching allowed -->
-    <string name="cw_allowed_label">Continuar assistindo permitido</string>
-
-    <!-- en: No active titles -->
-    <string name="cw_no_active">Nenhum título ativo</string>
-
-    <!-- en: %s connected -->
-    <string name="cw_app_connected">%s conectado</string>
-
-    <!-- en one: %d title -->
-    <!-- en other: %d titles -->
-    <plurals name="titles_count">
-        <item quantity="one">%d título</item>
-        <item quantity="other">%d títulos</item>
-    </plurals>
-
     <!-- en: Select to allow reading Continue watching from TV apps -->
     <string name="cw_select_allow">Selecione para permitir a leitura de Continuar assistindo dos apps de TV</string>
 
@@ -1749,13 +1807,6 @@
 
     <!-- en: %1$d from %2$s · %3$d from other apps -->
     <string name="cw_detail_both">%1$d do %2$s · %3$d de outros apps</string>
-
-    <!-- en one: %2$s (%3$d) + %1$d other title -->
-    <!-- en other: %2$s (%3$d) + %1$d other titles -->
-    <plurals name="cw_label_both">
-        <item quantity="one">%2$s (%3$d) + %1$d outro título</item>
-        <item quantity="other">%2$s (%3$d) + %1$d outros títulos</item>
-    </plurals>
 
     <!-- en one: %1$d title (%2$d in Continue watching) from %3$s -->
     <!-- en other: %1$d titles (%2$d in Continue watching) from %3$s -->
@@ -2188,8 +2239,8 @@
     <!-- en: Open setup checklist -->
     <string name="hm_setup_button">Abrir a lista de configuração</string>
 
-    <!-- en: More info (long-press for Details or Open) -->
-    <string name="hm_more_info_desc">Mais informações (segure para Detalhes ou Abrir)</string>
+    <!-- en: More info (hold OK for Details or Open) -->
+    <string name="hm_more_info_desc">Mais informações (segure OK para Detalhes ou Abrir)</string>
 
     <!-- en: Vesper settings -->
     <string name="hm_settings">Configurações do Vesper</string>
@@ -2259,14 +2310,10 @@
 
     <!-- en: See all -->
     <string name="hm_see_all">Ver tudo</string>
-    <!-- en: Date -->
-    <string name="set_layout_clock_date">Data</string>
-    <!-- en: The date next to the clock -->
-    <string name="set_layout_clock_date_help">A data ao lado do relógio</string>
-    <!-- en: day weekday month calendar today -->
-    <string name="set_layout_clock_date_words">dia semana mês calendário hoje</string>
+
     <!-- en: At the top left -->
     <string name="hm_pill_title">Canto superior esquerdo</string>
+
     <!-- en: Clock & weather in Settings -->
     <string name="hm_pill_settings">Relógio e clima nas configurações</string>
 
@@ -2279,14 +2326,11 @@
     <!-- en: OK to watch -->
     <string name="hm_ok_watch">OK para assistir</string>
 
-    <!-- en: Movie -->
+    <!-- en: Film -->
     <string name="hm_movie">Filme</string>
 
     <!-- en: %1$d of %2$d -->
     <string name="hm_cw_position">%1$d de %2$d</string>
-
-    <!-- en: Tonight · about %s to catch up -->
-    <string name="hm_tonight">Hoje à noite · cerca de %s para ficar em dia</string>
 
     <!-- en: done by %s -->
     <string name="hm_done_by">fim às %s</string>
@@ -2297,26 +2341,20 @@
     <!-- en: Continue watching -->
     <string name="hm_continue_action">Continuar assistindo</string>
 
+    <!-- en: Whose is this? -->
+    <string name="hm_cw_whose">De quem é?</string>
+
+    <!-- en: Everyone -->
+    <string name="hm_cw_everyone">Todos</string>
+
     <!-- en: Not mine -->
     <string name="hm_cw_not_mine">Não é meu</string>
 
     <!-- en: Removed from your Continue watching -->
     <string name="hm_cw_removed">Removido do seu Continuar assistindo</string>
 
-    <!-- en: It’s %s’s -->
-    <string name="hm_cw_its">É de %s</string>
-
     <!-- en: Moved to %s’s Continue watching -->
     <string name="hm_cw_moved">Movido para Continuar assistindo de %s</string>
-
-    <!-- en: Move to another profile… -->
-    <string name="hm_cw_move_other">Mover para outro perfil…</string>
-
-    <!-- en: Move to profile -->
-    <string name="hm_cw_move_title">Mover para o perfil</string>
-
-    <!-- en: Show for everyone -->
-    <string name="hm_cw_share">Mostrar para todos</string>
 
     <!-- en: Shown for all profiles -->
     <string name="hm_cw_shared">Mostrado para todos os perfis</string>
@@ -2327,10 +2365,19 @@
     <!-- en: Hidden from Continue watching -->
     <string name="hm_cw_hidden">Oculto de Continuar assistindo</string>
 
+    <!-- en: Recently opened -->
+    <string name="hm_opened">Abertos recentemente</string>
+
+    <!-- en: Remove from Recently opened -->
+    <string name="hm_opened_remove">Remover de Abertos recentemente</string>
+
+    <!-- en: Clear Recently opened -->
+    <string name="hm_opened_clear">Limpar Abertos recentemente</string>
+
     <!-- en: Got it — fewer like this -->
     <string name="hm_fy_fewer">Entendido — menos títulos assim</string>
 
-    <!-- en: Top 10 movies · Popular series · New releases -->
+    <!-- en: Top 10 films · Popular series · New releases -->
     <string name="hm_svc_line">Top 10 filmes · Séries populares · Lançamentos</string>
 
     <!-- en: Pin to front -->
@@ -2389,10 +2436,13 @@
 
     <!-- en: Sound -->
     <string name="hm_quick_sound">Som</string>
+
     <!-- en: Bluetooth -->
     <string name="hm_quick_bluetooth">Bluetooth</string>
+
     <!-- en: Night dim -->
     <string name="hm_quick_night_dim">Escurecer à noite</string>
+
     <!-- en: Last opened -->
     <string name="hm_last_opened">Aberto por último</string>
 
@@ -2652,13 +2702,13 @@
     <!-- en: Series from %s -->
     <string name="st_series_from">Séries · %s</string>
 
-    <!-- en: Movies from %s -->
+    <!-- en: Films from %s -->
     <string name="st_movies_from">Filmes · %s</string>
 
     <!-- en: %1$s series from %2$s -->
     <string name="st_lang_series_from">Séries em %1$s · %2$s</string>
 
-    <!-- en: %1$s movies from %2$s -->
+    <!-- en: %1$s films from %2$s -->
     <string name="st_lang_movies_from">Filmes em %1$s · %2$s</string>
 
     <!-- en: Trending this week -->
@@ -2679,25 +2729,25 @@
     <!-- en: Because you watched %s -->
     <string name="st_because_watched">Porque você assistiu a %s</string>
 
-    <!-- en: Top 10 Movies -->
+    <!-- en: Top 10 Films -->
     <string name="st_row_top10_movies">Top 10 filmes</string>
 
     <!-- en: Popular Series -->
     <string name="st_row_popular_series">Séries populares</string>
 
-    <!-- en: Popular Movies -->
+    <!-- en: Popular Films -->
     <string name="st_row_popular_movies">Filmes populares</string>
 
     <!-- en: New Series -->
     <string name="st_row_new_series">Séries novas</string>
 
-    <!-- en: New Movies -->
+    <!-- en: New Films -->
     <string name="st_row_new_movies">Filmes novos</string>
 
     <!-- en: Top Rated -->
     <string name="st_row_top_rated">Mais bem avaliados</string>
 
-    <!-- en: Top Movies -->
+    <!-- en: Top Films -->
     <string name="st_row_top_movies">Melhores filmes</string>
 
     <!-- en: Top Series -->
@@ -3199,6 +3249,51 @@
     <!-- en: No add-ons on this TV yet. -->
     <string name="ps_no_addons">Nenhum complemento nesta TV ainda.</string>
 
+    <!-- en: Nuvio collections -->
+    <string name="ps_col_title">Coleções do Nuvio</string>
+
+    <!-- en: Export your collections in Nuvio and pick that file here. Each collection becomes a shelf on Home, with a tile for every folder. The add-ons they use must be in Vesper too: add those above. Folders without a list from an add-on can\'t be shown yet. -->
+    <string name="ps_col_intro">Exporte suas coleções no Nuvio e escolha esse arquivo aqui. Cada coleção vira uma fileira na tela inicial, com um bloco para cada pasta. Os complementos que elas usam também precisam estar no Vesper: adicione-os acima. Pastas sem nenhuma lista de um complemento ainda não podem ser mostradas.</string>
+
+    <!-- en: They show on your TV while %s is on. -->
+    <string name="ps_col_needs">Na TV elas aparecem enquanto %s estiver ativado.</string>
+
+    <!-- en: Choose the file -->
+    <string name="ps_col_pick">Escolher o arquivo</string>
+
+    <!-- en: %1$s, %2$s. -->
+    <string name="ps_col_state">%1$s, %2$s.</string>
+
+    <!-- en one: %d collection -->
+    <!-- en other: %d collections -->
+    <plurals name="ps_col_shelves">
+        <item quantity="one">%d coleção</item>
+        <item quantity="other">%d coleções</item>
+    </plurals>
+
+    <!-- en one: %d folder -->
+    <!-- en other: %d folders -->
+    <plurals name="ps_col_folders">
+        <item quantity="one">%d pasta</item>
+        <item quantity="other">%d pastas</item>
+    </plurals>
+
+    <!-- en one: %d folder was left out. -->
+    <!-- en other: %d folders were left out. -->
+    <plurals name="ps_col_left">
+        <item quantity="one">%d pasta ficou de fora.</item>
+        <item quantity="other">%d pastas ficaram de fora.</item>
+    </plurals>
+
+    <!-- en: Collections removed -->
+    <string name="ps_col_removed">Coleções removidas</string>
+
+    <!-- en: This isn\'t a collections file from Nuvio -->
+    <string name="ps_col_bad">Este não é um arquivo de coleções do Nuvio</string>
+
+    <!-- en: Nothing in this file can be shown yet: no folder has a list from an add-on -->
+    <string name="ps_col_none">Nada neste arquivo pode ser mostrado ainda: nenhuma pasta tem uma lista de um complemento</string>
+
     <!-- en: Wallpapers -->
     <string name="ps_card_wallpapers">Papéis de parede</string>
 
@@ -3220,8 +3315,8 @@
     <!-- en: Backup & Restore -->
     <string name="ps_card_backup">Backup e restauração</string>
 
-    <!-- en: Save all settings, profiles, watchlists, Live TV favourites and profile photos to one file on your phone. Your TMDB key, NextDNS key and private playlist links are left out unless you tick the box below. -->
-    <string name="ps_backup_intro">Salve todas as configurações, perfis, listas, favoritos da TV ao vivo e fotos de perfil em um arquivo no celular. Sua chave do TMDB, a chave do NextDNS e os links privados de playlist ficam de fora, a menos que você marque a caixa abaixo.</string>
+    <!-- en: Save all settings, profiles, watchlists, Live TV favourites and profile photos to one file on your phone. Your TMDB key, NextDNS key, private playlist links and Nuvio collections are left out unless you tick the box below. -->
+    <string name="ps_backup_intro">Salve todas as configurações, perfis, listas, favoritos da TV ao vivo e fotos de perfil em um arquivo no celular. Sua chave do TMDB, a chave do NextDNS, os links privados de playlist e as coleções do Nuvio ficam de fora, a menos que você marque a caixa abaixo.</string>
 
     <!-- en: Include TMDB key, NextDNS key & private links -->
     <string name="ps_backup_secrets">Incluir chave do TMDB, chave do NextDNS e links privados</string>
@@ -3403,6 +3498,24 @@
 
     <!-- en: This setup link is from an earlier session. Open %s on your TV and scan the new QR code. -->
     <string name="ps_expired_text">Este link de configuração é de uma sessão anterior. Abra %s na TV e leia o novo código QR.</string>
+
+    <!-- en: What you type here appears in Search on your TV. Tap a film or series to open it there. -->
+    <string name="pt_sub">O que você digitar aqui aparece na busca da TV. Toque em um filme ou série para abrir lá.</string>
+
+    <!-- en: %s is open on your TV -->
+    <string name="pt_open">%s está aberto na TV</string>
+
+    <!-- en: Can\'t reach your TV. Open Search there and scan the new code. -->
+    <string name="pt_no_tv">Não foi possível acessar a TV. Abra a busca nela e leia o novo código.</string>
+
+    <!-- en: Search finds only apps until your TV has a free TMDB key. Add it there under %s. -->
+    <string name="pt_no_key">A busca só encontra apps até a TV ter uma chave gratuita do TMDB. Adicione lá em %s.</string>
+
+    <!-- en: Search has closed -->
+    <string name="pt_closed">A busca foi fechada</string>
+
+    <!-- en: Open Search on your TV and scan the new code. -->
+    <string name="pt_closed_text">Abra a busca na TV e leia o novo código.</string>
 
     <!-- en one: %d channel -->
     <!-- en other: %d channels -->
@@ -3705,7 +3818,7 @@
     <!-- en: All (%d) -->
     <string name="ds_filter_all">Todos (%d)</string>
 
-    <!-- en: Movies (%d) -->
+    <!-- en: Films (%d) -->
     <string name="ds_filter_movies">Filmes (%d)</string>
 
     <!-- en: Series (%d) -->
@@ -3759,16 +3872,16 @@
     <!-- en: Searching… -->
     <string name="sr_searching">Buscando…</string>
 
-    <!-- en: Search movies, series, actors or apps… -->
+    <!-- en: Search films, series, actors or apps… -->
     <string name="sr_hint">Busque filmes, séries, atores ou apps…</string>
 
     <!-- en: Clear search -->
     <string name="sr_clear_search">Limpar a busca</string>
 
-    <!-- en: Press %s or type to search movies, series, actors, directors, and apps. -->
+    <!-- en: Press %s or type to search films, series, actors, directors, and apps. -->
     <string name="sr_press_voice">Aperte %s ou digite para buscar filmes, séries, atores, diretores e apps.</string>
 
-    <!-- en: Listening… speak a movie, series, actor or app. -->
+    <!-- en: Listening… speak a film, series, actor or app. -->
     <string name="sr_listening_hint">Ouvindo… diga um filme, série, ator ou app.</string>
 
     <!-- en: Didn\'t catch that — press %s to try again. -->
@@ -3798,11 +3911,19 @@
     <!-- en: Apps -->
     <string name="sr_apps">Apps</string>
 
-    <!-- en: Movies & Series -->
+    <!-- en: Films & Series -->
     <string name="sr_titles">Filmes e séries</string>
 
     <!-- en: Actors & Directors -->
     <string name="sr_people">Atores e diretores</string>
+
+    <!-- en: Type on your phone -->
+    <string name="sr_phone">Digite no celular</string>
+    <!-- en: Phone -->
+    <string name="sr_phone_btn">Celular</string>
+
+    <!-- en: Scan the code with its camera (same Wi-Fi) -->
+    <string name="sr_phone_how">Leia o código com a câmera (mesmo Wi-Fi)</string>
 
     <!-- en: Fox -->
     <string name="av_fox">Raposa</string>
@@ -3984,8 +4105,12 @@
     <!-- en: Updated to %s -->
     <string name="wn_updated">Atualizado para %s</string>
 
-    <!-- en: %d new things, shown one by one. -->
-    <string name="wn_things">%d novidades, mostradas uma a uma.</string>
+    <!-- en one: %d new thing. -->
+    <!-- en other: %d new things, shown one by one. -->
+    <plurals name="wn_things">
+        <item quantity="one">%d novidade.</item>
+        <item quantity="other">%d novidades, mostradas uma a uma.</item>
+    </plurals>
 
     <!-- en: See what’s new -->
     <string name="wn_see">Ver as novidades</string>
@@ -3999,38 +4124,37 @@
     <!-- en: Back closes -->
     <string name="wn_back_closes">Voltar fecha</string>
 
-    <!-- en: An add-on list on the Watchlist shelf can end with See all. OK there opens the list as a page of posters. -->
-    <string name="wn_see_all">Uma lista de complemento na fileira Minha lista pode terminar com Ver tudo. OK ali abre a lista como uma página de pôsteres.</string>
+    <!-- en: Square, Round, Wide or Pill: choose how the apps in your dock look in Settings, under Home & ambient. -->
+    <string name="wn_dock_shape">Quadrado, Redondo, Largo ou Pílula: escolha a aparência dos apps no dock em Configurações, na página Tela inicial e Ambient.</string>
 
-    <!-- en: Go Left along the top bar to the clock and press OK. Choose what shows there, such as the date. -->
-    <string name="wn_top_left">Vá para a esquerda na barra superior até o relógio e aperte OK. Escolha o que aparece ali, como a data.</string>
+    <!-- en: Watchlist, For you and your add-on lists can each have their own shelf. Switch it on in Settings, under Home & ambient. -->
+    <string name="wn_lists">Minha lista, Para você e suas listas de complementos podem ter cada uma a sua fileira. Ative em Configurações, Tela inicial e Ambient.</string>
 
-    <!-- en: Hold OK for more -->
-    <string name="wn_hold_title">Segure OK para mais</string>
+    <!-- en: Collections you made in Nuvio can be shelves on Home. Add the file with your phone: Settings, under Backup & updates. -->
+    <string name="wn_collections">As coleções do Nuvio podem ser fileiras da tela inicial. Adicione o arquivo com o celular: Configurações, Backup e atualizações.</string>
+    <!-- en: A long row from a streaming service or an add-on ends with See all. Go right to its last card: OK opens up to 500 titles. -->
+    <string name="wn_see_all">Uma fileira longa de um serviço ou complemento termina com Ver tudo. Vá para a direita até o último cartão: OK abre até 500 títulos.</string>
 
-    <!-- en: Some buttons do more when you hold OK. All apps offers the last app you opened that isn’t on Home. -->
-    <string name="wn_hold">Alguns botões fazem mais quando você segura OK. Todos os apps oferece o último app aberto que não está na tela inicial.</string>
+    <!-- en: Press Phone in Search and scan the code. Type on your phone and the TV follows. Tap a title to open it on the TV. -->
+    <string name="wn_phone">Em Buscar, escolha Celular e leia o código. O que você digita no celular aparece na TV. Toque em um título para abri-lo na TV.</string>
 
-    <!-- en: Hold OK on the gear and choose Night dim. Home stays darker until morning, even after a film. -->
-    <string name="wn_night_dim">Segure OK na engrenagem e escolha Escurecer à noite. A tela inicial fica mais escura até de manhã, mesmo depois de um filme.</string>
+    <!-- en: Straight to the streams -->
+    <string name="wn_streams_title">Direto para os streams</string>
 
-    <!-- en: On Home -->
-    <string name="wn_on_home">Na tela inicial</string>
+    <!-- en: Open on a film now goes straight to its list of streams in your player. You pick one there. Series open as before. -->
+    <string name="wn_streams">Abrir um filme agora leva direto à lista de streams no seu player. Lá você escolhe um. As séries abrem como antes.</string>
 
-    <!-- en: Hold OK -->
-    <string name="wn_hold_ok">Segurar OK</string>
+    <!-- en: On your phone -->
+    <string name="wn_on_phone">No celular</string>
 
-    <!-- en: Your list -->
-    <string name="wn_sample_list">Sua lista</string>
-
-    <!-- en: Files -->
-    <string name="wn_sample_app">Arquivos</string>
+    <!-- en: In your player -->
+    <string name="wn_in_player">No seu player</string>
 
     <!-- en: OK to open -->
     <string name="aa_ok_open">OK para abrir</string>
 
-    <!-- en: Long-press for options -->
-    <string name="aa_long_press">Segure para ver opções</string>
+    <!-- en: Hold OK for options -->
+    <string name="aa_long_press">Segure OK para ver opções</string>
 
     <!-- en: Watch -->
     <string name="aa_watch">Assistir</string>
@@ -4062,23 +4186,14 @@
     <!-- en: OK to drop -->
     <string name="aa_ok_drop">OK para soltar</string>
 
-    <!-- en: Pin to Cinema Dock -->
-    <string name="aa_pin">Fixar no Cinema Dock</string>
-
-    <!-- en: Unpin from Cinema Dock -->
-    <string name="aa_unpin">Desafixar do Cinema Dock</string>
-
     <!-- en: Change order -->
     <string name="aa_change_order">Mudar a ordem</string>
 
     <!-- en: Move the app with the arrows -->
     <string name="aa_order_hint">Mova o app com as setas</string>
 
-    <!-- en: Hide -->
-    <string name="aa_hide">Ocultar</string>
-
-    <!-- en: The dock is full: unpin an app first -->
-    <string name="aa_dock_full">O dock está cheio: desafixe um app antes</string>
+    <!-- en: Uninstall -->
+    <string name="aa_uninstall">Desinstalar</string>
 
     <!-- en: Streaming on %s -->
     <string name="sv_streaming_on">Streaming no %s</string>
@@ -4091,6 +4206,16 @@
 
     <!-- en: Couldn\'t load %s right now. Check the internet connection. -->
     <string name="sv_load_failed">Não foi possível carregar %s agora. Verifique a conexão com a internet.</string>
+
+    <!-- en one: This folder needs an add-on that isn\'t in Vesper yet: %2$s. Add it with your phone: %3$s -->
+    <!-- en other: This folder needs add-ons that aren\'t in Vesper yet: %2$s. Add them with your phone: %3$s -->
+    <plurals name="sv_needs_addons">
+        <item quantity="one">Esta pasta precisa de um complemento que ainda não está no Vesper: %2$s. Adicione-o com o celular: %3$s</item>
+        <item quantity="other">Esta pasta precisa de complementos que ainda não estão no Vesper: %2$s. Adicione-os com o celular: %3$s</item>
+    </plurals>
+
+    <!-- en: No titles in %s right now. Its lists may be switched off in the add-on. -->
+    <string name="sv_folder_empty">Nenhum título em %s agora. Talvez as listas estejam desativadas no complemento.</string>
 
     <!-- en: %s catalog -->
     <string name="sv_catalog">Catálogo %s</string>

@@ -27,6 +27,7 @@ final class Profiles {
     /** Personal keys swapped per profile (all other keys in "home" prefs remain shared TV-wide). */
     static final String[] PERSONAL_STRINGS = {
             Watchlist.PREF_KEY,
+            Opened.PREF_KEY,       // 1.9.2
             U.P_FY_CACHE,
             U.P_FY_HIDDEN,
             U.P_CW_HIDDEN,

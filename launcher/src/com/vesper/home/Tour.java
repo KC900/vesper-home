@@ -10,39 +10,57 @@ import android.view.KeyEvent;
 final class Tour {
     private Tour() {}
 
-    /** The four steps: See all, the pill at the top left, holding OK, Night dim. */
-    static final int SEE_ALL = 0, TOP_LEFT = 1, HOLD_OK = 2, NIGHT_DIM = 3;
+    /**
+     * The steps of 1.9.2: the dock's shape, each list on its own shelf, typing on your phone, films straight to their
+     * streams, your Nuvio collections, See all at the end of a row.
+     */
+    static final int DOCK_SHAPE = 0, LISTS = 1, PHONE = 2, STREAMS = 3, COLLECTIONS = 4, SEE_ALL = 5;
 
     /** The longest a step's title and its line may be, in any language, so the card fits a TV at every size. */
-    static final int MAX_TITLE = 30, MAX_TEXT = 140;
+    static final int MAX_TITLE = 32, MAX_TEXT = 140;
 
     /** How long an example shows one of its two states before the other. */
     static final long FLIP_MS = 2600;
 
     /**
-     * The steps this TV gets, in order. See all only where a list on the Watchlist shelf has the See all card, in the
-     * profile in use ({@code seeAll}). The others are there on every TV.
+     * The steps this TV gets, in order: only what it has. {@code dock}: the Cinema Dock layout is on; {@code oneShelf}:
+     * one shelf at a time too, so Settings offers each list its own; {@code streams}: your player takes a film straight
+     * to its streams; {@code key}: there's a TMDB key, so the phone finds films. Without one it finds only your apps: then
+     * that step comes only where there'd be nothing else to show. {@code addons}: there are add-ons, which collections need.
+     * See all is at the end of the rows on the streaming pages, which need the key, and of an add-on's lists.
      */
-    static int[] steps(boolean seeAll) {
-        return seeAll ? new int[] {SEE_ALL, TOP_LEFT, HOLD_OK, NIGHT_DIM} : new int[] {TOP_LEFT, HOLD_OK, NIGHT_DIM};
+    static int[] steps(boolean dock, boolean oneShelf, boolean key, boolean streams, boolean addons) {
+        int[] all = new int[6];
+        int n = 0;
+        if (dock) all[n++] = DOCK_SHAPE;
+        if (dock && oneShelf) all[n++] = LISTS;
+        if (dock && addons) all[n++] = COLLECTIONS;
+        if (key || addons) all[n++] = SEE_ALL;
+        if (key || n == 0 && !streams) all[n++] = PHONE;
+        if (streams) all[n++] = STREAMS;
+        return java.util.Arrays.copyOf(all, n);
     }
 
     /** A step's title: the thing's own name, as it's on screen. */
     static int title(int step) {
         switch (step) {
+            case DOCK_SHAPE: return R.string.set_layout_dock_shape;
+            case LISTS: return R.string.set_layout_list_shelves;
+            case COLLECTIONS: return R.string.ps_col_title;
             case SEE_ALL: return R.string.hm_see_all;
-            case TOP_LEFT: return R.string.hm_pill_title;
-            case HOLD_OK: return R.string.wn_hold_title;
-            default: return R.string.hm_quick_night_dim;
+            case PHONE: return R.string.sr_phone;
+            default: return R.string.wn_streams_title;
         }
     }
 
     static int line(int step) {
         switch (step) {
+            case DOCK_SHAPE: return R.string.wn_dock_shape;
+            case LISTS: return R.string.wn_lists;
+            case COLLECTIONS: return R.string.wn_collections;
             case SEE_ALL: return R.string.wn_see_all;
-            case TOP_LEFT: return R.string.wn_top_left;
-            case HOLD_OK: return R.string.wn_hold;
-            default: return R.string.wn_night_dim;
+            case PHONE: return R.string.wn_phone;
+            default: return R.string.wn_streams;
         }
     }
 
@@ -96,8 +114,8 @@ final class Tour {
         private boolean later, over, taken, answered;
 
         /** {@code onHome}: starts with the offer, else (from Settings) at the first step. */
-        Walk(boolean seeAll, boolean onHome) {
-            steps = Tour.steps(seeAll);
+        Walk(int[] steps, boolean onHome) {
+            this.steps = steps;
             this.onHome = onHome;
             at = onHome ? -1 : 0;
         }

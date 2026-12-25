@@ -17,6 +17,10 @@ package com.vesper.home;
  * reaches the service must not run the volume to the top; its second look: counted in volume, not in steps, so a TV
  * whose steps are 2 can't go twice as far). It never takes a key: every event still goes on to Android as before.
  *
+ * <p>It can only help where the service gets the volume keys. On Android 14's own TV build it doesn't (tried on a pretend
+ * TV, 23 Dec 2026): while any service asks for the keys, Android itself gives a volume key to the sound, once, without
+ * repeats, and never tells the service. Holding then moves one step, nothing here runs, and the log has no line.
+ *
  * <p>Plain Java, no Android classes, so the tests drive it with a pretend volume and clock.
  */
 final class VolumeHold {
@@ -28,8 +32,8 @@ final class VolumeHold {
         boolean fixed();
         /** One step up (+1) or down (-1), with the TV's volume bar. */
         void step(int dir);
-        /** The first step of Vesper's own that landed as expected, once for this helper: the line in the TV's log. */
-        void steppingHere();
+        /** Once for every press of a volume key: why Vesper stepped no further, or never began (1.9.2, the TV's log). */
+        void ended(String line);
     }
 
     interface Clock {
@@ -58,10 +62,10 @@ final class VolumeHold {
     private long downAt;
     /** The volume before the press, after the TV's own first step, and where our own last step left it. */
     private int before, first, left;
+    /** For the line in the log: the volume as last read, and how many steps of its own landed. */
+    private int seen, steps;
     /** How far the TV's own step moved it. */
     private int size;
-    /** {@link Audio#steppingHere} was said: once, not for every step or hold (Codex's fourth recheck). */
-    private boolean told;
     private boolean stepping;
     private java.util.function.BooleanSupplier awake = () -> true;
 
@@ -83,33 +87,59 @@ final class VolumeHold {
     void key(int keyCode, boolean down, int repeat, java.util.function.BooleanSupplier awake) {
         int d = keyCode == VOLUME_UP ? 1 : keyCode == VOLUME_DOWN ? -1 : 0;
         if (d == 0) {
-            if (down) stop(); // another button: the hold is over
+            if (down) stop("another button, " + keyCode); // the hold is over
             return;
         }
         if (!down) {
-            if (d == dir) stop(); // released
+            if (d == dir) stop("released");
             return;
         }
         if (repeat > 0 || d == dir) { // Android repeats the key here (or the remote does): nothing to do
-            stop();
+            stop(repeat > 0 ? "Android repeats the key here, repeat " + repeat : "pressed again without a release");
             return;
         }
-        stop(); // a new press: whatever came before is over
-        if (audio.fixed() || !awake.getAsBoolean()) return;
-        this.awake = awake;
-        dir = d;
+        stop("the other volume button"); // a new press: whatever came before is over
         downAt = clock.now();
-        before = audio.volume();
+        before = first = seen = -1;
+        steps = 0;
+        boolean fixed = audio.fixed();
+        if (fixed || !awake.getAsBoolean()) {
+            tell(d, fixed ? "an app can't change the volume here" : "the screen is off");
+            return;
+        }
+        this.awake = awake;
+        before = seen = audio.volume();
+        dir = d;
         clock.after(firstLook, Math.max(50, timeout * 6 / 10)); // the TV's own step is in; its repeats aren't yet
     }
 
-    /** Stops stepping and forgets the hold. */
+    /** Stops stepping and forgets the hold: the service's own call, with the screen going off or the service going. */
     void stop() {
+        stop("the screen went off, or the service stopped");
+    }
+
+    /** The same, and if a key was held, {@code why} goes in the TV's log. */
+    private void stop(String why) {
+        int held = dir;
         dir = 0;
         stepping = false;
         clock.cancel(firstLook);
         clock.cancel(secondLook);
         clock.cancel(stepAgain);
+        if (held != 0) tell(held, why);
+    }
+
+    /**
+     * One line for each press of a volume key (1.9.2; on the TVs of #5 and #19 a held key still moves one step, and
+     * nothing said why): the reason, how long after the press, the volume before it, at the first look and as last
+     * read ("?" where it wasn't read), and Vesper's own steps. Only the log, and never at the cost of the key.
+     */
+    private void tell(int d, String why) {
+        try {
+            audio.ended("held volume " + (d > 0 ? "up" : "down") + ": " + why + " (" + (clock.now() - downAt) + " ms, volume "
+                    + (before < 0 ? "?" : before) + " > " + (first < 0 ? "?" : first) + " > " + (seen < 0 ? "?" : seen)
+                    + " of " + audio.max() + ", own steps " + steps + ")");
+        } catch (Throwable ignored) {}
     }
 
     private final Runnable firstLook = () -> safely(this::lookFirst);
@@ -121,15 +151,16 @@ final class VolumeHold {
         try {
             r.run();
         } catch (Throwable t) {
-            stop();
+            stop("the volume couldn't be read or changed, " + t.getClass().getSimpleName());
         }
     }
 
     private void lookFirst() {
         if (dir == 0) return;
         first = audio.volume();
+        seen = first;
         if ((first - before) * dir <= 0) { // no step this way: the keys move another volume here, or it's at the end
-            stop();
+            stop(first != before ? "the volume went the other way" : atEnd(first) ? "at the end" : "the TV's own step isn't in yet");
             return;
         }
         size = Math.abs(first - before);
@@ -139,8 +170,9 @@ final class VolumeHold {
     private void lookAgain() {
         if (dir == 0) return;
         int now = audio.volume();
+        seen = now;
         if (now != first || atEnd(now)) { // Android repeats here (it moved on), someone else moved it, or nowhere to go
-            stop();
+            stop(now != first ? "the volume moved on by itself" : "at the end");
             return;
         }
         stepping = true;
@@ -151,28 +183,28 @@ final class VolumeHold {
     private void stepOnce() {
         if (dir == 0 || !stepping) return;
         if (clock.now() - downAt > LONGEST_MS || audio.fixed() || !awake.getAsBoolean()) {
-            stop();
+            stop(clock.now() - downAt > LONGEST_MS ? "held as long as Vesper steps" : audio.fixed() ? "an app can't change the volume any more"
+                    : "the screen is off");
             return;
         }
         int now = audio.volume();
+        seen = now;
         if (now != left || atEnd(now)) { // moved by something else (Android after all, another app), or at the end
-            stop();
+            stop(now != left ? "something else moved the volume" : "at the end");
             return;
         }
         if (Math.abs(now - first) + size > mostMove(audio.max())) { // one more step would go past a fifth of the scale
-            stop();
+            stop("as far as Vesper steps");
             return;
         }
         audio.step(dir);
         left = audio.volume();
+        seen = left;
         if (left - now != dir * size) { // did nothing, or more than the TV's own step (it moved too): stop
-            stop();
+            stop(left == now ? "its own step did nothing" : "its own step moved it " + Math.abs(left - now) + ", not " + size);
             return;
         }
-        if (!told) {
-            told = true;
-            audio.steppingHere();
-        }
+        steps++;
         clock.after(stepAgain, delay);
     }
 

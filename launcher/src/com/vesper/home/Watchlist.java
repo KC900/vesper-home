@@ -16,9 +16,13 @@ final class Watchlist {
     private Watchlist() {}
 
     static List<Nuvio.Item> load(Context c) {
+        return read(U.prefs(c).getString(PREF_KEY, ""));
+    }
+
+    /** The titles in what {@link #write} wrote (Recently opened keeps its own the same way). */
+    static List<Nuvio.Item> read(String raw) {
         List<Nuvio.Item> out = new ArrayList<>();
         try {
-            String raw = U.prefs(c).getString(PREF_KEY, "");
             if (TextUtils.isEmpty(raw)) return out;
             JSONArray a = new JSONArray(raw);
             for (int i = 0; i < a.length(); i++) {
@@ -336,16 +340,18 @@ final class Watchlist {
 
     private static Changes changes;
 
+    /** Every change to the Watchlist and to Recently opened is written here, one at a time. */
+    static final java.util.concurrent.ExecutorService WRITER = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "vesper-watchlist");
+        t.setDaemon(true);
+        return t;
+    });
+
     /** The TV's changes: its prefs, Profiles' lock, a writer thread of their own. Main thread. */
     private static Changes changes(Context c) {
         if (changes == null) {
             final Context app = c.getApplicationContext();
-            java.util.concurrent.ExecutorService writer = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
-                Thread t = new Thread(r, "vesper-watchlist");
-                t.setDaemon(true);
-                return t;
-            });
-            changes = new Changes(U.IO, writer, U.MAIN::post, Profiles.class, prefsStore(app), copy -> {
+            changes = new Changes(U.IO, WRITER, U.MAIN::post, Profiles.class, prefsStore(app), copy -> {
                 Streaming.resolveTmdb(app, copy); // nothing when its TMDB id is known
                 Streaming.fillTmdbArt(app, copy);  // its pictures, whether the id was looked up or known
             });
@@ -354,7 +360,7 @@ final class Watchlist {
     }
 
     /** The profile on now, read without waiting for a switch or restore that holds the lock (see {@link ProfileSnapshot#read}). */
-    private static ProfileSnapshot profileNow(Context c) {
+    static ProfileSnapshot profileNow(Context c) {
         final Context app = c.getApplicationContext();
         return ProfileSnapshot.read(() -> Profiles.revision(app), () -> Profiles.activeId(app));
     }
@@ -517,6 +523,12 @@ final class Watchlist {
     }
 
     private static void save(Context c, List<Nuvio.Item> list) {
+        String text = write(list);
+        if (text != null) U.prefs(c).edit().putString(PREF_KEY, text).apply();
+    }
+
+    /** Null when it can't be written. */
+    static String write(List<Nuvio.Item> list) {
         try {
             JSONArray a = new JSONArray();
             for (Nuvio.Item it : list) {
@@ -537,8 +549,10 @@ final class Watchlist {
                 if (logo != null) o.put("logo", logo);
                 a.put(o);
             }
-            U.prefs(c).edit().putString(PREF_KEY, a.toString()).apply();
-        } catch (Throwable ignored) {}
+            return a.toString();
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     /** TextUtils.isEmpty, also on the host JVM (the checks compare titles with {@link #same}). */

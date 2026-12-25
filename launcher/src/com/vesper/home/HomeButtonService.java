@@ -28,9 +28,15 @@ import android.view.accessibility.AccessibilityEvent;
  * stock home screen still comes up some other way (a system dialog), Vesper is put back in front. An update
  * of Vesper itself is caught when this service starts again (see onServiceConnected).
  *
+ * Fire TV (1.9.2): Amazon opens its own home screen and shows the Home button to no app, so there that same rule is all
+ * of it: Vesper is put over Amazon's home, unless something else than Home opened it. See {@link FireHome}.
+ *
  * "Ask who's watching on wake": when the screen turns on, or the TV is switched back on while this box stayed
  * awake (its HDMI comes back), Home comes to the front with the profile picker, unless a different app came up
  * with the wake (a cast from a phone). See Profiles.Wake.
+ *
+ * "Fix for holding Volume" (1.9.2, off until chosen): then this service doesn't ask for the buttons at all. The TV
+ * opens its own home screen for Home, and the rule above puts Vesper in front of it. See {@link #askForKeys}.
  *
  * Netflix button: NVIDIA's system handles it before any app sees it. It starts Netflix, or, when Netflix
  * is switched off (Settings > Device & remote > Remote buttons > Disable Netflix button, or mac/netflix-off.command), opens
@@ -43,6 +49,8 @@ public class HomeButtonService extends AccessibilityService {
     private static final String[][] STOCK_HOME_SCREENS = {
             {"com.google.android.tvlauncher", "MainActivity"},        // Android TV
             {"com.google.android.apps.tv.launcherx", "HomeActivity"}, // Google TV
+            // Fire TV (1.9.2). Only its home: Fire OS's own settings live in the same app (MainSettingsActivity).
+            {FireHome.LAUNCHER, ".ui.HomeActivity_vNext"},
     };
 
     /** A second Home press starting this soon after the first one ended opens recent apps. */
@@ -119,11 +127,16 @@ public class HomeButtonService extends AccessibilityService {
 
     /** Where Home notes whether it is on screen (its own small file, so Home's settings listener never sees it). */
     private static final String STATE = "home_state", K_IN_FRONT = "home_in_front";
+    private static volatile boolean homeUp; // the same, while Vesper runs
+    private final FireHome fireHome = new FireHome();
+
     /** How soon after an update this service must be back for it to count as "the update just stopped Home". */
     static final long REOPEN_WINDOW_MS = 30_000;
 
     /** Called by Home from onResume (true) and onPause (false). An update stops Vesper without an onPause. */
     static void noteHomeInFront(Context c, boolean inFront) {
+        homeUp = inFront;
+        if (inFront) FireHome.vesperUp(SystemClock.uptimeMillis());
         c.getSharedPreferences(STATE, Context.MODE_PRIVATE).edit().putBoolean(K_IN_FRONT, inFront).apply();
     }
 
@@ -188,6 +201,7 @@ public class HomeButtonService extends AccessibilityService {
     @Override protected void onServiceConnected() {
         android.util.Log.i(TAG, "connected");
         live = this;
+        askForKeys();
         loadRemap();
         try {
             U.prefs(this).registerOnSharedPreferenceChangeListener(remapChanged);
@@ -254,6 +268,7 @@ public class HomeButtonService extends AccessibilityService {
 
     @Override public boolean onKeyEvent(KeyEvent e) {
         watchVolume(e); // never takes the key: every event below still goes where it went before
+        fireHome.button(e.getKeyCode(), SystemClock.uptimeMillis()); // nor does this
         switch (e.getKeyCode()) {
             case KeyEvent.KEYCODE_HOME:
                 onHomeKey(e);
@@ -279,6 +294,37 @@ public class HomeButtonService extends AccessibilityService {
 
     // ------------------------------------------------------------------ held volume (1.9.0, GitHub #19 and #5)
 
+    /**
+     * What to ask Android for: {@code flags} with the buttons, or without them ("Fix for holding Volume"). While any
+     * service asks for the buttons, Android gives a volume button to the sound once and drops its repeats, so holding
+     * it moves one step (read in the code of Android 11, 12 and 14; tried on a pretend Android 14 TV, 23 Dec 2026).
+     */
+    static int keyFlags(int flags, boolean leaveKeys) {
+        int keys = android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS;
+        return leaveKeys ? flags & ~keys : flags | keys;
+    }
+
+    /** Asks for the buttons, or stops asking, as chosen. Android starts this service asking for them (its xml). */
+    private void askForKeys() {
+        try {
+            android.accessibilityservice.AccessibilityServiceInfo info = getServiceInfo();
+            if (info == null) return;
+            boolean leave = U.prefs(this).getBoolean(U.P_NO_KEYS, false);
+            int flags = keyFlags(info.flags, leave);
+            if (flags == info.flags) return; // each change makes Android drop the presses going on: only when needed
+            info.flags = flags;
+            setServiceInfo(info);
+            // the release of a button that's down now may never get here: nothing may still be waiting for it
+            main.removeCallbacks(onHomeHeld);
+            main.removeCallbacks(pendingHome);
+            homeWaitingSecond = homeIsSecond = homeHeld = false;
+            if (volumeHold != null) volumeHold.stop();
+            android.util.Log.i(TAG, "fix for holding Volume: " + (leave ? "on, every button is the TV's" : "off"));
+        } catch (Throwable t) { // the service goes on as it was
+            android.util.Log.w(TAG, "fix for holding Volume: " + t);
+        }
+    }
+
     private VolumeHold volumeHold;
 
     /** Holding Volume where Android loses the repeats of keys this service sees: see {@link VolumeHold}. */
@@ -289,6 +335,7 @@ public class HomeButtonService extends AccessibilityService {
             volumeHold.key(e.getKeyCode(), e.getAction() == KeyEvent.ACTION_DOWN, e.getRepeatCount(), this::screenOn);
         } catch (Throwable t) { // never at the cost of the key itself
             try {
+                android.util.Log.i(TAG, "held volume: couldn't watch it, " + t);
                 if (volumeHold != null) volumeHold.stop();
             } catch (Throwable ignored) {}
             volumeHold = null;
@@ -306,9 +353,7 @@ public class HomeButtonService extends AccessibilityService {
                 am.adjustStreamVolume(music, dir > 0 ? android.media.AudioManager.ADJUST_RAISE
                         : android.media.AudioManager.ADJUST_LOWER, android.media.AudioManager.FLAG_SHOW_UI);
             }
-            @Override public void steppingHere() { // once per service start: this TV loses the repeats
-                android.util.Log.i(TAG, "held volume: no repeats reach Android here, stepping it");
-            }
+            @Override public void ended(String line) { android.util.Log.i(TAG, line); } // once per press (1.9.2)
         };
         VolumeHold.Clock clock = new VolumeHold.Clock() {
             @Override public long now() { return SystemClock.uptimeMillis(); }
@@ -333,6 +378,7 @@ public class HomeButtonService extends AccessibilityService {
      */
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener remapChanged = (p, key) -> {
         if (key == null || Remap.P_MAP.equals(key) || U.P_PROFILE_REV.equals(key)) loadRemap();
+        if (key == null || U.P_NO_KEYS.equals(key)) askForKeys();
     };
 
     private void loadRemap() {
@@ -411,7 +457,22 @@ public class HomeButtonService extends AccessibilityService {
                 return;
             }
         }
+        final long now = SystemClock.uptimeMillis();
+        fireHome.window(pkg, now);
+        if (FireHome.LAUNCHER.equals(pkg) && isStockHomeScreen(pkg, cls)) {
+            // the plain screen after a crash: whatever you do there, Amazon's home stays, or you'd never get away from it
+            String leave = SafeActivity.class.getName().equals(lastCls) ? "crash" : fireHome.leave(homeUp, lastApp, now);
+            android.util.Log.i(TAG, "Amazon's home came up: " + (leave == null ? "Vesper goes over it" : "left alone, " + leave));
+            // in front of it: Vesper, so it isn't the app in front either; after a crash, still the plain screen as far as this
+            // goes, or Amazon's second word would bring Vesper back over it
+            if (homeUp || "crash".equals(leave)) return;
+            lastApp = pkg;
+            lastCls = cls;
+            if (leave == null) openVesper();
+            return;
+        }
         if (isActivity(pkg, cls)) {
+            if (!pkg.equals(getPackageName()) && !pkg.equals(FireHome.LAUNCHER)) FireHome.offItsWay();
             lastApp = pkg;
             lastCls = cls;
         }
@@ -475,7 +536,7 @@ public class HomeButtonService extends AccessibilityService {
     }
 
     /** Only the stock home screen itself, not its other screens such as its app list. */
-    private static boolean isStockHomeScreen(String pkg, String cls) {
+    static boolean isStockHomeScreen(String pkg, String cls) {
         for (String[] home : STOCK_HOME_SCREENS) {
             if (pkg.equals(home[0]) && cls.endsWith(home[1])) return true;
         }
@@ -535,6 +596,7 @@ public class HomeButtonService extends AccessibilityService {
             startActivity(i);
         } catch (Throwable ignored) {
             // If this fails the stock home screen simply stays; never take the service down with it.
+            FireHome.offItsWay();
         }
     }
 }

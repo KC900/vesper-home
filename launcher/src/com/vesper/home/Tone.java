@@ -126,11 +126,12 @@ final class Tone {
      */
 
     /**
-     * Ambient's two bottom corners, as parts of the picture as the screen shows it (cropped to the screen): the film's
-     * name bottom-left, the clock, weather and date bottom-right. Wide enough for the wall's slow zoom (1.08x) and pan
-     * (3.5% left, 1.2% up), for the text's shift each minute, and for Large.
+     * Ambient's corners, as parts of the picture as the screen shows it (cropped to the screen): the film's name
+     * bottom-left, its logo there (taller, 1.9.2), either of them top-left (1.9.2), and the clock, weather and date bottom-right. Wide enough for the wall's slow zoom (1.08x) and pan
+     * (3.5% to either side, 1.2% up or down since 1.9.2), for the text's shift each minute, and for Large.
      */
-    static final float[] AMBIENT_LEFT = {0f, 0.76f, 0.56f, 1f}, AMBIENT_RIGHT = {0.60f, 0.56f, 1f, 1f};
+    static final float[] AMBIENT_LEFT = {0f, 0.76f, 0.56f, 1f}, AMBIENT_LOGO = {0f, 0.70f, 0.46f, 1f},
+            AMBIENT_TOP = {0f, 0f, 0.56f, 0.30f}, AMBIENT_RIGHT = {0.58f, 0.56f, 1f, 1f};
     /** The song over Ambient's clock (1.9.0) is at most this much of the screen's width, so it stays in the clock's corner. */
     static final float AMBIENT_SONG_W = 0.30f;
     /** The fade at its strongest (a white corner): this much black in the corner itself. One number, to judge on a TV. */
@@ -143,9 +144,10 @@ final class Tone {
         return ramp(AMBIENT_FROM, AMBIENT_FULL, luma);
     }
 
-    /** Both corners' needs, bottom-left then bottom-right, from the pixels of the sampled copy of the picture as shown. */
+    /** The corners' needs, bottom-left, bottom-right and top-left, from the pixels of the sampled copy of the picture as shown. */
     static float[] ambient(int[] argb, int w, int h) {
-        return new float[] {ambientNeed(luma(argb, w, h, AMBIENT_LEFT)), ambientNeed(luma(argb, w, h, AMBIENT_RIGHT))};
+        return new float[] {ambientNeed(Math.max(luma(argb, w, h, AMBIENT_LEFT), luma(argb, w, h, AMBIENT_LOGO))),
+                ambientNeed(luma(argb, w, h, AMBIENT_RIGHT)), ambientNeed(luma(argb, w, h, AMBIENT_TOP))};
     }
 
     /** The part of a {@code w} x {@code h} picture that a {@code sw} x {@code sh} screen shows (centre crop): left, top, right, bottom. */

@@ -17,7 +17,7 @@ import java.util.Set;
 /**
  * Single-file JSON backup & restore for Vesper Home settings, profiles, watchlists, Live TV
  * favourites, and custom avatar photos (exported/restored locally through Phone setup).
- * Secrets (TMDB key, NextDNS ID and API key, My playlist links, Stremio add-on links) are excluded by default
+ * Secrets (TMDB key, NextDNS ID and API key, My playlist links, Stremio add-on links, collections) are excluded by default
  * unless opted in.
  */
 final class Backup {
@@ -30,7 +30,8 @@ final class Backup {
             "nextdns_key", // a NextDNS API key the Mac install script can set; nothing in Vesper reads it
             Playlist.P_URL,
             Playlist.P_GUIDE,
-            Addons.P_LIST // Stremio add-on links often hold an API key or a password in their config
+            Addons.P_LIST, // Stremio add-on links often hold an API key or a password in their config
+            Folders.P_FILE // your collections (1.9.2): a picture's link can hold a key, and they need those add-ons
     ));
 
     private static final Set<String> TRANSIENT_KEYS = new HashSet<>(Arrays.asList(
@@ -45,6 +46,8 @@ final class Backup {
             SettingsActivity.P_DREAM_BEFORE, // the screensaver this TV had before Vesper's: no other TV's business
             SettingsActivity.P_DREAM_WAS_OFF, // and whether it was switched off
             U.P_HDMI_LAST, // this TV's own inputs (1.9.1)
+            U.P_CW_SHARED, // what this TV's players do (1.9.2)
+            U.P_NO_KEYS, // how this TV treats its Volume button (1.9.2)
             U.P_NIGHT_DIM // until this TV's morning (1.9.1)
     ));
 
@@ -87,17 +90,20 @@ final class Backup {
             return key != null && !SettingsActivity.P_LAST_PAGE.equals(key) && !key.startsWith("upd_")
                     && !SettingsActivity.P_HIDE_SETUP.equals(key) && !SettingsActivity.P_DREAM_BEFORE.equals(key)
                     && !SettingsActivity.P_DREAM_WAS_OFF.equals(key)
-                    && !U.P_HDMI_LAST.equals(key) && !U.P_NIGHT_DIM.equals(key); // this TV's own too (1.9.1)
+                    && !U.P_HDMI_LAST.equals(key) && !U.P_NIGHT_DIM.equals(key) // this TV's own too (1.9.1)
+                    && !U.P_CW_SHARED.equals(key) && !U.P_NO_KEYS.equals(key); // (1.9.2)
         }
 
         /**
          * This TV's own switches and records a restore leaves as they are: never in a backup, and not cleared by one.
          * 1.6.1: the setup checklist, hidden or not. 1.7.0: the screensaver it had before Vesper's, and whether it was
          * off, so "give it back" still can after a restore. 1.9.1: the input picked last, and Night dim's end (a restore
-         * at night doesn't make the TV bright).
+         * at night doesn't make the TV bright). 1.9.2: which players here share what you're watching, and the fix for
+         * holding Volume.
          */
         static final String[] KEPT_ON_RESTORE = {SettingsActivity.P_HIDE_SETUP,
-                SettingsActivity.P_DREAM_BEFORE, SettingsActivity.P_DREAM_WAS_OFF, U.P_HDMI_LAST, U.P_NIGHT_DIM};
+                SettingsActivity.P_DREAM_BEFORE, SettingsActivity.P_DREAM_WAS_OFF, U.P_HDMI_LAST, U.P_NIGHT_DIM,
+                U.P_NO_KEYS, U.P_CW_SHARED};
 
         /**
          * Where a city picked by hand is (wx_lat, wx_lon, wx_cc) is part of that setting, so a backup keeps it.
@@ -117,10 +123,10 @@ final class Backup {
                 case "ambient_art": case "ambient_clock": case "apps_first": case "art_colours":
                 case "auto_upd_check": case "bright_svc": case "cinema_dock": case "clock_24h": case "clock_date":
                 case "evening": case "fy_on": case "guide_home_v1": case "hero_fill":
-                case "hdmi_button": case "home_in_front": case "intro_on": case "live_home": case "one_shelf": case "profile_wake": case "quiet_netflix":
+                case "hdmi_button": case "home_in_front": case "home_no_keys": case "intro_on": case "list_shelves": case "live_home": case "one_shelf": case "profile_wake": case "quiet_netflix": case "recently_opened": case "services_shelf":
                 case "spot_mix_fy": case "temp_f": case "v41_artframe": case "v4_ambient_off":
                 case "weather": case "wl_fy": case "wx_day": case "wx_manual": return "b";
-                case "addons_rev": case "ambient_min": case "atmosphere": case "bedtime": case "edge": case "ui_size":
+                case "addons_rev": case "ambient_min": case "atmosphere": case "bedtime": case "dock_shape": case "edge": case "ui_size":
                 case "hero_secs": case "icon_rev": case "pl_count": case "pl_guide_n":
                 case "poster_labels": case "profile_rev": case "sleep_boots": case "sleep_mode": case "song_top":
                 case "spot_batch_min": case "spot_min_rating": case "spot_refresh_min": case "spot_type":
@@ -130,13 +136,13 @@ final class Backup {
                 case "sleep_at": case "sleep_boot": case "sleep_end": case "sleep_skip": case "sleep_up": case "upd_checked_at":
                 case "wx_lat": case "wx_loc_at": case "wx_lon": return "l";
                 case "addon_shelf_side": case "addon_shelf_v1": case "addons_v1": case "cw_hidden_v1":
-                case "cw_owners_v1": case "apps_order": case "dock_order": case "fy_cache_v1": case "fy_hidden_v1":
+                case "cw_owners_v1": case "cw_shared_v1": case "opened_v1": case "apps_order": case "dock_order": case "fy_cache_v1": case "fy_hidden_v1":
                 case "guide_cc": case "guide_last": case "guide_src": case "guide_srcf": case "hdmi_last_input":
                 case "fill_off": case "icon_pack": case "last_seen_ver": case "live_opens": case "name": case "nextdns_id":
                 case "nextdns_key": case "nuvio_pkg": case "pl_err": case "pl_fp":
                 case "pl_guide_err": case "pl_guide_fp": case "pl_guide_url": case "pl_prev_cc":
                 case "pl_url": case "player_pkg": case "profile_active": case "profiles_v1":
-                case "recent_searches_v1": case "remap_v1": case "settings_page": case "sleep_label": case "spot_batch_key": case "spot_cur_keys":
+                case "recent_searches_v1": case "remap_v1": case "settings_page": case "collections_v1": case "sleep_label": case "spot_batch_key": case "spot_cur_keys":
                 case "spot_prev_keys": case "theme": case "tmdb_key": case "tmdb_lang":
                 case "tmdb_region": case "tmdb_region2": case "upd_apk_sha": case "upd_apk_url": case "upd_latest": case "upd_offered":
                 case "wall_mode": case "watchlist_v1": case "wx_cc": case "wx_city": case "wx_fail": return "s";
@@ -551,6 +557,7 @@ final class Backup {
             String t = box.optString("t", "");
             Object v = box.opt("v");
             if (!Policy.valueFits(t, v) || !Policy.typeFits(k, t, current.get(k))) throw new IllegalArgumentException(damaged());
+            if (k.equals(Folders.P_FILE) && ((String) v).length() > Folders.MAX_RAW) throw new IllegalArgumentException(damaged());
             if ("ss".equals(t)) {
                 JSONArray a = (JSONArray) v;
                 for (int i = 0; i < a.length(); i++) {

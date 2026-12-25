@@ -71,12 +71,19 @@ final class Addons {
     static final class HomeList {
         String key, name, addonName, base;
         Stremio.Catalog catalog;
+        /** Only this genre of it (a folder of your collections, 1.9.2); null: all of it. */
+        String genre;
         /**
          * How many titles the add-on's first page of this list held when its copy was saved (the shelf keeps
          * {@link #SHELF_ITEMS}): See all (1.9.1). -1 when not known, as for a copy saved before 1.9.1. Set when the
          * saved copy is read.
          */
         int firstPage = -1;
+        /**
+         * What {@link #shelfItems} came back with last is what the add-on said itself, now or a short while ago, also
+         * when it said there's nothing. False: it couldn't be reached, and an old copy at best (1.9.2).
+         */
+        volatile boolean answered;
     }
 
     private static final Object LOCK = new Object();
@@ -604,28 +611,31 @@ final class Addons {
      * the copy there is, and that add-on isn't asked again for half an hour.
      */
     static void refreshStale(Context c) {
+        for (Addon a : list(c)) refreshStale(c, a);
+    }
+
+    /** One of them. */
+    static void refreshStale(Context c, Addon a) {
         long now = System.currentTimeMillis();
-        for (Addon a : list(c)) {
-            synchronized (FAILED_AT) {
-                Long failed = FAILED_AT.get(a.fp);
-                if (failed != null && now - failed < RETRY_MS) continue;
-            }
-            Long at = null;
-            synchronized (LOCK) {
-                Object[] m = MANIFESTS.get(a.fp);
-                if (m != null) at = (Long) m[1];
-            }
-            if (at == null) {
-                File f = manifestFile(c, a.fp);
-                if (f.exists()) at = f.lastModified();
-            }
-            if (at != null && now - at < MANIFEST_TTL_MS) continue;
-            try {
-                reload(c, a);
-                synchronized (FAILED_AT) { FAILED_AT.remove(a.fp); }
-            } catch (Stremio.Failure f) {
-                synchronized (FAILED_AT) { FAILED_AT.put(a.fp, now); }
-            }
+        synchronized (FAILED_AT) {
+            Long failed = FAILED_AT.get(a.fp);
+            if (failed != null && now - failed < RETRY_MS) return;
+        }
+        Long at = null;
+        synchronized (LOCK) {
+            Object[] m = MANIFESTS.get(a.fp);
+            if (m != null) at = (Long) m[1];
+        }
+        if (at == null) {
+            File f = manifestFile(c, a.fp);
+            if (f.exists()) at = f.lastModified();
+        }
+        if (at != null && now - at < MANIFEST_TTL_MS) return;
+        try {
+            reload(c, a);
+            synchronized (FAILED_AT) { FAILED_AT.remove(a.fp); }
+        } catch (Stremio.Failure f) {
+            synchronized (FAILED_AT) { FAILED_AT.put(a.fp, now); }
         }
     }
 
@@ -812,15 +822,32 @@ final class Addons {
                 h.catalog = cat;
                 h.addonName = a.name;
                 h.base = a.url;
-                String kind = "series".equals(cat.type) ? Tr.s(R.string.series) : Tr.s(R.string.films);
-                // "Popular" alone says little next to another add-on's "Popular": add films/series when it's missing
-                String low = cat.name.toLowerCase(Locale.ROOT);
-                boolean says = low.contains("movie") || low.contains("film") || low.contains("series") || low.contains("show");
-                h.name = says ? cat.name : cat.name + " · " + kind;
+                h.name = listName(cat);
                 out.add(h);
             }
         }
         return out;
+    }
+
+    /** "Popular" alone says little next to another add-on's "Popular": with films/series when it's missing. */
+    static String listName(Stremio.Catalog cat) {
+        String kind = "series".equals(cat.type) ? Tr.s(R.string.series) : Tr.s(R.string.films);
+        if (cat.name.isEmpty()) return kind; // a folder's list its add-on doesn't offer by name (Folders.list)
+        String low = cat.name.toLowerCase(Locale.ROOT);
+        boolean says = low.contains("movie") || low.contains("film") || low.contains("series") || low.contains("show");
+        return says || !homeType(cat.type) ? cat.name : cat.name + " · " + kind;
+    }
+
+    /** A list of a folder of your collections (1.9.2): read, kept and shown like a list of the Watchlist shelf. */
+    static HomeList folderList(Addon a, Stremio.Catalog cat, String genre) {
+        HomeList h = new HomeList();
+        h.key = homeKey(a.fp, cat.type, cat.id) + (genre == null ? "" : "|" + genre);
+        h.catalog = cat;
+        h.genre = genre;
+        h.addonName = a.name;
+        h.base = a.url;
+        h.name = genre == null ? listName(cat) : listName(cat) + " · " + genre;
+        return h;
     }
 
     /** The add-on list with this key, when its add-on has been read and (still) has it; else null. */
@@ -954,16 +981,18 @@ final class Addons {
         File f = shelfFile(c, h);
         String body = null;
         final int reload = RELOADS.count(addonFp); // before asking: see Reloads
+        h.answered = f.exists() && fresh(f, addonFp);
         try {
-            if (f.exists() && (!network || (RELOADS.current(f.getName(), addonFp) && shelfFresh(f.lastModified(), System.currentTimeMillis())))) {
+            if (h.answered || !network && f.exists()) {
                 body = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
             }
         } catch (Throwable ignored) {}
         if (body == null && network) {
+            h.answered = false;
             try {
                 JSONArray a;
                 try {
-                    a = Stremio.catalogPage(h.base, h.catalog, null, 0);
+                    a = Stremio.catalogPage(h.base, h.catalog, h.genre, 0);
                     noteOk(h.base);
                 } catch (Stremio.Failure fail) {
                     noteFailed(h.base, fail.getMessage(), f.exists()); // the copy saved last time stays on the shelf
@@ -978,12 +1007,13 @@ final class Addons {
                     if (keep.length() < SHELF_ITEMS) keep.put(o);
                 }
                 body = new JSONObject().put(SAVED_FIRST, first).put(SAVED_METAS, keep).toString();
+                h.answered = true; // whether it can be saved or not (Codex's eighth review of 1.9.2)
                 File tmp = new File(f.getPath() + "." + Thread.currentThread().getId() + ".tmp");
                 try (FileOutputStream o = new FileOutputStream(tmp)) { o.write(body.getBytes(StandardCharsets.UTF_8)); }
                 RELOADS.save(tmp, f, addonFp, reload);
             } catch (Throwable e) {
-                try {
-                    if (f.exists()) body = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+                try { // an answer that couldn't be saved (no room) is shown all the same
+                    if (body == null && f.exists()) body = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
                 } catch (Throwable ignored) {}
             }
         }
@@ -997,6 +1027,11 @@ final class Addons {
             }
         } catch (Throwable ignored) {}
         return out;
+    }
+
+    /** Whether a list's saved copy can be shown without asking the add-on again. */
+    private static boolean fresh(File f, String addonFp) {
+        return RELOADS.current(f.getName(), addonFp) && shelfFresh(f.lastModified(), System.currentTimeMillis());
     }
 
     /** A list's saved copy: its titles ("metas") and, from 1.9.1 on, how many its first page held ("first"). */

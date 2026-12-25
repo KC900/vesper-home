@@ -2,6 +2,7 @@ package com.vesper.home;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Rect;
@@ -9,6 +10,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.text.TextUtils;
+import android.util.SparseIntArray;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -34,14 +36,28 @@ import java.util.List;
  * rings, and the native Liquid Glass Details Sheet on click.
  *
  * <p>See all (1.9.1, GitHub #10): given an add-on list ({@link #EXTRA_LIST}) instead of a service, the whole list as
- * a grid of posters, six across, page by page (the paging is {@link SeeAll}).
+ * a grid of posters, as many across as fit, page by page (the paging is {@link SeeAll}). Since 1.9.2 a service's own rows end in
+ * See all too, and open here the same way ({@link #EXTRA_ROW}).
+ *
+ * <p>A folder of your Nuvio collections (1.9.2, GitHub #21; {@link #EXTRA_FOLDER}): the same page, with a row for each
+ * of the folder's lists, from your own add-ons ({@link Folders}).
  */
 public class ServiceActivity extends Activity {
-    private static final float EDGE = 48, TOP_H = 264;
+    private static final float TOP_H = 264;
+    /** Your Screen edge margin, as on Home (1.9.2; it was 48 here whatever you chose). */
+    private float EDGE = 64;
     /** The gap between the title block and the rows: rows going up fade out in it, and are gone under the title (1.9.1). */
     private static final float FADE = 10;
     /** See all: the add-on list's key (Addons.HomeList.key), its name and its add-on's name, from Home. */
     static final String EXTRA_LIST = "list", EXTRA_NAME = "list_name", EXTRA_FROM = "list_from";
+    /** See all of one row of a service (1.9.2): Streaming.Row.id, next to the service and the row's name. */
+    static final String EXTRA_ROW = "row";
+    /** A folder of your collections (1.9.2): its Folders.Folder.key. With {@link #EXTRA_LIST}: See all of that list of it. */
+    static final String EXTRA_FOLDER = "folder";
+    /** A folder's lists have lanes of their own: twenty from a slow add-on in U.IO would keep Home and Details waiting. */
+    private static final java.util.concurrent.ThreadPoolExecutor ASK = new java.util.concurrent.ThreadPoolExecutor(4, 4,
+            30, java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.LinkedBlockingQueue<>());
+    static { ASK.allowCoreThreadTimeOut(true); }
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         if (U.isNetflixButton(e)) return true;
@@ -55,7 +71,7 @@ public class ServiceActivity extends Activity {
     private LinearLayout info, grid;
     private ImageView titleLogo;
     private TextView kicker, titleText, meta, status;
-    private ScrollView scroll;
+    private AnchoredScroll scroll;
     private DetailsSheet details;
     private GlassMenu glassMenu;
     private View lastFocusedCard;
@@ -65,19 +81,24 @@ public class ServiceActivity extends Activity {
     private final Runnable showPending = () -> { if (pending >= 0) show(pending); };
 
     // See all (1.9.1): the add-on list, once read; its paging; the grid's posters, their pictures, its last row
-    private String listKey, listName, listFrom;
+    private String listKey, listName, listFrom, rowId;
     private Addons.HomeList list;
+    private Streaming.Row row;
     private SeeAll pager;
+    private Folders.Folder folder;
     private final List<View> gridCards = new ArrayList<>();
     private final List<Poster> posters = new ArrayList<>();
     private LinearLayout gridRow;
     private TextView gridEnd;
     private int focusAt = -1, openedProfileRev, openedRestoreGen;
+    /** The column Up and Down stay in, also back up from a short last row: that of the last title you chose otherwise. */
+    private int gridCol;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         U.init(this);
         V.init(this);
+        EDGE = V.edge(this);
         svc = Streaming.find(getIntent().getStringExtra("service"));
         listKey = getIntent().getStringExtra(EXTRA_LIST);
         if (listKey != null) { // See all: an add-on list, not a service
@@ -86,14 +107,27 @@ public class ServiceActivity extends Activity {
             listFrom = getIntent().getStringExtra(EXTRA_FROM);
             if (listName == null) listName = "";
             if (listFrom == null) listFrom = "";
-            // another profile, or a restore, while it's open: it closes (Home shows the new one)
+        } else if (svc != null) { // or a row of this service (1.9.2)
+            rowId = getIntent().getStringExtra(EXTRA_ROW);
+            listName = getIntent().getStringExtra(EXTRA_NAME);
+            listFrom = svc.name;
+            if (listName == null) listName = "";
+        }
+        final boolean seeAll = listKey != null || rowId != null;
+        folder = Folders.folder(this, getIntent().getStringExtra(EXTRA_FOLDER));
+        if (folder != null && !seeAll) {
+            svc = null;
+            listName = folder.title;
+            listFrom = Folders.shelfOf(this, folder);
+        }
+        if (svc == null && listKey == null && folder == null) { // none of these: nothing to show
+            finish();
+            return;
+        }
+        if (seeAll) { // another profile, or a restore, while it's open: it closes (Home shows the new one)
             openedProfileRev = Profiles.revision(this);
             openedRestoreGen = Backup.restoreGeneration();
             U.prefs(this).registerOnSharedPreferenceChangeListener(profileWatch);
-        }
-        if (svc == null && listKey == null) { // neither a service nor a list: nothing to show
-            finish();
-            return;
         }
 
         root = new FrameLayout(this);
@@ -139,7 +173,8 @@ public class ServiceActivity extends Activity {
             badge.addView(cover, lpm(g.getBounds().width(), V.dp(14), 4, 0, 0, 0));
         }
 
-        TextView svcName = V.text(this, svc != null ? svc.name : listName, 11.5f, 700, V.TEXT);
+        final String pageName = svc == null || seeAll ? listName : svc.name;
+        TextView svcName = V.text(this, pageName, 11.5f, 700, V.TEXT);
         svcName.setShadowLayer(V.dpf(4), 0, V.dpf(1), 0x80000000);
         badge.addView(svcName, lpm(U.WRAP, U.WRAP, 9, 0, 0, 0));
 
@@ -147,7 +182,7 @@ public class ServiceActivity extends Activity {
         sep.setBackgroundColor(0x3DFFFFFF);
         badge.addView(sep, lpm(Math.max(1, V.dp(1)), V.dp(11), 9, 0, 9, 0));
 
-        final TextView badgeSub = V.caps(this, svc != null ? Tr.s(R.string.sv_on, U.playerLabel(this, U.playerPkg(this)))
+        final TextView badgeSub = V.caps(this, rowId != null || folder != null ? listFrom : svc != null ? Tr.s(R.string.sv_on, U.playerLabel(this, U.playerPkg(this)))
                 : Tr.s(R.string.hm_from_addon, listFrom), 8, U.alpha(V.TEXT, 0.72f));
         badge.addView(badgeSub);
 
@@ -193,7 +228,7 @@ public class ServiceActivity extends Activity {
         // (it starts in the gap above them, the first row stays where it was)
         final int fade = V.dp(V.still(FADE));
         // room for a service row's title above its posters; See all has none: each row rests where the first one does
-        scroll = new AnchoredScroll(this, V.dp(svc != null ? 30 : 20));
+        scroll = new AnchoredScroll(this, V.dp(seeAll ? 20 : 30));
         scroll.setFocusable(false); // only its posters: a menu over it blocks those, and Down went to the list itself
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setVerticalFadingEdgeEnabled(true);
@@ -207,7 +242,7 @@ public class ServiceActivity extends Activity {
         sp.topMargin = V.dp(V.still(TOP_H)) - fade; // at Large the rows get the room, with their captions
         root.addView(scroll, sp);
 
-        status = V.dim(V.text(this, Tr.s(R.string.sv_loading, svc != null ? svc.name : listName), 11, 500, V.TEXT), 0.7f);
+        status = V.dim(V.text(this, Tr.s(R.string.sv_loading, pageName), 11, 500, V.TEXT), 0.7f);
         FrameLayout.LayoutParams stp = U.flp(U.WRAP, U.WRAP, Gravity.TOP | Gravity.START);
         stp.leftMargin = V.px(EDGE);
         stp.topMargin = V.dp(V.still(TOP_H + 20));
@@ -217,20 +252,39 @@ public class ServiceActivity extends Activity {
             if (lastFocusedCard != null) lastFocusedCard.post(lastFocusedCard::requestFocus);
         });
         glassMenu = new GlassMenu(this, root);
+        glassMenu.near = new GlassMenu.Near() { // next to what you hold (1.9.2)
+            @Override public boolean now() { return true; }
+            @Override public float corner(View item) { return V.dpf(13); }
+            @Override public float ring() { return V.dpf(1.5f); }
+            @Override public int pad(View item) { return 0; }
+        };
 
         setContentView(root);
         V.unclipAll(grid);
 
+        if (folder != null && !seeAll) { // its own picture and name, then its lists one below the other
+            kicker.setText(listFrom);
+            titleText.setText(listName);
+            if (folder.back != null) Img.load(this, folder.back, HomeActivity.WALL_W, bm -> { if (bm != null && shown < 0) showBack(bm); });
+            loadFolder();
+            return;
+        }
         if (svc == null) { // See all: the list's name, then its saved titles at once, then the add-on's pages
-            kicker.setText(Tr.s(R.string.hm_from_addon, listFrom));
+            kicker.setText(folder != null ? listFrom : Tr.s(R.string.hm_from_addon, listFrom));
             titleText.setText(listName);
             loadList();
             return;
         }
         // Start on the service's own backdrop and logo
+        Img.load(this, svc.hero, HomeActivity.WALL_W, bm -> { if (bm != null && shown < 0) showBack(bm); });
+        if (rowId != null) { // See all of one row: its name and the service's, then the titles
+            kicker.setText(svc.name);
+            titleText.setText(listName);
+            loadRow();
+            return;
+        }
         kicker.setText(Tr.s(R.string.sv_streaming_on, U.playerLabel(this, U.playerPkg(this))));
         titleText.setText(svc.name);
-        Img.load(this, svc.hero, HomeActivity.WALL_W, bm -> { if (bm != null && shown < 0) showBack(bm); });
         if (svc.logo != null) Img.load(this, svc.logo, V.dp(340), bm -> {
             if (bm != null && shown < 0) { titleLogo.setImageBitmap(bm); titleLogo.setVisibility(View.VISIBLE); titleText.setVisibility(View.GONE); }
         });
@@ -253,9 +307,15 @@ public class ServiceActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        Streaming.dropOpening(); // Back while a film is looked up: it stays here (1.9.2)
         if (glassMenu != null && glassMenu.handleBack()) return;
         if (details != null && details.handleBack()) return;
         super.onBackPressed();
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        Streaming.dropOpening();
     }
 
     @Override protected void onStop() {
@@ -279,14 +339,18 @@ public class ServiceActivity extends Activity {
 
     @Override protected void onDestroy() {
         super.onDestroy();
-        if (listKey != null) U.prefs(this).unregisterOnSharedPreferenceChangeListener(profileWatch);
+        if (listKey != null || rowId != null) U.prefs(this).unregisterOnSharedPreferenceChangeListener(profileWatch);
+        U.MAIN.removeCallbacks(showPending);
+        Img.cancel(this); // See all's posters still on their way
+        shown = Integer.MAX_VALUE; // a backdrop or logo still on its way finds no title to go with
+        if (wall != null) wall.release();
     }
 
     /** See all: any change to Home's settings may be another profile or a restore; only those close it. */
     private final SharedPreferences.OnSharedPreferenceChangeListener profileWatch = (p, key) -> closeOnProfileChange();
 
     private void closeOnProfileChange() {
-        if (listKey == null || isFinishing()) return;
+        if (listKey == null && rowId == null || isFinishing()) return;
         if (Profiles.revision(this) != openedProfileRev || Backup.restoreGeneration() != openedRestoreGen) finish();
     }
 
@@ -311,16 +375,16 @@ public class ServiceActivity extends Activity {
             List<Integer> idx = new ArrayList<>();
             for (int k = 0; k < r.items.size(); k++) idx.add(base + k);
             base += r.items.size();
-            View first = section(r.title, idx);
+            View first = section(r, idx);
             if (f == null) f = first;
         }
         V.unclip(grid);
         if (f != null) { final View ff = f; ff.post(ff::requestFocus); }
     }
 
-    private View section(String title, List<Integer> idx) {
+    private View section(Streaming.Row r, List<Integer> idx) {
         if (idx.isEmpty()) return null;
-        TextView h = V.text(this, title, 12, 700, V.TEXT);
+        TextView h = V.text(this, r.title, 12, 700, V.TEXT);
         h.setShadowLayer(V.dpf(8), 0, V.dpf(1.5f), 0xB3000000);
         LinearLayout.LayoutParams hp = lpm(U.WRAP, U.WRAP, 0, grid.getChildCount() == 0 ? 0 : 12, 0, 0);
         hp.leftMargin = V.px(EDGE);
@@ -329,19 +393,40 @@ public class ServiceActivity extends Activity {
         LinearLayout row = newRow();
         View first = null, last = null;
         for (int k = 0; k < idx.size(); k++) {
-            View card = addPoster(row, idx.get(k), k == idx.size() - 1);
+            View card = addPoster(row, idx.get(k), r.id == null && k == idx.size() - 1);
             if (first == null) first = card;
             last = card;
         }
+        if (r.id != null) last = addSeeAll(row, r);
         if (first != null) {
             first.setId(View.generateViewId());
             first.setNextFocusLeftId(first.getId());
         }
+        if (folder != null) folderRows++;
         if (last != null) {
             if (last != first) last.setId(View.generateViewId());
             last.setNextFocusRightId(last.getId());
         }
         return first;
+    }
+
+    /**
+     * See all, at the end of a row TMDB has more of (1.9.2, GitHub #10): a poster's size, Home's drawing and words. OK
+     * opens the row as a page of posters; Back comes back here. The Intent says which row, never its address (the key).
+     */
+    private View addSeeAll(LinearLayout row, final Streaming.Row r) {
+        int ph = V.dp(130), pw = Math.round(ph * 2f / 3f), pad = V.dp(3);
+        final int at = folderRows, end = r.items.size();
+        View card = framed(HomeActivity.seeAllFace(this, 10), pw, ph, Tr.s(R.string.hm_see_all) + ", " + r.title, null, 0, () -> {
+            if (folder != null) folderFocus(at, end);
+        });
+        card.setOnClickListener(v -> startActivity(folder != null
+                ? new Intent(this, ServiceActivity.class).putExtra(EXTRA_FOLDER, folder.key).putExtra(EXTRA_LIST, r.id)
+                        .putExtra(EXTRA_NAME, r.title).putExtra(EXTRA_FROM, folder.title)
+                : new Intent(this, ServiceActivity.class).putExtra("service", svc.key)
+                        .putExtra(EXTRA_ROW, r.id).putExtra(EXTRA_NAME, r.title)));
+        row.addView(card, new LinearLayout.LayoutParams(pw + pad * 2, ph + pad * 2));
+        return card;
     }
 
     /** A row of posters at the bottom of the page: a service's titled one, or a row of the See all grid. */
@@ -368,11 +453,12 @@ public class ServiceActivity extends Activity {
         int ph = V.dp(130), pw = Math.round(ph * 2f / 3f), pad = V.dp(3);
         final Nuvio.Item it = items.get(i);
         final LinearLayout captionBox = lblMode == 0 ? null : buildPosterCaption(it, pw + pad * 2, lblMode);
-        final View card = posterCard(it, pw, ph, captionBox, lblMode, () -> {
+        final View card = posterCard(it, row.getChildCount(), pw, ph, captionBox, lblMode, () -> {
             pending = i;
             U.MAIN.removeCallbacks(showPending);
             U.MAIN.postDelayed(showPending, 180);
             if (pager != null) gridFocus(i); // See all: its posters' pictures, and the next page near the end
+            else if (folder != null) folderFocus(posters.get(i).row, posters.get(i).col);
         });
         card.setOnClickListener(v -> {
             lastFocusedCard = card;
@@ -438,13 +524,7 @@ public class ServiceActivity extends Activity {
     }
 
     /** Tall poster card with concentric outer white focus ring (zero clipping). */
-    private View posterCard(Nuvio.Item it, int w, int h, final View captionBox, final int lblMode, Runnable onFocus) {
-        final FrameLayout wrap = new FrameLayout(this);
-        wrap.setFocusable(true);
-        wrap.setFocusableInTouchMode(true);
-        wrap.setClipChildren(false);
-        wrap.setClipToPadding(false);
-
+    private View posterCard(Nuvio.Item it, int col, int w, int h, final View captionBox, final int lblMode, Runnable onFocus) {
         final FrameLayout card = new FrameLayout(this);
         card.setBackground(V.shape(0xFF161922, 10, 0));
         V.round(card, 10);
@@ -456,8 +536,19 @@ public class ServiceActivity extends Activity {
         t.setMaxLines(3);
         card.addView(t, U.flp(U.MATCH, U.WRAP, Gravity.CENTER, 6, 0, 6, 0));
         String art = it.posterTall != null ? it.posterTall : it.cardArt();
-        if (pager != null) posters.add(new Poster(iv, t, art, w)); // See all: its picture once its row comes into view
+        // See all, or a folder with many lists: its picture once its row comes into view
+        if (pager != null || folder != null) posters.add(new Poster(iv, t, art, w, pager != null ? pager.row(posters.size()) : folderRows, col));
         else Img.load(this, art, w, b -> { if (b != null) { iv.setImageBitmap(b); t.setVisibility(View.GONE); } });
+        return framed(card, w, h, it.title, captionBox, lblMode, onFocus);
+    }
+
+    /** {@code card} with its ring, its zoom and its caption while it's highlighted: a poster, or See all. */
+    private View framed(View card, int w, int h, String says, final View captionBox, final int lblMode, Runnable onFocus) {
+        final FrameLayout wrap = new FrameLayout(this);
+        wrap.setFocusable(true);
+        wrap.setFocusableInTouchMode(true);
+        wrap.setClipChildren(false);
+        wrap.setClipToPadding(false);
         wrap.addView(card, new FrameLayout.LayoutParams(w, h, Gravity.CENTER));
 
         final View ring = new View(this);
@@ -467,7 +558,7 @@ public class ServiceActivity extends Activity {
         ring.setAlpha(0f);
         wrap.addView(ring, new FrameLayout.LayoutParams(U.MATCH, U.MATCH));
 
-        wrap.setContentDescription(it.title);
+        wrap.setContentDescription(says);
         wrap.setOnFocusChangeListener((v, has) -> {
             v.animate().scaleX(has ? 1.07f : 1f).scaleY(has ? 1.07f : 1f).setDuration(V.FOCUS_MS)
                     .setInterpolator(new DecelerateInterpolator()).start();
@@ -481,29 +572,154 @@ public class ServiceActivity extends Activity {
         return wrap;
     }
 
-    // ------------------------------------------------------------------ See all (1.9.1): an add-on list as a grid
+    // ------------------------------------------------------------------ See all (1.9.1): an add-on list, or a service's row, as a grid
 
     /** A poster of the grid, and whether its picture is wanted now. */
     private static final class Poster {
         final ImageView iv;
         final TextView name;
         final String art;
-        final int w;
-        boolean on;
+        final int w, row, col;
+        /** Its picture is asked for, and the answer is in. */
+        boolean on, in;
 
-        Poster(ImageView iv, TextView name, String art, int w) {
+        Poster(ImageView iv, TextView name, String art, int w, int row, int col) {
             this.iv = iv;
             this.name = name;
             this.art = art;
             this.w = w;
+            this.row = row;
+            this.col = col;
         }
+    }
+
+    /** The rows of the folder on screen so far, and what each of its lists came to (null: still on its way). */
+    private int folderRows, folderLeft;
+    /** Its row with the highlight. Not the title at the top: that one follows a moment later. */
+    private int folderAt;
+    /** Where the highlight is, or last was, on each of its rows. */
+    private final SparseIntArray folderCol = new SparseIntArray();
+    private Streaming.Row[] folderGot;
+    private static final Streaming.Row DRAWN = new Streaming.Row("", new ArrayList<>());
+    /** So long the lists wait for a slow one before them; from then on it comes in below. */
+    private static final int FOLDER_WAIT_MS = 3000;
+    private boolean folderLate;
+    private boolean folderFailed;
+    /** The add-ons its lists need that aren't in Vesper, as the file calls them. */
+    private final java.util.Set<String> folderMissing = new java.util.LinkedHashSet<>();
+
+    /**
+     * A folder of your collections (1.9.2): all its lists are asked for at the same time, each from its saved copy when
+     * that's fresh (Addons.shelfItems), and come up in the folder's order, so a row never pushes down the one you're on.
+     * An add-on that's slow or gone holds the others up for {@link #FOLDER_WAIT_MS} at most. One that hasn't been read
+     * on this TV yet (after a restore) is read alongside. Only the lists that may be its own wait for that, until it has
+     * answered or can't be read: the next best before then would show other films, and See all wouldn't find them back.
+     */
+    private void loadFolder() {
+        final Context app = getApplicationContext();
+        folderGot = new Streaming.Row[folder.lists.size()];
+        folderLeft = folderGot.length;
+        final List<Integer> wait = new ArrayList<>(); // the lists not asked for yet
+        for (int i = 0; i < folderGot.length; i++) wait.add(i);
+        U.MAIN.postDelayed(() -> {
+            folderLate = true;
+            if (isFinishing() || isDestroyed()) return;
+            folderCame();
+        }, FOLDER_WAIT_MS);
+        ASK.execute(() -> {
+            final List<Addons.Addon> unread = Folders.unread(app);
+            folderAsk(app, wait, unread.isEmpty());
+            synchronized (wait) { if (wait.isEmpty()) return; }
+            final int[] toRead = {unread.size()};
+            for (final Addons.Addon a : unread) ASK.execute(() -> {
+                try {
+                    if (!isFinishing() && !isDestroyed()) Addons.refreshStale(app, a);
+                } catch (Throwable ignored) {}
+                final boolean last;
+                synchronized (toRead) { last = --toRead[0] == 0; }
+                folderAsk(app, wait, last);
+            });
+        });
+    }
+
+    /** Asks for the lists of {@code wait} whose add-on is certain; {@code all}: nothing better comes any more. */
+    private void folderAsk(final Context app, final List<Integer> wait, boolean all) {
+        synchronized (wait) {
+            for (java.util.Iterator<Integer> it = wait.iterator(); it.hasNext(); ) {
+                int i = it.next();
+                if (!all && !Folders.sure(app, folder.lists.get(i))) continue;
+                it.remove();
+                loadFolderList(app, folder.lists.get(i), i);
+            }
+        }
+    }
+
+    /** One of the folder's lists, for place {@code at} on its page. */
+    private void loadFolderList(final Context app, final Folders.Source list, final int at) {
+        ASK.execute(() -> {
+            if (isFinishing() || isDestroyed()) return; // you left the folder: the rest isn't asked for any more
+            Streaming.Row r = new Streaming.Row("", new ArrayList<>()); // nothing to show, whatever goes wrong
+            boolean here = true, came = false;
+            try {
+                Addons.HomeList h = Folders.list(app, list);
+                here = h != null || !Folders.unread(app).isEmpty(); // one that can't be read may be the one: nobody knows
+                if (h != null) {
+                    List<Nuvio.Item> its = Addons.shelfItems(app, h, true);
+                    r = new Streaming.Row(h.name, its, HomeActivity.seeAllOn(h) ? h.key : null, null);
+                    came = !its.isEmpty() || h.answered;
+                }
+            } catch (Throwable ignored) {}
+            final Streaming.Row row = r;
+            final boolean known = here, failed = here && !came;
+            U.MAIN.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (!known) folderMissing.add(list.addon.length() > 40 ? list.addon.substring(0, 39) + "\u2026" : list.addon);
+                folderFailed |= failed;
+                folderGot[at] = row;
+                folderCame();
+            });
+        });
+    }
+
+    private void folderFocus(int row, int col) {
+        folderAt = row;
+        folderCol.put(row, col);
+        gridPictures(row);
+    }
+
+    /** The lists that are in, up to the first one still on its way (once it's late: all of them); after the last, what's missing. */
+    private void folderCame() {
+        for (int i = 0; i < folderGot.length; i++) {
+            final Streaming.Row r = folderGot[i];
+            if (r == null && !folderLate) return;
+            if (r == null || r == DRAWN) continue;
+            folderGot[i] = DRAWN;
+            folderLeft--;
+            List<Integer> idx = new ArrayList<>();
+            for (Nuvio.Item it : r.items) {
+                idx.add(items.size());
+                items.add(it);
+            }
+            final View first = section(r, idx);
+            if (first == null) continue;
+            V.unclip(grid);
+            if (folderRows == 1) {
+                status.setVisibility(View.GONE);
+                first.post(first::requestFocus);
+            }
+            gridPictures(folderAt);
+        }
+        if (folderLeft > 0) return;
+        if (!folderMissing.isEmpty()) sayAtEnd(Tr.n(R.plurals.sv_needs_addons, folderMissing.size(), TextUtils.join(", ", folderMissing),
+                PhoneSetup.path(R.string.search_rail_page, R.string.page_backup, R.string.set_backup_phone)));
+        else if (items.isEmpty()) sayAtEnd(folderFailed ? Tr.s(R.string.sv_load_failed, listName) : Tr.s(R.string.sv_folder_empty, listName));
     }
 
     /** The list's saved titles at once (read off the main thread), then the add-on's pages as the highlight nears the end. */
     private void loadList() {
         final Context app = getApplicationContext();
         U.IO.execute(() -> {
-            final Addons.HomeList h = Addons.homeList(app, listKey);
+            final Addons.HomeList h = folder != null ? Folders.list(app, folder.key, listKey) : Addons.homeList(app, listKey);
             final JSONArray saved = h == null ? new JSONArray() : Addons.savedMetas(app, h);
             final List<Nuvio.Item> its = new ArrayList<>();
             final List<String> keys = new ArrayList<>();
@@ -515,12 +731,34 @@ public class ServiceActivity extends Activity {
                     return;
                 }
                 list = h;
-                pager = new SeeAll(h.catalog.skip);
+                pager = new SeeAll(h.catalog.skip, across());
                 for (int k : pager.start(keys, saved.length())) items.add(its.get(k));
                 gridAppend(0);
                 more(); // at once when the saved titles fill less than the rows it looks ahead (or none at all)
             });
         });
+    }
+
+    /** A service's row (1.9.2): the titles its page shows, from memory or made again; then TMDB's next pages. */
+    private void loadRow() {
+        Streaming.load(this, svc.key, rs -> {
+            if (isFinishing() || isDestroyed()) return;
+            for (Streaming.Row r : rs) if (rowId.equals(r.id)) row = r;
+            if (row == null) { // no internet, or the region was changed meanwhile
+                sayFailed();
+                return;
+            }
+            pager = new SeeAll(true, across());
+            for (int k : pager.start(keys(row.items), SeeAll.TMDB_PAGE)) items.add(row.items.get(k));
+            gridAppend(0);
+            more();
+        });
+    }
+
+    private static List<String> keys(List<Nuvio.Item> its) {
+        List<String> out = new ArrayList<>();
+        for (Nuvio.Item it : its) out.add(SeeAll.key(it.imdbId, it.type, null, it.title));
+        return out;
     }
 
     /** What an add-on sent as the grid's titles: those it can show, and their keys (null for one it can't). */
@@ -534,18 +772,25 @@ public class ServiceActivity extends Activity {
         }
     }
 
-    /** Puts the titles from {@code from} on in the grid, six to a row: a short last row is filled up first. */
+    /** As many posters as fit between this TV's margins, at its interface size ({@link #addPoster} has their size). */
+    private int across() {
+        return SeeAll.across(U.W, V.px(EDGE), Math.round(V.dp(130) * 2f / 3f) + V.dp(3) * 2, V.dp(7));
+    }
+
+    /** Puts the titles from {@code from} on in the grid: a short last row is filled up first. */
     private void gridAppend(int from) {
         for (int i = from; i < items.size(); i++) {
-            boolean fresh = gridRow == null || gridRow.getChildCount() >= SeeAll.ACROSS;
+            boolean fresh = gridRow == null || gridRow.getChildCount() >= pager.across;
             if (fresh) gridRow = newRow();
-            View card = addPoster(gridRow, i, false); // no row scrolls: a margin after the sixth changes nothing
+            View card = addPoster(gridRow, i, gridRow.getChildCount() == pager.across - 1); // no margin after the last: no row scrolls
             card.setId(View.generateViewId());
             // a row's ends keep the highlight, as on a service's rows: Left on its first, Right on its last
             if (fresh) card.setNextFocusLeftId(card.getId());
             else gridCards.get(i - 1).setNextFocusRightId(View.NO_ID);
             card.setNextFocusRightId(card.getId());
             gridCards.add(card);
+            final int at = i;
+            card.setOnKeyListener((v, code, e) -> gridKey(at, code, e));
         }
         V.unclip(grid);
         if (from == 0 && !gridCards.isEmpty()) {
@@ -555,27 +800,49 @@ public class ServiceActivity extends Activity {
         }
     }
 
+    /**
+     * Up and Down in the grid stay in their column. Left to Android, the highlight drifted when it caught up with the
+     * end of the list: to the last title of a short row and on from there, or to one just added, not in its place yet.
+     */
+    private boolean gridKey(int i, int code, KeyEvent e) {
+        int by = code == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : code == KeyEvent.KEYCODE_DPAD_UP ? -1 : 0;
+        if (by == 0) return false;
+        int col = gridCol, to = pager.step(i, by, col);
+        if (e.getAction() == KeyEvent.ACTION_DOWN && to != i) {
+            scroll.go(gridCards.get(to));
+            gridCol = col;
+        }
+        return true;
+    }
+
     /** The highlight is on title {@code i}: the pictures of the rows around it, and the next page near the end. */
     private void gridFocus(int i) {
         focusAt = i;
-        gridPictures(SeeAll.row(i));
+        gridCol = pager.column(i);
+        gridPictures(pager.row(i));
         more();
     }
 
-    /** Pictures for the rows on screen and just below; those far away are let go (memory) and come back on the way back. */
+    /**
+     * Pictures for the rows on screen and just below (of a folder's long rows: what's on screen of them, and a little
+     * further); those far away are let go (memory) and come back on the way back. One still on its way that you've
+     * passed is let go at once: with a slow picture server it would keep what you're looking at waiting.
+     */
     private void gridPictures(int focusRow) {
         for (int i = 0; i < posters.size(); i++) {
             final Poster p = posters.get(i);
-            int row = SeeAll.row(i);
-            if (!p.on && SeeAll.load(row, focusRow)) {
+            final boolean near = SeeAll.load(p.row, focusRow) && (pager != null || SeeAll.along(p.col, folderCol.get(p.row)));
+            if (!p.on && near) {
                 p.on = true;
                 Img.load(this, p.art, p.w, Img.Lane.SHOWN, this, p.iv, b -> {
-                    if (b == null || !p.on) return;
+                    if (!p.on) return;
+                    p.in = true;
+                    if (b == null) return;
                     p.iv.setImageBitmap(b);
                     p.name.setVisibility(View.GONE);
                 });
-            } else if (p.on && SeeAll.drop(row, focusRow)) {
-                p.on = false;
+            } else if (p.on && (!p.in && !near || SeeAll.drop(p.row, focusRow, pager != null ? SeeAll.KEEP_ROWS : SeeAll.KEEP_LISTS))) {
+                p.on = p.in = false;
                 Img.forget(p.iv);
                 p.iv.setImageDrawable(null);
                 p.name.setVisibility(View.VISIBLE);
@@ -583,29 +850,35 @@ public class ServiceActivity extends Activity {
         }
     }
 
-    /** Asks the add-on for the next page when it's time ({@link SeeAll#due}): one at a time, off the main thread. */
+    /** Asks the add-on (or TMDB) for the next page when it's time ({@link SeeAll#due}): one at a time, off the main thread. */
     private void more() {
-        if (pager == null || list == null || !pager.due(focusAt)) return;
+        if (pager == null || list == null && row == null || !pager.due(focusAt)) return;
         final int skip = pager.ask();
         final Addons.HomeList h = list;
+        final Streaming.Row r = row;
+        final Context app = getApplicationContext();
         U.IO.execute(() -> {
             JSONArray a = null;
             try {
-                a = Stremio.catalogPage(h.base, h.catalog, null, skip);
+                a = r != null ? Streaming.nextPage(app, r, skip) : Stremio.catalogPage(h.base, h.catalog, h.genre, skip);
             } catch (Throwable ignored) {} // no internet, the add-on down or its answer unreadable: said at the end
             final JSONArray page = a;
             final List<Nuvio.Item> its = new ArrayList<>();
             final List<String> keys = new ArrayList<>();
-            if (page != null) titles(page, h, its, keys);
+            if (page != null && r == null) titles(page, h, its, keys);
+            if (page != null && r != null) {
+                its.addAll(Streaming.titles(page, r, svc));
+                keys.addAll(keys(its));
+            }
             U.MAIN.post(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 if (page == null) {
                     pager.failed();
                 } else {
                     int from = items.size();
-                    for (int k : pager.got(keys, page.length())) items.add(its.get(k));
+                    for (int k : pager.got(keys, r != null ? SeeAll.sent(page.length()) : page.length())) items.add(its.get(k));
                     gridAppend(from);
-                    gridPictures(SeeAll.row(focusAt));
+                    gridPictures(pager.row(focusAt));
                 }
                 // an error, or the end with nothing at all to show (no saved copy, an empty answer): never "Loading" for good
                 if (pager.failedToLoad() || (pager.done() && items.isEmpty())) sayFailed();
@@ -621,10 +894,21 @@ public class ServiceActivity extends Activity {
             status.setVisibility(View.VISIBLE);
             return;
         }
+        sayAtEnd(Tr.s(R.string.sa_more_failed, listFrom));
+    }
+
+    /** A quiet line under the last row; with no row at all, at the top. */
+    private void sayAtEnd(String line) {
+        if (items.isEmpty()) {
+            status.setText(line);
+            status.setMaxWidth(V.dp(620));
+            return;
+        }
         if (gridEnd != null) return;
-        gridEnd = V.dim(V.text(this, Tr.s(R.string.sa_more_failed, listFrom), 11, 500, V.TEXT), 0.7f);
+        gridEnd = V.dim(V.text(this, line, 11, 500, V.TEXT), 0.7f);
         LinearLayout.LayoutParams p = lpm(U.WRAP, U.WRAP, 0, 4, 0, 0);
-        p.leftMargin = V.px(EDGE);
+        p.leftMargin = p.rightMargin = V.px(EDGE);
+        gridEnd.setMaxWidth(V.dp(620)); // two lines rather than one to the edge of the screen
         grid.addView(gridEnd, p);
     }
 
@@ -643,18 +927,21 @@ public class ServiceActivity extends Activity {
         titleLogo.setImageDrawable(null);
 
         final Img.Cb logoCb = bm -> {
-            if (shown != i || bm == null) return;
+            if (shown != i || bm == null || GuideActivity.darkLogo(bm)) return; // black on dark: the name stays (1.9.2)
             titleLogo.setImageBitmap(bm);
             titleLogo.setVisibility(View.VISIBLE);
             titleText.setVisibility(View.GONE);
         };
         if (!TextUtils.isEmpty(it.logo)) {
-            Img.load(this, it.logo, V.dp(380), logoCb);
+            Img.load(this, it.logo, V.dp(380), Img.Lane.HERO, this, logoSlot, logoCb);
         } else if (it.tmdbId > 0) {
             final Context app = getApplicationContext();
             U.IO.execute(() -> {
                 String l = Streaming.tmdbLogo(app, it);
-                if (l != null) U.MAIN.post(() -> { it.logo = l; Img.load(this, l, V.dp(380), logoCb); });
+                if (l != null) U.MAIN.post(() -> {
+                    it.logo = l;
+                    if (shown == i) Img.load(this, l, V.dp(380), Img.Lane.HERO, this, logoSlot, logoCb); // else it'd push out the next title's
+                });
             });
         }
         // Prefetch next item's logo
@@ -678,8 +965,8 @@ public class ServiceActivity extends Activity {
         final Img.Cb own = bm -> {
             if (shown != i) return;
             if (bm != null) { showBack(bm); return; }
-            // no picture for this title (or it didn't load): the service's own, never the last title's (See all: none)
-            Img.load(this, svc != null ? svc.hero : null, HomeActivity.WALL_W, hb -> {
+            // no picture for this title (or it didn't load): the page's own, never the last title's (an add-on list: none)
+            Img.load(this, svc != null ? svc.hero : folder != null ? folder.back : null, HomeActivity.WALL_W, Img.Lane.HERO, this, backSlot, hb -> {
                 if (shown != i) return;
                 if (hb != null) showBack(hb);
                 else { // the plain backdrop, and no colour: an older title's, still on its way, never lands on it (Codex)
@@ -691,20 +978,22 @@ public class ServiceActivity extends Activity {
         // a wide picture where the title only has its portrait poster, as on Home (HomeActivity.heroArt); else its own
         final String wide = Img.sized(Addons.wideBackdrop(it), HomeActivity.tmdbWallSize());
         if (wide == null || wide.equals(art)) {
-            Img.load(this, art, HomeActivity.WALL_W, own);
+            Img.load(this, art, HomeActivity.WALL_W, Img.Lane.HERO, this, backSlot, own);
             return;
         }
         final long now = SystemClock.elapsedRealtime();
         final boolean ask = wideFailures.retry(wide, now); // one that wasn't there isn't asked for again right away
-        Img.load(this, wide, HomeActivity.WALL_W, Img.Lane.SHOWN, null, null, ask, bm -> {
+        Img.load(this, wide, HomeActivity.WALL_W, Img.Lane.HERO, this, backSlot, ask, bm -> {
             if (ask || bm != null) wideFailures.record(wide, now, bm != null);
             if (shown != i) return;
             if (bm != null) showBack(bm);
-            else Img.load(this, art, HomeActivity.WALL_W, own);
+            else Img.load(this, art, HomeActivity.WALL_W, Img.Lane.HERO, this, backSlot, own);
         });
     }
 
     private final HomeActivity.BackdropFailures wideFailures = new HomeActivity.BackdropFailures();
+    /** The highlighted title's big picture and logo come before the posters, as on Home; the next title's replace them. */
+    private final Object backSlot = new Object(), logoSlot = new Object();
 
     private void showBack(final Bitmap bm) {
         if (wall != null) {
@@ -733,6 +1022,16 @@ public class ServiceActivity extends Activity {
     static final class AnchoredScroll extends ScrollView {
         private final int above;
         AnchoredScroll(Context c, int above) { super(c); this.above = above; }
+        /** The highlight to {@code next}, gliding along as for Android's own Up and Down. One not in its place yet is scrolled to once it is. */
+        void go(View next) {
+            if (next.isLaidOut()) {
+                Rect r = new Rect();
+                next.getDrawingRect(r);
+                offsetDescendantRectToMyCoords(next, r);
+                smoothScrollBy(0, computeScrollDeltaToGetChildRectOnScreen(r));
+            }
+            next.requestFocus();
+        }
         @Override public boolean arrowScroll(int direction) {
             if ((direction == FOCUS_DOWN || direction == FOCUS_UP)
                     && android.view.FocusFinder.getInstance().findNextFocus(this, findFocus(), direction) == null) {

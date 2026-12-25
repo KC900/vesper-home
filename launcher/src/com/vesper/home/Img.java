@@ -159,6 +159,13 @@ final class Img {
         DECODE.add(uri + "@" + reqW + (download ? "" : "#disk"), prio, w, new Want(c.getApplicationContext(), uri, reqW, download));
     }
 
+    /** Only downloads a picture to the TV's storage, after everything else, and makes nothing ready in memory (1.9.2, low-RAM TVs). */
+    static void toDisk(Context c, String uri) {
+        if (TextUtils.isEmpty(uri) || !uri.startsWith("http")) return;
+        start(c);
+        FETCH.forward(uri, Lane.AHEAD, new ArrayList<>(), new Want(c.getApplicationContext(), uri, 0, true));
+    }
+
     /**
      * Nothing is wanted for {@code target} any more (a card taken off its row): its requests are let go, and an
      * answer already on its way is dropped (1.6.0-beta.3).
@@ -381,6 +388,18 @@ final class Img {
         }
     }
 
+    /** A picture as it was downloaded, for the phone's page (1.9.2): from the disk, or fetched now. Null: no such picture. */
+    static byte[] bytes(Context c, String uri) {
+        if (TextUtils.isEmpty(uri) || !uri.startsWith("https://")) return null;
+        try {
+            File f = file(c, uri);
+            if (!f.exists() || f.length() == 0) fetch(c, uri, f);
+            return java.nio.file.Files.readAllBytes(f.toPath());
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     /** A file:// link to a file in this app's own storage, or null for anything else. */
     private static File ownFile(Context c, String uri) {
         try {
@@ -566,7 +585,8 @@ final class Img {
      * A queue of picture work: one job per key however many wait for it, the most urgent first (the oldest among
      * equals), at most {@code cap} waiting, of which only AHEAD work is dropped (the oldest first). A newer
      * request for the same target replaces the older one; an owner can let go of all it asked for. Work nobody waits
-     * for any more is dropped before it starts. Plain Java, for the host checks.
+     * for any more is dropped before it starts; work that never had anyone waiting (Img.toDisk) stays. Plain Java, for the
+     * host checks.
      */
     static final class Lane {
         static final int AHEAD = 0, SHOWN = 1, HERO = 2;
@@ -693,13 +713,14 @@ final class Img {
             int n = 0;
             for (Iterator<Job> it = jobs.values().iterator(); it.hasNext(); ) {
                 Job j = it.next();
+                final int had = j.waiters.size();
                 for (Iterator<Waiter> wi = j.waiters.iterator(); wi.hasNext(); ) {
                     if (wi.next().owner == owner) {
                         wi.remove();
                         n++;
                     }
                 }
-                if (j.waiters.isEmpty() && !j.running) {
+                if (had > 0 && j.waiters.isEmpty() && !j.running) {
                     it.remove();
                     queued--;
                 }
@@ -711,13 +732,14 @@ final class Img {
             int n = 0;
             for (Iterator<Job> it = jobs.values().iterator(); it.hasNext(); ) {
                 Job j = it.next();
+                final int had = j.waiters.size();
                 for (Iterator<Waiter> wi = j.waiters.iterator(); wi.hasNext(); ) {
                     if (wi.next().target == target) {
                         wi.remove();
                         n++;
                     }
                 }
-                if (j.waiters.isEmpty() && !j.running && !j.key.equals(sparedKey)) {
+                if (had > 0 && j.waiters.isEmpty() && !j.running && !j.key.equals(sparedKey)) {
                     it.remove();
                     queued--;
                 }

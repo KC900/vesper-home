@@ -52,7 +52,9 @@ public class AmbientDream extends DreamService {
     private FrameLayout root, art;
     private HeroWall wall;
     private LinearLayout clockBox;
-    private TextView clock, date, credit;
+    private TextView clock, date;
+    /** The name or logo of the film on screen (1.9.2: as on Home). */
+    private AmbientTitle credit;
     private boolean dreaming, timeRxOn, clock24, artShown;
     private int source = Ambient.NONE, token, step, retries, wallW = 1920, edge = 64;
     /** The title on screen; null for your own wallpapers, the clock alone, or before the first picture. */
@@ -121,13 +123,7 @@ public class AmbientDream extends DreamService {
             fade = new AmbientFade(this, art, art.getChildCount(), U.W, U.H);
             r.addView(art, U.flp(U.MATCH, U.MATCH, Gravity.CENTER));
 
-            credit = V.caps(this, "", 9.5f, U.alpha(V.TEXT, 0.72f));
-            credit.setShadowLayer(V.dpf(10), 0, V.dpf(1.5f), 0xB3000000);
-            credit.setAlpha(0f);
-            FrameLayout.LayoutParams clp = U.flp(U.WRAP, U.WRAP, Gravity.BOTTOM | Gravity.START);
-            clp.leftMargin = V.px(edge);
-            clp.bottomMargin = V.dp(40);
-            r.addView(credit, clp);
+            credit = new AmbientTitle(this, r, edge, owner);
         }
         if (prefs.getBoolean(U.P_AMBIENT_CLOCK, true)) {
             clockBox = U.col(this);
@@ -229,6 +225,7 @@ public class AmbientDream extends DreamService {
                 if (!dreaming) return;
                 step++;
                 placeClock(true);
+                if (credit != null) credit.nudge(step);
                 followEvening(false); // sunset (or sunrise) can pass while it runs
                 nextArt();
                 U.MAIN.postDelayed(this, Ambient.ART_MS);
@@ -306,6 +303,8 @@ public class AmbientDream extends DreamService {
     private void putArt(Bitmap bm, Nuvio.Item item, float[] need) {
         shown = item;
         pictures.shown(item); // really on the wall: next time round it may take its other picture
+        boolean top = credit != null && credit.show(item, 600);
+        if (fade != null) fade.nameOnTop(top);
         if (!artShown) {
             artShown = true;
             wall.show(bm, 1); // in place at once; the whole picture layer fades in from black
@@ -316,12 +315,6 @@ public class AmbientDream extends DreamService {
             wall.show(bm, FADE_MS);
             if (fade != null) fade.show(need, FADE_MS);
         }
-        if (credit == null) return;
-        String name = item == null || TextUtils.isEmpty(item.title) ? ""
-                : TextUtils.isEmpty(item.year) ? item.title : item.title + "  ·  " + item.year;
-        credit.setText(name);
-        credit.animate().cancel();
-        credit.animate().alpha(name.isEmpty() ? 0f : 0.72f).setDuration(600).start();
     }
 
     /** Over a picture: its corner, nudged each minute. Alone on black: one of six places across the screen. */
@@ -402,7 +395,7 @@ public class AmbientDream extends DreamService {
         Img.cancel(owner);
         if (clockBox != null) clockBox.animate().cancel();
         if (art != null) art.animate().cancel();
-        if (credit != null) credit.animate().cancel();
+        if (credit != null) credit.hide(0);
         if (toneAnim != null) toneAnim.cancel(); // the evening fade stops with it
         toneAnim = null;
         if (wall != null) wall.pause();

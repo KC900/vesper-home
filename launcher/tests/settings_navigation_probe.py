@@ -56,6 +56,7 @@ public class NavProbe {
     }
     static class TextUtils { static class TruncateAt { static final Object END=null; } }
     static class Gravity { static final int END=5; }
+    static class Streaming { static void dropOpening() {} } // a menu calls off a film on its way (moved_on_probe.py plays that)
     static class SpannableStringBuilder {
         StringBuilder s=new StringBuilder();
         SpannableStringBuilder append(CharSequence t) { s.append(t); return this; }
@@ -225,7 +226,7 @@ class Settings {
 class U {
     static final Object MED = null; static final int WRAP = -2;
     static final String P_SPOT_TYPE = "a", P_SPOT_MIN_RATING = "b", P_HERO_SECS = "c", P_SPOT_REFRESH = "d", P_SPOT_MIX_FY = "e", P_FY_ON = "f",
-            P_HERO_FILL = "g", P_LIVE_HOME = "h";
+            P_HERO_FILL = "g", P_OPENED = "op", P_LIVE_HOME = "h";
     static int s(float n) { return (int) n; }
     static LinearLayout.LayoutParams llp(int w, int h, int l, int t, int r, int b) { return new LinearLayout.LayoutParams(); }
     static boolean isXgimi() { return FoldsProbe.xgimi; }

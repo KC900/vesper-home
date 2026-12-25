@@ -226,7 +226,16 @@ final class V {
         return t;
     }
 
+    /** The smallest anyone has to read, at Normal (1.9.2): text, and headings in small capitals, which look larger. */
+    static final float SMALL = 10.5f, SMALL_CAPS = 9.5f;
+
+    /** A label. Never under {@link #SMALL}, whatever size it asks for; {@link #drawn} is for the tiny drawings. */
     static TextView text(Context c, String s, float sp, int weight, int color) {
+        return drawn(c, s, Math.max(SMALL, sp), weight, color);
+    }
+
+    /** Text at exactly this size: only inside a small drawing of the screen, where it's part of the picture. */
+    static TextView drawn(Context c, String s, float sp, int weight, int color) {
         TextView t = new TextView(c);
         t.setText(s);
         t.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(sp));
@@ -236,8 +245,18 @@ final class V {
         return t;
     }
 
+    /** A name in a box this wide: its longest word a touch narrower when it doesn't fit, or it breaks in the middle ("Barth / olomew"). */
+    static void fitWords(TextView t, int width) {
+        float w = 0f;
+        for (String p : t.getText().toString().split(" ")) w = Math.max(w, t.getPaint().measureText(p));
+        t.setTextScaleX(narrower(w, width));
+    }
+
+    /** 1 when it fits; never under 0.88, where letters start to look squeezed. */
+    static float narrower(float word, int width) { return word < width ? 1f : Math.max(0.88f, (width - 1) / word); }
+
     static TextView caps(Context c, String s, float sp, int color) {
-        TextView t = text(c, s, sp, 700, color);
+        TextView t = drawn(c, s, Math.max(SMALL_CAPS, sp), 700, color);
         t.setLetterSpacing(0.14f);
         t.setAllCaps(true);
         return t;

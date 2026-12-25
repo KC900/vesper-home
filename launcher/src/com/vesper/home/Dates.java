@@ -31,6 +31,12 @@ final class Dates {
         }
     }
 
+    /** Whether a film with this first release date can have been seen anywhere by {@code today}: a date that isn't known counts as out. */
+    static boolean isOut(String date, LocalDate today) {
+        LocalDate d = parse(date);
+        return d == null || !d.isAfter(today);
+    }
+
     /** "14 Oct", with the year when it isn't this year's ("14 Oct 2025"). */
     static String day(LocalDate d, LocalDate today) {
         boolean year = d.getYear() != today.getYear();

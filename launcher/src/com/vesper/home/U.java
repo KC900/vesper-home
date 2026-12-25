@@ -64,6 +64,12 @@ final class U {
     static final String P_CINEMA_DOCK = "cinema_dock";
     /** Over the Cinema Dock, Down shows one shelf at a time (1.8.0); off: every shelf together, as in 1.7.2 (1.8.2). TV-wide. */
     static final String P_ONE_SHELF = "one_shelf";
+    /** With one shelf at a time: the Watchlist, For you and each add-on list get a shelf of their own (1.9.2). Off until chosen, TV-wide. */
+    static final String P_LIST_SHELVES = "list_shelves";
+    /** The streaming services' shelf on Home (1.9.2, GitHub #21); on until switched off. */
+    static final String P_SERVICES = "services_shelf";
+    /** The shape of the apps in the Cinema Dock (1.9.2), see {@link Dock}; the TV's, like the dock itself. */
+    static final String P_DOCK_SHAPE = "dock_shape";
     /**
      * The song that's playing, in a pill at the top of Home and over Ambient's clock (1.9.0): NowPlaying.OFF (until
      * chosen), WORDS, COVER or COVER_ONLY. A number, TV-wide.
@@ -73,6 +79,11 @@ final class U {
     static final String P_AMBIENT_ART = "ambient_art";
     static final String P_AMBIENT_CLOCK = "ambient_clock";
     static final String P_QUIET_NETFLIX = "quiet_netflix";
+    /**
+     * "Fix for holding Volume" (1.9.2, GitHub #5 and #19), off until chosen: Vesper's Home button service leaves every
+     * button to the TV. This TV's only, as it's about how this TV treats its Volume button.
+     */
+    static final String P_NO_KEYS = "home_no_keys";
     /** Home shows its HDMI button (on a TV with HDMI inputs); TV-wide, 1.7.0. */
     static final String P_HDMI_BUTTON = "hdmi_button";
     /** The input last picked in the HDMI button's menu, for a held OK (1.9.1): this TV's, not a setting. */
@@ -85,6 +96,10 @@ final class U {
     /** 1.7.0: apps that may not fill in Continue watching (and Home's picks) under "Fill in from other apps", one
      *  package per line. Empty: every app may, as before. TV-wide, like the switch itself. */
     static final String P_FILL_OFF = "fill_off";
+    /** Recently opened (1.9.2), on until switched off. TV-wide, like the switches next to it. */
+    static final String P_OPENED = "recently_opened";
+    /** The apps that ever put a title in this TV's Continue watching, one package per line: see {@link Opened#shows}. */
+    static final String P_CW_SHARED = "cw_shared_v1";
     static final String P_NUVIO_PKG = "nuvio_pkg";
     static final String P_PLAYER_PKG = "player_pkg";
     static final String P_TMDB_LANG = "tmdb_lang";

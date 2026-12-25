@@ -40,6 +40,8 @@ Polish declines the names: *Vespera* (genitive), *Vesperowi*, *Vesperem*. Other 
 | TV (the device) | tv | TV | Fernseher | TV | TV | TV | telewizor |
 | remote | afstandsbediening | télécommande | Fernbedienung | telecomando | mando | controle remoto | pilot |
 | Remote buttons | Knoppen van de afstandsbediening | Boutons de la télécommande | Tasten der Fernbedienung | Tasti del telecomando | Botones del mando | Botões do controle remoto | Przyciski pilota |
+| Fix for holding Volume (Home screen menu, 1.9.2) | Oplossing voor volume ingedrukt houden | Correctif pour le volume maintenu | Korrektur für gehaltene Lautstärke | Correzione per il volume tenuto premuto | Arreglo para mantener pulsado el volumen | Correção para segurar o volume | Poprawka przytrzymania głośności |
+| Dock shape: Square, Round, Wide, Pill (1.9.2) | Vorm van het dock: Vierkant, Rond, Breed, Pil | Forme du dock : Carré, Rond, Large, Pilule | Form des Docks: Quadrat, Rund, Breit, Pille | Forma del dock: Quadrato, Rotondo, Largo, Pillola | Forma del dock: Cuadrado, Redondo, Ancho, Píldora | Formato do dock: Quadrado, Redondo, Largo, Pílula | Kształt doku: Kwadratowy, Okrągły, Szeroki, Pigułka |
 | app | app | application | App | app | aplicación (app in short rows) | app | aplikacja |
 | All apps | Alle apps | Toutes les applications | Alle Apps | Tutte le app | Todas las aplicaciones | Todos os apps | Wszystkie aplikacje |
 | Live TV | Live tv | TV en direct | Live-TV | TV in diretta | TV en directo | TV ao vivo | Telewizja na żywo |
@@ -75,6 +77,8 @@ Polish declines the names: *Vespera* (genitive), *Vesperowi*, *Vesperem*. Other 
 | restore | terugzetten | restaurer | wiederherstellen | ripristinare | restaurar | restaurar | przywrócić |
 | update (noun) | update | mise à jour | Update | aggiornamento | actualización | atualização | aktualizacja |
 | add-on (Stremio-compatible) | add-on | extension | Add-on | add-on | complemento | complemento | dodatek |
+| collection (Nuvio's) | collectie | collection | Sammlung | raccolta | colección | coleção | kolekcja |
+| folder (in a collection) | map | dossier | Ordner | cartella | carpeta | pasta | folder |
 | Player app | Speler-app | Lecteur | Player-App | App di riproduzione | Reproductor | Player | Odtwarzacz |
 | API key | API-sleutel | clé API | API-Schlüssel | chiave API | clave API | chave de API | klucz API |
 | icon pack | iconenpakket | pack d'icônes | Icon-Paket | pacchetto di icone | paquete de iconos | pacote de ícones | pakiet ikon |

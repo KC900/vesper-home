@@ -121,6 +121,7 @@ class HeroWall extends FrameLayout implements Glass.Source {
         Glass.markDirty();
 
         driftView = n;
+        way = nextWay(way, (int) (Math.random() * 3));
         driftStart = System.currentTimeMillis() + 3000; // rest on the picture a moment first
         removeCallbacks(driftTick);
         postDelayed(driftTick, 3000);
@@ -160,6 +161,27 @@ class HeroWall extends FrameLayout implements Glass.Source {
         Glass.markDirty();
     }
 
+    /**
+     * Which way each picture drifts (1.9.2): left or right, up or down, as signs of today's left-and-up. Every next
+     * picture takes another one, so Home doesn't pull the same way all evening.
+     */
+    static final int[][] WAYS = {{1, 1}, {-1, -1}, {-1, 1}, {1, -1}};
+    private int way = -1;
+
+    /** The next picture's way: one of the three others, by {@code roll} (0 to 2); the first of all goes left and up. */
+    static int nextWay(int last, int roll) {
+        return last < 0 ? 0 : (last + 1 + Math.floorMod(roll, WAYS.length - 1)) % WAYS.length;
+    }
+
+    /**
+     * Where the drift has the picture at {@code d} (0 at rest, 1 at its end) going {@code way}: {larger by, to the
+     * side, up or down}, the last two as parts of the screen. Growing always outruns moving, so no edge comes into view.
+     */
+    static float[] drift(float d, int way) {
+        int[] w = WAYS[Math.max(0, way)];
+        return new float[] {1f + 0.08f * d, -0.035f * d * w[0], -0.012f * d * w[1]};
+    }
+
     private ImageView driftView;
     private long driftStart;
     private boolean paused;
@@ -177,11 +199,11 @@ class HeroWall extends FrameLayout implements Glass.Source {
             float t = (elapsed % cycle) / (float) cycle;
             float d = t < 0.5f ? t * 2f : 2f - t * 2f;            // 0 -> 1 -> 0
             d = d * d * (3f - 2f * d);                              // ease in/out
-            float z = 1f + 0.08f * d;
-            driftView.setScaleX(z);
-            driftView.setScaleY(z);
-            driftView.setTranslationX(-getWidth() * 0.035f * d);
-            driftView.setTranslationY(-getHeight() * 0.012f * d);
+            float[] at = drift(d, way);
+            driftView.setScaleX(at[0]);
+            driftView.setScaleY(at[0]);
+            driftView.setTranslationX(getWidth() * at[1]);
+            driftView.setTranslationY(getHeight() * at[2]);
             Glass.markDirty();
             postDelayed(this, 33);
         }

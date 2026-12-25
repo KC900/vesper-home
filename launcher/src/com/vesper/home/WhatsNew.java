@@ -27,7 +27,7 @@ final class WhatsNew {
     private WhatsNew() {}
 
     /** The release the walkthrough is about: Home offers it once per TV for this name. */
-    static final String RELEASE = "1.9.1";
+    static final String RELEASE = "1.9.2";
 
     // ------------------------------------------------------------------ when Home offers it
 
@@ -70,26 +70,11 @@ final class WhatsNew {
         }
     }
 
-    interface Answer { void on(boolean seeAll); }
-
-    /**
-     * Whether a list on the Watchlist shelf has the See all card, in the profile in use: from the TV's saved copies,
-     * as Home's shelf shows them, without asking an add-on. Read off the main thread, answered on it. Its own thread:
-     * the shared ones can all be waiting for a slow add-on.
-     */
-    static void seeAllHere(Context c, final Answer answer) {
-        final Context app = c.getApplicationContext();
-        new Thread(() -> {
-            boolean has = false;
-            try {
-                for (Addons.HomeList h : Addons.shelfLists(app)) {
-                    if (!Addons.shelfItems(app, h, false).isEmpty() && HomeActivity.seeAllOn(h)) has = true;
-                }
-            } catch (Throwable ignored) { // no step for it then
-            }
-            final boolean seeAll = has;
-            U.MAIN.post(() -> answer.on(seeAll));
-        }, "whats-new").start();
+    /** The steps for this TV, in the profile in use. */
+    static int[] stepsHere(Context c) {
+        SharedPreferences p = U.prefs(c);
+        return Tour.steps(p.getBoolean(U.P_CINEMA_DOCK, true), p.getBoolean(U.P_ONE_SHELF, true),
+                !Streaming.tmdbKey(c).isEmpty(), Streaming.takesStreams(c, U.playerPkg(c)), Addons.any(c));
     }
 
     // ------------------------------------------------------------------ the card
@@ -136,12 +121,12 @@ final class WhatsNew {
         private final List<View> blocked = new ArrayList<>();
         private final List<Integer> savedFocus = new ArrayList<>(), savedReader = new ArrayList<>();
 
-        /** {@code onHome}: starts with the offer; else (Settings) at the first step. {@code seeAll}: {@link #seeAllHere}. */
-        Card(Activity act, FrameLayout host, boolean onHome, boolean seeAll, Host told) {
+        /** {@code onHome}: starts with the offer; else (Settings) at the first step. */
+        Card(Activity act, FrameLayout host, boolean onHome, Host told) {
             this.act = act;
             this.host = host;
             this.told = told;
-            walk = new Tour.Walk(seeAll, onHome);
+            walk = new Tour.Walk(stepsHere(act), onHome);
             still = U.prefs(act).getBoolean(U.P_REDUCED_MOTION, false);
         }
 
@@ -290,7 +275,7 @@ final class WhatsNew {
             TextView t = V.text(act, Tr.s(R.string.wn_updated, RELEASE), 19, 800, V.TEXT);
             t.setLetterSpacing(-0.015f);
             card.addView(t, lp(U.WRAP, U.WRAP, 11, 0));
-            TextView l = V.text(act, Tr.s(R.string.wn_things, walk.count()), 12, 400, U.alpha(V.TEXT, 0.82f));
+            TextView l = V.text(act, Tr.n(R.plurals.wn_things, walk.count()), 12, 400, U.alpha(V.TEXT, 0.82f));
             l.setLineSpacing(V.dpf(2.5f), 1f);
             card.addView(l, lp(U.WRAP, U.WRAP, 6, 0));
             LinearLayout row = U.row(act);

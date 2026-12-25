@@ -1852,7 +1852,7 @@ public class GuideActivity extends Activity {
             stopVideo();
             startActivity(i);
         } catch (Exception e) {
-            Toast.makeText(this, Tr.s(R.string.gd_nuvio_missing), Toast.LENGTH_SHORT).show();
+            Say.show(this, Tr.s(R.string.gd_nuvio_missing), Toast.LENGTH_SHORT);
         }
     }
 
