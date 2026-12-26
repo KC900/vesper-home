@@ -5,14 +5,12 @@
   <img src="screenshots/v6-spotlight.webp" alt="Two minutes of Vesper Home: full-screen movie artwork above a small app dock, shelves with posters and Live TV" width="100%">
 </picture>
 
-<sub>Live TV in the film: edited clips from <a href="https://commons.wikimedia.org/wiki/File:Spring_-_Blender_Open_Movie.webm">Spring</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>), <a href="https://mango.blender.org/about/">Tears of Steel</a> and <a href="https://peach.blender.org/about/">Big Buck Bunny</a> (<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>), © Blender Foundation. Big Buck Bunny © 2008, <a href="https://www.bigbuckbunny.org/">www.bigbuckbunny.org</a>. Sample channels; the previews were rebuilt from TV screenshots and the waits shortened.</sub>
-
 <br>
 
 # Vesper Home
 
 A home screen that fills your TV with film art.<br>
-For Android TV, Google TV and NVIDIA Shield. No ads, no tracking, no Vesper account.
+For Android TV, Google TV and NVIDIA Shield, and also [on Fire TV](#what-works-on-each-tv). No ads, no tracking, no Vesper account.
 
 <br>
 
@@ -24,7 +22,7 @@ For Android TV, Google TV and NVIDIA Shield. No ads, no tracking, no Vesper acco
 
 <br>
 
-One title fills the screen and your apps sit in a small dock below it. Press **OK** on a film to read about it, then open it in [Nuvio](https://nuvio.tv), Stremio or [VesperTV](https://github.com/NoXqc/VesperTV) with your own sources. If your player shares progress, Continue watching picks up where you left off. Vesper hosts no video itself.
+One title fills the screen and your apps sit in a small dock below it. Press **OK** on a film to read about it, then open it in [Nuvio](https://nuvio.tv), Stremio or [VesperTV](https://github.com/NoXqc/VesperTV) with your own sources. Your Nuvio collections can each have a shelf on Home. If your player shares progress, Continue watching picks up where you left off. Vesper hosts no video itself.
 
 You can try it as a normal app first, before you replace your TV's Home screen. The menus come in English, Dutch, French, German, Italian, Spanish, Portuguese (Brazil) and Polish.
 
@@ -63,7 +61,7 @@ You need Android 8 or newer, or a Fire TV with Fire OS 7 or newer. The newest Fi
 
 1. On your TV, enter **`4975548`** in **Downloader by AFTVnews**, or get `VesperHome.apk` from [the latest release](https://github.com/KC900/vesper-home/releases/latest). If the TV blocks Downloader, allow it under **Install unknown apps** in the TV's settings.
 2. Open **Vesper Home** and pick **Open setup checklist**. Scan the QR code with a phone on the same Wi-Fi to add a free [TMDB API key](https://www.themoviedb.org/settings/api), or type it on the TV. Most of the film art needs it.
-3. When you like it, set Vesper as your **Default home app** and turn on **Vesper Home button** in the same checklist. On Android 13 and newer, first [unlock that button with your phone](docs/help-and-privacy.md#unlock-the-home-button-with-your-phone): the TV needs **Wireless debugging** and the same Wi-Fi as your phone. On a Fire TV, skip this step and open Vesper like any other app.
+3. When you like it, set Vesper as your **Default home app** and turn on **Vesper Home button** in the same checklist. On Android 13 and newer, first [unlock that button with your phone](docs/help-and-privacy.md#unlock-the-home-button-with-your-phone): the TV needs **Wireless debugging** and the same Wi-Fi as your phone. On a Fire TV, skip this step and open Vesper like any other app, or see [Fire TV with a computer](docs/help-and-privacy.md#fire-tv-with-a-computer) if you want the Home button too.
 
 To go back on a TV with Google's launcher, use **Settings → Device & remote → Uninstall Vesper**, so your old home screen comes back. On another Android TV, choose another home app first, then uninstall Vesper. On a Fire TV, uninstall it like any app. [More about going back](docs/help-and-privacy.md#updating-and-going-back).
 
@@ -85,6 +83,7 @@ To go back on a TV with Google's launcher, use **Settings → Device & remote �
 | <a id="live-tv-optional"></a><a id="live-tv-lists--look"></a><a id="make-it-yours"></a>Watch Live TV, or add a playlist or add-on | [Live TV](docs/features.md#live-tv-optional) |
 | Change the look, size or wallpaper | [Look and feel](docs/features.md#look-and-feel) |
 | <a id="what-you-get"></a>Set up Spotlight, Continue watching or the Watchlist | [Home](docs/features.md#home) |
+| Put my Nuvio collections on Home | [Nuvio collections](docs/features.md#nuvio-collections) |
 | <a id="movie-night"></a><a id="discovery-playback--sleep-timer"></a>Choose a player | [Choose a player](docs/features.md#choose-a-player) |
 | <a id="with-vespertv"></a>Use it with VesperTV | [VesperTV](docs/features.md#vespertv) |
 | Set Ambient, a sleep timer or Bedtime | [Ambient, sleep timer and Bedtime](docs/features.md#ambient-sleep-timer-and-bedtime) |
@@ -108,4 +107,8 @@ To go back on a TV with Google's launcher, use **Settings → Device & remote �
 
 <p align="center">
   <sub>Vesper started as a fork of <a href="https://github.com/jyotiprakash101/horizon-home-kit">Horizon Home Kit</a>, and parts of it (like its themes) are based on <a href="https://github.com/trbrnt/Veil">Veil</a>. This product uses the <a href="https://www.themoviedb.org">TMDB</a> API but is not endorsed or certified by TMDB.</sub>
+</p>
+
+<p align="center">
+  <sub>The film at the top shows Live TV with edited clips from <a href="https://commons.wikimedia.org/wiki/File:Spring_-_Blender_Open_Movie.webm">Spring</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>), <a href="https://mango.blender.org/about/">Tears of Steel</a> and <a href="https://peach.blender.org/about/">Big Buck Bunny</a> (<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>), © Blender Foundation. Big Buck Bunny © 2008, <a href="https://www.bigbuckbunny.org/">www.bigbuckbunny.org</a>. Sample channels; the previews were rebuilt from TV screenshots and the waits shortened.</sub>
 </p>
