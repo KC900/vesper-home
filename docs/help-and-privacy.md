@@ -172,6 +172,7 @@ adb reboot
 
 ## Troubleshooting
 
+- **"App blocked to protect your device" when you install Vesper:** This is Google Play Protect. [In some countries](https://developers.google.com/android/play-protect/warning-dev-guidance) it blocks apps from outside the Play Store that can use accessibility or read notifications. Vesper can do both, if you allow it: for the Home button, and to show the song that's playing. As far as we know you can't skip that message on the TV, but you can [install Vesper from a computer](#install-from-a-computer) instead. If you see another message with **More details**, look there for **Install anyway**.
 - **ADB says "unauthorized":** Accept *Allow debugging* on the TV and check *Always allow*.
 - **Wireless debugging (Android 11+):** Pair once with `adb pair <ip>:<pair-port>` or `windows/pair-device.bat`. The port may change after a reboot.
 - **Phone setup page won't load:**
