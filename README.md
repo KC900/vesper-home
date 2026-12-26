@@ -1,10 +1,11 @@
 <div align="center">
 
-<img src="screenshots/v6-spotlight.webp" alt="Vesper Home showing full-screen movie artwork above a small app dock" width="100%">
+<picture>
+  <source type="image/avif" srcset="screenshots/vesper-home-two-minutes.avif">
+  <img src="screenshots/v6-spotlight.webp" alt="Two minutes of Vesper Home: full-screen movie artwork above a small app dock, shelves with posters and Live TV" width="100%">
+</picture>
 
-https://github.com/user-attachments/assets/286dc8fe-fb67-47e2-9742-cf6757a2bcd5
-
-<sub>Two minutes, no sound. Live TV in the film: edited clips from <a href="https://commons.wikimedia.org/wiki/File:Spring_-_Blender_Open_Movie.webm">Spring</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>), <a href="https://mango.blender.org/about/">Tears of Steel</a> and <a href="https://peach.blender.org/about/">Big Buck Bunny</a> (<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>), © Blender Foundation. Big Buck Bunny © 2008, <a href="https://www.bigbuckbunny.org/">www.bigbuckbunny.org</a>. Sample channels; the previews were rebuilt from TV screenshots and the waits shortened.</sub>
+<sub>Live TV in the film: edited clips from <a href="https://commons.wikimedia.org/wiki/File:Spring_-_Blender_Open_Movie.webm">Spring</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>), <a href="https://mango.blender.org/about/">Tears of Steel</a> and <a href="https://peach.blender.org/about/">Big Buck Bunny</a> (<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>), © Blender Foundation. Big Buck Bunny © 2008, <a href="https://www.bigbuckbunny.org/">www.bigbuckbunny.org</a>. Sample channels; the previews were rebuilt from TV screenshots and the waits shortened.</sub>
 
 <br>
 
