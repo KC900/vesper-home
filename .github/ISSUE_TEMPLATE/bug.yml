@@ -1,0 +1,37 @@
+name: Something isn't working
+description: A bug, a crash, or something that looks wrong
+labels: ["bug"]
+body:
+  - type: input
+    id: tv
+    attributes:
+      label: Which TV or box?
+      placeholder: NVIDIA Shield Pro 2019, Fire TV Stick 4K Max (2nd gen), Sony A80J
+    validations:
+      required: true
+  - type: input
+    id: vesper
+    attributes:
+      label: Which Vesper version?
+      description: "On the TV: Settings → Backup & updates → About & updates"
+      placeholder: 1.9.2
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Which Android or Fire OS version?
+      description: If you can find it.
+      placeholder: Android 14, Fire OS 8.1
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+      description: The buttons you pressed to get there help a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: "A photo or video of the TV is welcome. If you saw \"Vesper Home kept stopping\", copy the bottom line of that screen. Please leave out keys, playlist addresses and add-on links: everyone can read this."

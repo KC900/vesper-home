@@ -45,7 +45,7 @@ You can try it as a normal app first, before you replace your TV's Home screen. 
 <br>
 
 <p align="center">
-  <img src="screenshots/v6-ambient-godfather.jpg" alt="Ambient mode showing The Godfather full screen with the time and weather in the corner" width="100%">
+  <img src="screenshots/v6-ambient-godfather.jpg" alt="Ambient mode showing La La Land full screen with the film's logo, and the time and weather in the corner" width="100%">
   <br>
   <sub><b>Press nothing and the buttons fade away.</b> The film stays, with the clock and the weather. This is Ambient. It's off until you pick a time in Settings.</sub>
 </p>

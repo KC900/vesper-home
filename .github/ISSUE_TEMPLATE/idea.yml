@@ -1,0 +1,19 @@
+name: An idea
+description: Something you'd like Vesper to do
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+    validations:
+      required: true
+  - type: textarea
+    id: when
+    attributes:
+      label: When would you use it?
+      description: An example from your own TV helps.
+  - type: input
+    id: tv
+    attributes:
+      label: Which TV or box do you have?

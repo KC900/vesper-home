@@ -130,9 +130,9 @@ Vesper is for finding something to watch. Films and shows play in your own playe
 <br>
 
 <p align="center">
-  <img src="../screenshots/v4-service.png" alt="A streaming service page with popular and top-rated rows" width="100%">
+  <img src="../screenshots/v10-service.jpg" alt="The Apple TV+ page with a row of popular films that ends in See all" width="100%">
   <br>
-  <sub><b>Streaming services.</b> New releases, popular picks and Top 10 where available.</sub>
+  <sub><b>Streaming services.</b> New releases, popular picks and Top 10 where available. <b>See all</b> opens the whole row.</sub>
 </p>
 
 <p align="center">
@@ -142,9 +142,9 @@ Vesper is for finding something to watch. Films and shows play in your own playe
 </p>
 
 <p align="center">
-  <img src="../screenshots/v4-search.png" alt="Search across films, series, people and installed apps" width="100%">
+  <img src="../screenshots/v10-search.jpg" alt="Search for dune, with buttons for voice and for typing on your phone" width="100%">
   <br>
-  <sub><b>Search.</b> Voice or keyboard search across movies, shows, people and apps.</sub>
+  <sub><b>Search.</b> Say it, type it, or press <b>Phone</b> to type on your phone. It finds movies, shows, people and apps.</sub>
 </p>
 
 <p align="center">

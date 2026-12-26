@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Fix something yourself first
+    url: https://github.com/KC900/vesper-home/blob/main/docs/help-and-privacy.md#troubleshooting
+    about: The Home button, updates, missing film art and more

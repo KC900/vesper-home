@@ -6,7 +6,7 @@ The app icon and the Android TV banner are drawn from code, so they can be chang
 | --- | --- |
 | `vesper-mark.svg` | The evening-star mark as a vector: four points with the vertical ones a little longer, each side curving in towards the centre. |
 | `render-assets.swift` | Draws `launcher/res/drawable-xxhdpi/icon.png` (144 × 144) and `banner.png` (480 × 270, the TV launcher's 160 × 90 dp banner) with the Manrope font the app bundles (`launcher/assets/manrope.ttf`, weight 500 for the wordmark). |
-| `social-preview.png` | GitHub's link preview (1280 × 640), drawn by the same script. Upload it under the repository's **Settings → General → Social preview**. |
+| `social-preview.png` | GitHub's link preview (1280 × 640): a picture of Home with the name on it. It isn't drawn by the script. Upload it under the repository's **Settings → General → Social preview**. |
 
 ## Export
 

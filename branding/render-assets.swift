@@ -3,7 +3,7 @@
 //   swift branding/render-assets.swift            (from the repository root)
 //
 // Writes launcher/res/drawable-xxhdpi/icon.png (144 x 144) and banner.png (480 x 270, the TV launcher's
-// 160 x 90 dp banner at xxhdpi), and branding/social-preview.png (1280 x 640, for GitHub link previews).
+// 160 x 90 dp banner at xxhdpi).
 // Set CHECK_OUT=/some/file.png to also write a check sheet: the icon in a circle and a rounded square, and the
 // banner at full and half size, as launchers show them.
 // The mark's geometry matches branding/vesper-mark.svg and Icon.VESPER_STAR in the app.
@@ -92,7 +92,7 @@ func icon() -> CGContext {
     return c
 }
 
-// TV banner (and the GitHub social preview): amber star and the lower-case wordmark over midnight, a thin
+// TV banner: amber star and the lower-case wordmark over midnight, a thin
 // horizon line and glow below. `word` is the wordmark's size; the rest scales with it. `tagline` goes under it.
 func scene(_ root: URL, w: CGFloat, h: CGFloat, word: CGFloat, midYk: CGFloat, tagline: String? = nil) -> CGContext {
     let k = word / 80
@@ -171,10 +171,6 @@ guard FileManager.default.fileExists(atPath: res.path) else { fatalError("Run th
 let i = icon(), b = scene(root, w: 480, h: 270, word: 80, midYk: 0.535)
 save(i, res.appendingPathComponent("icon.png"))
 save(b, res.appendingPathComponent("banner.png"))
-// GitHub's social preview (repository Settings → Social preview), 1280 x 640, with the README's tagline
-let social = scene(root, w: 1280, h: 640, word: 168, midYk: 0.585,
-                   tagline: "An ad-free, movie-first home screen for Android TV and NVIDIA Shield")
-save(social, root.appendingPathComponent("branding/social-preview.png"))
 if let check = ProcessInfo.processInfo.environment["CHECK_OUT"] {
     checkSheet(i.makeImage()!, b.makeImage()!, URL(fileURLWithPath: check))
 }
